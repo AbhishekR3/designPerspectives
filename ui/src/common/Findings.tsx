@@ -36,6 +36,8 @@ export interface FindingsListProps extends FindingsResponse {
   noAcknowledge?(rule: string): boolean;
   /** Scroll to this finding and give it the focus (a notice of the bell); `seq` tells one request from the next. */
   show?: { id: string; seq: number } | null;
+  /** The finding of `show` has the focus: the request is used up, so that the page does not go to it again. */
+  onShown?(): void;
   /** Where the reason form lives, for the unsaved-changes question. */
   guardScope: GuardScope;
   /** Focused when the section that was worked in is gone. */
@@ -320,7 +322,9 @@ export function FindingsList(p: FindingsListProps) {
     window.setTimeout(() => {
       row.scrollIntoView({ block: "center" });
       row.focus({ preventScroll: true });
+      p.onShown?.();
     }, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each request
   }, [p.show, open, folds]);
   const markChecked = async (id: string, run: () => Promise<boolean>, section: SectionKey) => {
     const place = placeOf(`finding-${id}`, section);

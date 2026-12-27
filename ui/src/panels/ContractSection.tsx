@@ -34,7 +34,7 @@ export interface ContractsPanel {
   mark(relationshipId: string, items: { id: string; hash: string | null }[]): Promise<boolean>;
   /** Show the line of a relationship. */
   onShowLine(relationshipId: string): void;
-  /** A badge on the diagram was pressed: open the section of this relationship. */
+  /** A badge on the diagram or a consumer's name was pressed: open the section of this relationship. App gives it the focus. */
   focus: { relationshipId: string; seq: number } | null;
 }
 
@@ -121,6 +121,8 @@ function ContractForm({ initial, label, onSave, onCancel }: { initial?: Contract
             className="grow"
             value={file}
             placeholder={kind === "sample" ? "" : "api/openapi.json"}
+            aria-required={kind !== "sample"}
+            aria-describedby={typeof entry === "string" ? `${id}-why` : kind === "sample" && !file.trim() ? `${id}-sample` : undefined}
             onChange={(e) => setForm({ ...form, file: e.target.value })}
             data-testid="contract-file"
           />
@@ -130,7 +132,11 @@ function ContractForm({ initial, label, onSave, onCancel }: { initial?: Contract
             </button>
           )}
         </div>
-        {kind === "sample" && !file.trim() && <span className="muted small">Uses the example data of this relationship.</span>}
+        {kind === "sample" && !file.trim() && (
+          <span id={`${id}-sample`} className="muted small">
+            Uses the example data of this relationship.
+          </span>
+        )}
       </div>
       {picking && (
         <CodePicker
@@ -177,13 +183,24 @@ function ContractForm({ initial, label, onSave, onCancel }: { initial?: Contract
         </details>
       )}
       <div className="row">
-        <button type="submit" className="primary small" disabled={typeof entry === "string"} aria-busy={busy} data-testid="contract-save">
+        <button
+          type="submit"
+          className="primary small"
+          disabled={typeof entry === "string"}
+          aria-describedby={typeof entry === "string" ? `${id}-why` : undefined}
+          aria-busy={busy}
+          data-testid="contract-save"
+        >
           Save
         </button>
         <button type="button" className="small" onClick={() => void confirmLeave().then((yes) => yes && onCancel())} data-testid="contract-cancel">
           Cancel
         </button>
-        {typeof entry === "string" && <span className="muted small">{entry}</span>}
+        {typeof entry === "string" && (
+          <span id={`${id}-why`} className="muted small">
+            {entry}
+          </span>
+        )}
       </div>
     </form>
   );
@@ -231,14 +248,7 @@ export function ContractSection({
 
   const focusSeq = panel.focus?.relationshipId === rel.id ? panel.focus.seq : 0;
   useEffect(() => {
-    if (!focusSeq) return;
-    setChoice(true);
-    // After the panel has scrolled back to its top (it does when the selection changes).
-    const t = window.setTimeout(() => {
-      root.current?.scrollIntoView({ block: "start" });
-      head.current?.focus({ preventScroll: true });
-    }, 50);
-    return () => window.clearTimeout(t);
+    if (focusSeq) setChoice(true);
   }, [focusSeq]);
 
   // The button that was pressed goes with the mark: the focus goes to the row it was on.
@@ -257,8 +267,18 @@ export function ContractSection({
     [panel],
   );
 
-  const save = async (next: ContractRef[]) => mutate(() => api.updateRelationship(rel.id, { contract: next }));
+  const save = async (next: ContractRef[]) => {
+    // Open also when the last contract is removed, so that "Add a contract" is there to take the focus.
+    setChoice(true);
+    return mutate(() => api.updateRelationship(rel.id, { contract: next }));
+  };
   const backToAdd = () => window.setTimeout(() => (add.current ?? head.current)?.focus(), 0);
+  /** Back to the "Change" button of the card that was worked on. */
+  const backToCard = (index: number) =>
+    window.setTimeout(
+      () => (root.current?.querySelectorAll('[data-testid="contract-card"]')[index]?.querySelector<HTMLElement>('[data-testid="contract-edit"]') ?? add.current ?? head.current)?.focus(),
+      0,
+    );
 
   const markButton = (item: ContractItem) =>
     canMark &&
@@ -267,7 +287,7 @@ export function ContractSection({
         type="button"
         className="small"
         onClick={() => void mark([item])}
-        aria-label={`Mark ${item.what} as checked for ${item.consumer.name}`}
+        aria-label={`Mark as checked: ${item.what} for ${item.consumer.name}`}
         data-testid={`contract-mark-${item.consumer.relationshipId}`}
       >
         Mark as checked
@@ -305,7 +325,7 @@ export function ContractSection({
   const markAll = (consumer: string, items: ContractItem[], name: string) =>
     canMark &&
     items.length > 1 && (
-      <button type="button" className="small" onClick={() => void mark(items)} aria-label={`Mark all ${items.length} as checked for ${name}`} data-testid={`contract-mark-all-${consumer}`}>
+      <button type="button" className="small" onClick={() => void mark(items)} aria-label={`Mark all as checked: ${items.length} for ${name}`} data-testid={`contract-mark-all-${consumer}`}>
         Mark all as checked
       </button>
     );
@@ -346,7 +366,7 @@ export function ContractSection({
   const ownLineMarkable = markableOf(data, rel.id);
 
   return (
-    <section className="p-section contracts" ref={root} data-testid="sec-rel-contracts">
+    <section className="p-section contracts" ref={root} data-contracts={rel.id} data-testid="sec-rel-contracts">
       <button type="button" ref={head} className="p-section-head" onClick={() => setChoice(!open)} aria-expanded={open} aria-controls={open ? bodyId : undefined}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
         {count ? <span className="count">{count}</span> : null}
@@ -396,13 +416,13 @@ export function ContractSection({
                             const ok = await save(stored.map((x, j) => (j === i ? next : x)));
                             if (ok) {
                               setEditing(null);
-                              backToAdd();
+                              backToCard(i);
                             }
                             return ok;
                           }}
                           onCancel={() => {
                             setEditing(null);
-                            backToAdd();
+                            backToCard(i);
                           }}
                         />
                       ) : (

@@ -10,7 +10,8 @@ import { exportAssetsDir, initProject, Project } from "../../src/core/project.js
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { ContractsResponse, FindingsResponse } from "../../src/shared/types.js";
 import { openSite, watch } from "./exportSite.js";
-import { api, expect, openDiagram, test, type Server } from "./fixtures.js";
+import { api, callAs, expect, openDiagram, test, type Server } from "./fixtures.js";
+import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -102,7 +103,7 @@ test.describe("contracts", () => {
   test("a changed file puts a badge on the line and the box; marked as checked by keyboard, badge and finding go", async ({ page, server }) => {
     await openDiagram(page, DIAGRAM);
     const panel = await section(page);
-    await panel.getByTestId(`contract-item-${WEB}`).getByRole("button", { name: "Mark POST /api/payments as checked for Web" }).focus();
+    await panel.getByTestId(`contract-item-${WEB}`).getByRole("button", { name: "Mark as checked: POST /api/payments for Web" }).focus();
     await page.keyboard.press("Enter");
     await expect(panel.getByTestId("contract-said")).toHaveText("Marked as checked.");
     await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("As checked");
@@ -113,7 +114,7 @@ test.describe("contracts", () => {
     await lookAgain(page);
     const badge = page.getByTestId(`contract-edge-${WEB}`);
     await expect(badge).toHaveAttribute("data-state", "breaking");
-    await expect(badge).toHaveAccessibleName("Contract changed in a way that can break the one who uses it: show the contract");
+    await expect(badge).toHaveAccessibleName("Contract changed in a way that can break the one who uses it: show the contract of Web to Payments");
     await expect(page.getByTestId("contract-node-web")).toHaveAttribute("data-state", "breaking");
     await expect(page.getByTestId(`contract-edge-${APP}`)).toHaveCount(0);
 
@@ -195,6 +196,12 @@ test.describe("contracts", () => {
     await page.getByTestId("notifications-panel").locator('[data-testid^="notice-contract:"]').first().click();
     await expect(page).toHaveURL(/p=findings/);
     await expect(page.locator('li[data-testid^="finding-contract/breaking:"]:focus')).toHaveCount(1);
+    // Once: the page opened again starts at its heading.
+    await page.getByTestId("findings-close").click();
+    await page.getByTestId("findings-btn").click();
+    await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeFocused();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeFocused();
   });
 
   test("the apply dialog and the change list name the consumers to tell, and a name goes to the line", async ({ page, server }) => {
@@ -216,6 +223,130 @@ test.describe("contracts", () => {
     await dialog.getByTestId(`tell-${APP}`).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("edge-panel")).toContainText("App");
+  });
+
+  test("a consumer's name in the change list leads the focus to the panel of its line", async ({ page, server }) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const draft = (await (await fetch(server.url + "api/drafts", { method: "POST", headers, body: JSON.stringify({ title: "Payments change" }) })).json()) as { id: string };
+    await fetch(server.url + `api/relationships/${WEB}`, { method: "PATCH", headers: { ...headers, "X-DP-Model": `draft:${draft.id}` }, body: JSON.stringify({ contract: [] }) });
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`draft-${draft.id}`).click();
+    await page.getByTestId(`tell-${APP}`).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("sec-rel-contracts").locator(":scope > button.p-section-head")).toBeFocused();
+    await expect(page.getByTestId("edge-panel")).toContainText("App");
+  });
+
+  test("by keyboard: the form asks before Escape throws typed text away, says why it cannot save, and gives the focus back", async ({ page }) => {
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    const add = panel.getByTestId("contract-add");
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByTestId("contract-kind")).toBeFocused();
+    await expect(panel.getByTestId("contract-file")).toHaveAccessibleDescription("Name the file.");
+    await expect(panel.getByTestId("contract-save")).toHaveAccessibleDescription("Name the file.");
+    await panel.getByTestId("contract-file").focus();
+    await page.keyboard.type("api/other.json");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    await expect(panel.getByTestId("contract-file")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("dialog-confirm").press("Enter");
+    await expect(add).toBeFocused();
+    await expect(page.getByTestId("edge-panel")).toBeVisible();
+    // A change that is given up goes back to the button that opened it.
+    await panel.getByTestId("contract-edit").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(panel.getByTestId("contract-edit")).toBeFocused();
+    // The last contract goes: the section stays open, with the focus on what comes next.
+    await panel.getByTestId("contract-remove").press("Enter");
+    await expect(panel.getByTestId("contract-card")).toHaveCount(0);
+    await expect(add).toBeFocused();
+  });
+
+  test("a consumer's name leads the focus to the section of its line", async ({ page }) => {
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    await panel.getByTestId(`contract-consumer-${APP}`).press("Enter");
+    await expect(panel.getByTestId("contract-used")).toBeVisible();
+    await expect(panel.locator(":scope > button.p-section-head")).toBeFocused();
+  });
+
+  test("each badge of a line has its own name and 24 pixels to press, and takes the focus to the panel once", async ({ page, server }) => {
+    await markAllByApi(server);
+    answer(server.root, BROKEN);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    const badge = page.getByTestId(`contract-edge-${WEB}`);
+    await expect(page.getByTestId(`contract-edge-${APP}`)).toHaveAccessibleName(/show the contract of App to Payments$/);
+    // What is hit 11 pixels above and below the middle is the badge.
+    const hit = await badge.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const scale = r.height / (el as HTMLElement).offsetHeight;
+      return [-11.5, 11.5].map((dy) => document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + dy * scale) === el);
+    });
+    expect(hit).toEqual([true, true]);
+    await badge.press("Enter");
+    const head = page.getByTestId("sec-rel-contracts").locator(":scope > button.p-section-head");
+    await expect(head).toBeFocused();
+    // Another line, then this one again: the badge's request is used up.
+    await page.getByTestId(`edge-${APP}`).click();
+    await expect(page.getByTestId("contract-used")).toBeVisible();
+    await page.getByTestId(`edge-${WEB}`).click();
+    await expect(page.getByTestId("contract-card")).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(head).not.toBeFocused();
+  });
+
+  test("the last contract removed on a higher level leaves its section, with the focus in it", async ({ page, server }) => {
+    new Project(server.root).edit((ws) => {
+      createElement(ws, { kind: "softwareSystem", name: "Partner", description: "Another system." });
+      createElement(ws, { kind: "container", parentId: "partner", name: "Gateway", description: "A part of it.", technology: "Node.js" });
+      createRelationship(ws, { sourceId: "gateway", destinationId: "payments", description: "Pays through", technology: "HTTPS" });
+      setProp(buildIndex(ws).rel("gateway--payments"), CONTRACT_KEY, JSON.stringify([{ kind: "openapi", file: "api/payments.json", direction: "response" }]));
+    });
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await page.locator('[data-testid^="edge-"]').first().click();
+    const panel = page.getByTestId("sec-rel-contracts");
+    await panel.getByTestId("contract-remove").press("Enter");
+    await expect(panel.getByTestId("contract-card")).toHaveCount(0);
+    await expect(panel.getByTestId("contract-add")).toBeFocused();
+  });
+});
+
+test.describe("contracts, for a role that does not see everything", () => {
+  test.use({ users: { list: PEOPLE } });
+
+  test("no contract finding can be acknowledged, and it says that only the visible parts are counted", async ({ browser, server }) => {
+    shop(server.root);
+    const did = async (method: string, p: string, body?: unknown) => {
+      const r = await callAs(server, "architect", method, p, { body });
+      expect(r.status, `${method} ${p}: ${JSON.stringify(r.json)}`).toBe(200);
+      return r.json;
+    };
+    await did("POST", "/tag-groups", { name: "Audience", values: [{ name: "Internal", color: "#d62728" }] });
+    await did("POST", "/elements", { kind: "container", parentId: "shop", name: "Ledger", description: "Kept to some." });
+    await did("PATCH", "/elements/ledger", { tags: { Audience: "Internal" } });
+    await makePartner(server);
+    for (const line of [WEB, APP]) {
+      const list = (await did("GET", "/contracts")) as ContractsResponse;
+      const items = list.contracts.flatMap((c) => c.items.filter((i) => i.consumer.relationshipId === line));
+      await did("POST", "/contracts/checked", { relationshipId: line, items: items.map(({ id, hash }) => ({ id, hash })) });
+    }
+    answer(server.root, BROKEN);
+    const p = await openAs(browser, server, "pat");
+    await openDiagram(p.page, DIAGRAM);
+    await p.page.getByTestId("findings-btn").click();
+    await expect(p.page.locator('[data-testid^="finding-mark-contract/"]')).toHaveCount(2);
+    await expect(p.page.locator('[data-testid^="finding-ack-contract/"]')).toHaveCount(0);
+    await expect(p.page.getByTestId("visible-only").first()).toBeVisible();
+    await p.context.close();
   });
 });
 

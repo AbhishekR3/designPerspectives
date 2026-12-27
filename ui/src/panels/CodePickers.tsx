@@ -33,6 +33,7 @@ export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onP
     if (walked.current) list.current?.querySelector("button")?.focus();
   }, [entries]);
   const up = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const listed = entries.filter((e) => e.type === "dir" || !accept || accept(e.name));
   return (
     <Modal title={filesOnly ? "Choose a file of this code" : "Choose code"} onClose={onClose}>
       <div className="muted small">Folder: /{path}</div>
@@ -45,21 +46,19 @@ export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onP
             </button>
           </li>
         )}
-        {entries
-          .filter((e) => e.type === "dir" || !accept || accept(e.name))
-          .map((e) => (
-            <li key={e.path} className="row between">
-              <button className="link" onClick={() => (e.type === "dir" ? walk(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
-                {e.type === "dir" ? "📁" : "📄"} {e.name}
+        {listed.map((e) => (
+          <li key={e.path} className="row between">
+            <button className="link" onClick={() => (e.type === "dir" ? walk(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
+              {e.type === "dir" ? "📁" : "📄"} {e.name}
+            </button>
+            {(e.type === "file" || !filesOnly) && (
+              <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
+                Select
               </button>
-              {(e.type === "file" || !filesOnly) && (
-                <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
-                  Select
-                </button>
-              )}
-            </li>
-          ))}
-        {entries.length === 0 && !error && <li className="muted">Empty folder</li>}
+            )}
+          </li>
+        ))}
+        {listed.length === 0 && !error && <li className="muted">{entries.length ? "No file of this kind here" : "Empty folder"}</li>}
       </ul>
     </Modal>
   );

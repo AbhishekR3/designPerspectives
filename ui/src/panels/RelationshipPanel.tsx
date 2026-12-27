@@ -22,6 +22,8 @@ import { lineSeen } from "../common/visibilityText";
 
 export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   const { state, diagram, mutate, lens } = p;
+  /** Relationships whose Contract section was shown on this line: it stays when its last contract is removed, with the focus in it. */
+  const hadContract = useRef(new Set<string>());
   const edge = diagram.edges.find((e) => e.id === edgeId);
   if (!edge) return null;
   const byId = new Map(state.elements.map((e) => [e.id, e]));
@@ -85,7 +87,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
 
   if (edge.derived) {
     return (
-      <div className="panel-body" data-testid="edge-panel">
+      <div className="panel-body" data-testid="edge-panel" tabIndex={-1}>
         <div className="panel-kind">Derived connection</div>
         <p className="muted">
           {name(edge.source)} → {name(edge.target)} is not drawn in the model directly. It comes from these relationships between elements inside them:
@@ -134,7 +136,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         ))}
         {has("contracts") &&
           rels
-            .filter((r) => r.contracts.length > 0 || usedContracts(p.contracts.api.data, r.id).length > 0)
+            .filter((r) => {
+              const has = hadContract.current.has(r.id) || r.contracts.length > 0 || usedContracts(p.contracts.api.data, r.id).length > 0;
+              if (has) hadContract.current.add(r.id);
+              return has;
+            })
             .map((r) => <ContractSection key={`con-${r.id}`} rel={r} state={state} mutate={mutate} panel={p.contracts} title={`Contract: ${name(r.sourceId)} → ${name(r.destinationId)}`} />)}
         {!state.readOnly && (
           <Section title="Appearance">
@@ -156,7 +162,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
     unknown: "On the code diagram this line has no file, so it ends at the element's own box. Choose the file here to set it.",
   };
   return (
-    <div className="panel-body" data-testid="edge-panel">
+    <div className="panel-body" data-testid="edge-panel" tabIndex={-1}>
       <div className="panel-kind panel-kind-row">
         <span>Relationship {seenOf(r)}</span>
         <span className="row">

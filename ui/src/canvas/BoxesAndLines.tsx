@@ -758,6 +758,8 @@ export type C4EdgeData = {
   testing?: EdgeMark | null;
   /** It uses a contract that changed since it was checked; the badge is a button that opens the Contract section. */
   contract: ContractMarkKind | null;
+  /** The two boxes of a line with a badge ("Web to Payments"), so that each badge has its own name. */
+  contractEnds: string;
   onContract(id: string): void;
   hasDetail: boolean;
   editable: boolean;
@@ -1249,7 +1251,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
                   type="button"
                   className={`badge contract-badge ${data.contract}`}
                   title={`${badgeWords(data.contract)}. Show the contract.`}
-                  aria-label={`${badgeWords(data.contract)}: show the contract`}
+                  aria-label={`${badgeWords(data.contract)}: show the contract of ${data.contractEnds}`}
                   data-testid={`contract-edge-${data.testId}`}
                   data-state={data.contract}
                   onPointerDown={(e) => e.stopPropagation()}

@@ -763,6 +763,7 @@ export function Canvas({
         highlight: current ? "current" : pastSteps.has(e.id) || mark?.watched ? "past" : null,
         testing: mark,
         contract: e.ghost ? null : (contracts?.edges.get(e.id)?.kind ?? null),
+        contractEnds: contracts?.edges.has(e.id) ? [e.source, e.target].map((id) => diagram.nodes.find((n) => n.id === id)?.name ?? id).join(" to ") : "",
         onContract,
         response: !!reverse,
         dimmed: (!!step && !current && !pastSteps.has(e.id)) || unfocused.has(e.source) || unfocused.has(e.target),

@@ -44,7 +44,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
   const seen = elementSeen(state, element.id);
 
   return (
-    <div className="panel-body" data-testid="object-panel">
+    <div className="panel-body" data-testid="object-panel" tabIndex={-1}>
       <div className="panel-kind panel-kind-row">
         <span>
           {KIND_LABEL[element.kind]}

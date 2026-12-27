@@ -15,14 +15,14 @@ export function ConsumersToTellList({ list, partial = false, onShowLine }: { lis
       <h4 id={id}>
         Consumers to tell <VisibleOnly on={partial} />
       </h4>
-      <ul>
+      <ul role="list">
         {list.map((row) => (
           <li key={`${row.producerId} ${row.what} ${row.why}`}>
             <div>
               <strong>{row.producer}</strong>: {row.what} <span className="muted">({row.why})</span>
             </div>
             {row.consumers.length > 0 && (
-              <ul className="consumers">
+              <ul className="consumers" role="list">
                 {row.consumers.map((c) => (
                   <li key={c.relationshipId}>
                     <button type="button" className="link" onClick={() => onShowLine(c.relationshipId)} title="Show the relationship" data-testid={`tell-${c.relationshipId}`}>

@@ -769,8 +769,26 @@ export default function App({
   const [contractFocus, setContractFocus] = useState<{ relationshipId: string; seq: number } | null>(null);
   const [findingFocus, setFindingFocus] = useState<{ id: string; seq: number } | null>(null);
   const focusSeq = useRef(0);
+  // A finding that was asked for and not found is forgotten with the page.
+  useEffect(() => {
+    if (!findingsOpen) setFindingFocus(null);
+  }, [findingsOpen]);
   const marksRef = useRef(contractMarks);
   marksRef.current = contractMarks;
+  // Once the panel of what was asked for is there: the head of its Contract section takes the focus, or the panel itself where it
+  // has no such section. Used up then, so that selecting the line again later does not take the focus.
+  useEffect(() => {
+    if (!contractFocus) return;
+    const t = window.setTimeout(() => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="edge-panel"], [data-testid="object-panel"]');
+      if (!panel) return;
+      const section = panel.querySelector<HTMLElement>(`[data-contracts="${CSS.escape(contractFocus.relationshipId)}"]`);
+      section?.scrollIntoView({ block: "start" });
+      (section?.querySelector<HTMLElement>("button") ?? panel).focus({ preventScroll: true });
+      setContractFocus(null);
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [contractFocus, selection, diagram, rightOpen]);
   const openContract = useCallback(
     (edgeId: string) => {
       const relationshipId = marksRef.current?.edges.get(edgeId)?.relationshipId;
@@ -1139,10 +1157,10 @@ export default function App({
   };
 
   /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
-  const revealFromPage = (id: string) => {
+  const revealFromPage = (id: string): Promise<boolean> => {
     const rel = state.relationships.find((r) => r.id === id);
-    if (!rel) void reveal(id);
-    else if (!revealLine(id, true) && !revealLine(id)) void reveal(rel.sourceId);
+    if (!rel) return reveal(id);
+    return revealLine(id, true) ?? revealLine(id) ?? reveal(rel.sourceId);
   };
 
   /**
@@ -1251,12 +1269,14 @@ export default function App({
     const line = items[0]?.consumer.relationshipId;
     return line === undefined ? null : () => markContracts(line, toSend(items));
   };
-  const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: (id) => revealFromPage(id), focus: contractFocus };
-  /** "Consumers to tell": the line that a link goes to. */
-  const showConsumer = (relationshipId: string) => {
-    revealFromPage(relationshipId);
-    if (!rightOpen) toggleRight();
-  };
+  /** A consumer's name, or "From": the line that it goes to. The link goes with the panel it was in, so the focus follows. */
+  const showConsumer = (relationshipId: string) =>
+    void revealFromPage(relationshipId).then((ok) => {
+      if (!ok) return;
+      if (!rightOpen) toggleRight();
+      setContractFocus({ relationshipId, seq: ++focusSeq.current });
+    });
+  const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: showConsumer, focus: contractFocus };
   const panelProps = {
     state: panelState,
     diagram: diagram!,
@@ -2042,6 +2062,7 @@ export default function App({
                   contracts={contracts}
                   mark={markFinding}
                   show={findingFocus}
+                  onShown={() => setFindingFocus(null)}
                   can={findings.can && !testingOn}
                   onClose={closePage}
                   onReveal={revealRef}

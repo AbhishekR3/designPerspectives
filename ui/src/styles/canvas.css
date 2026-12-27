@@ -939,8 +939,15 @@ button.sticky-row-main {
   border-color: var(--danger);
 }
 button.badge.contract-badge {
+  position: relative;
   min-height: 0;
   line-height: inherit;
   cursor: pointer;
   pointer-events: all;
+}
+/* The badge keeps the size of the others; what can be pressed is 24 px high. */
+button.badge.contract-badge::after {
+  content: "";
+  position: absolute;
+  inset: -6px -1px;
 }

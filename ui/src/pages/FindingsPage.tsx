@@ -25,6 +25,7 @@ interface Props {
   mark(finding: string): (() => Promise<boolean>) | null;
   /** The finding a notice asked for. */
   show: { id: string; seq: number } | null;
+  onShown(): void;
   can: boolean;
   onClose(): void;
   /** Show an element, or the line of a relationship, on its diagram (closes the page). */
@@ -40,7 +41,7 @@ interface Props {
   onOpenNote?(slug: string): void;
 }
 
-export function FindingsPage({ state, findings, contracts, mark, show, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenReviews, onOpenNote }: Props) {
+export function FindingsPage({ state, findings, contracts, mark, show, onShown, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenReviews, onOpenNote }: Props) {
   const { data, error, loading, reload } = findings;
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -147,6 +148,7 @@ export function FindingsPage({ state, findings, contracts, mark, show, can, onCl
             // A role with a "Cannot see" list cannot acknowledge findings about contracts (the server refuses).
             noAcknowledge={state.partial ? isContractRule : undefined}
             show={show}
+            onShown={onShown}
             onOpenRule={onOpenRules}
             notesOf={notes.of}
             onOpenNote={onOpenNote}
