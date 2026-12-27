@@ -2,12 +2,14 @@
 
 import { describe, expect, it } from "vitest";
 import type { BmoConversationTurn } from "../../src/shared/types.js";
+import { client, demoDir } from "./helpers.js";
 import {
   answeredCount,
   asksToPlanAgain,
   coversWords,
   draftLabel,
   endName,
+  importByAgent,
   inParts,
   isPartsOf,
   lostText,
@@ -92,6 +94,20 @@ describe("the Import page's parts", () => {
     expect(asksToPlanAgain("There is no such conversation.")).toBe(false);
     expect(splitReason({ level: "offered", units: 3, reason: "13 main files left out for size." })).toBe("13 main files left out for size");
     expect(splitReason({ level: "needed", units: 3, reason: "it does not fit in one request" })).toBe("It does not fit in one request");
+  });
+});
+
+describe("an import asked of the person's own agent in the sheet", () => {
+  it("is refused by the server with the name of the task, which the page does not show", async () => {
+    const c = client(demoDir({ unlabelled: true }));
+    for (const more of [{ task: "suggest-labels" }, { task: "describe-to-model", text: "A shop that sells books." }, { task: "import-level", level: "c2" }]) {
+      const r = await c.post("/api/bmo/preview", { ...more, route: "handoff" });
+      expect(r.status).toBe(422);
+      const { detail } = r.json() as { detail: string };
+      expect(detail).toContain(`"${more.task}"`);
+      expect(importByAgent(detail)).toBe("This makes an import file. Your own coding agent or chat app gets the prompt for one from the Import page, not from this window.");
+    }
+    expect(importByAgent("This task makes a draft, and you may not make one here.")).toBeNull();
   });
 });
 

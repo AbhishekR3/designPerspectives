@@ -570,6 +570,10 @@ test.describe("the own agent chosen in this browser, and an LLM connected for th
     await connect(server, { enabled: true, backend: "command", command: { argv: ["cat"] } });
     await describeIt();
     await expect(connected(page)).toHaveCount(0);
+    // The page behind it has a way that works, and the window leads there.
+    await page.getByTestId("bmo-own-agent").click();
+    await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("describe").getByRole("button", { name: "Write the prompt" })).toBeVisible();
     await connect(server);
     await describeIt();
     await swap(page).click();

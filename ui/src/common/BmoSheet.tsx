@@ -32,7 +32,7 @@ import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
 import { noRepeat } from "./bmoTurnsText";
-import { inParts, lostText, splitReason } from "./importPartsText";
+import { importByAgent, inParts, lostText, splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maskedText";
 import { llmMode } from "./bmoConnect";
@@ -257,7 +257,12 @@ export function BmoSheet({
       )}
       {status && !blocked && mode !== "connect" && phase.name === "refused" && (
         <>
-          <Explainer status={status} reason={request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail} permissions={permissions} handoffNote={handoffNote} />
+          <Explainer
+            status={status}
+            reason={importByAgent(phase.detail) ?? (request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
+            permissions={permissions}
+            handoffNote={handoffNote}
+          />
           {refusedActions?.(phase.detail)}
           {/* Your own agent has no preview of a whole import that could offer the split. */}
           {onSplit && handoff && (
