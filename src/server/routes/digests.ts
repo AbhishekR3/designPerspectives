@@ -16,6 +16,7 @@ import { NotFound } from "../../core/project.js";
 import { buildDigests, DigestsBusy, DigestShelf, digestStates, partMarkdown, summariesOf, type BuildOptions } from "../../import/digests.js";
 import { isoDay } from "../../shared/decisionAlerts.js";
 import * as words from "../../shared/digestWords.js";
+import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
 import { DIGEST_IDS_MAX, type DigestBuildResult, type DigestResponse, type DigestsResponse } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -47,9 +48,22 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
   /** Who may keep a summary, or accept one, sees what BMO wrote and nobody accepted yet. */
   const mayDecide = (c: Context): boolean => decide("import", actingNow(ctx, c), "main") === null || decide("edit", actingNow(ctx, c), "main") === null;
 
+  /** Looking at the code waits, and the role can have a "Cannot see" list by then: such a person gets none of this. */
+  const seesWhole = (c: Context): void => {
+    if (ctx.sightFor(actingNow(ctx, c))) throw new HttpError(403, NEEDS_WHOLE);
+  };
+  /** The same for the right to change something, asked right before it is written. */
+  const again = (c: Context, permission: "import" | "edit") => (): void => {
+    const why = decide(permission, actingNow(ctx, c), "main");
+    if (why) throw new HttpError(403, why);
+    seesWhole(c);
+  };
+
   app.get("/api/digests", async (c) => {
     if (ctx.noCode) return c.json(NONE);
-    return c.json((await digestStates(main(), { signal: c.req.raw.signal, proposals: mayDecide(c) })) satisfies DigestsResponse);
+    const states = await digestStates(main(), { signal: c.req.raw.signal, proposals: mayDecide(c) });
+    seesWhole(c);
+    return c.json(states satisfies DigestsResponse);
   });
 
   const one = async (c: Context, id: string): Promise<DigestResponse> => {
@@ -57,6 +71,7 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
     // One shelf for all, so that the state and the texts are of the same record.
     const shelf = new DigestShelf(project);
     const [row] = (await digestStates(project, { ids: [id], shelf, signal: c.req.raw.signal, proposals: mayDecide(c) })).rows;
+    seesWhole(c);
     if (!row) throw new NotFound(words.noSuchPart(id));
     return { ...row, markdown: partMarkdown(project, id, shelf), ...summariesOf(shelf, id, mayDecide(c)) };
   };
@@ -65,12 +80,6 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
     if (ctx.noCode) throw new NotFound(words.NO_DIGESTS_IN_COPY);
     return c.json((await one(c, c.req.param("id"))) satisfies DigestResponse);
   });
-
-  /** Reading the code takes seconds: the role, and with it a "Cannot see" list, can be another one by then (none of these is held with one). */
-  const again = (c: Context, permission: "import" | "edit") => (): void => {
-    const why = decide(permission, actingNow(ctx, c), "main");
-    if (why) throw new HttpError(403, why);
-  };
 
   app.post("/api/digests/build", async (c) => {
     const which = asked(await objBody(c));

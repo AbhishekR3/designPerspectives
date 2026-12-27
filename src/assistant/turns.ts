@@ -339,6 +339,16 @@ export async function planSplitInSteps(env: BmoEnv, sel: Selectors, opts: PlanOp
   }
 }
 
+/** The parts of a question; without the digests of the code when it cannot be split with them: they take a little more room. */
+function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
+  try {
+    return yield* askStepsWith(env, sel, opts, o);
+  } catch (e) {
+    if (!opts.digests || !(e instanceof BmoError)) throw e;
+    return yield* askStepsWith(env, sel, { ...opts, digests: null }, o);
+  }
+}
+
 /** The planning itself; it yields after each prompt it built and each grouping of the units. */
 function planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   if (!sel.part && !sel.combine) {
@@ -348,7 +358,7 @@ function planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
   throw new BmoError("refused", "Only a question can be split into turns, and an import or a list of labels into parts; a part of one cannot be split again.");
 }
 
-function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
+function* askStepsWith(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   const inTime = () => {
     if (o.deadline !== undefined && Date.now() > o.deadline)
       throw new BmoError("refused", "Planning the turns took too long. Name fewer objects in the question, or ask about a smaller part of the model.");
@@ -414,7 +424,8 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
     },
     build: (g) => {
       // Built with the widest numbers a part can have, so the real ones never make it larger.
-      const p = plan(g, most, most, withPieces(g));
+      // The first part is built as the first one: it has the map of the code.
+      const p = plan(g, first === 1 && g[0] === ids[0] ? 1 : most, most, withPieces(g));
       const est = p.estTokens;
       return { est, tooLarge: est === undefined ? null : sizeRefusal(p.task, est, p.context), loses: loses(p, u, m.room) };
     },

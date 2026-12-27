@@ -311,7 +311,7 @@ describe("which lines can be cited", () => {
     expect(citable(block(asked))).toEqual([]);
   });
 
-  it("a fact of the stored scan in a digest has no ID there, and one in the scan that has the ID of a line of a digest cannot be cited", async () => {
+  it("a fact of the stored scan in a digest has no ID there, and one in the scan that has the ID of a line of a digest is in no prompt", async () => {
     const project = place();
     scan(project);
     const file = path.join(project.root, "architecture", "import", "evidence.json");
@@ -321,7 +321,9 @@ describe("which lines can be cited", () => {
     await build(project);
     const env = envOf(new Project(project.root));
     const pv = await preview(env, EXPLAIN);
-    expect(blocks(pv.user).facts).toContain(`${ref(2)} | `);
+    // Else its text would stand there under the ID of a line that dp read in the code itself.
+    expect(blocks(pv.user).facts).toContain("source-file:");
+    expect(blocks(pv.user).facts).not.toContain("digest:");
     expect(citable(digestOf(pv, "orders"))).not.toContain(ref(2));
     expect(digestOf(pv, "api")).toMatch(/^- `component-dir "src\/api" at src\/api/m);
     expect((await checked(env, EXPLAIN, says(ref(2)))).heldBack).toHaveLength(1);
@@ -405,14 +407,11 @@ describe("which lines can be cited", () => {
     expect(block(await preview(env, ASK))).toContain("### From the map of the code, partly out of date");
   });
 
-  it("no line of one that dp had no time to look at", async () => {
-    const project = await placed();
-    // Another time of the file than when it was read: it has to be read again.
-    const env = envOf(new Project(project.root));
-    fs.utimesSync(path.join(project.root, "src/api/orders/place.ts"), 1, 1);
-    const digests = (await loadDigests(env, { own: ["orders"], near: [], map: false }, { budgetMs: 0 }))!;
-    expect(digests.parts.get("orders")!.state).toBe("not-checked");
-    const { items, head } = digestItems(digests, { own: ["orders"], near: [], map: false }, null, false)!;
+  it("no line of one that dp could not check", async () => {
+    const look: DigestLook = { own: ["orders"], near: [], map: false };
+    const read = (await loadDigests(envOf(await placed()), look))!;
+    const digests = { ...read, parts: new Map([["orders", { ...read.parts.get("orders")!, state: "not-checked" as const }]]) };
+    const { items, head } = digestItems(digests, look, null, false)!;
     expect(items[0]!.text).toContain(`, ${words.PROMPT_STATE["not-checked"]}\n`);
     expect(items[0]!.cites).toEqual([]);
     expect(head).not.toContain(words.CITE_A_LINE);
@@ -552,10 +551,11 @@ describe("when there are none at all", () => {
     const project = await placed();
     const look: DigestLook = { own: ["orders"], near: ["web"], map: false };
     const { fingerprint } = new DigestShelf(project).digest("web");
-    const kept = [
+    const parts = [
       { id: "orders", fingerprint: "0".repeat(64), state: "current" as const, here: true },
       { id: "web", fingerprint: fingerprint!, state: "changed" as const, here: false },
     ];
+    const kept = { parts, map: [], closes: null };
     const read = await loadDigests(envOf(project), look, { kept });
     expect([...read!.parts.values()].map((d) => [d.id, d.state, d.here])).toEqual([["web", "changed", false]]);
   });
@@ -706,7 +706,7 @@ describe("over the API", () => {
     it("keeps which digests it has, sealed and with no text of them, and the reply is read against those, also when one went out of date meanwhile", async () => {
       const project = await placed();
       const { c } = await written(project);
-      expect(readDigests(project.root)).toEqual(expect.arrayContaining([expect.objectContaining({ id: "orders", state: "current", here: true })]));
+      expect(readDigests(project.root)!.parts).toEqual(expect.arrayContaining([expect.objectContaining({ id: "orders", state: "current", here: true })]));
       expect(fs.readFileSync(file(project.root), "utf-8")).not.toMatch(/placeOrder|src\//);
       expect((await ok(result(c))).answer.heldBack).toEqual([]);
       // The web is beside the orders, and its code is not in the prompt.

@@ -600,8 +600,7 @@ async function digestsFor(fx: EvalFixture, env: BmoEnv, c: EvalCase, asked: Sele
   await (fx.digests ??= buildFixtureDigests(fx));
   const look = digestLookOf(env, asked);
   if (!look) throw new EvalError('"digests": this request takes no digests of the code');
-  // No time limit: a digest that dp had no time to look at makes another prompt.
-  return loadDigests(env, look, { budgetMs: null });
+  return loadDigests(env, look);
 }
 async function buildFixtureDigests(fx: EvalFixture): Promise<void> {
   try {

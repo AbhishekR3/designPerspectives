@@ -357,7 +357,7 @@ async function answerOf(project: Project, text = TEXT, over: Partial<SummaryAnsw
   const plan = await planWithSearch(envOf(project), parseSelectors({ ...ASK }), planOptionsOf(S));
   const out = plan.task.validate(says(text), plan.context, plan.inputs, promptOf(plan.task, plan.inputs, plan.context));
   if (!out.ok || out.output !== "text") throw new Error("not a text answer");
-  return { id: "orders", fingerprint: plan.digests![0]!.fingerprint, answer: out.answer, backend: "fake", model: null, sent: { values: [], complete: true }, ...over };
+  return { id: "orders", fingerprint: plan.digests!.parts[0]!.fingerprint, answer: out.answer, backend: "fake", model: null, sent: { values: [], complete: true }, ...over };
 }
 
 describe("who may keep one, and the ways an answer comes in", () => {

@@ -9,6 +9,7 @@
  *   the map. A committed file can say what it likes, so none is ever a source.
  * - Nothing is read from the texts in `architecture/import/digests/`: a digest is made anew from its record, which is judged first. One that names a
  *   closed path is not there, and neither is one that dp cannot judge. Of what changed since, only "out of date" is said.
+ * - A summary is asked for only of a digest that this computer built, and with no code but the files it was made from.
  * - **Whole or not at all**: a part gets its short form, as long as the room of the block allows for each, and what still has no room is left out and
  *   named like anything else.
  * - A person with a "Cannot see" list gets none, and is not told: digests tell of the code of every part.
@@ -18,7 +19,7 @@ import { logError } from "../core/logContext.js";
 import { buildIndex } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
 import { span, stemOf, type DigestLine } from "../import/digestFacts.js";
-import { DigestShelf, digestStates, mapText, partLines, partMarkdown, summariesOf } from "../import/digests.js";
+import { closesNow, DigestShelf, digestStates, mapText, partLines, partMarkdown, summariesOf } from "../import/digests.js";
 import * as words from "../shared/digestWords.js";
 import type { DigestLevel, DigestState, DigestSummaryText } from "../shared/types.js";
 import { namesOf, type Matchable } from "./citations.js";
@@ -54,9 +55,9 @@ export interface LoadedDigest extends DigestMark {
   lines: readonly DigestLine[];
   names: readonly Matchable[];
   /** The accepted one; what nobody accepted yet goes into no prompt. */
-  summary: Pick<DigestSummaryText, "text" | "by" | "at" | "outOfDate"> | null;
-  /** All of it, as Markdown, for a prompt that is about it. */
-  whole?: string;
+  summary: (Pick<DigestSummaryText, "text" | "by" | "at" | "outOfDate"> & { names: readonly Matchable[] }) | null;
+  /** For a prompt that is about it: all of it as Markdown, and the files it was made from with the folders they are in. */
+  whole?: { text: string; names: readonly Matchable[]; code: ReadonlySet<string> };
 }
 export interface Digests {
   /** By the ID of the part. */
@@ -67,6 +68,16 @@ export interface Digests {
   mapNote?: string;
   /** With `whole`: why there is no digest to make a summary of, in a sentence. */
   why?: string;
+  /** What the project closed when they were judged (`closesNow`): when it is something else by the time a prompt is made, they go into none. */
+  closes: string | null;
+}
+
+/** What a written prompt keeps of its digests. Of the map its text: any change of the code makes another one. */
+export interface KeptDigests {
+  parts: readonly DigestMark[];
+  map: readonly { title: string; text: string }[];
+  mapNote?: string;
+  closes: string | null;
 }
 
 export interface LoadHow {
@@ -74,25 +85,55 @@ export interface LoadHow {
   /** How many parts beside the ones asked about are read (default `NEAR_MAX`): more for a question that is to be split, whose parts each have their own. */
   nearMax?: number;
   /** Only these, as they were when a prompt was written: what is another one now, or is closed, is left out, and the prompt is then another one too. */
-  kept?: readonly DigestMark[] | undefined;
-  /** How long dp may look whether the digests are up to date; null: as long as it takes, where the same prompt has to come out on every computer (default: that of `digestStates`). */
-  budgetMs?: number | null;
+  kept?: KeptDigests | undefined;
 }
 
+/** A file by its path, and by its name alone. */
+function fileNames(file: string): Matchable[] {
+  const [ref, name] = [`file:${file}`, file.slice(file.lastIndexOf("/") + 1)];
+  return [{ text: file, ref, exactCase: true }, ...(name !== file && name.includes(".") ? [{ text: name, ref, exactCase: true }] : [])];
+}
 const SPAN = /`([^`\n]+)`/g;
 /** What a text of dp's names between back-ticks: files, and parts of the model by their name or ID. */
 function namesIn(text: string, partsByWord: ReadonlyMap<string, readonly Matchable[]>): Matchable[] {
   const out = new Map<string, Matchable>();
   for (const [, word] of text.matchAll(SPAN)) {
-    const file = /[/.]/.test(word!) && !/\s/.test(word!) ? [{ text: word!, ref: `file:${word!}`, exactCase: true }] : [];
+    const file = /[/.]/.test(word!) && !/\s/.test(word!) ? fileNames(word!) : [];
     for (const n of [...file, ...(partsByWord.get(word!) ?? [])]) out.set(`${n.ref}\u0000${n.text}`, n);
   }
   return [...out.values()];
 }
-function wordsOfModel(ws: Workspace): Map<string, Matchable[]> {
-  const out = new Map<string, Matchable[]>();
-  for (const [id, el] of buildIndex(ws).elements)
-    for (const word of new Set([span(id), span(el.name, 80)])) out.set(word.slice(1, -1), [...(out.get(word.slice(1, -1)) ?? []), ...namesOf(id, el.name)]);
+interface ModelWords {
+  /** The parts that a word between back-ticks names. */
+  exact: ReadonlyMap<string, readonly Matchable[]>;
+  all: readonly { low: readonly [id: string, name: string]; names: readonly Matchable[] }[];
+}
+function wordsOfModel(ws: Workspace): ModelWords {
+  const exact = new Map<string, Matchable[]>();
+  const all: ModelWords["all"][number][] = [];
+  for (const [id, el] of buildIndex(ws).elements) {
+    const names = namesOf(id, el.name);
+    all.push({ low: [id.toLowerCase(), el.name.toLowerCase()], names });
+    for (const word of new Set([span(id).slice(1, -1), span(el.name, 80).slice(1, -1)])) {
+      const had = exact.get(word);
+      if (had) had.push(...names);
+      else exact.set(word, [...names]);
+    }
+  }
+  return { exact, all };
+}
+const PATH_IN_TEXT = /[\w@.-]+(?:\/[\w@.-]+)+\.\w{1,8}/g;
+/** The same in a text that an LLM wrote, where a name can stand without back-ticks. */
+function namesInProse(text: string, model: ModelWords): Matchable[] {
+  const files = [...text.matchAll(PATH_IN_TEXT)].flatMap(([file]) => fileNames(file));
+  const low = text.toLowerCase();
+  return [...namesIn(text, model.exact), ...files, ...model.all.filter((x) => x.low.some((word) => low.includes(word))).flatMap((x) => x.names)];
+}
+/** The files that some digests were made from, and the folders they are in. */
+function filesAndFolders(files: Iterable<string>): Set<string> {
+  // "." is the code folder itself.
+  const out = new Set<string>(["."]);
+  for (const file of files) for (let at: string = file; at && !out.has(at); at = at.slice(0, Math.max(0, at.lastIndexOf("/")))) out.add(at);
   return out;
 }
 
@@ -110,30 +151,36 @@ export async function loadDigests(env: BmoEnv, look: DigestLook | null, how: Loa
   }
 }
 
-async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = NEAR_MAX, kept, budgetMs }: LoadHow): Promise<Digests | null> {
+async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = NEAR_MAX, kept }: LoadHow): Promise<Digests | null> {
   // The request may show a draft, and then nobody has looked at main yet.
   project.reloadIfChanged();
   const shelf = new DigestShelf(project);
-  const none = (why: string): Digests | null => (look.whole ? { parts: new Map(), map: [], why } : null);
+  const closes = shelf.rules?.closes ?? null;
+  const none = (why: string): Digests | null => (look.whole ? { parts: new Map(), map: [], why, closes } : null);
   if (shelf.problem !== null) return none(shelf.problem);
   if (!shelf.source.hasRoot) return none(words.NO_CODE_HERE);
   // A summary is of the digest as it is now, or of none.
-  const marks = kept && !look.whole ? new Map(kept.map((k) => [k.id, k])) : undefined;
+  const as = look.whole ? undefined : kept;
+  const marks = as && new Map(as.parts.map((k) => [k.id, k]));
   // A summary is asked for one part: where that stands is said in full, so it is looked at also when there is nothing to show.
   const stored = (id: string): boolean => shelf.parts.all.has(id) && (marks ? marks.has(id) : !!look.whole || shelf.records(id).length > 0);
   const own = [...new Set(look.own)].filter(stored);
   const near = [...new Set(look.near)].filter((id) => !own.includes(id) && stored(id)).slice(0, nearMax);
   const ids = [...own, ...near];
   // Of the map every digest is a part, and looking at one closes it when git ignores what it names by now.
-  const wantsMap = look.map && shelf.dir !== null && [...shelf.parts.all.keys()].some((id) => shelf.records(id).length > 0);
+  const wantsMap = look.map && !as && shelf.dir !== null && [...shelf.parts.all.keys()].some((id) => shelf.records(id).length > 0);
   // What is no part can still have parts below it: no summary is made of theirs.
   if (look.whole && !own.length) return none(shelf.digest(look.own[0] ?? "").why);
-  if (!ids.length && !wantsMap) return null;
-  const { rows, problem } = await digestStates(project, { ids: wantsMap ? [...new Set([...ids, ...shelf.parts.all.keys()])] : ids, shelf, signal, ...(budgetMs === undefined ? {} : { budgetMs }) });
+  // Of what was closed since the prompt was written nothing goes in, and the map names files of every part.
+  const keptMap = as && look.map && as.closes === closes ? as.map : [];
+  if (!ids.length && !wantsMap && !keptMap.length) return null;
+  // No time limit: how far dp came is no part of a prompt, or the run would have another one than its preview. The caller's signal ends it.
+  const { rows, problem } = await digestStates(project, { ids: wantsMap ? [...new Set([...ids, ...shelf.parts.all.keys()])] : ids, shelf, signal, budgetMs: null });
   // Without a look dp cannot tell what git ignores by now, so nothing is sent.
   if (problem !== undefined) return none(problem);
   const known = wordsOfModel(project.workspace);
-  const map = wantsMap ? await mapText(project, shelf, signal) : null;
+  const made = wantsMap ? await mapText(project, shelf, signal) : null;
+  const map = made === null ? keptMap : sectionsOfMap(made);
   const parts = new Map<string, LoadedDigest>();
   for (const row of rows) {
     const { id, name, level, state } = row;
@@ -144,6 +191,7 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
     const mark = marks?.get(id);
     if (mark && mark.fingerprint !== fingerprint) continue;
     const whole = look.whole ? partMarkdown(project, id, shelf) : null;
+    const { accepted } = summariesOf(shelf, id, false);
     parts.set(id, {
       id,
       fingerprint,
@@ -153,19 +201,22 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
       name,
       level,
       lines,
-      names: [...namesOf(id, name), ...namesIn(lines.map((l) => l.text).join("\n"), known)],
-      summary: summariesOf(shelf, id, false).accepted,
-      ...(whole === null ? {} : { whole }),
+      names: [...namesOf(id, name), ...namesIn(lines.map((l) => l.text).join("\n"), known.exact)],
+      summary: accepted && { ...accepted, names: namesInProse(accepted.text, known) },
+      ...(whole === null ? {} : { whole: { text: whole, names: namesIn(whole, known.exact), code: filesAndFolders(shelf.records(id).flatMap((r) => r.files.map(([file]) => file))) } }),
     });
   }
   const only = look.whole ? rows.find((r) => r.id === look.own[0]) : undefined;
-  if (only && (only.state !== "current" || !parts.has(only.id))) return none(words.notToSummarise(only.name, only.state === "current" ? "unreadable" : only.state));
-  if (!parts.size && map === null) return null;
+  // From lists that came with a clone a summary would say what a stranger wrote.
+  if (only && (only.state !== "current" || !parts.has(only.id) || !only.here))
+    return none(words.notToSummarise(only.name, only.state !== "current" ? only.state : parts.has(only.id) ? "not-here" : "unreadable"));
+  if (!parts.size && !map.length) return null;
   const notes = [
     ...(rows.some((r) => r.state === "changed") ? [`partly ${words.PROMPT_STATE.changed}`] : []),
     ...(rows.some((r) => r.files !== null && !r.here) ? [`partly ${words.PROMPT_STATE.notBuiltHere}`] : []),
   ];
-  return { parts, map: map === null ? [] : sectionsOfMap(map).map((s) => ({ ...s, names: namesIn(s.text, known) })), ...(map !== null && notes.length ? { mapNote: notes.join(", ") } : {}) };
+  const mapNote = as ? as.mapNote : notes.join(", ");
+  return { closes, parts, map: map.map((s) => ({ ...s, names: namesIn(s.text, known.exact) })), ...(map.length && mapNote ? { mapNote } : {}) };
 }
 
 /** The map cut at its headings: each section is placed whole, or left out and named. */
@@ -189,7 +240,12 @@ const sizeOf = (items: readonly PackItem[]): number => items.reduce((n, i) => n 
 
 const LEVEL_WORD: Readonly<Record<DigestLevel, string>> = { c2: "container", c3: "component" };
 const titleOf = (d: LoadedDigest): string => `${LEVEL_WORD[d.level]} ${span(d.name, 80)} (${span(d.id)})`;
-const stateWord = (d: DigestMark): string => (d.state === "current" ? (d.here ? words.PROMPT_STATE.current : words.PROMPT_STATE.notBuiltHere) : words.PROMPT_STATE[d.state]);
+const stateWord = (d: DigestMark): string =>
+  [
+    ...(d.here && d.state === "current" ? [words.PROMPT_STATE.current] : []),
+    ...(d.state === "current" ? [] : [words.PROMPT_STATE[d.state]]),
+    ...(d.here ? [] : [words.PROMPT_STATE.notBuiltHere]),
+  ].join(", ");
 
 /** The short form of one digest in at most `most` bytes: the most telling lines, each whole. */
 function digestItem(d: LoadedDigest, most: number, rank: number): PackItem {
@@ -218,7 +274,7 @@ function summaryItems(d: LoadedDigest, rank: number): PackItem[] {
   if (!s) return [];
   const old = s.outOfDate || d.state === "changed" ? `, ${words.PROMPT_STATE.changed}` : "";
   const text = `### A summary of the ${titleOf(d)}${old}\n${words.acceptedWords(s.by, s.at)}:\n> ${s.text}`;
-  return [{ key: `digest-summary:${d.id}`, what: `the summary of the digest of ${d.id}`, text, kind: "digest", rank, names: d.names }];
+  return [{ key: `digest-summary:${d.id}`, what: `the summary of the digest of ${d.id}`, text, kind: "digest", rank, names: [...namesOf(d.id, d.name), ...s.names] }];
 }
 
 /** The sections of the map that say most in the fewest words: what there is, and what leans on what. */
@@ -230,7 +286,7 @@ const MAP_SHARE = 0.35;
 const RANK = { own: 0, whole: 1, map: 1, ownSummary: 2, near: 3, nearSummary: 4, restOfMap: 5 } as const;
 
 /** The digests of one prompt as items of its block, with the line above them, or null when it has none. `room`: the tokens the block may take; null: no limit. */
-export function digestItems(d: Digests, look: DigestLook, room: number | null, ofDraft: boolean): { items: PackItem[]; head: string; marks: DigestMark[] } | null {
+export function digestItems(d: Digests, look: DigestLook, room: number | null, ofDraft: boolean): { items: PackItem[]; head: string; kept: KeptDigests } | null {
   const pick = (ids: readonly string[]): LoadedDigest[] => [...new Set(ids)].flatMap((id) => d.parts.get(id) ?? []);
   const own = pick(look.own);
   const near = pick(look.near.filter((id) => !look.own.includes(id))).slice(0, NEAR_MAX);
@@ -250,10 +306,10 @@ export function digestItems(d: Digests, look: DigestLook, room: number | null, o
           {
             key: `digest-whole:${about.id}`,
             what: `the digest of ${about.id} at length`,
-            text: `### The same at length\n${about.whole}`,
+            text: `### The same at length\n${about.whole.text}`,
             kind: "digest" as const,
             rank: RANK.whole,
-            names: about.names,
+            names: about.whole.names,
           },
         ]
       : [];
@@ -269,5 +325,10 @@ export function digestItems(d: Digests, look: DigestLook, room: number | null, o
   ];
   if (!items.length) return null;
   const head = [words.DIGESTS_HEAD, ...(ofDraft ? [words.OF_MAIN] : []), ...(items.some((i) => i.cites?.length) ? [words.CITE_A_LINE] : [])].join(" ");
-  return { items, head, marks: [...own, ...near].map(({ id, fingerprint, state, here }) => ({ id, fingerprint, state, here })) };
+  const parts = [...own, ...near].map(({ id, fingerprint, state, here }) => ({ id, fingerprint, state, here }));
+  const sections = look.map ? d.map.map(({ title, text }) => ({ title, text })) : [];
+  return { items, head, kept: { parts, map: sections, ...(sections.length && d.mapNote !== undefined ? { mapNote: d.mapNote } : {}), closes: d.closes } };
 }
+
+/** Whether what they were judged by still holds: something may have been closed while dp looked at them, or searched the code. */
+export const stillOpen = (env: BmoEnv, d: Digests): boolean => d.closes === closesNow(env.project, env.view.code);

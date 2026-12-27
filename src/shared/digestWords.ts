@@ -169,15 +169,16 @@ export const proposalFolder = (folder: string, code: string): string => `${folde
 export const proposalNotWritten = (code: string): string => `dp could not write the summary down (${code}), so it was not kept.`;
 
 /** Why no summary can be asked for. */
-export const SUMMARY_FROM = "a summary is made from a digest that is up to date";
+export const SUMMARY_FROM = "a summary is made from a digest that is up to date and was built on this computer";
 export const WHICH_PART = 'Say which part to summarise ("element": the ID of a container or component).';
-export const notToSummarise = (name: string, state: Exclude<DigestState, "current">): string =>
+export const notToSummarise = (name: string, state: Exclude<DigestState, "current"> | "not-here"): string =>
   `${
     {
       none: `"${nameInLine(name)}" has no digest yet. Build it first (dp digest build)`,
       changed: `The digest of "${nameInLine(name)}" is out of date. Build it again first (dp digest build)`,
       closed: `The digest of "${nameInLine(name)}" names a path that dp may not open any more. Build it again first (dp digest build)`,
       unreadable: `dp cannot read the digest of "${nameInLine(name)}". Build it again first (dp digest build)`,
+      "not-here": `The digest of "${nameInLine(name)}" was not built on this computer. Build it again first (dp digest build)`,
       "not-checked": `dp did not check whether the digest of "${nameInLine(name)}" is up to date. Look at the digests first (dp digest status), then ask again`,
     }[state]
   }: ${SUMMARY_FROM}.`;

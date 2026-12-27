@@ -66,6 +66,7 @@ import { CommentStore, commentsPath, seenThreadsIn, targetNamesIn, targetsIn } f
 import { ReferenceStore, referencePath } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
 import { readRules } from "../core/rules/settings.js";
+import type { Relationship } from "../core/workspace.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
@@ -109,7 +110,7 @@ import {
 import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js";
 import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
-import { digestItems, type DigestLook, type DigestMark, type Digests } from "./digestPack.js";
+import { digestItems, stillOpen, type DigestLook, type Digests, type KeptDigests } from "./digestPack.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { importHintOf, importLossOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
 import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
@@ -120,6 +121,7 @@ import { importExcerptOptions, importFiles } from "./importChoices.js";
 import {
   ATTACHMENT_KEY,
   decisionItem,
+  DIGEST_REF,
   docItems,
   factItem,
   fieldLeftOuts,
@@ -630,7 +632,7 @@ export interface Planned {
   /** What the preview says of the search. */
   search?: NonNullable<BmoPreview["search"]>;
   /** Which digests of the code the prompt was built with (Wave 22): what a written prompt keeps of them. */
-  digests?: readonly DigestMark[];
+  digests?: KeptDigests;
 }
 
 /** What a search for more code looks for, and where. */
@@ -1061,7 +1063,7 @@ function extrasFor(
     const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
     // A file by the file gate too: its name, and where a link leads.
     const mayName = (f: Fact) => isFactOpen(open, f) && (f.kind === "component-dir" || rules.gate.closedBy(f.path) === null);
-    const facts = (ev ? openOnly(ev, rules.intake).facts : []).filter((f) => under(f.path) && mayName(f)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const facts = (ev ? openOnly(ev, rules.intake).facts : []).filter((f) => !f.id.startsWith(DIGEST_REF) && under(f.path) && mayName(f)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (facts.length) out.facts = facts.filter((f) => !o.files?.skip?.(f.path)).map((f) => ({ ...factItem(f.id, factLine(f), f.path), of: ownerOf(f.path) }));
     if (!out.facts?.length) delete out.facts;
   }
@@ -1618,11 +1620,14 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       if (sel.element === undefined) throw new ModelError(WHICH_PART);
       if (sel.sendAsIs !== undefined) throw new ModelError(NO_SUMMARY_AS_IS);
       if (env.view.ref !== "main") throw new ModelError(SUMMARY_OF_MAIN);
-      if (digests?.[0]?.id !== sel.element) throw new ModelError(opts.digests?.why ?? NO_DIGEST_TO_READ);
+      if (digests?.parts[0]?.id !== sel.element) throw new ModelError(opts.digests?.why ?? NO_DIGEST_TO_READ);
       const idx = buildIndex(src.workspace);
       // The digest of a container is of the code of the parts inside too, which often is all the code it has.
       const code = codeOf(idx, { elements: [sel.element, ...idx.descendants(sel.element)], lines: [] });
-      const x = extrasFor(env, { ids: [], ...code, codeRoom, terms: [], sections: SECTIONS, lensName: null, code: true, facts: false, docs: false });
+      // Only the files it was made from: a summary can end in the project's files, and what git ignores is in no digest.
+      const madeFrom = opts.digests?.parts.get(sel.element)?.whole?.code;
+      const files = { ...code.files, skip: (rel: string) => !madeFrom?.has(rel) };
+      const x = extrasFor(env, { ids: [], ...code, files, codeRoom, terms: [], sections: SECTIONS, lensName: null, code: true, facts: false, docs: false });
       const inputs: DigestSummaryInput = { subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS), ids: [sel.element], extras: { ...x, ...digestExtras } };
       return done({ task, inputs, context: { ...viewContext(), narrow: narrowElement(src, sel.element) }, effect, scope: noScope });
     }
@@ -1729,8 +1734,24 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
 
 // ------------------------------------------------------------------ the digests of the code (Wave 22)
 
+/** The lines at each element, and the place of each element in the model: worked out once for all parts of a question. */
+interface LinesAt {
+  at: ReadonlyMap<string, readonly Relationship[]>;
+  order: ReadonlyMap<string, number>;
+}
+function linesAt(idx: Index): LinesAt {
+  const at = new Map<string, Relationship[]>();
+  for (const r of idx.relationships.values())
+    for (const end of new Set([r.sourceId, r.destinationId])) {
+      const had = at.get(end);
+      if (had) had.push(r);
+      else at.set(end, [r]);
+    }
+  return { at, order: new Map([...idx.elements.keys()].map((id, n) => [id, n])) };
+}
+
 /** The parts beside some objects, best first: what they belong to, what a question split them from, and what their lines go to. */
-export function partsBeside(idx: Index, subjects: readonly string[], others: readonly string[] = []): string[] {
+export function partsBeside(idx: Index, subjects: readonly string[], others: readonly string[] = [], { at, order }: LinesAt = linesAt(idx)): string[] {
   const own = new Set(subjects);
   const out = new Set<string>();
   const add = (id: string | null | undefined): void => {
@@ -1750,14 +1771,14 @@ export function partsBeside(idx: Index, subjects: readonly string[], others: rea
     if (!idx.elements.has(id)) continue;
     const inside = new Set([id, ...idx.descendants(id)]);
     const asItIs = idx.kindOf(id) === "component";
-    for (const r of idx.relationships.values()) {
+    // A line that crosses its edge has one end inside, so it is met once.
+    for (const r of [...inside].flatMap((x) => at.get(x) ?? [])) {
       if (inside.has(r.sourceId) === inside.has(r.destinationId)) continue;
       const end = inside.has(r.sourceId) ? r.destinationId : r.sourceId;
       const other = !asItIs && idx.elements.has(end) && idx.kindOf(end) === "component" ? idx.parentOf(end)! : end;
       lines.set(other, (lines.get(other) ?? 0) + 1);
     }
   }
-  const order = new Map([...idx.elements.keys()].map((id, n) => [id, n]));
   for (const [id] of [...lines].sort(([a, m], [b, n]) => n - m || (order.get(a) ?? 0) - (order.get(b) ?? 0))) add(id);
   return [...out];
 }
@@ -1791,7 +1812,8 @@ function digestLookIn(env: BmoEnv, sel: Selectors, split: boolean): DigestLook |
     const [one] = refs;
     const all = split && refs.length === 1 && idx.elements.has(one!) ? [one!, ...idx.childrenOf(one!)] : refs;
     const own = part ? [...(part.rest ? refs : []), ...part.ids] : all;
-    return { own, near: split ? [...new Set(own.flatMap((id) => partsBeside(idx, [id])))] : partsBeside(idx, own, part?.others), map: false };
+    const lines = linesAt(idx);
+    return { own, near: split ? [...new Set(own.flatMap((id) => partsBeside(idx, [id], [], lines)))] : partsBeside(idx, own, part?.others, lines), map: false };
   }
   const boxes = (sel.diagram ? diagramFor(env, sel.diagram).nodes : []).filter((n) => !n.ghost);
   const near = part ? [...part.ids, ...part.others] : [...boxes.filter((n) => n.inScope), ...boxes.filter((n) => !n.inScope)].map((n) => n.id);
@@ -1806,14 +1828,14 @@ function digestsIn(
   read: Digests | null | undefined,
   variant: Variant,
   sizes: Sizes,
-): { template: Template<never>; digests?: readonly DigestMark[]; digestExtras: Pick<PackExtras, "digests" | "digestsHead"> } {
+): { template: Template<never>; digests?: KeptDigests; digestExtras: Pick<PackExtras, "digests" | "digestsHead"> } {
   const plain = templateFor(sel.task, sel);
   const look = read ? digestLookOf(env, sel) : null;
-  if (!read || !look) return { template: plain, digestExtras: {} };
+  if (!read || !look || !stillOpen(env, read)) return { template: plain, digestExtras: {} };
   const template = withDigests(plain);
   const room = packBudget(template.system(variant), sizes);
   const made = digestItems(read, look, room === null ? null : Math.floor(template.shares.digests! * room), env.view.ref !== "main");
-  return made ? { template, digests: made.marks, digestExtras: { digests: made.items, digestsHead: made.head } } : { template: plain, digestExtras: {} };
+  return made ? { template, digests: made.kept, digestExtras: { digests: made.items, digestsHead: made.head } } : { template: plain, digestExtras: {} };
 }
 
 /**
@@ -3060,7 +3082,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   const usage = outcome.usage;
   // Before anything of the answer goes out, what is wrong with it too: it was made from what the person could see when they asked.
   const now = deps.sightNow ? deps.sightNow() : (sight ?? null);
-  if (sight || now) {
+  // `undefined`: they may see nothing at all any more.
+  if (sight || now !== null) {
     view.src.reloadIfChanged();
     if (!now || shownKey(now, deps.env) !== saw) {
       const changed = new SightChanged();
@@ -3080,7 +3103,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     if (res.output === "text") {
       const { ok: _ok, ...text } = res;
       result = { ...text, ...info };
-      const [of] = plan.task.id === "digest-summary" ? (plan.digests ?? []) : [];
+      const [of] = plan.task.id === "digest-summary" ? (plan.digests?.parts ?? []) : [];
       if (of && deps.onSummary) {
         const { id, fingerprint } = of;
         result.summary = await deps.onSummary({ id, fingerprint, answer: res.answer, backend: deps.dest.provider ?? deps.backend.id, model: info.model, sent: plan.context.redaction?.sentValues() });

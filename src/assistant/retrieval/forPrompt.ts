@@ -29,7 +29,7 @@ import type { BmoPreview } from "../../shared/types.js";
 import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
 import { searchGate } from "../fileGate.js";
 import { loadDigests, type LoadHow } from "../digestPack.js";
-import { readDigests, readFound } from "../handoffBackend.js";
+import { readBmoManifest, readDigests, readFound } from "../handoffBackend.js";
 import { digestLookOf, planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
 import { cutText, readPieces } from "./inFiles.js";
@@ -74,8 +74,14 @@ async function withDigestsRead(env: BmoEnv, sel: Selectors, opts: PlanOptions, h
 
 /** The plan of a request, with the digests it wants and the code a search finds for it where it needs some. */
 export async function planWithSearch(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
-  const opts = await withDigestsRead(env, sel, options, how);
-  const first = planTask(env, sel, opts);
+  let opts = await withDigestsRead(env, sel, options, how);
+  let first = planTask(env, sel, opts);
+  // In a small window a question can fit without digests only: their template has more fixed text.
+  if (first.digests && refused(first) && sel.task !== "digest-summary") {
+    const without = { ...opts, digests: null };
+    const plain = planTask(env, sel, without);
+    if (!refused(plain)) [opts, first] = [without, plain];
+  }
   const { look } = first;
   if (!look || refused(first) || (look.in && !lacksCode(first))) return first;
   const got = await search(env, look, how);
@@ -133,7 +139,10 @@ const piecesIn = (p: Planned, { pieces }: Found): number =>
  * anew, as they stood when the prompt was written (`readDigests`): what is another one by now, or closed, is left out, and the hash is then another.
  */
 export async function planWritten(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
-  const opts = await withDigestsRead(env, sel, options, how, { kept: readDigests(env.project.root) ?? undefined });
+  const kept = readDigests(env.project.root) ?? undefined;
+  // A prompt that was written without digests is the same one also when they were built since.
+  const had = kept || sel.task === "digest-summary" || /-digests@/.test(readBmoManifest(env.project.root)?.template ?? "");
+  const opts = await withDigestsRead(env, sel, had ? options : { ...options, digests: null }, how, { kept });
   const plain = planTask(env, sel, opts);
   const found = readFound(env.project.root);
   return (found && withFound(env, sel, opts, found)) ?? plain;

@@ -249,9 +249,15 @@ function rulesOf(project: Project, source: CodeSource): Rules | { problem: strin
     intake,
     places: openPaths(intake, ignore),
     own,
-    closes: JSON.stringify([intake.mustNotOpen, intake.scope.exclude, intake.scope.include, ignored]),
+    closes: recordHash(JSON.stringify([intake.mustNotOpen, intake.scope.exclude, intake.scope.include, ignored])),
     inText: (text) => withRealpathMemo(() => namesClosed(source, files)(text)),
   };
+}
+
+/** What the project closes at this moment: another text than that of a shelf means that something was closed or opened since. Null: dp cannot tell. */
+export function closesNow(project: Project, source: CodeSource): string | null {
+  const now = rulesOf(project, source);
+  return "problem" in now ? null : now.closes;
 }
 
 const placeOpen = (rules: Rules, source: CodeSource, rel: string): boolean => {

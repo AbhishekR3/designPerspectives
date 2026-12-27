@@ -15,7 +15,7 @@
  *   meanwhile, there or on the checklist, does not make the reply one to another prompt;
  * - `found.json` (Wave 14b): which pieces of files a search found for the prompt, by path and lines. `readFound` gives them back when the
  *   reply is read, so a change in some other file, which could change what the search finds, does not make the reply one to another prompt.
- * - `digests.json` (Wave 22): which digests of the code the prompt has, how they stood and what they were made from, no text of them. The seal of this
+ * - `digests.json` (Wave 22): which digests of the code the prompt has, how they stood and what they were made from, and the text of the map. The seal of this
  *   computer (`localKey.ts`) covers it with the prompt's hash, so one that came with a copied folder says nothing. `readDigests` gives it back when
  *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
@@ -56,7 +56,7 @@ import { openImportFolder } from "../import/plainFolder.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
-import type { DigestMark } from "./digestPack.js";
+import type { KeptDigests } from "./digestPack.js";
 import { isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem } from "./localKey.js";
 import { oneRow } from "./modelText.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
@@ -150,12 +150,12 @@ export function readFound(projectDir: string): Found | null {
   }
 }
 
-const DIGESTS_MAX_BYTES = 200_000;
+const DIGESTS_MAX_BYTES = 1_000_000;
 const DIGEST_KEY_WORDS = { not: "dp does not keep which digests a prompt had", gone: "the reply to a prompt that is written now may then have to be asked for again" };
 const digestsPurpose = (projectDir: string): string => ["dp-bmo-handoff-digests", "1", realLoose(projectDir)].join("\u0000");
 
 /** `DIGESTS_FILE` for a prompt, or null when this computer can seal nothing: the digests then count as they stand when the reply is read. */
-function digestsFile(projectDir: string, hash: string, digests: readonly DigestMark[]): string | null {
+function digestsFile(projectDir: string, hash: string, digests: KeptDigests): string | null {
   try {
     return sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests })).toString("utf-8");
   } catch (e) {
@@ -165,14 +165,14 @@ function digestsFile(projectDir: string, hash: string, digests: readonly DigestM
 }
 
 /** Which digests the prompt in BMO's handoff folder has, as they stood when this computer wrote it; null: it says none, or nothing that counts here. */
-export function readDigests(projectDir: string): DigestMark[] | null {
+export function readDigests(projectDir: string): KeptDigests | null {
   try {
     const dir = openBmoHandoffDir(projectDir, false);
     const bytes = dir && readPlain(path.join(dir, DIGESTS_FILE), DIGESTS_MAX_BYTES);
     if (!dir || !Buffer.isBuffer(bytes)) return null;
     const key = readKey(keyDir(), DIGEST_KEY_WORDS);
     if (!key || !isSealed(key, digestsPurpose(projectDir), bytes)) return null;
-    const v = JSON.parse(bytes.toString("utf-8")) as { hash: string; digests: DigestMark[] };
+    const v = JSON.parse(bytes.toString("utf-8")) as { hash: string; digests: KeptDigests };
     return v.hash === readManifestAt(dir)?.hash ? v.digests : null;
   } catch {
     return null;
@@ -182,7 +182,7 @@ export function readDigests(projectDir: string): DigestMark[] | null {
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
-  const digests = opts.digests?.length ? digestsFile(projectDir, promptHash(built.system, built.user), opts.digests) : null;
+  const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, built.user), opts.digests) : null;
   return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests });
 }
 
@@ -260,7 +260,7 @@ export interface HandoffOptions {
   /** What a search found for this prompt (`Planned.found`): kept beside it (`readFound`). */
   found?: Found | undefined;
   /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
-  digests?: readonly DigestMark[] | undefined;
+  digests?: KeptDigests | undefined;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
@@ -345,6 +345,16 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
 export function readManifest(projectDir: string): HandoffManifest | null {
   try {
     const dir = openHandoffDir(projectDir, false);
+    return dir === null ? null : readManifestAt(dir);
+  } catch {
+    return null;
+  }
+}
+
+/** The same of BMO's own handoff folder. */
+export function readBmoManifest(projectDir: string): HandoffManifest | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
     return dir === null ? null : readManifestAt(dir);
   } catch {
     return null;

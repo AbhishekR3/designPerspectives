@@ -138,7 +138,7 @@ async function asked(project: Project, id: string, hash: string, { again, signal
  */
 async function lookedAt(project: Project, id: string, signal: AbortSignal | undefined): Promise<{ shelf: DigestShelf | null; known: boolean; problem: boolean }> {
   project.reloadIfChanged();
-  const { rows, problem } = await digestStates(project, { ids: [id], signal });
+  const { rows, problem } = await digestStates(project, { ids: [id], signal, budgetMs: null });
   project.reloadIfChanged();
   const now = new DigestShelf(project);
   const state = rows[0]?.state;

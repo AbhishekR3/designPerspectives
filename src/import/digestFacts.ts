@@ -773,6 +773,11 @@ export const SHORT_CHARS = 3_000;
 const SHORT_LINES = { inside: 10, entry: 4, key: 6, uses: 8, fact: 6, defines: 12 } as const;
 const SHORT_NAMES = 6;
 
+function outsideLine(m: DigestImport): DigestLine {
+  const read = `imports ${targetText(m)} in ${counted(m.n, "file")}`;
+  return { id: `import:${m.folder ? `${dirOf(m.to)}/` : m.to}`, text: `${read}, which belongs to no part of the model`, code: read, from: "code" };
+}
+
 /** The short form of a digest, for a prompt that is about something else: the most telling lines, at most `max` characters. */
 export function digestLines(v: PartView, max: number = SHORT_CHARS): DigestLine[] {
   const { record } = v;
@@ -787,8 +792,7 @@ export function digestLines(v: PartView, max: number = SHORT_CHARS): DigestLine[
       if (had) had.n += m.n;
       else uses.set(o.id, { name: o.name, n: m.n, m });
     }
-    if (!owners.length)
-      outside.push({ id: `import:${m.folder ? `${dirOf(m.to)}/` : m.to}`, text: `imports ${targetText(m)}, which belongs to no part of the model, in ${counted(m.n, "file")}`, ...code });
+    if (!owners.length) outside.push(outsideLine(m));
   }
   const used = [...uses].sort((a, b) => b[1].n - a[1].n || cmp(a[0], b[0]));
   const lines: DigestLine[] = [
