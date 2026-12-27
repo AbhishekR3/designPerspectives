@@ -9,20 +9,12 @@ import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } fro
 import { historyReport } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
+import { notShown, versionLabel } from "../common/versions";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangeSet, Diagram, Selection, UndoneApply } from "../types";
 
 type Version = { model: string; compare: string | null };
 const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
-
-/** A model version in words, for messages ("draft "x"", "git version "main~2""). */
-export function versionLabel(ref: string): string {
-  if (ref === "main") return "the main model";
-  if (ref === "base") return "the draft's base";
-  if (ref.startsWith("draft:")) return `draft "${ref.slice("draft:".length)}"`;
-  if (ref.startsWith("ref:")) return `git version "${ref.slice("ref:".length)}"`;
-  return `"${ref}"`;
-}
 
 /** Whether a version is compared with a draft, which anyone may discard or apply meanwhile. */
 const comparesDraft = (v: Version): boolean => !!v.compare?.startsWith("draft:");
@@ -279,8 +271,8 @@ export function useModel(p: {
           keyRef.current = prev.key;
           setKey(prev.key);
         }
-        const what = model !== prev.v.model || !compare ? `open ${versionLabel(model)}` : `compare with ${versionLabel(compare)}`;
-        setError(`Could not ${what}: ${errorMessage(e)}`);
+        const [what, ref] = model !== prev.v.model || !compare ? (["open", model] as const) : (["compare with", compare] as const);
+        setError(notShown(what, ref, errorMessage(e), stateRef.current?.drafts));
         // Requests of the version shown before were dropped by this switch: load it again.
         void refresh().catch(() => undefined);
       }
@@ -364,7 +356,7 @@ export function useModel(p: {
       if (v.model !== "main" && v.compare) {
         try {
           await endComparison();
-          setError(`Could not open ${versionLabel(v.compare)}: ${errorMessage(e)}. Showing ${versionLabel(v.model)} without a comparison.`);
+          setError(`${notShown("open", v.compare, errorMessage(e))} Showing ${versionLabel(v.model)} without a comparison.`);
           return;
         } catch (again) {
           if (!unopenable(again)) {
@@ -375,7 +367,7 @@ export function useModel(p: {
       }
       applyVersion({ model: "main", compare: null });
       if (keyRef.current) replaceHash(hashFor(keyRef.current, "main", null));
-      setError(`Could not open ${versionLabel(v.model !== "main" ? v.model : v.compare!)}: ${errorMessage(e)}. Showing the main model.`);
+      setError(`${notShown("open", v.model !== "main" ? v.model : v.compare!, errorMessage(e))} Showing the main model.`);
     }
     try {
       await refresh();
@@ -506,7 +498,7 @@ export function useModel(p: {
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
         // Not over a form that this would close with unsaved text in it: that stays, until the text is given up.
         if (!busy() && v.model !== "main") {
-          const said = `Could not open ${versionLabel(v.model)}: ${why}.`;
+          const said = notShown("open", v.model, why, cur.drafts);
           if (mayMove({ version: versionKey("main", null) })) {
             heldBack = false;
             await switchVersion("main", null);
