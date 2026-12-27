@@ -157,9 +157,9 @@ export function BmoSheet({
   // A row of a review can have a text that is being written: closing the sheet would lose it.
   const mayClose = () => confirmScope("dialog");
   const close = () => void mayClose().then((ok) => ok && onClose());
-  /** Nothing keeps an answer in rows when no review is started: a chip would throw it away. */
+  /** Nothing keeps an answer in rows when no review is started: a chip would throw it away. Any other text answer has no rows, and its chip just goes. */
   const mayLeave = (to: string) => {
-    if (!rows || reviewTools?.kept) return mayClose();
+    if (!(rows?.review || rows?.ratings) || reviewTools?.kept) return mayClose();
     return unsavedIn("dialog") ? confirmScope("dialog", ANSWER_GOES) : confirmDialog(leaveQuestion(to));
   };
   /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. `to`: where it goes, in words. */
