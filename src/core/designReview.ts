@@ -211,8 +211,11 @@ function besideScope(idx: Index, scope: CheckScope): ReadonlySet<string> {
   return beside;
 }
 
-/** Rules whose finding stands on the first box of a loop, and is about each of them. */
-const OF_A_LOOP: ReadonlySet<string> = new Set<RuleId>(["structure/cycle", "runtime/event-loop"]);
+/**
+ * Rules whose finding is about each element it names, though it stands on one: the boxes of a loop, who writes the same data or shares
+ * a database, who can read sensitive data and what they go through, who writes what nobody reads.
+ */
+const OF_ALL_NAMED: ReadonlySet<string> = new Set<RuleId>(["structure/cycle", "runtime/event-loop", "data/shared-database", "data/several-writers", "data/sensitive-readers", "runtime/unread-topic"]);
 
 /**
  * Whether a finding that belongs to a review of `scope` is about an element outside it, and only names one that is in it: "9 boxes
@@ -225,7 +228,7 @@ export function outsideTest(idx: Index, scope: CheckScope): (f: Pick<Finding, "r
   const ends = parts.relationships.flatMap((id) => idx.relationships.get(id) ?? []).flatMap((r) => [r.sourceId, r.destinationId]);
   const here = new Set([...parts.within, ...parts.elements, ...ends].filter((id) => idx.elements.has(id)));
   const around = new Set([...here].flatMap((id) => idx.ancestors(id)));
-  return ({ rule, target: t }) => t.type === "element" && idx.elements.has(t.id) && !OF_A_LOOP.has(rule) && !around.has(t.id) && !idx.ancestors(t.id).some((id) => here.has(id));
+  return ({ rule, target: t }) => t.type === "element" && idx.elements.has(t.id) && !OF_ALL_NAMED.has(rule) && !around.has(t.id) && !idx.ancestors(t.id).some((id) => here.has(id));
 }
 
 /** What a decision is about, as far as the model still has it. */

@@ -6,7 +6,7 @@ import { buildIndex } from "../../src/core/modelEdits.js";
 import { reviewMarkdown } from "../../src/assistant/reviewRows.js";
 import type { ReviewInput } from "../../src/assistant/tasks.js";
 import type { DesignReviewCheck, DesignReviewResponse } from "../../src/shared/types.js";
-import { model } from "./detectorFixture.js";
+import { model, PROBLEM } from "./detectorFixture.js";
 import { API, CONTAINERS, SYSTEM, accepted, addNote, blocks, demo, env, run, shown, because } from "./bmoReviewFixture.js";
 import { reviewAnswer } from "../../src/assistant/fakeBackend.js";
 import { client, ok } from "./helpers.js";
@@ -163,6 +163,18 @@ describe("a finding about something outside the part, which only names what is i
     const { result } = await run(env(dir), { task: "antipattern-review", element: "b", entries: ["list:loop"] }, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));
     expect(result.review?.rows[0]).toMatchObject({ dp: { state: "found", findings: [{ target: { id: "a" } }] }, disagreement: 'dp\'s own check found something here; BMO says "Not found".' });
     expect(result.review?.rows[0]?.dp.outside).toBeUndefined();
+  });
+
+  it("is not one about a database that the part shares, or data that it writes with others", async () => {
+    const dir = projectOf(PROBLEM["data/shared-database"]);
+    const [dp] = said(dir, { task: "antipattern-review", element: "api", entries: ["list:shared-store"] });
+    expect(dp).toMatchObject({ state: "found", findings: [{ target: { id: "db" } }] });
+    expect(dp!.outside).toBeUndefined();
+    const { result } = await run(env(dir), { task: "antipattern-review", element: "api", entries: ["list:shared-store"] }, reviewAnswer([{ entry: "list:shared-store", verdict: "not-found" }]));
+    expect(result.review?.rows[0]?.disagreement).toBe('dp\'s own check found something here; BMO says "Not found".');
+    const idx = buildIndex(model(LOOP));
+    const rules = ["structure/cycle", "runtime/event-loop", "data/shared-database", "data/several-writers", "data/sensitive-readers", "runtime/unread-topic"];
+    expect(rules.map((rule) => outsideTest(idx, { type: "element", id: "a" })({ rule, target: { type: "element", id: "b" } }))).toEqual(rules.map(() => false));
   });
 
   it("is not one about what the part is in, what is in the part, an end of its line, a line or a diagram", () => {

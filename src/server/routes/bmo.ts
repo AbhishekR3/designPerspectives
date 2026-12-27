@@ -186,7 +186,7 @@ import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.j
 import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
-import { ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
+import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
@@ -318,7 +318,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     const { s, problem } = settingsOf(root);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
     const g = !s.enabled ? { ok: false as const, reason: problem ?? LLM_OFF } : fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
-    return statusFor(root, s, problem, credentials, g, admin(c), ruleAnywhere(hub, c), fake);
+    return statusFor(root, s, problem, credentials, g, admin(c), knownRuleAnywhere(hub, c), fake);
   };
   // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
   const forProject = (c: Context): boolean => !!c.req.header("x-dp-project")?.trim();

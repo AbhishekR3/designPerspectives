@@ -2,10 +2,24 @@
 import { ratingsChangeText, SAME_STARS } from "../../../src/shared/characteristics";
 import { impactWords } from "../common/impactText";
 import { plural } from "../common/plural";
+import { lineOffDiagram, onlyOffDiagram } from "./ghostText";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { fileChangeWords } from "../../../src/shared/codeChangeWords";
 import { conditionText } from "../../../src/shared/conditions";
 import { accessListText } from "../../../src/shared/dataAccess";
-import { KIND_LABEL, DECISION_KIND_INFO, type DecisionKind, type ChangeSet, type Condition, type DataAccess, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
+import {
+  KIND_LABEL,
+  DECISION_KIND_INFO,
+  type DecisionKind,
+  type AppState,
+  type ChangeSet,
+  type Condition,
+  type DataAccess,
+  type DiagramEdge,
+  type DiagramNode,
+  type FieldChange,
+  type ObjectChange,
+} from "../types";
 
 const TYPE_LABEL: Record<string, string> = {
   elements: "Elements",
@@ -18,7 +32,6 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 /** A file that is in both versions, when only its place in the model came or went. */
-const FILE_MAPPING: Record<string, string> = { added: "mapped now (the file was there)", removed: "not mapped any more (the file stays)" };
 
 /**
  * Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision).
@@ -68,9 +81,11 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
         <div data-testid="code-changes">
           <h4>
             Code{" "}
-            <span className="muted">
-              {changes.summary.code} file{changes.summary.code === 1 ? "" : "s"}
-            </span>
+            {changes.summary.code > 0 && (
+              <span className="muted">
+                {changes.summary.code} file{changes.summary.code === 1 ? "" : "s"}
+              </span>
+            )}
           </h4>
           <ul>
             {changes.code.map((c) => (
@@ -84,7 +99,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                   <span className="dot" style={{ background: CHANGE_COLORS.inner }} />
                   <span className="change-name">{c.ownerName}</span>
                   <span className="muted small">
-                    {c.files.map((f) => `${f.path.split("/").pop()} ${f.mapping ? FILE_MAPPING[f.change] : CHANGE_LABEL[f.change].toLowerCase()}`).join(", ")}
+                    {c.files.map((f) => `${f.path.split("/").pop()} ${fileChangeWords(f)}`).join(", ")}
                     {c.imports.length > 0 && ` · ${c.imports.length} import${c.imports.length === 1 ? "" : "s"} ${[...new Set(c.imports.map((i) => i.change))].join("/")}`}
                   </span>
                 </button>
@@ -187,18 +202,17 @@ function show(v: unknown): string {
 }
 
 /** A box or line that only the compared version has. */
-export function GhostPanel({ node, edge, change, against }: { node?: DiagramNode; edge?: DiagramEdge; change?: ObjectChange; against: string }) {
+export function GhostPanel({ node, edge, state, against }: { node?: DiagramNode; edge?: DiagramEdge; state: AppState; against: string }) {
+  const off = node ? onlyOffDiagram(node, state) : !!edge && lineOffDiagram(edge, state);
   return (
     <div className="panel-body" data-testid="ghost-panel">
       <div className="panel-kind">
-        {node ? KIND_LABEL[node.kind] : "Relationship"} · {change?.change === "removed" ? "not in this version" : "not on this diagram any more"}
+        {node ? KIND_LABEL[node.kind] : "Relationship"} · {off ? "not on this diagram any more" : "not in this version"}
       </div>
       <h2 className="panel-title">{node ? node.name : edge?.description || "Relationship"}</h2>
       {node?.description && <p>{node.description}</p>}
       {(node?.technologies.length ?? 0) > 0 && <p className="muted small">{node!.technologies.join(", ")}</p>}
-      <p className="muted small">
-        {change?.change === "removed" ? `Removed: it exists in ${against} but not in the version you are looking at.` : `It is still in the model, and shown on another diagram.`}
-      </p>
+      <p className="muted small">{off ? "It is still in the model, and shown on another diagram." : `Removed: it exists in ${against} but not in the version you are looking at.`}</p>
     </div>
   );
 }

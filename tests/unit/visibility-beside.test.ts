@@ -895,7 +895,9 @@ describe("the shared catalog", () => {
     fs.writeFileSync(path.join(dir, "catalog", ".dp", "roles-accepted.json"), "{");
     const r = await gina.get("/api/catalog");
     expect(r.status).toBe(403);
-    expect(await ok(gina.get("/api/catalog/usage"))).toMatchObject({ elements: [], missing: [], unknown: [] });
+    const usage = await ok(gina.get("/api/catalog/usage"));
+    expect(usage).toMatchObject({ elements: [], missing: [], unknown: [] });
+    expect(usage).not.toHaveProperty("partial"); // whether this person has a rule there is what nobody can tell
     expect((await on(gina, "other").post("/api/elements/from-catalog", { catalogId: "vault-service" })).status).toBe(422);
   });
 

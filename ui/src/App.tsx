@@ -518,12 +518,16 @@ export default function App({
   // asks for a place in the panel (a comment thread, the name field) comes after it. Not while testing: a call that gets paused moves the step.
   const panelRef = useRef<HTMLElement>(null);
   const panelElement = useRef<string | null>(null);
+  const panelDiagram = useRef<string | null>(null);
   const panelSubject = selection ? (selection.type === "nodes" ? "nodes" : `${selection.type} ${selection.id}`) : `${key} ${testingOn ? "" : flowStep}`;
   useLayoutEffect(() => {
     const isElement = (id: string) => !!state?.elements.some((e) => e.id === id);
     const was = panelElement.current;
     panelElement.current = selection?.type === "node" && isElement(selection.id) ? selection.id : null;
     if (was && panelElement.current && !isElement(was)) return; // the first rename gave the same box another ID
+    const sameDiagram = !selection && panelDiagram.current === key;
+    panelDiagram.current = selection ? null : key;
+    if (sameDiagram && panelRef.current?.contains(document.activeElement)) return; // another step of the flow, chosen in the panel or while the person writes in it
     panelRef.current?.scrollTo(0, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
   }, [panelSubject]);
@@ -2193,7 +2197,7 @@ export default function App({
                     <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />
                   </div>
                 )}
-                {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} change={selectedChange} against={againstLabel} />}
+                {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} state={state} against={againstLabel} />}
                 {multiIds && diagram && (
                   <MultiPanel
                     state={state}

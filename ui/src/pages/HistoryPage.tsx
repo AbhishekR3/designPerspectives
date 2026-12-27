@@ -88,7 +88,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
   }, [load, only]);
 
   const states = usePushStates(data, isHub);
-  const mayPush = useMemo(() => new Set([...states].filter(([, x]) => x.state?.can).map(([id]) => id)), [states]);
+  const mayPush = useMemo(() => new Set([...states].filter(([, x]) => x.state?.can && x.state.refused?.code !== "several").map(([id]) => id)), [states]);
   const remoteState = remote && states.get(remote.project)?.state;
   // The button that opened a dialog can go away with what the dialog did, also a while after it closed: then the heading takes the focus.
   useEffect(() => {

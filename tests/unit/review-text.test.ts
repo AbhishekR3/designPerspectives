@@ -18,6 +18,7 @@ import {
   commentStart,
   countRows,
   dpText,
+  outsideText,
   firstPicks,
   FOLLOW_UP_MAX,
   followUpStart,
@@ -240,6 +241,14 @@ describe("the rows in words", () => {
 describe("what dp says, in one sentence", () => {
   const open = finding("a", at("a"));
   const known = finding("b", at("b"), true);
+
+  it("say which finding is about something outside the part under review", () => {
+    const findings = ["A", "B", "C", "D", "E"].map((title) => ({ ...open, id: title, title }));
+    expect(outsideText({ findings })).toBeNull();
+    expect(outsideText({ findings, outside: ["gone"] })).toBeNull();
+    expect(outsideText({ findings, outside: ["B"] })).toBe("“B” is about something outside this part, and only names what is in it.");
+    expect(outsideText({ findings, outside: ["B", "C", "D", "E"] })).toBe("“B”, “C”, “D”, and 1 more are about something outside this part, and only name what is in it.");
+  });
 
   it("how many it found, those it does not show included, and how many of them are acknowledged", () => {
     expect(dpText({ state: "found", findings: [open], more: 0 })).toBe("dp found something: 1 finding.");

@@ -18,6 +18,14 @@ describe("a permission on a page", () => {
     expect(plainPermissions("To change another person's draft you need `draft.edit.any`.")).toBe("To change another person's draft you need the permission draft.edit.any.");
   });
 
+  it("is called a permission also where the sentence does not need it", () => {
+    expect(plainPermissions("Without `edit` you can file a decision only as proposed; someone who holds `edit` (or a draft) changes its status.")).toBe(
+      "Without the permission edit you can file a decision only as proposed; someone who holds the permission edit (or a draft) changes its status.",
+    );
+    expect(plainPermissions("Or `hub.admin`. You can propose the address with `push`.")).toBe("Or the permission hub.admin. You can propose the address with the permission push.");
+    expect(plainPermissions("Someone who holds the hub permission `hub.admin`.")).toBe("Someone who holds the hub permission hub.admin.");
+  });
+
   it("other text in such marks stays", () => {
     const other = "Run `dp push`, or give the box the tag `edited`.";
     expect(plainPermissions(other)).toBe(other);

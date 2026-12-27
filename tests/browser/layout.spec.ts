@@ -1,7 +1,7 @@
 /** Stage P5: nothing spills, overlaps or is cut off at the usual window sizes, with long names. Geometry, not pixels. */
 import { type Locator, type Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { clickEmptyCanvas, expect, node, openAdvanced, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
 
 type Box = { x: number; y: number; width: number; height: number };
 const SIZES = [
@@ -146,6 +146,49 @@ test("the tools stay in one place through the steps of a flow, beside its card",
   }
 });
 
+test("a new box that a filter hides does not draw the view to it while another box is dragged", async ({ page, server }) => {
+  await sizeTo(page, 1440, 900);
+  await openDiagram(page, KEY);
+  await byId(page, "dock-tech").click();
+  const tech = byId(page, "overlay-@tech");
+  await expect(tech).toBeVisible();
+  if ((await tech.getAttribute("aria-pressed")) !== "true") await tech.click();
+  await page.locator('[data-testid^="chip-"]').last().click(); // "No value", which a new box has
+  await byId(page, "filter-hide").click();
+  const count = async () => ((await api(server, "/state")).elements as unknown[]).length;
+  const had = await count();
+  await byId(page, "add-container").click();
+  await expect.poll(count).toBe(had + 1);
+  await page.waitForTimeout(600);
+  // Move the view away from where the new box is, below the others.
+  for (let i = 0; i < 4; i++) await page.locator(".react-flow__controls-zoomin").click();
+  await page.waitForTimeout(400);
+  const empty = await page.evaluate(() => {
+    for (let y = 180; y < 420; y += 10) for (let x = 460; x < 1100; x += 10) if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return { x, y };
+    return null;
+  });
+  expect(empty).not.toBeNull();
+  await page.mouse.move(empty!.x, empty!.y);
+  await page.mouse.down();
+  await page.mouse.move(empty!.x, empty!.y + 440, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const view = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform);
+  const mine = await view();
+  const free = await page.evaluate(() => {
+    const all = [...document.querySelectorAll('[data-testid^="node-"]')].map((e) => e.getBoundingClientRect());
+    const r = all.find((b) => b.x > 460 && b.right < 1120 && b.y > 180 && b.bottom < 760);
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height * 0.8 } : null;
+  });
+  expect(free).not.toBeNull();
+  await page.mouse.move(free!.x, free!.y);
+  await page.mouse.down();
+  await page.mouse.move(free!.x + 40, free!.y, { steps: 6 });
+  await page.waitForTimeout(400);
+  expect(await view()).toBe(mine);
+  await page.mouse.up();
+});
+
 test("a lens that opens the dock with its colours: the diagram is fitted above it, unless the person moved the view", async ({ page }) => {
   await sizeTo(page, 1440, 900);
   await openDiagram(page, KEY);
@@ -163,6 +206,17 @@ test("a lens that opens the dock with its colours: the diagram is fitted above i
   await page.getByTestId("lens-select").selectOption("engineer");
   await page.waitForTimeout(500);
   expect(await view()).toBe(mine);
+  // Also one that the zoom buttons made.
+  await page.reload();
+  await expect(page.getByTestId("lens-select")).toHaveValue("engineer");
+  await page.waitForTimeout(500);
+  for (let i = 0; i < 3; i++) await page.locator(".react-flow__controls-zoomin").click();
+  await page.waitForTimeout(300);
+  const zoomed = await view();
+  await page.getByTestId("lens-select").selectOption("security");
+  await expect(page.locator(".dock-panel")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await view()).toBe(zoomed);
 });
 
 test.describe("long names", () => {

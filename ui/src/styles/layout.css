@@ -410,7 +410,7 @@ button.link.tree-link .tree-mark {
   pointer-events: none;
 }
 /* A menu of the bar that is open lies above the cards over the canvas (the checklist, BMO, the help card), not above a page. */
-.topbar:has(.pop-menu) {
+.topbar:has(.pop-menu, .user-menu) {
   z-index: calc(var(--z-help) + 1);
 }
 .topbar > * > *,
@@ -832,6 +832,9 @@ button.link.tree-link .tree-mark {
   top: calc(100% + 6px);
   position: absolute;
   z-index: var(--z-pop-menu);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 .user-menu p {
   margin: 0;

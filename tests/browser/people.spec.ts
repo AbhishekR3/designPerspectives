@@ -147,6 +147,10 @@ test.describe("entry: who sees the page", () => {
       await page.locator(".react-flow__node").first().click();
       expect(await cut(), `a diagram, ${width}`).toEqual([]);
     }
+    // Over the cards that lie over the canvas too.
+    await page.getByTestId("checklist-open").click();
+    await expect(page.getByTestId("checklist-card")).toBeVisible();
+    expect(await cut(), "beside the checklist").toEqual([]);
   });
 
   test("the name of a diagram leaves the browser tab with the diagram: on the home page and after signing out", async ({ page, hub }) => {

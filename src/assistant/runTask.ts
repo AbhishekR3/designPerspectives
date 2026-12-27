@@ -1654,7 +1654,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
 
   const ofElement = (scope: ReviewScope, id: string): ReviewPart => {
     const [, ...inside] = scope.elements;
-    const text = inside.length ? `${objectText(ws, sc, id, sections, "fields")}\n${modelText(ws, sc, { root: id, access: true })}` : owned(id, askElementText(src, id, sections));
+    const text = inside.length ? `${owned(id, objectText(ws, sc, id, sections, "fields"))}\n${modelText(ws, sc, { root: id, access: true })}` : owned(id, askElementText(src, id, sections));
     // The text of an element with nothing inside it lists its lines without their technology.
     return { scope, subject: [modelItem("subject", "the subject", text, [id])], objects: [...inside.flatMap(details), ...(inside.length ? lineDetails(scope.lines) : scope.lines.map(line))] };
   };

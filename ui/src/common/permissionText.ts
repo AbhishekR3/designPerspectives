@@ -4,6 +4,6 @@ import { isHubPermission, isProjectPermission } from "../../../src/shared/permis
 
 /** "You need `edit` here" as a page says it: "You need the permission edit here". Any other text in such marks stays as it is. */
 export const plainPermissions = (text: string): string =>
-  text.replace(/(\bneeds? )?`([a-z.]+)`/gi, (all, need: string | undefined, name: string) =>
-    isProjectPermission(name) || isHubPermission(name) ? `${need ? `${need}the permission ` : ""}${name}` : all,
+  text.replace(/(\b(?:needs?|without|holds?|with|or) )?`([a-z.]+)`/gi, (all, before: string | undefined, name: string) =>
+    isProjectPermission(name) || isHubPermission(name) ? `${before ? `${before}the permission ` : ""}${name}` : all,
   );

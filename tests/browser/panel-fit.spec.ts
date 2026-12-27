@@ -206,4 +206,13 @@ test("another object or flow step in the details panel: its name is in view; a c
   await scrollDown();
   await page.getByTestId("step-next").click();
   await expect.poll(top).toBe(0);
+  // A step chosen in the panel's own list: the list, and the focus in it, stay where they are.
+  const other = page.getByTestId("flow-steps").getByTitle("Show this step").nth(4);
+  await other.focus();
+  const at = await top();
+  expect(at).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("step-counter")).toHaveValue("4");
+  await expect(other).toBeInViewport();
+  expect(Math.abs((await top()) - at)).toBeLessThan(60); // its fields open below it
 });

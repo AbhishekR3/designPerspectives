@@ -6,6 +6,7 @@
  * IDs are always written next to names, so BMO can refer to existing objects by ID and a re-import keeps them.
  */
 
+import { fileChangeWords } from "../shared/codeChangeWords.js";
 import { accessWords } from "../shared/dataAccess.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, elementTags, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
@@ -222,15 +223,17 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   return asLines(out);
 }
 
-/**
- * Whose an element is, for a review: its own owner, else the one its panel shows and whose that is (MOD-18), else that nobody is named.
- * "" for a person without one: a person belongs to no team.
- */
-export function ownerWords(idx: Index, id: string): string {
+/** Whose an element is, for a review: its own owner, else the one its panel shows and whose that is (`from`, MOD-18). Null for a person without one: a person belongs to no team. */
+function ownerOf(idx: Index, id: string): { said: string; from: [parent: string, owner: string] | null } | null {
   const way = idx.ancestors(id).map((a) => ({ id: a, name: idx.el(a).name, owner: getProps(idx.el(a))[OWNER_KEY] ?? "", parentId: idx.parentOf(a) }));
   const { owner, from } = shownOwner(new Map(way.map((e) => [e.id, e])), id);
-  if (!owner) return idx.kindOf(id) === "person" ? "" : "none";
-  return from ? `none of its own; ${KIND_LABEL[idx.kindOf(from.id)]} ${from.id} ${q(from.name)}, which it is in, has ${q(oneLine(owner, 200))}` : q(oneLine(owner, 200));
+  if (!owner) return idx.kindOf(id) === "person" ? null : { said: "none", from: null };
+  const said = q(oneLine(owner, 200));
+  return from ? { said: "none of its own", from: [`${KIND_LABEL[idx.kindOf(from.id)]} ${from.id} ${q(from.name)}`, said] } : { said, from: null };
+}
+export function ownerWords(idx: Index, id: string): string {
+  const o = ownerOf(idx, id);
+  return !o ? "" : o.from ? `${o.said}; ${o.from[0]}, which it is in, has ${o.from[1]}` : o.said;
 }
 
 /**
@@ -249,6 +252,10 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (needed) out.push(`Needed stars of ${d.boundary.id} (a container inside it takes those it has no "target" of its own for): ${needed}`);
   }
   const owned = lens.owners && ws ? buildIndex(ws) : null;
+  const owners = new Map(d.nodes.flatMap((n) => (owned?.elements.has(n.id) ? [[n.id, ownerOf(owned, n.id)] as const] : [])));
+  // Once, not at each of the boxes: a diagram can have a hundred of them.
+  const taken = [...new Set([...owners.values()].flatMap((o) => (o?.from ? [o.from.join(" has ")] : [])))];
+  if (taken.length) out.push(`A box whose owner is "none of its own" counts as that of the box it is in: ${taken.join("; ")}`);
   out.push("", "Boxes:");
   for (const n of d.nodes) {
     const parts = [`- ${n.kind} ${n.id} ${q(n.name)}`];
@@ -259,7 +266,7 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (n.filePath) parts.push(`file ${n.filePath}`);
     out.push(parts.join(" "));
     if (owned?.elements.has(n.id)) {
-      const owner = ownerWords(owned, n.id);
+      const owner = owners.get(n.id)?.said;
       const tags = Object.entries(elementTags(owned.el(n.id)));
       if (owner) out.push(`  owner: ${owner}`);
       if (tags.length) out.push(`  tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
@@ -347,7 +354,7 @@ export function changesText(cs: ChangeSet): string {
   }
   if (cs.code.length) {
     out.push("", "Code:");
-    for (const c of cs.code) for (const f of c.files) out.push(`- ${f.change} ${f.path}${c.ownerName ? ` (${c.ownerName})` : ""}`);
+    for (const c of cs.code) for (const f of c.files) out.push(`- ${f.mapping ? `${f.path}: ${fileChangeWords(f)}` : `${f.change} ${f.path}`}${c.ownerName ? ` (${c.ownerName})` : ""}`);
   }
   return asLines(out);
 }

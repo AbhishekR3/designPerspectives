@@ -703,7 +703,12 @@ describe("in a hub", () => {
 
     // While the roles of a project cannot be read, nobody can tell who has a rule there: it counts as one.
     fs.writeFileSync(path.join(dir, "shop", ".dp", "roles-accepted.json"), "{");
-    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    // It says nothing about these two people, though, so neither is told that they see a part only.
+    for (const who of [gina, ada]) {
+      const status = await ok(who.get("/api/bmo"));
+      expect(status).toMatchObject({ canAdmin: false, settings: null });
+      expect(status).not.toHaveProperty("partial");
+    }
     refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
     expect(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8")).toBe(settings);
   });

@@ -112,10 +112,12 @@ interface UsageModels {
   catalog: Workspace | null;
   /** For each of them where their role has a rule: the elements they see there, none when that cannot be told. */
   parts: Map<string, ReadonlySet<string>>;
+  /** Their role has a rule in one of them. Roles that cannot be read are no word on this person. */
+  ruled: boolean;
 }
 
 function usageModels(hub: HubCtx, c: Context, visible: HubEntry[]): UsageModels {
-  const out: UsageModels = { projects: [], catalog: null, parts: new Map() };
+  const out: UsageModels = { projects: [], catalog: null, parts: new Map(), ruled: false };
   const name = whoOf(hub, c).user?.name;
   const open = new Set(visible.map((e) => e.id));
   for (const e of hub.entries()) {
@@ -123,6 +125,7 @@ function usageModels(hub: HubCtx, c: Context, visible: HubEntry[]): UsageModels 
     const rule = ruleAt(hub, name, e);
     if (rule) out.parts.set(e.id, new Set());
     if (rule === "unknown") continue;
+    if (rule) out.ruled = true;
     try {
       const p = e.ctx().project;
       p.reloadIfChanged();
@@ -137,9 +140,9 @@ function usageModels(hub: HubCtx, c: Context, visible: HubEntry[]): UsageModels 
   return out;
 }
 
-const usageOf = (hub: HubCtx, { projects, catalog, parts }: UsageModels): SharedUsage => ({
+const usageOf = (hub: HubCtx, { projects, catalog, parts, ruled }: UsageModels): SharedUsage => ({
   ...sharedUsage(projects, catalog, parts.has(hub.catalogId ?? "")),
-  ...(parts.size ? { partial: true as const } : {}),
+  ...(ruled ? { partial: true as const } : {}),
 });
 
 /** The newest catalog changes that reached a project the person may open, without the entries and the copies they do not see. */
@@ -243,6 +246,16 @@ export function ruleAnywhere(hub: HubCtx, c: Context): boolean {
 
 /** The same for a person by name (undefined: nobody is signed in). */
 export const hasRuleIn = (hub: Pick<HubCtx, "mode" | "auth" | "entries">, name: string | undefined): boolean => name !== undefined && hub.entries().some((e) => ruleAt(hub, name, e) !== null);
+
+/** Whether the caller's role has a rule in a project they may open, as far as roles can be read: what they are told about themselves (`partial`). */
+export function knownRuleAnywhere(hub: HubCtx, c: Context): boolean {
+  const name = whoOf(hub, c).user?.name;
+  if (name === undefined) return false;
+  return hub.entries().some((e) => {
+    const rule = ruleAt(hub, name, e);
+    return rule !== null && rule !== "unknown";
+  });
+}
 
 /** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
 export function needAdmin(hub: HubCtx, c: Context): void {

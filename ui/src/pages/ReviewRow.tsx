@@ -12,7 +12,7 @@ import { FindingsList } from "../common/Findings";
 import type { Listed } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
-import { commentPlaces, commentStart, decisionWord, dpText, FOLLOW_UP_MAX, followUpStart, rowState, ruleNote, sourceText } from "../common/reviewText";
+import { commentPlaces, commentStart, decisionWord, dpText, outsideText, FOLLOW_UP_MAX, followUpStart, rowState, ruleNote, sourceText } from "../common/reviewText";
 import { ruleTitle } from "../common/rulesText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
@@ -366,6 +366,7 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
     { key: "review-only", can: false, findings: dp.findings.filter((f) => !on.has(f.rule)) },
   ].filter((l) => l.findings.length);
   const said = dpText(dp);
+  const elsewhere = outsideText(dp);
   return (
     <div className="dreview-dp" role="group" aria-label={`What dp found: ${text}`} data-testid={`review-dp-${id}`} data-state={dp.state}>
       <p className="dreview-dp-head">What dp found</p>
@@ -392,6 +393,11 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
               all={ctx.all}
             />
           ))}
+          {elsewhere && (
+            <p className="muted small" data-testid={`review-dp-outside-${id}`}>
+              {elsewhere}
+            </p>
+          )}
           {dp.more > 0 && (
             <p className="muted small" data-testid={`review-dp-more-${id}`}>
               and {dp.more} more, not listed here.

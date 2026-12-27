@@ -398,10 +398,14 @@ export function Canvas({
   }, [lens.id, diagram.key, rf]);
 
   // A box that a person just added is named on the canvas: bring it into view when it is not (a free spot can be beside the view).
+  const broughtIn = useRef<string | null>(null);
   useEffect(() => {
+    if (!renameId) broughtIn.current = null;
     const at = renameId ? positions[renameId] : undefined;
     const el = wrapper.current;
-    if (!renameId || !at || !el) return;
+    // Once: a box that a filter hides is never named, and the view must not go after it while others are dragged.
+    if (!renameId || !at || !el || broughtIn.current === renameId) return;
+    broughtIn.current = renameId;
     const next = viewToShow(rf.getViewport(), { ...at, ...sizeOf(renameId) }, { w: el.clientWidth, h: el.clientHeight }, canvasInsets(el.closest<HTMLElement>(".canvas-wrap") ?? el));
     if (next) void rf.setViewport(next, { duration: motion(200) });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a box is named and has its place, not when a size changes
@@ -933,6 +937,7 @@ export function Canvas({
         rf.fitView(fitOptions(wrapper.current, 200));
       },
       zoom(dir) {
+        touched.current = true;
         if (dir > 0) rf.zoomIn({ duration: motion(150) });
         else rf.zoomOut({ duration: motion(150) });
       },
@@ -1128,7 +1133,14 @@ export function Canvas({
         <MarkerDefs />
         <ZoomVar />
         <Background gap={22} size={1.2} color="#262a30" />
-        <Controls showInteractive={false} position="bottom-right" onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))} />
+        <Controls
+          showInteractive={false}
+          position="bottom-right"
+          // The buttons zoom without an event for `onMove`.
+          onZoomIn={() => void (touched.current = true)}
+          onZoomOut={() => void (touched.current = true)}
+          onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))}
+        />
         {children}
       </ReactFlow>
       {(hiddenByFilter > 0 || hiddenFiles > 0) && (

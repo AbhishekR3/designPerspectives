@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { pageDoes, seenInPart } from "../../ui/src/common/historyText.js";
 
-const row = (project: string, mayCommit: boolean, partial?: true) => ({ project, mayCommit, ...(partial ? { partial } : {}) });
+const row = (project: string, mayCommit: boolean, partial?: true) => ({ project, git: true, mayCommit, ...(partial ? { partial } : {}) });
 const none = new Set<string>();
 
 describe("what the page says it does", () => {
@@ -19,6 +19,8 @@ describe("what the page says it does", () => {
     // They may push in a project that is not shown now.
     expect(pageDoes([row("shop", false)], new Set(["other"]))).toBe("This page reads git.");
     expect(pageDoes([], none)).toBe("This page reads git.");
+    // They may commit, but the project is in no git repository.
+    expect(pageDoes([{ ...row("shop", true), git: false }], none)).toBe("This page reads git.");
   });
 });
 

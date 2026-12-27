@@ -109,7 +109,10 @@ describe("whose a box is, and its tags", () => {
   it("are told for each box of a diagram: its own owner, the one it takes from its system, and none", () => {
     const text = block({ diagram: CONTAINERS });
     expect(under(text, API)).toEqual(['  owner: "Digital Channels team"', "  tags: Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud"]);
-    expect(under(text, "statement-job")[0]).toBe(`  owner: ${THEIRS}`);
+    expect(under(text, "statement-job")[0]).toBe("  owner: none of its own");
+    // Whose those are stands once, above the boxes.
+    const above = `A box whose owner is "none of its own" counts as that of the box it is in: system ${SYSTEM} "Internet Banking System" has "Digital Channels team"\n`;
+    expect(text.split(above)).toHaveLength(2);
     expect(under(text, "sms-gateway")[0]).toBe("  owner: none");
     expect(under(block({ diagram: "landscape" }), "personal-banking-customer").join()).not.toContain("owner");
   });
@@ -117,6 +120,9 @@ describe("whose a box is, and its tags", () => {
   it("are told for selected boxes, for the ends of a selected line and for an element with nothing in it", () => {
     expect(block({ refs: ["statement-job"] })).toContain(`\nOwner: ${THEIRS}\n`);
     expect(block({ refs: [API] })).toContain("\nOwner: Digital Channels team\n");
+    // Something inside it changes nothing of that.
+    expect(block({ element: "statement-job" })).toContain(`\nOwner: ${THEIRS}\n`);
+    expect(block({ element: API }).split("\nOwner: Digital Channels team\n")).toHaveLength(2);
     expect(block({ refs: [API] })).toContain("\nTags: Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud\n");
     const ends = block({ refs: ["channel-router--sms-gateway"] }, "objects");
     expect(ends).toContain('\nOwner: none of its own; container notification-service "Notification Service", which it is in, has "Customer Communications team"\n');

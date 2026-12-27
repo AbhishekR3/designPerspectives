@@ -175,6 +175,14 @@ export function dpText(c: Pick<DesignReviewCheck, "state" | "findings" | "more">
   }
 }
 
+/** Which of the findings beside a row say nothing of the part under review itself; null when all do. */
+export function outsideText({ findings, outside }: Pick<DesignReviewCheck, "findings" | "outside">): string | null {
+  const theirs = findings.filter((f) => outside?.includes(f.id));
+  if (!theirs.length) return null;
+  const which = [...theirs.slice(0, 3).map((f) => `“${f.title}”`), ...(theirs.length > 3 ? [`and ${theirs.length - 3} more`] : [])].join(", ");
+  return `${which} ${theirs.length === 1 ? "is" : "are"} about something outside this part, and only ${theirs.length === 1 ? "names" : "name"} what is in it.`;
+}
+
 /** What is special about a rule beside a row; null for one the project has on. `found`: it found something, which cannot be acknowledged while the rule is off. */
 export function ruleNote(title: string, state: DesignReviewCheck["rules"][number]["state"], found: boolean): string | null {
   if (state === "review-only") return `“${title}” is off in this project. It ran for this review only${found ? ", so what it found cannot be acknowledged" : ""}.`;
