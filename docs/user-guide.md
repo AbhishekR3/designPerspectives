@@ -834,7 +834,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   goes back. Connections between elements inside boxes show at higher levels as dashed _derived_ lines.
 - The sidebar lists the levels: C1 (landscape, context), C2 (containers), C3 (components, connector
   detail), C4 (code), each indented under its parent. Every software system is listed; one with no
-  containers is marked "(empty)".
+  containers is marked "(empty)". A lens that shows no containers lists its context diagram instead.
 - Moves: a container can move to another software system, and a component to another container. A
   move is refused when the name is already taken there.
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
