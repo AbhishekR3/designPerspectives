@@ -401,8 +401,8 @@ export interface AppOptions {
 
 /** What of a hub one git repository holds: a push sends all of it. */
 export interface InRepository {
-  /** The projects, the catalog included, in the hub's order. */
-  projects: { id: string; root: string }[];
+  /** The projects, the catalog included, in the hub's order. `name`: as the pages of the hub say it, or the ID where `hub.json` has none. */
+  projects: { id: string; name: string; root: string }[];
   /** The hub's own folder too, with its list of projects. */
   hub: boolean;
 }

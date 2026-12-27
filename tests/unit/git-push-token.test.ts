@@ -290,6 +290,15 @@ describe("where the token does not go", () => {
     expect(holds(JSON.stringify([hooked, echoed]))).toBe(false);
   });
 
+  it("nor is it in what the repository's own hook prints with a plain echo, which is shown when that says no", async () => {
+    const { dir, ask } = await shopWith();
+    hook(dir, "pre-push", `echo "I know ${FORMS.join(" and ")}"; exit 1`);
+    accept(dir);
+    const own = notPushed(await pushSeen(ask));
+    expect(own).toMatchObject({ code: "hook", output: expect.stringContaining(`I know ${FORMS.map(() => "[the saved token]").join(" and ")}\n`) });
+    expect(holds(JSON.stringify(own))).toBe(false);
+  });
+
   it("settings for one address, also for one with = in it", () => {
     expect(forAddress("https://h.example/a/b.git", "x=1")).toEqual(["http.x=1", "http.https://h.example/a/b.git.x=1"]);
     expect(forAddress("https://h.example/a=b/c.git", "x=1")).toEqual(["http.x=1", "http.https://h.example/.x=1"]);

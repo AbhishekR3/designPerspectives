@@ -102,7 +102,7 @@ describe("two projects of a hub in one repository", () => {
     expect(programs).toMatchObject({ accepted: true });
     expect((await commit(tina("till"))).json()).toMatchObject({
       code: "programs",
-      detail: expect.stringContaining("only for commits made on the computer that runs dp by someone with the permission `hub.admin`"),
+      detail: expect.stringContaining("only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`"),
     });
     await ok(boss("bank").header("X-DP-Local", "1").post("/api/commit/programs", { hash: programs?.hash, elsewhere: true }));
     await ok(commit(tina("till")));

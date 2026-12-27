@@ -16,15 +16,18 @@ import {
   PROPOSE_MEANS,
   PROPOSED_NOTICE,
   SAME_ADDRESS,
+  SET_FIRST,
   SET_NOTICE,
   SSH_KEYS,
   TAKEN_BACK_NOTICE,
   TAKES_BACK,
+  testable,
   testResult,
   tokenChoice,
   tokenLabel,
 } from "../common/pushText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
+import { askRemote } from "../hooks/usePushStates";
 import { Modal } from "../panels/formParts";
 import type { PushState } from "../types";
 import { Words } from "./PeopleTab";
@@ -70,6 +73,7 @@ export function RemoteDialog({
   // Proposing the address that is accepted already takes back what was proposed, and does nothing when nothing is.
   const takesBack = !canAccept && accepted && !!state.proposed;
   const same = !canAccept && accepted && !state.proposed;
+  const mayTest = testable(state, address, picked);
   const dirty = typed !== initial || picked !== null;
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "What you typed about the remote is not saved.", onDiscard: onClose });
 
@@ -104,8 +108,12 @@ export function RemoteDialog({
     }
   };
 
-  // An answer is about the address that was in the field when it was asked for.
+  // An answer is about the address and the token that were chosen when it was asked for.
   const asked = useRef(0);
+  const forgetTest = () => {
+    setTest(null);
+    asked.current++;
+  };
   const testConnection = async () => {
     if (testing) return;
     const n = ++asked.current;
@@ -113,7 +121,7 @@ export function RemoteDialog({
     setTesting(true);
     setTest(null);
     try {
-      put(testResult(await api.pushLook(project)));
+      put(testResult(await askRemote(project, state, onSaved)));
     } catch (e) {
       put({ answered: false, text: errorMessage(e) });
     } finally {
@@ -146,8 +154,7 @@ export function RemoteDialog({
               setTyped(e.target.value);
               setProblem(null);
               setError(null);
-              setTest(null);
-              asked.current++;
+              forgetTest();
             }}
             onBlur={() => setProblem(addressProblem(typed, state, true))}
             aria-invalid={!!problem}
@@ -166,7 +173,15 @@ export function RemoteDialog({
         {canAccept && choice.kind === "choose" && (
           <div className="field">
             <label htmlFor={ids.token}>Saved token, for when git's own sign-in is refused</label>
-            <select id={ids.token} value={token} onChange={(e) => setPicked(e.target.value)} data-testid="remote-token">
+            <select
+              id={ids.token}
+              value={token}
+              onChange={(e) => {
+                setPicked(e.target.value);
+                forgetTest();
+              }}
+              data-testid="remote-token"
+            >
               <option value="">{NO_TOKEN}</option>
               {choice.tokens.map((t) => (
                 <option key={t.name} value={t.name} disabled={t.locked}>
@@ -190,7 +205,8 @@ export function RemoteDialog({
           {canAccept ? ACCEPT_MEANS : PROPOSE_MEANS}
         </p>
         <div role="status" ref={testRef} className="push-said" data-testid="remote-test-result">
-          {testing && <p className="muted">{ASKING}</p>}
+          {testing && mayTest === "yes" && <p className="muted">{ASKING}</p>}
+          {mayTest === "set-first" && <p className="muted">{SET_FIRST}</p>}
           {test && (
             <p className={test.answered ? undefined : "error-text"}>
               <Words text={test.text} />
@@ -220,7 +236,7 @@ export function RemoteDialog({
           <button type="button" onClick={() => void confirmLeave().then((ok) => ok && onClose())} data-testid="remote-cancel">
             Cancel
           </button>
-          {state.can && accepted && (
+          {mayTest === "yes" && (
             <button type="button" onClick={() => void testConnection()} aria-disabled={testing} aria-busy={testing} data-testid="remote-test">
               Test connection
             </button>

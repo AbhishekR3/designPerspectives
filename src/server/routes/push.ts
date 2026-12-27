@@ -73,13 +73,13 @@ function aroundOf(ctx: Ctx, c: Context): PushAsk["around"] {
     // Who may not push in this project itself is told that elsewhere.
     const lacks = mine.filter((p) => p.root !== ctx.project.root && !p.rights?.includes("push"));
     const hidden = lacks.filter((p) => p.rights === null).length;
-    const needs = [...lacks.flatMap((p) => (p.rights === null ? [] : [p.id])), ...(hidden ? [hidden === 1 ? "another project" : "other projects"] : [])];
+    const needs = [...lacks.flatMap((p) => (p.rights === null ? [] : [p.name])), ...(hidden ? [hidden === 1 ? "another project" : "other projects"] : [])];
     const all = [...(needs.length ? [`\`push\` in ${listed(needs)}`] : []), ...(hub && decide("hub.admin", who, "main") !== null ? ["`hub.admin` for the hub itself"] : [])];
     return {
       roots: projects.map((p) => p.root),
       projects: mine.filter((p) => p.rights !== null).map((p) => p.id),
       mayNot: all.length
-        ? `A push sends everything in this repository, and it holds more than this project: you also need the permission ${listed(all)}. Someone who has that can push, or anybody with \`dp push\` on the computer that runs dp.`
+        ? `A push sends everything in this repository, and it holds more than this project: you also need the permission ${all.join(", and ")}. Someone who has that can push, or anybody with \`dp push\` on the computer that runs dp.`
         : null,
     };
   };

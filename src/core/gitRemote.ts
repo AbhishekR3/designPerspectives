@@ -166,7 +166,11 @@ export interface Heard {
 /** What git and dp heard of the remote, where it leads now. */
 export function heardOf(place: GitPlace, origin: Origin): Heard {
   const refs = refsOf(place);
-  const after = isAccepted(place, origin) ? acceptedRemote(place.common)?.after : undefined;
+  const accepted = acceptedRemote(place.common);
+  // Somebody gave the remote another address with git, and nothing says when: all that git knows can be of the accepted one.
+  if (accepted && origin.kind === "address" && origin.address.address !== accepted.address) return { refs: [], has: new Map(), since: Infinity };
+  // Where nothing was ever accepted, dp knows of no other address than the one git has, so what git knows counts.
+  const after = isAccepted(place, origin) ? accepted?.after : undefined;
   if (!after) return { refs, has: new Map(), since: -Infinity };
   const knew = after.knew && new Set(after.knew);
   const has = Object.entries(after.has).map(([branch, { sha, at, ref }]) => [branch, { sha: refOf(refs, branch) === ref ? sha : null, at }] as const);

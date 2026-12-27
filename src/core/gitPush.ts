@@ -441,7 +441,8 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   };
   const r = await signedIn({ ...ready, check: () => stillSo(ask, ready), token: () => tokenFor(ask, ready) }, call, call, seen.by !== null);
   if (isRefused(r)) return no(r);
-  const output = r.outcome.ok ? undefined : gitSaid(r.outcome, place, ask.root, ask.mask);
+  // A pre-push hook writes what it prints with a plain `echo` to the place of git's answer. When it said no, there is no such answer.
+  const output = r.outcome.ok ? undefined : gitSaid(r.outcome, place, ask.root, ask.mask, r.hooks.saidNo);
   const done = (by: string | null): PushAnswer => {
     noteSeen({ place, address: address.address, branch, sha: commit, pushed: true });
     const push: PushDone = { address: address.address, branch, sha: commit, commits: look.commits, first: look.first, token: by };

@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { errorMessage } from "../common/notify";
-import type { HistoryList, PushState } from "../types";
+import { isPlain, learnt } from "../common/pushText";
+import type { HistoryList, PushLook, PushState } from "../types";
 
 export type PushLoad = { state: PushState; error?: undefined } | { state?: undefined; error: string };
 
@@ -36,4 +37,16 @@ export function usePushStates(history: HistoryList | null, isHub: boolean): Read
     return () => void (live = false);
   }, [history, isHub]);
   return states;
+}
+
+/** Ask the remote. dp notes what it answers, so when that says more than `line` does, `onLearnt` is called, for the page to ask for its lines again. */
+export async function askRemote(project: string | null, line: PushState, onLearnt: () => void): Promise<PushLook> {
+  const look = await api.pushLook(project);
+  // Without waiting for it, and also when the dialog is closed by now. When it fails, the line stays as it is.
+  if (look.ok || isPlain(look.code))
+    void api.pushState(project).then(
+      (now) => learnt(line, now) && onLearnt(),
+      () => {},
+    );
+  return look;
 }

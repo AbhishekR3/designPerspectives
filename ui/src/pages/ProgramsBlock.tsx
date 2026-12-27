@@ -2,14 +2,13 @@
 
 import { useId, useState } from "react";
 import { api, ApiError } from "../api";
-import { programText, PROGRAMS_ELSEWHERE_RISK, PROGRAMS_SCRIPTS } from "../common/commitText";
+import { programText, PROGRAMS_ELSEWHERE_RISK, PROGRAMS_HOLDS, PROGRAMS_OTHERS } from "../common/commitText";
 import { errorMessage } from "../common/notify";
 import type { GitPrograms } from "../types";
 import { Words } from "./PeopleTab";
 
 export interface ProgramsWords {
   intro: string;
-  elsewhere: string;
   someoneElse: string;
 }
 
@@ -60,13 +59,13 @@ export function ProgramsBlock({
           </li>
         ))}
       </ul>
-      <p className="muted small">{PROGRAMS_SCRIPTS}</p>
+      <p className="muted small">{PROGRAMS_HOLDS}</p>
       <div role="alert">{error && <p className="error-text">{error}</p>}</div>
       {programs.canAccept ? (
         <>
           <label className="check">
             <input type="checkbox" checked={elsewhere} onChange={(e) => setElsewhere(e.target.checked)} aria-describedby={riskId} data-testid={`${testId}-elsewhere`} />
-            {words.elsewhere}
+            Also for {PROGRAMS_OTHERS}
           </label>
           <p className="muted small" id={riskId}>
             {PROGRAMS_ELSEWHERE_RISK}
