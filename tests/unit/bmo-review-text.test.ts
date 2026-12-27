@@ -312,7 +312,7 @@ describe("the rows a started review asks about", () => {
     ({
       item: { id: `k-${id}`, status: more.status ?? "open", review: { id: "r-0123456789", scope: { type: "project" }, from: { type, id } } },
       source: more.source === undefined ? "S" : more.source,
-      ...(more.decision ? { decision: { id: more.decision, title: "D" } } : {}),
+      ...(more.decision ? { decision: { id: more.decision, title: "D", accepted: true } } : {}),
     }) as unknown as DesignReviewRow;
   const statusOf = (id: string): DecisionStatus | undefined => (({ "0001": "accepted", "0002": "superseded" }) as Record<string, DecisionStatus>)[id];
   const list = (n: number) => Array.from({ length: n }, (_, i) => row("list", `p${i + 1}`));

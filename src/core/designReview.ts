@@ -557,7 +557,7 @@ function origin(from: DesignReviewOfRow["from"], { noteOf, decisionOf }: RowFact
       return ofRule(from.id) ?? { source: null, look: "" };
     case "decision": {
       const d = decisionOf(from.id);
-      return d ? { source: d.title, look: decisionLook(d), decision: { id: d.id, title: d.title } } : { source: null, look: "" };
+      return d ? { source: d.title, look: decisionLook(d), decision: { id: d.id, title: d.title, accepted: !d.error && d.status === "accepted" } } : { source: null, look: "" };
     }
     default:
       return { source: null, look: "" }; // a word of a newer dp
