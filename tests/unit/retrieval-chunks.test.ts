@@ -134,6 +134,15 @@ describe("a long definition", () => {
     ]);
   });
 
+  it("a comment above that is longer than a piece: the name goes with the definition, not with the start of its comment", () => {
+    const text = `${lines(3)}\n${lines(34, (i) => `// Line ${i} of a comment, which is long enough that not all of it fits into one piece with the function.`)}export function retryScoring() {\n  return 1;\n}\n`;
+    const named = sound("a.ts", text).filter((c) => c.title === "retryScoring");
+    const at = text.split("\n").indexOf("export function retryScoring() {") + 1;
+    expect(named).toHaveLength(1);
+    expect(named[0]).toMatchObject({ names: ["retryScoring"], last: at + 2 });
+    expect(named[0]!.first).toBeLessThanOrEqual(at);
+  });
+
   it("a name or a heading is kept up to 200 characters, in the names and in the title", () => {
     const long = "n".repeat(5_000);
     const cut = "n".repeat(200);

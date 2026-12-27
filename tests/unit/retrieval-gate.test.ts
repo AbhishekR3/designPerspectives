@@ -195,6 +195,16 @@ describe("what is shown is the file as it is now", () => {
     });
   });
 
+  it("a later piece of a long function is found by the function's name, which does not stand in it", async () => {
+    const root = projectDir();
+    write(root, { "src/a.ts": `export function retryScoring() {\n${Array.from({ length: 70 }, (_, i) => `  use(value${i});\n`).join("")}}\n` });
+    const { files } = await findOnDisk(root, "retry scoring");
+    expect(files.map((f) => [f.line, f.title])).toEqual([
+      [1, "retryScoring"],
+      [41, "retryScoring"],
+    ]);
+  });
+
   it("a file found by its path alone shows its first line that says something", async () => {
     write(root, { "src/zebra/a.ts": "\n\nconst lion = 1;\n" });
     expect((await find("zebra")).files).toEqual([expect.objectContaining({ path: "src/zebra/a.ts", line: 3, text: "const lion = 1;", words: ["zebra"] })]);

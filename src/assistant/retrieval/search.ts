@@ -465,7 +465,7 @@ export interface Piece {
   /** The line that has most words of the question, from 1, and its text, masked. */
   line: number;
   text: string;
-  /** The words of the question that are in it or in the name of the file, as the question says them. */
+  /** The words of the question that are in it, in the name of the file or in that of the function it is a later piece of, as the question says them. */
   words: string[];
 }
 
@@ -501,6 +501,8 @@ export function pieceIn(r: Ranked, masked: string, same: boolean, query: readonl
         .reduce<{ c: (typeof chunks)[number]; n: number } | null>((best, x) => (x.n > (best?.n ?? 0) ? x : best), null)?.c;
   if (!chunk) return null;
   const all = has(r.doc.name);
+  // A later piece of a long function is ranked by the function's name too.
+  for (const q of has(chunk.inside ?? "")) all.add(q);
   let best = { line: chunk.first, n: -1 };
   for (let l = chunk.first; l <= chunk.last; l++) {
     const text = lines[l - 1] ?? "";

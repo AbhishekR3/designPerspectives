@@ -12,7 +12,7 @@ import { headingTitle, sectionsOf } from "../markdownSections.js";
 import { isMarkdown } from "./files.js";
 
 /** Raised when a change here gives other pieces for the same text: what is stored was cut by the old rule then. */
-export const CHUNKER_VERSION = 1;
+export const CHUNKER_VERSION = 2;
 
 /** A piece is at most this long, in lines and in bytes (one longer line is a piece of its own). */
 export const CHUNK_LINES = 40;
@@ -45,10 +45,11 @@ export interface Chunk {
 /** A line that is a comment, an attribute or a decorator: it belongs to the definition below it. */
 const ABOVE = /^\s{0,200}(?:\/\/|\/\*|\*|#|@|--|<!--|"""|''')/;
 
-/** Where a piece may start (lines from 0, in order, the first is 0), with the name of what starts there. */
+/** Where a piece may start (lines from 0, in order, the first is 0), with the name of what starts there and the line that has it: a comment above can be longer than a piece. */
 interface Start {
   at: number;
   name: string | null;
+  named: number;
 }
 
 export function chunksOf(file: string, text: string): Chunk[] {
@@ -58,7 +59,7 @@ export function chunksOf(file: string, text: string): Chunk[] {
   return isMarkdown(file) ? cut(lines, headings(text)) : code(file, text, lines);
 }
 
-const headings = (text: string): Start[] => sectionsOf(text).map((s) => ({ at: s.start - 1, name: headingTitle(s.lines[0] ?? "") === null ? null : nameCut(s.heading) }));
+const headings = (text: string): Start[] => sectionsOf(text).map((s) => ({ at: s.start - 1, named: s.start - 1, name: headingTitle(s.lines[0] ?? "") === null ? null : nameCut(s.heading) }));
 
 function code(file: string, text: string, lines: readonly string[]): Chunk[] {
   const definitions = definitionsIn(file, text);
@@ -69,7 +70,7 @@ function code(file: string, text: string, lines: readonly string[]): Chunk[] {
     if (at < before || at >= lines.length) continue; // the second name on a line
     const top = Math.max(before, at - COMMENT_LINES);
     while (at > top && ABOVE.test(lines[at - 1]!)) at--;
-    starts.push({ at, name: nameCut(d.name) });
+    starts.push({ at, name: nameCut(d.name), named: d.line - 1 });
     before = d.line;
   }
   const out = cut(lines, starts);
@@ -102,12 +103,12 @@ const small = (p: Part): boolean => linesOf(p) < JOIN_LINES || p.bytes < JOIN_BY
 
 function cut(lines: readonly string[], starts: readonly Start[]): Chunk[] {
   const sizes = lines.map((l) => Buffer.byteLength(l, "utf-8") + 1);
-  const at = starts[0]?.at === 0 ? starts : [{ at: 0, name: null }, ...starts];
+  const at = starts[0]?.at === 0 ? starts : [{ at: 0, name: null, named: 0 }, ...starts];
   const parts: Part[] = [];
   for (const [i, s] of at.entries()) {
     const end = at[i + 1]?.at ?? lines.length;
-    for (const [n, p] of split(lines, sizes, s.at, end).entries()) {
-      const part: Part = { ...p, names: n === 0 && s.name !== null ? [s.name] : [] };
+    for (const p of split(lines, sizes, s.at, end)) {
+      const part: Part = { ...p, names: s.name !== null && p.first <= s.named && s.named <= p.last ? [s.name] : [] };
       const last = parts[parts.length - 1];
       if (last && (small(last) || small(part)) && fits(last, part)) Object.assign(last, { last: part.last, bytes: last.bytes + part.bytes, names: [...last.names, ...part.names] });
       else parts.push(part);
