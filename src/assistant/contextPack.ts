@@ -558,6 +558,8 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
       kind: "doc",
       path: c.path,
       heading,
+      // What a person picked comes first, also before a section that a search found something in (`sentOnce` in runTask.ts).
+      ...(c.pick >= 0 ? { rank: -2 } : {}),
       sent: { path: c.path, first, bytes: bytesOf(content), lines: kept.length, redactions: content.split(MASK).length - 1 },
     });
   }

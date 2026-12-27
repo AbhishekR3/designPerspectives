@@ -6,7 +6,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { bmoHandoffDir, readFound } from "../../src/assistant/handoffBackend.js";
-import { CODE, hasIndex, LONG, place, QUESTION, TAIL_AT } from "./bmoSearchFixture.js";
+import { CODE, git, hasIndex, LONG, place, QUESTION, TAIL_AT } from "./bmoSearchFixture.js";
+import { tmpDir } from "./helpers.js";
 import { write } from "./retrievalFixture.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
@@ -15,9 +16,10 @@ interface Out {
   stdout: string;
   stderr: string;
 }
-const dp = (...args: string[]): Promise<Out> =>
+const dp = (...args: string[]): Promise<Out> => dpWith({}, ...args);
+const dpWith = (env: NodeJS.ProcessEnv, ...args: string[]): Promise<Out> =>
   new Promise((resolve) => {
-    const child = spawn(tsx, ["src/cli.ts", ...args], { env: { ...process.env } });
+    const child = spawn(tsx, ["src/cli.ts", ...args], { env: { ...process.env, ...env } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
@@ -66,6 +68,34 @@ describe("dp bmo run ask", () => {
     expect(stale.status).toBe(1);
     expect(stale.stderr).toContain("The answer was written for another prompt: write the files again");
     expect(stale.stdout).toBe("");
+  }, 60_000);
+});
+
+describe("what counts is asked again after the search", () => {
+  /** The search asks git which files it ignores: here that git changes a file of the project first. dp hands git a short environment, so the script holds its own PATH. */
+  function changingGit(from: string, to: string): NodeJS.ProcessEnv {
+    const bin = tmpDir();
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nPATH="${process.env.PATH}"\ncase "$*" in *ls-files*) cp "${from}" "${to}" ;; esac\nexec git "$@"\n`, { mode: 0o755 });
+    return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  }
+  const settings = (more: object): string => JSON.stringify({ enabled: true, backend: "handoff", ...more });
+
+  it("LLM use that is switched off meanwhile: nothing is written; the same settings written again stop nothing", async () => {
+    for (const [after, status] of [
+      [{ enabled: false }, 1],
+      [{}, 0],
+    ] as const) {
+      const { root } = place();
+      git(root, "init", "-q");
+      const [now, then] = [path.join(root, ".dp", "bmo.json"), path.join(tmpDir(), "bmo.json")];
+      fs.mkdirSync(path.dirname(now), { recursive: true });
+      fs.writeFileSync(now, settings({}), { mode: 0o600 });
+      fs.writeFileSync(then, settings(after));
+      const r = await dpWith(changingGit(then, now), "bmo", "run", "ask", root, "--question", QUESTION, "--yes-send");
+      expect(r.status, r.stderr).toBe(status);
+      expect(fs.existsSync(path.join(bmoHandoffDir(root), "prompt.md"))).toBe(status === 0);
+      if (status) expect(r.stderr).toContain("changed while dp searched the code, so nothing was sent. Run the command again.");
+    }
   }, 60_000);
 });
 

@@ -1003,7 +1003,6 @@ function extrasFor(
         const once = sentOnce(entries, docs, o.found?.noRoom ?? new Set(), new Set(o.include));
         ({ entries } = once);
         docs = { ...docs, items: once.sections, leftOut: once.leftOut };
-        out.sentElsewhere = once.changed;
         inDocs = (path) => once.sections.filter((d) => d.path === path).map((d) => linesOf(d.sent!));
       }
       // A file may have further excerpts from later lines: each is an item of its own.
@@ -1058,15 +1057,10 @@ function extrasFor(
 /**
  * The excerpts and the doc sections without the lines that a search found of a doc and a section shows too: a section that holds all of a piece,
  * or the other way round, goes in alone, and of two that overlap the piece goes in without the lines of the section. A section that something was
- * found in comes first of all sections. A note on a cut section names only lines that no piece shows. `asked`: the keys of the items that a
- * person asked for by name, whose sections stay whole. `changed`: the keys of the items that are not there any more, or with fewer lines.
+ * found in comes before the others, but for those of a doc that a person picked. A note on a cut section names only lines that no piece shows.
+ * `asked`: the keys of the items that a person asked for by name, whose sections stay whole (and always have room, so none is in `noRoom`).
  */
-function sentOnce(
-  entries: readonly ObjectExcerpt[],
-  docs: DocItems,
-  noRoom: ReadonlySet<string>,
-  asked: ReadonlySet<string>,
-): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[]; changed: string[] } {
+function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems, noRoom: ReadonlySet<string>, asked: ReadonlySet<string>): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[] } {
   const holds = (a: Sent, b: Sent): boolean => {
     const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
     return a.path === b.path && a1 <= b1 && a2 >= b2;
@@ -1075,21 +1069,22 @@ function sentOnce(
     const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
     return a.path === b.path && a1 <= b2 && b1 <= a2;
   };
+  const first = (d: PackItem): PackItem => ({ ...d, rank: Math.min(d.rank ?? 0, -1) });
   let sections = docs.items;
   const gone: PackItem[] = [];
   const kept = entries.flatMap((e) => {
     const { found } = e.sent;
     if (!found) return [e];
-    const making = sections.filter((d) => noRoom.has(d.key) && !asked.has(d.key) && overlap(d.sent!, e.sent));
+    const making = sections.filter((d) => noRoom.has(d.key) && overlap(d.sent!, e.sent));
     gone.push(...making);
     sections = sections.filter((d) => !making.includes(d));
     if (sections.some((d) => holds(d.sent!, e.sent))) {
-      sections = sections.map((d) => (holds(d.sent!, e.sent) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
+      sections = sections.map((d) => (holds(d.sent!, e.sent) && !d.sent!.found ? { ...first(d), sent: { ...d.sent!, found } } : d));
       return [];
     }
     sections = sections.filter((d) => asked.has(d.key) || !holds(e.sent, d.sent!));
     const beside = sections.filter((d) => overlap(d.sent!, e.sent));
-    sections = sections.map((d) => (beside.includes(d) ? { ...d, rank: -1 } : d));
+    sections = sections.map((d) => (beside.includes(d) ? first(d) : d));
     return pieceWithout(
       e,
       beside.map((d) => linesOf(d.sent!)),
@@ -1104,8 +1099,7 @@ function sentOnce(
     return ranges.length ? [{ ...l, what: `${cut.label}, lines ${ranges.map(([a, b]) => `${a}-${b}`).join(", ")}` }] : [];
   });
   leftOut.push(...gone.map((d): LeftOut => ({ what: d.what, reason: "budget: only what a search found of it is sent", block: "docs", by: "share", key: d.key })));
-  const still = new Set([...kept.map((e) => fileItem(e).key), ...sections.map((d) => d.key)]);
-  return { entries: kept, sections, leftOut, changed: [...entries.map((e) => fileItem(e).key), ...docs.items.map((d) => d.key)].filter((k) => !still.has(k)) };
+  return { entries: kept, sections, leftOut };
 }
 
 /** Names and IDs to rank doc sections by: the objects' own names and IDs. */
@@ -2554,7 +2548,7 @@ function includeOf(keys: readonly string[], x: PackExtras, subjects: readonly st
     for (const it of list ?? []) if (!it.key.startsWith(LOCAL_FILE_KEY)) known.add(it.key);
   if (!quiet)
     for (const k of keys) {
-      if (known.has(k) || x.sentElsewhere?.includes(k)) continue;
+      if (known.has(k)) continue;
       const closed = x.leftOut?.find((l) => l.key === k && l.reason.startsWith("not opened"));
       throw new ModelError(
         `"include": ${closed ? `${closed.what} is ${closed.reason}` : `"${k.slice(0, 120)}" is not something this question reads. Use what the preview lists as left out for size`}.`,

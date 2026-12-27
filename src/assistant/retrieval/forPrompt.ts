@@ -96,12 +96,12 @@ export function withFound(env: BmoEnv, sel: Selectors, opts: PlanOptions, found:
   return made.pack?.attachments.some((a) => a.found) ? { ...made, found } : null;
 }
 
-/** How many of the pieces a prompt shows some lines of. */
+/** How many of the pieces a prompt shows the line of that says most of the words. */
 const piecesIn = (p: Planned, { pieces }: Found): number =>
   pieces.filter((x) =>
     p.pack?.attachments.some((a) => {
       const [first, last] = linesOf(a);
-      return a.path === x.path && first <= x.last && x.first <= last;
+      return a.path === x.path && first <= x.line && x.line <= last;
     }),
   ).length;
 

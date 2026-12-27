@@ -138,10 +138,23 @@ describe("what a person asked for by name", () => {
       for (const key of pv.pack.leftOut.flatMap((l) => (l.include?.startsWith("doc:") ? [l.include] : []))) {
         offered++;
         const again = await searched(env, ask(QUESTION, { diagram: "containers-shop", include: [key] }), { settings });
-        if (again.pv.user) linesAreRight(again.pv, files);
+        linesAreRight(again.pv, files);
+        // It goes in from its first line on, as an excerpt of the docs or with the part that was found in it.
+        const [, p, first] = /^doc:(.+):(\d+)$/.exec(key)!;
+        const { sent } = linesSent(again.pv.user);
+        expect(sent, `${tokens} ${key}`).toContain(`${p}:${first}`);
+        expect(sent, `${tokens} ${key}`).toContain(`${p}:${Number(first) + 20}`);
       }
     }
     expect(offered).toBeGreaterThan(0);
+  });
+
+  it("a section that a found part holds whole can be asked for too: it goes in, and the part without its lines", async () => {
+    const files = { [DOC]: doc("# Guide", "", "## The api", "", FOUND, "", "## Next", "", ...some(3, "More")) };
+    const { pv } = await searched(envOf(place(files)), ask(QUESTION, { diagram: "containers-shop", include: [`doc:${DOC}:3`] }));
+    linesAreRight(pv, files);
+    expect(docsOf(pv.user).map((e) => e.lines[0]!.n)).toEqual([3]);
+    expect(linesSent(pv.user).sent).toContain(`${DOC}:5`);
   });
 
   it("a key that nothing reads is still refused", async () => {
@@ -149,19 +162,46 @@ describe("what a person asked for by name", () => {
     await expect(searched(env, ask(QUESTION, { diagram: "containers-shop", include: ["doc:docs/none.md:1"] }))).rejects.toThrow(/is not something this question reads/);
   });
 
-  it("a doc that was picked stays whole beside another one that has no room", async () => {
-    const files = { "docs/a.md": doc("## The api", "", ...some(30, "Before"), FOUND, ...some(30, "After")), "docs/b.md": doc("## The api", "", ...some(300, "Other"), FOUND, ...some(300, "Last")) };
+  const PICKED = ask(QUESTION, { diagram: "containers-shop", docs: ["docs/a.md"] });
+  /** `docs/a.md` is picked. What the search does with `docs/b.md` must cost nothing of it. */
+  async function keepsPicked(files: Files, windows: readonly number[]): Promise<void> {
     const env = envOf(place(files));
-    for (const tokens of [8192, 12_000, 20_000]) {
-      const body = ask(QUESTION, { diagram: "containers-shop", docs: ["docs/a.md"] });
+    for (const tokens of windows) {
       const settings = windowOf(tokens);
-      const before = linesSent(unsearched(env, body, settings).pv.user).sent;
-      const { pv } = await searched(env, body, { settings });
+      const before = [...linesSent(unsearched(env, PICKED, settings).pv.user).sent].filter((l) => l.startsWith("docs/a.md:"));
+      expect(before.length, `${tokens}`).toBeGreaterThan(0);
+      const { pv } = await searched(env, PICKED, { settings });
+      expect(pv.search!.pieces, `${tokens}`).toBeGreaterThan(0);
       linesAreRight(pv, files);
       const { sent } = linesSent(pv.user);
-      for (const l of before) if (l.startsWith("docs/a.md:")) expect(sent, `${tokens}`).toContain(l);
+      expect(
+        before.filter((l) => !sent.has(l)),
+        `${tokens}`,
+      ).toEqual([]);
     }
+  }
+
+  it("a doc that was picked stays whole beside another one whose section has no room", async () => {
+    const files = { "docs/a.md": doc("## The api", "", ...some(30, "Before"), FOUND, ...some(30, "After")), "docs/b.md": doc("## The api", "", ...some(40, "Other"), FOUND, ...some(300, "Last")) };
+    await keepsPicked(files, [20_000, 24_000, 28_000]);
   });
+
+  it("and one that has none of the words, beside a section that something was found in", async () => {
+    const files = { "docs/a.md": doc("## Plain", "", ...some(60, "Picked")), "docs/b.md": doc("## The api", "", ...some(40, "Other"), FOUND, ...some(40, "Last")) };
+    await keepsPicked(files, [24_000, 28_000]);
+  });
+});
+
+it("the line that was found is in the prompt wherever a part is said to be, also when the section it starts in has no room", async () => {
+  const files = { "docs/a.md": doc("## The api", "", ...some(85, "Before"), FOUND, ...some(30, "After")) };
+  const env = envOf(place(files));
+  for (const tokens of [8192, 12_000, 16_000, 24_000]) {
+    const { pv, plan } = await searched(env, ON_DIAGRAM, { settings: windowOf(tokens) });
+    linesAreRight(pv, files);
+    expect(pv.search!.pieces, `${tokens}`).toBe(1);
+    expect(plan.found!.pieces[0]!.line).toBe(88);
+    expect(linesSent(pv.user).sent, `${tokens}`).toContain("docs/a.md:88");
+  }
 });
 
 it("files of many sections, of every size and in any order: each line once, and only what is missing is named", async () => {

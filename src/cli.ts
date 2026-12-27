@@ -1825,10 +1825,15 @@ function bmoCommands(p: Command): void {
           const reported = handoff || command ? null : await reportedWindow(settings);
           const options = planOptionsOf(settings, { reported, handoff, command });
           // Making the index can take a while, and the app or another command can change what counts meanwhile.
-          const rules = (): string => JSON.stringify([settingsOf(project.root), dotsHere(project).key]);
-          const before = JSON.stringify([settings, dots.key]);
+          const rules = (s: BmoSettings, key: string, r: AsRole | null): string => JSON.stringify([s, key, r]);
+          const before = rules(settings, dots.key, role);
           const again = (): void => {
-            if (rules() !== before) die("The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
+            const now = rules(
+              settingsOf(project.root),
+              dotsHere(project).key,
+              orRefused(1, () => asRole(project.root, o.as)),
+            );
+            if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
           };
           const plan = o.readResult ? planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
           if (plan.look && !o.readResult) again();

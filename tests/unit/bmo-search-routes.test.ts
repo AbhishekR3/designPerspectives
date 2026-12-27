@@ -320,6 +320,18 @@ describe("the hand-off", () => {
   });
 });
 
+it("a role whose list hides nothing here can read what was found, also where the found part takes the place of its section: no block says that only some can", async () => {
+  const some = (n: number, word: string): string => Array.from({ length: n }, (_, i) => `${word} ${i} is a line with some more words to give it a length.\n`).join("");
+  const { root } = place({ "docs/guide.md": `## The api\n\n${some(60, "Before")}The wombat gets a quokka here.\n${some(30, "After")}` });
+  saveRoles(root, [...presetRoles(), roleOf(PROJECT_PERMISSIONS, "Nobody has this tag")], null);
+  writeSettings(root, { enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 8192 } });
+  const ada = await client(root, { bmoBackend: fakeBackend({}), users: SIGNED }).as("ada");
+  const pv = await preview(ada, ask(QUESTION, { diagram: "containers-shop" }));
+  expect(foundIn(pv)).toHaveLength(1);
+  expect(pv.pack.blocks.filter((b) => b.seenBy === "some").map((b) => b.name)).toEqual([]);
+  expect(pv.pack.blocks.find((b) => b.name === "code")!.seenBy).toBe("anyone");
+});
+
 const SIGNED = [
   { name: "ada", role: "architect" },
   { name: "bob", role: "worker" },
@@ -617,6 +629,15 @@ describe("a question split into turns", () => {
       expect((await c.post(url, url === LIST ? BODY : {})).status).toBe(url === LIST ? 201 : 200);
       expect(stored(root)).not.toEqual(was);
     }
+
+    it("a new split, bmo.run is gone while the index is made: no index is stored either", async () => {
+      const { root, c } = splitPlace(OFFERED, SIGNED);
+      const bob = await c.as("bob");
+      search.building = () => change(root, CHANGES[0]![1]);
+      expect((await bob.post(LIST, BODY)).status).toBe(403);
+      expect(search.building).toBeNull();
+      expect(hasIndex(root)).toBe(false);
+    });
 
     it.each(CHANGES)("a new split, %s: it is refused, and no conversation is stored", async (...change) => {
       const { root, c, backend } = splitPlace(OFFERED, SIGNED);

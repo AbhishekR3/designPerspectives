@@ -158,7 +158,7 @@ import {
 } from "../../assistant/settings.js";
 import type { ContextPack } from "../../assistant/contextPack.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
-import { planWithSearch, planWritten } from "../../assistant/retrieval/forPrompt.js";
+import { planWithSearch, planWritten, withFound } from "../../assistant/retrieval/forPrompt.js";
 import { entriesSeen, envSeenBy, shownKey } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { NotFound } from "../../core/project.js";
@@ -731,7 +731,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return [...lists.values()].map((rule) => {
       try {
         // The same pieces, read through this role's own gate: one that it closes is not there.
-        const p = planTask(envSeenBy(whole, sightOf(project, rule)), selectors, { ...options, ...(found ? { found } : {}) });
+        const theirs = envSeenBy(whole, sightOf(project, rule));
+        const p = (found && withFound(theirs, selectors, options, found)) ?? planTask(theirs, selectors, options);
         return p.pack ?? preview(p.task, p.inputs, p.context).pack;
       } catch (e) {
         if (!(e instanceof ModelError || e instanceof NotFound || e instanceof BmoError || e instanceof HttpError))
