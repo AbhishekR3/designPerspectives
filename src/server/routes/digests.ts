@@ -48,8 +48,10 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
   /** Who may keep a summary, or accept one, sees what BMO wrote and nobody accepted yet. */
   const mayDecide = (c: Context): boolean => decide("import", actingNow(ctx, c), "main") === null || decide("edit", actingNow(ctx, c), "main") === null;
 
-  /** Looking at the code waits, and the role can have a "Cannot see" list by then: such a person gets none of this. */
+  /** Looking at the code waits, and by then the person can have no access any more, or a role with a "Cannot see" list: they get none of this. */
   const seesWhole = (c: Context): void => {
+    const why = ctx.auth.refusedThere(c, ctx.projectId ?? null, ctx.project.root);
+    if (why !== null) throw new HttpError(403, why);
     if (ctx.sightFor(actingNow(ctx, c))) throw new HttpError(403, NEEDS_WHOLE);
   };
   /** The same for the right to change something, asked right before it is written. */

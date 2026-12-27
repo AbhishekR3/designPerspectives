@@ -66,7 +66,11 @@ const summaryFile = (root: string, id = "orders"): string => path.join(digestsDi
 const proposalFile = (root: string, id = "orders"): string => path.join(root, ".dp", "digests", "proposed", `${id}.json`);
 const printOf = (project: Project, id = "orders"): string => new DigestShelf(project).digest(id).fingerprint!;
 const propose = (project: Project, text = TEXT, id = "orders"): string =>
-  summaryHash("proposed", writeProposal(project.root, id, { text, by: "Ada", at: `${DAY}T00:00:00.000Z`, fingerprint: printOf(project, id), backend: "fake", model: "m" }));
+  summaryHash(
+    "proposed",
+    writeProposal(project.root, id, { text, by: "Ada", at: `${DAY}T00:00:00.000Z`, fingerprint: printOf(project, id), backend: "fake", model: "m" }),
+    readAccepted(digestsDir(project.root), id),
+  );
 const accept = (project: Project, over: Partial<AcceptedSummary> = {}, id = "orders"): string =>
   summaryHash("accepted", writeAccepted(project.root, id, { text: TEXT, by: "Ada", at: DAY, fingerprint: printOf(project, id), ...over }));
 /** The roles of a project: the presets, with these changed. */
@@ -597,6 +601,22 @@ describe("accepting and discarding", () => {
     expect((await ok(decide(c, { do: "accept", hash: propose(project) }))).accepted.text).toBe(TEXT);
   });
 
+  it("who accepts a proposal never writes over a summary that came into the project after they saw it", async () => {
+    const project = await built();
+    const c = client(project.root);
+    propose(project);
+    const { hash } = ((await ok(c.get("/api/digests/orders"))) as DigestResponse).proposal!;
+    accept(project, { text: "A colleague's, from a pull." });
+    for (const what of ["accept", "discard"]) {
+      const late = await decide(c, { do: what, hash });
+      expect([late.status, late.json().detail], what).toEqual([409, words.SUMMARY_OTHER]);
+    }
+    // Who looks again sees both, and may.
+    const both = (await ok(c.get("/api/digests/orders"))) as DigestResponse;
+    expect([both.accepted!.text, both.proposal!.text]).toEqual(["A colleague's, from a pull.", TEXT]);
+    expect((await ok(decide(c, { do: "accept", hash: both.proposal!.hash }))).accepted.text).toBe(TEXT);
+  });
+
   it("who discards a proposal that somebody else accepted meanwhile does not remove the accepted one", async () => {
     const project = await built();
     const c = client(project.root);
@@ -818,7 +838,11 @@ describe("reading what the project's files say", () => {
     expect([one.state, one.accepted!.outOfDate, one.summary!.outOfDate]).toEqual(["current", true, true]);
     expect(fs.readFileSync(summaryFile(project.root), "utf-8")).toBe(before);
     // Of a digest that moved on, a person may still accept what was made from the one before: it then says so.
-    const hash = summaryHash("proposed", writeProposal(project.root, "orders", { text: "From before.", by: null, at: DAY, fingerprint: "b".repeat(64), backend: null, model: null }));
+    const hash = summaryHash(
+      "proposed",
+      writeProposal(project.root, "orders", { text: "From before.", by: null, at: DAY, fingerprint: "b".repeat(64), backend: null, model: null }),
+      readAccepted(digestsDir(project.root), "orders"),
+    );
     expect((await ok(decide(c, { do: "accept", hash }))).accepted).toMatchObject({ text: "From before.", outOfDate: true });
   });
 

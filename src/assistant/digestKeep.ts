@@ -77,7 +77,7 @@ export async function keepSummary(project: Project, made: SummaryAnswer, how: Ke
     const had = shelf.dir === null ? null : readAccepted(shelf.dir, id);
     if (had && sameSummary(had, { text, fingerprint })) return not(words.SUMMARY_SAME);
     const at = new Date(how.now ?? Date.now()).toISOString();
-    return { id, text, hash: summaryHash("proposed", writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model })) };
+    return { id, text, hash: summaryHash("proposed", writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model }), had) };
   } catch (e) {
     if (!(e instanceof ModelError)) logError("designPerspectives: the summary that BMO wrote could not be kept:", e);
     return not(e instanceof ModelError ? e.message : words.proposalNotWritten(""));
@@ -92,8 +92,8 @@ export interface DecideHow {
 
 /**
  * Puts the proposal of a part into the project's files, in place of an earlier summary. `by`: the name of the person who accepts it; `today`: the day
- * (YYYY-MM-DD). It throws `NotFound` for no such part, `SummaryStale` when `hash` is not the proposal that is there now, and a `ModelError`, all in
- * words for a person.
+ * (YYYY-MM-DD). It throws `NotFound` for no such part, `SummaryStale` when `hash` is not the proposal that is there now, or not in place of the
+ * accepted summary that is there now, and a `ModelError`, all in words for a person.
  */
 export async function acceptSummary(project: Project, id: string, hash: string, who: { by: string | null; today: string }, how: DecideHow = {}): Promise<void> {
   const { proposal } = await asked(project, id, hash, how);
@@ -144,7 +144,7 @@ async function asked(project: Project, id: string, hash: string, how: DecideHow)
   const [kept, had] = [readProposal(project.root, id), readAccepted(dir, id)];
   if (hash === accepted?.hash) return { proposal: null, dir, same: !!kept && !!had && sameSummary(kept, had) };
   // Read again for the digest it was made from, which the hash covers too.
-  if (!kept || summaryHash("proposed", kept) !== hash) throw new SummaryStale();
+  if (!kept || summaryHash("proposed", kept, had) !== hash) throw new SummaryStale();
   return { proposal: kept, dir, same: false };
 }
 

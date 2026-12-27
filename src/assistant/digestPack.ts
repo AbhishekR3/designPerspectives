@@ -48,14 +48,15 @@ export interface DigestMark {
   state: Shown;
   /** Built on this computer. */
   here: boolean;
+  /** The accepted one; what nobody accepted yet goes into no prompt. */
+  summary: Pick<DigestSummaryText, "text" | "by" | "at" | "outOfDate"> | null;
 }
 export interface LoadedDigest extends DigestMark {
   name: string;
   level: DigestLevel;
   lines: readonly DigestLine[];
   names: readonly Matchable[];
-  /** The accepted one; what nobody accepted yet goes into no prompt. */
-  summary: (Pick<DigestSummaryText, "text" | "by" | "at" | "outOfDate"> & { names: readonly Matchable[] }) | null;
+  summary: (NonNullable<DigestMark["summary"]> & { names: readonly Matchable[] }) | null;
   /** For a prompt that is about it: all of it as Markdown, and the files it was made from with the folders they are in. */
   whole?: { text: string; names: readonly Matchable[]; code: ReadonlySet<string> };
 }
@@ -72,7 +73,10 @@ export interface Digests {
   closes: string | null;
 }
 
-/** What a written prompt keeps of its digests. Of the map its text: any change of the code makes another one. */
+/**
+ * What a written prompt keeps of its digests. Of the map and of the summaries the text: any change of the code makes another map, and somebody can
+ * accept or discard a summary meanwhile.
+ */
 export interface KeptDigests {
   parts: readonly DigestMark[];
   map: readonly { title: string; text: string }[];
@@ -191,7 +195,7 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
     const mark = marks?.get(id);
     if (mark && mark.fingerprint !== fingerprint) continue;
     const whole = look.whole ? partMarkdown(project, id, shelf) : null;
-    const { accepted } = summariesOf(shelf, id, false);
+    const accepted = mark ? mark.summary : summariesOf(shelf, id, false).accepted;
     parts.set(id, {
       id,
       fingerprint,
@@ -325,7 +329,13 @@ export function digestItems(d: Digests, look: DigestLook, room: number | null, o
   ];
   if (!items.length) return null;
   const head = [words.DIGESTS_HEAD, ...(ofDraft ? [words.OF_MAIN] : []), ...(items.some((i) => i.cites?.length) ? [words.CITE_A_LINE] : [])].join(" ");
-  const parts = [...own, ...near].map(({ id, fingerprint, state, here }) => ({ id, fingerprint, state, here }));
+  const parts = [...own, ...near].map(({ id, fingerprint, state, here, summary: s }) => ({
+    id,
+    fingerprint,
+    state,
+    here,
+    summary: s && { text: s.text, by: s.by, at: s.at, outOfDate: s.outOfDate },
+  }));
   const sections = look.map ? d.map.map(({ title, text }) => ({ title, text })) : [];
   return { items, head, kept: { parts, map: sections, ...(sections.length && d.mapNote !== undefined ? { mapNote: d.mapNote } : {}), closes: d.closes } };
 }

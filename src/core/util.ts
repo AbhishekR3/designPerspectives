@@ -450,9 +450,9 @@ export const ONE_LINE_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028
 
 /**
  * Characters that no editor shows and a program reads all the same: with them a text could say something to an LLM or an agent alone. The two joiners
- * (U+200C, U+200D) are not among them, because some scripts and emoji need them.
+ * (U+200C, U+200D) and the last two variation selectors (U+FE0E, U+FE0F) are not among them, because some scripts and emoji need them.
  */
-export const UNSEEN = /[\u00ad\u200b\u2060-\u2064\ufeff\u{E0000}-\u{E0FFF}]/gu;
+export const UNSEEN = /\u034f|[\ufe00-\ufe0d]|[\u00ad\u180e\u200b\u2060-\u206f\ufeff\ufff9-\ufffb\u{E0000}-\u{E0FFF}]/gu;
 
 /** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
 export const ATTACHER_MAX = 80;

@@ -24,6 +24,7 @@ import { pathsOf } from "../../core/codeSearch.js";
 import { gitIgnored } from "../../core/gitIgnored.js";
 import { logError } from "../../core/logContext.js";
 import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
+import { closesNow } from "../../import/digests.js";
 import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
 import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
@@ -84,7 +85,10 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, options: PlanO
   }
   const { look } = first;
   if (!look || refused(first) || (look.in && !lacksCode(first))) return first;
+  const closes = closesNow(env.project, env.view.code);
   const got = await search(env, look, how);
+  // What was closed during the search is in no prompt, neither as code nor in a digest.
+  if (closesNow(env.project, env.view.code) !== closes) first = planTask(env, sel, opts);
   if (!got) return first;
   const { note, failed: _, ...found } = got;
   const made = found.pieces.length ? withFound(env, sel, opts, found) : null;

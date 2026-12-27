@@ -47,7 +47,11 @@ const short = (hash: string): string => hash.slice(0, words.HASH_LEAST);
 const printOf = (project: Project, id = "orders"): string => new DigestShelf(project).digest(id).fingerprint!;
 /** What BMO proposed, and the hash of it. */
 const propose = (project: Project, over: Partial<ProposedSummary> = {}, id = "orders"): string =>
-  summaryHash("proposed", writeProposal(project.root, id, { text: TEXT, by: "Ada", at: AT, fingerprint: printOf(project, id), backend: "ollama", model: "llama3", ...over }));
+  summaryHash(
+    "proposed",
+    writeProposal(project.root, id, { text: TEXT, by: "Ada", at: AT, fingerprint: printOf(project, id), backend: "ollama", model: "llama3", ...over }),
+    readAccepted(digestsDir(project.root), id),
+  );
 const accept = (project: Project, text = TEXT): string => summaryHash("accepted", writeAccepted(project.root, "orders", { text, by: "Ada", at: DAY, fingerprint: printOf(project) }));
 const summaryFile = (root: string): string => path.join(digestsDir(root), "orders.summary.md");
 /** The line of a part in `dp digest status`. */
@@ -138,6 +142,16 @@ describe("dp digest accept and discard", { timeout: 60_000 }, () => {
     const r = await digest("discard", "orders", project.root, "--yes", short(hash));
     expect([r.status, r.stdout]).toEqual([done, `${words.summaryDiscarded("proposed", "orders.summary.md")}\n`]);
     expect([readProposal(project.root, "orders"), readAccepted(digestsDir(project.root), "orders")!.text]).toEqual([null, "The old one."]);
+  });
+
+  it("does not write over a summary that came into the project after the proposal was shown", async () => {
+    const project = await built();
+    const hash = propose(project);
+    accept(project, "A colleague's, from a pull.");
+    const r = await digest("accept", "orders", project.root, "--yes", short(hash));
+    expect([r.status, r.stdout, r.stderr]).toEqual([refused, "", `${words.SUMMARY_OTHER}\n`]);
+    expect(readAccepted(digestsDir(project.root), "orders")!.text).toBe("A colleague's, from a pull.");
+    expect((await digest("accept", "orders", project.root)).stdout).toContain(words.TAKES_PLACE);
   });
 
   it("names nobody when git has no name for the person", async () => {

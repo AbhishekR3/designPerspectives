@@ -108,7 +108,7 @@ import {
   type ReferenceEntry,
 } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js";
-import { answerNames, type CombineInput } from "./citations.js";
+import { answerNames, squashSpace, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
 import { digestItems, stillOpen, type DigestLook, type Digests, type KeptDigests } from "./digestPack.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
@@ -1063,7 +1063,9 @@ function extrasFor(
     const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
     // A file by the file gate too: its name, and where a link leads.
     const mayName = (f: Fact) => isFactOpen(open, f) && (f.kind === "component-dir" || rules.gate.closedBy(f.path) === null);
-    const facts = (ev ? openOnly(ev, rules.intake).facts : []).filter((f) => !f.id.startsWith(DIGEST_REF) && under(f.path) && mayName(f)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const facts = (ev ? openOnly(ev, rules.intake).facts : [])
+      .filter((f) => !squashSpace(f.id).startsWith(DIGEST_REF) && under(f.path) && mayName(f))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (facts.length) out.facts = facts.filter((f) => !o.files?.skip?.(f.path)).map((f) => ({ ...factItem(f.id, factLine(f), f.path), of: ownerOf(f.path) }));
     if (!out.facts?.length) delete out.facts;
   }

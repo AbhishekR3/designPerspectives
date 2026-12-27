@@ -55,32 +55,41 @@ export const sameSummary = (a: Pick<Summary, "text" | "fingerprint">, b: Pick<Su
 
 /**
  * What a person decides about: the text that was shown, what it was made from, and whether it was a proposal or the accepted one. So who discards a
- * proposal never removes the same text that somebody accepted meanwhile.
+ * proposal never removes the same text that somebody accepted meanwhile. `inPlaceOf`, for a proposal: the accepted summary that it would replace. So
+ * who accepts a proposal never writes over one that they were not told of.
  */
-export const summaryHash = (state: "proposed" | "accepted", s: Summary & { at: string }): string =>
+export const summaryHash = (state: "proposed" | "accepted", s: Summary & { at: string }, inPlaceOf: AcceptedSummary | null = null): string =>
   createHash("sha256")
-    .update(JSON.stringify([state, s.text, s.fingerprint, s.by, s.at]), "utf-8")
+    .update(JSON.stringify([state, s.text, s.fingerprint, s.by, s.at, ...(inPlaceOf ? [summaryHash("accepted", inPlaceOf)] : [])]), "utf-8")
     .digest("hex");
 
+/** Bold text and the fence of a block of code. */
+const MARKS = /\*{2,}|`{3,}/g;
+/** What no file can hold: it would be read back as another text. */
+const HALF_A_CHARACTER = /^[\ud800-\udfff]$/;
 /**
  * A text of BMO's as one paragraph that is nothing but text, wherever it is shown: no line of its own, no tag, no picture, no link behind other words, nothing in bold,
- * nothing at its start that Markdown takes for a heading, a list, a quote or a block of code, and nothing that the person who accepts it cannot see.
- * A bare web address stays: it is shown as it is.
+ * nothing at its start that Markdown takes for a heading, a list, a quote or a block of code, and none of the characters that nobody sees (`UNSEEN`).
+ * A bare web address stays: it is shown as it is. What came out of it once stays as it is (a file is read back by the same rules).
  */
 export function plainSummary(text: string): string {
-  const line = [...text.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : c)).join("");
-  return line
-    .replace(/\*{2,}|`{3,}/g, "")
-    .replace(/\](?=[([:])/g, "] ")
-    .replace(/ {2,}/g, " ")
-    .replace(/^(?:[\s#*+=|~-]|\d+[.)](?= ))+/, "")
-    .trim();
+  const line = [...text.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : HALF_A_CHARACTER.test(c) ? "\ufffd" : c)).join("");
+  return (
+    line
+      .replace(MARKS, "")
+      // What was taken out can have brought two others together; a space in their place cannot.
+      .replace(MARKS, " ")
+      .replace(/\](?=[([:])/g, "] ")
+      .replace(/ {2,}/g, " ")
+      .replace(/^(?:[\s#*+=|~-]|\d+[.)](?= ))+/, "")
+      .trim()
+  );
 }
 /** Whether a stored text is one that dp could have written. */
 const isPlain = (text: unknown): text is string => typeof text === "string" && text !== "" && text.length <= SUMMARY_MAX_CHARS && plainSummary(text) === text && secretIn(text) === null;
 
 /** A name, by the same rules. */
-const cleanName = (name: string): string | null => plainSummary(name).slice(0, NAME_MAX).trim() || null;
+const cleanName = (name: string): string | null => plainSummary(plainSummary(name).slice(0, NAME_MAX)) || null;
 
 // ------------------------------------------------------------------ the accepted one
 

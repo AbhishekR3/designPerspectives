@@ -923,9 +923,9 @@ const NO_SUMMARIES = { accepted: null, proposal: null } as const;
 export function summariesOf(shelf: DigestShelf, id: string, proposals = true): Pick<DigestResponse, "accepted" | "proposal"> {
   const { state, fingerprint } = shelf.digest(id);
   if (state !== "ready" || shelf.dir === null) return NO_SUMMARIES;
-  const shown = (which: "proposed" | "accepted", s: { text: string; by: string | null; at: string; fingerprint: string }): DigestSummaryText | null =>
-    shelf.namesClosed(s.text) ? null : { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(which, s) };
   const had = readAccepted(shelf.dir, id);
+  const shown = (which: "proposed" | "accepted", s: { text: string; by: string | null; at: string; fingerprint: string }): DigestSummaryText | null =>
+    shelf.namesClosed(s.text) ? null : { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(which, s, which === "proposed" ? had : null) };
   const kept = proposals ? readProposal(shelf.project.root, id) : null;
   // One that was accepted and could not be removed is no proposal any more.
   const proposal = kept && !(had && sameSummary(kept, had)) ? shown("proposed", kept) : null;

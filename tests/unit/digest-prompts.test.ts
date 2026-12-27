@@ -552,8 +552,8 @@ describe("when there are none at all", () => {
     const look: DigestLook = { own: ["orders"], near: ["web"], map: false };
     const { fingerprint } = new DigestShelf(project).digest("web");
     const parts = [
-      { id: "orders", fingerprint: "0".repeat(64), state: "current" as const, here: true },
-      { id: "web", fingerprint: fingerprint!, state: "changed" as const, here: false },
+      { id: "orders", fingerprint: "0".repeat(64), state: "current" as const, here: true, summary: null },
+      { id: "web", fingerprint: fingerprint!, state: "changed" as const, here: false, summary: null },
     ];
     const kept = { parts, map: [], closes: null };
     const read = await loadDigests(envOf(project), look, { kept });
