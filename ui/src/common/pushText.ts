@@ -72,7 +72,9 @@ export const proposedBy = (by: string | null, when: string): string => (by ? `Pr
 // ------------------------------------------------------------------ the Push dialog
 
 export const ASKING = "Asking the remote…";
-export const PUSHING = "Pushing… This can take a while.";
+export const PUSHING = "Pushing… This can take a while. If you close this, the push goes on, and a notice says how it ended.";
+/** The button that closes the dialog. A push that runs is not stopped by it, and where there is nothing to press there is nothing to cancel. */
+export const closeLabel = (o: { pushing: boolean; plain: boolean }): string => (o.pushing || o.plain ? "Close" : "Cancel");
 export const OUTSIDE_MARK = "outside architecture/";
 export const FIRST_PUSH = "The remote does not have this branch yet.";
 export const CHANGED = "Something changed since this was shown. Look at it again, then press Push.";
@@ -82,6 +84,8 @@ export const pushButton = (commits: number): string => (commits ? `Push ${plural
 /** "ahead" and "up-to-date" are no failures: the remote answered, and there is nothing to press. */
 export const isPlain = (code: PushRefusal): boolean => code === "ahead" || code === "up-to-date";
 export const maybeText = (reason: string): string => `${reason} dp may have pushed all the same. Look again before you push again.`;
+/** Whether the remote's answer said more than the line on the page does. */
+export const learnt = (line: Pick<PushState, "known">, now: Pick<PushState, "known">): boolean => line.known?.commits !== now.known?.commits || line.known?.other !== now.known?.other;
 export const failedText = (code: PushRefusal, reason: string): string => (code === "unclear" || isPlain(code) ? reason : `dp did not push. ${reason}`);
 
 export const PUSH_PROGRAMS_INTRO =
@@ -113,6 +117,13 @@ export function addressProblem(typed: string, s: Pick<PushState, "remote">, leav
   if (read.loopback && !(leaving && acceptedIs(s, typed))) return LOOPBACK_REMOTE;
   return null;
 }
+
+/** "Test connection" asks the address and with the token that are set: not offered with another address typed, and "set-first" with another token chosen. */
+export function testable(s: Pick<PushState, "can" | "remote">, typed: string, picked: string | null): "yes" | "no" | "set-first" {
+  if (!s.can || !acceptedIs(s, typed)) return "no";
+  return picked !== null && picked !== (s.remote?.credential ?? "") ? "set-first" : "yes";
+}
+export const SET_FIRST = "To test the connection with this choice, press Set remote first.";
 
 export type TokenChoice = { kind: "unknown" } | { kind: "ssh" } | { kind: "none"; host: string } | { kind: "choose"; host: string; tokens: PushToken[] };
 

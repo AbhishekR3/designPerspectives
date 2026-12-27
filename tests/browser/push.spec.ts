@@ -292,6 +292,70 @@ test("Test connection keeps the focus and says what it found, and a wrong addres
   await expect(check).toHaveCount(0);
 });
 
+test("what a look learns comes into the line, and a token that is only chosen is not tested", async ({ page, server }) => {
+  const remote = await gitServer({ asks: "always", password: TOKEN });
+  await saveToken(server, remote.host);
+  // The remote has every commit, by a push that git here knows nothing of.
+  repository(server.root);
+  git(server.root, "push", "-q", path.join(remote.root, "shop.git"), "main");
+  const address = `${remote.url}/shop.git`;
+  const accept = (credential: string | null) => acceptRemote(server.root, { address, credential, hostOf: () => remote.host, terminal: true, who: "a test" });
+  expect(await accept(null)).toBeNull();
+  const id = await openHistory(page, server);
+  const line = byId(page, `push-known-${id}`);
+  await expect(line).toHaveText("Nothing was pushed from here yet.");
+
+  await byId(page, `remote-open-${id}`).click();
+  const [check, said] = [byId(page, "remote-test"), byId(page, "remote-test-result")];
+  await check.click();
+  await expect(said).toContainText("The remote asks for a sign-in");
+  await byId(page, "remote-token").selectOption("gh");
+  await expect(said).toHaveText("To test the connection with this choice, press Set remote first.");
+  await expect(check).toHaveCount(0);
+  await byId(page, "remote-token").selectOption("");
+  await expect(said).toHaveText("");
+  await expect(check).toBeVisible();
+  await byId(page, "remote-cancel").click();
+  await byId(page, "dialog-confirm").click();
+  await expect(byId(page, "remote-dialog")).toHaveCount(0);
+  await expect(line).toHaveText("Nothing was pushed from here yet.");
+
+  expect(await accept("gh")).toBeNull();
+  await page.reload();
+  await expect(byId(page, `push-address-${id}`)).toContainText('with the saved token "gh"');
+  await expect(line).toHaveText("Nothing was pushed from here yet.");
+
+  await byId(page, `remote-open-${id}`).click();
+  await check.click();
+  await expect(said).toContainText("The remote answered. The remote has every commit of this branch already.");
+  await expect(line).toHaveText("Everything was pushed, as of the last push or pull.");
+  await expect(byId(page, "remote-dialog")).toBeVisible();
+});
+
+test("while git pushes the dialog can be closed, says that the push goes on, and a notice says how it ended", async ({ page, server }) => {
+  const remote = await gitServer();
+  const { bare } = await connected(server.root, remote);
+  commit(server.root, "architecture/one.md", "Payments joins");
+  const [started, go] = [path.join(tmp(), "started"), path.join(tmp(), "go")];
+  prePush(server.root, `touch "${started}"; i=0; while [ ! -f "${go}" ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done`);
+  const id = await openHistory(page, server);
+  await byId(page, `push-open-${id}`).click();
+  await byId(page, "push-accept").click();
+  await expect(byId(page, "push-cancel")).toHaveText("Cancel");
+  await byId(page, "push-go").click();
+  await expect(byId(page, "push-status")).toContainText("If you close this, the push goes on, and a notice says how it ended.");
+  await expect(byId(page, "push-cancel")).toHaveText("Close");
+  await expect.poll(() => fs.existsSync(started)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(byId(page, "push-dialog")).toHaveCount(0);
+  expect(tip(bare)).not.toBe(tip(server.root));
+
+  fs.writeFileSync(go, "");
+  await expect(page.getByText(/^Pushed 1 commit to main at /).first()).toBeVisible();
+  expect(tip(bare)).toBe(tip(server.root));
+  await expect(byId(page, `push-known-${id}`)).toHaveText("Everything was pushed, as of the last push or pull.");
+});
+
 test("by keyboard Push opens and Escape returns, the two Look buttons differ, and 360 px has no sideways scroll", async ({ page, server }) => {
   const remote = await gitServer();
   await connected(server.root, remote);

@@ -6,17 +6,21 @@ import {
   addressProblem,
   ANSWERED,
   chosenToken,
+  closeLabel,
   failedText,
   isQuiet,
   knownText,
+  learnt,
   lineView,
   listText,
   LOOPBACK,
   proposedBy,
   pushButton,
   pushedText,
+  PUSHING,
   showsPushLine,
   summaryText,
+  testable,
   testResult,
   tokenChoice,
   tokenLabel,
@@ -149,6 +153,19 @@ describe("the words of the push", () => {
     expect(failedText("up-to-date", "Nothing to push.")).toBe("Nothing to push.");
   });
 
+  it("has no Cancel while git pushes: closing the dialog stops nothing, and that is said", () => {
+    expect(closeLabel({ pushing: true, plain: false })).toBe("Close");
+    expect(closeLabel({ pushing: false, plain: true })).toBe("Close");
+    expect(closeLabel({ pushing: false, plain: false })).toBe("Cancel");
+    expect(PUSHING).toContain("If you close this, the push goes on, and a notice says how it ended.");
+  });
+
+  it("knows when the remote said more than the line does", () => {
+    const [nothing, two, all] = [state({ known: null }), state(), state({ known: { commits: 0, other: 0 } })];
+    expect([learnt(nothing, all), learnt(two, all), learnt(two, state({ known: { commits: 2, other: 1 } }))]).toEqual([true, true, true]);
+    expect([learnt(nothing, nothing), learnt(two, state()), learnt(all, state({ known: { commits: 0, other: 0 } }))]).toEqual([false, false, false]);
+  });
+
   it("says who proposed an address", () => {
     expect(proposedBy("ann", "2 days ago")).toBe("Proposed by ann, 2 days ago:");
     expect(proposedBy(null, "just now")).toBe("Proposed just now:");
@@ -177,6 +194,25 @@ describe("the address in the remote dialog", () => {
     const accepted = state({ remote: { address: local, accepted: true, credential: null } });
     expect(addressProblem(local, accepted, true)).toBeNull();
     expect(addressProblem(local, accepted)).toBe(LOOPBACK);
+  });
+});
+
+describe("Test connection", () => {
+  const work = state({ remote: { address: ADDRESS, accepted: true, credential: "work" } });
+
+  it("is for the accepted address with the token that is set: another choice has to be set first", () => {
+    expect(testable(work, ` ${ADDRESS} `, null)).toBe("yes");
+    expect(testable(work, ADDRESS, "")).toBe("set-first");
+    expect(testable(work, ADDRESS, "other")).toBe("set-first");
+    expect(testable(work, ADDRESS, "work"), "chosen back").toBe("yes");
+    expect(testable(state(), ADDRESS, "work"), "none is set").toBe("set-first");
+    expect(testable(state(), ADDRESS, "")).toBe("yes");
+  });
+
+  it("is not there for another address, one that nobody accepted, or someone who may not push", () => {
+    expect(testable(work, "https://git.example.org/team/new.git", "other")).toBe("no");
+    expect(testable(state({ remote: { address: ADDRESS, accepted: false, credential: null } }), ADDRESS, null)).toBe("no");
+    expect(testable({ ...work, can: false }, ADDRESS, "other")).toBe("no");
   });
 });
 
