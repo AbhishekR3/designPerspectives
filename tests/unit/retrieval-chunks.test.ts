@@ -1,7 +1,7 @@
-/** How a file is cut into the pieces that a search finds (Wave 14b): at definitions with their comment, at Markdown headings, at blank lines; no piece over its limits, every line that says something in exactly one piece, small neighbours joined; and which files are taken at all. */
+/** How a file is cut into the pieces that a search finds (Wave 14b): at definitions with their comment, at Markdown headings, at blank lines; no piece over its limits, every line that says something in exactly one piece, small neighbours joined; a piece from the middle of a definition says which one it is in; names and lines are cut; and which files are taken at all. */
 
 import { describe, expect, it } from "vitest";
-import { CHUNK_BYTES, CHUNK_LINES, chunksOf, type Chunk } from "../../src/assistant/retrieval/chunks.js";
+import { CHUNK_BYTES, CHUNK_LINES, chunksOf, cutLine, type Chunk } from "../../src/assistant/retrieval/chunks.js";
 import { classOf, indexable, inReadingOrder } from "../../src/assistant/retrieval/files.js";
 import { randomTexts } from "./retrievalFixture.js";
 
@@ -120,13 +120,32 @@ describe("a long definition", () => {
     const step = (i: number): string => `    this.total${i} = this.total${i} + ${i};`;
     const text = `class Order {\n  add() {\n${lines(90, step)}  }\n${lines(60, (i) => `  field${i} = ${i};`)}}\n`;
     const chunks = sound("a.ts", text);
-    const names = chunks.map((c) => [c.first, c.title, c.names]);
+    const names = chunks.map((c) => [c.first, c.title, c.names, c.inside]);
     expect(names.slice(0, 3)).toEqual([
-      [1, "Order", ["Order"]], // no room for it in the piece of add
-      [2, "add", ["add"]],
-      [42, "add", ["add"]],
+      [1, "Order", ["Order"], undefined], // no room for it in the piece of add
+      [2, "add", ["add"], undefined],
+      [42, "add", [], "add"],
     ]);
-    expect(chunks[chunks.length - 1]!.title).toBe("Order");
+    expect(chunks[chunks.length - 1]).toMatchObject({ title: "Order", names: [], inside: "Order" });
+    // One that is in no definition says nothing.
+    expect(chunksOf("a.ts", lines(60)).map((c) => [c.title, c.names, c.inside])).toEqual([
+      ["", [], undefined],
+      ["", [], undefined],
+    ]);
+  });
+
+  it("a name or a heading is kept up to 200 characters, in the names and in the title", () => {
+    const long = "n".repeat(5_000);
+    const cut = "n".repeat(200);
+    expect(chunksOf("a.md", `# ${long}\n\nWords.\n`)[0]).toMatchObject({ first: 1, title: cut, names: [cut] });
+    const code = chunksOf("a.py", `def ${long.slice(0, 300)}():\n${lines(60, (i) => `    step_${i} = ${i}`)}`);
+    expect(code.length).toBeGreaterThan(1);
+    for (const c of code) expect([c.title.length, c.names.join().length + (c.inside ?? "").length]).toEqual([200, 200]);
+  });
+
+  it("a line gives words up to 4,000 characters", () => {
+    expect([cutLine("a".repeat(4_000)).length, cutLine("a".repeat(4_001)).length]).toEqual([4_000, 4_000]);
+    expect(cutLine("short")).toBe("short");
   });
 });
 

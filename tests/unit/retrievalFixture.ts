@@ -1,4 +1,4 @@
-/** Fixtures of the word index tests (Wave 14b): a code folder in memory, a gate that counts what it is asked, a project on disk with BMO's own gate, and everything a folder holds with its times, to tell that nothing was written. */
+/** Fixtures of the word index tests (Wave 14b): a code folder in memory, a gate that counts what it is asked, a project on disk with BMO's own gate, the folder of a project, and everything a folder holds with its times, to tell that nothing was written. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -61,6 +61,13 @@ export async function rankedIn(files: Files | Map<string, string>, question: str
   const words = queryWords(question);
   const { docs } = await goThrough(store, memoryCode(files));
   return rank(store, docs, words, { limit: 100, ...o }).map((r) => ({ at: `${r.doc.id}:${r.doc.entry.first[r.chunk]}`, score: r.score, said: r.found.map((q) => words[q]!.said) }));
+}
+
+/** A folder with a model folder in it, or dp stores nothing for it: a project without one was removed. */
+export function projectDir(): string {
+  const dir = tmpDir();
+  fs.mkdirSync(path.join(dir, "architecture"));
+  return dir;
 }
 
 export function write(root: string, files: Files): void {

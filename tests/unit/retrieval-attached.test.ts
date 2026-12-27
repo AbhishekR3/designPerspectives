@@ -1,14 +1,16 @@
-/** Attached files in `find` (Wave 14b): a text file by its masked words, any other and one whose name says that it holds secrets by its name, only when something refers to it, and never a file on someone's computer. */
+/** Attached files in `find` (Wave 14b): a text file by its masked words, any other and one whose name says that it holds secrets by its name, only when something refers to it, never a file on someone's computer, and in the same time as the code. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MASK } from "../../src/shared/secretFields.js";
+import type { AttachedFile } from "../../src/assistant/retrieval/inFiles.js";
+import { dropIndexOf } from "../../src/assistant/retrieval/store.js";
 import type { FindFile } from "../../src/shared/types.js";
 import { PDF, PNG } from "./attachmentFiles.js";
 import { client, demoDir, ok, tmpDir, type Client } from "./helpers.js";
 import { put, stubOpener } from "./openerFixture.js";
-import { everything, findOnDisk, write } from "./retrievalFixture.js";
+import { everything, findOnDisk, memoryCode, openGate, projectDir, write } from "./retrievalFixture.js";
 
 const TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 const RUNBOOK = `Runbook\n\nFirst restart the quokka.\nThen call the wombat.\ntoken: ${TOKEN}\n`;
@@ -148,5 +150,74 @@ describe("which files", () => {
     expect(await findOnDisk(root, "quokka", { attached: { problem } })).toMatchObject({ files: [{ path: "src/a.ts" }], cut: null, problem });
     const both = await findOnDisk(root, "quokka", { attached: { problem }, gate: () => ({ problem: "closed." }) });
     expect(both).toEqual({ files: [], cut: null, problem: `The code was not searched: closed. ${problem}` });
+  });
+});
+
+describe("the time of a search", () => {
+  const texts = (n: number, read: (i: number) => void = () => {}): AttachedFile[] =>
+    Array.from({ length: n }, (_, i) => {
+      const text = `The quokka ${i} runs.\n`;
+      return { hash: String(i).padStart(64, "0"), name: `list-${i}.txt`, type: "text", size: text.length, read: () => (read(i), Buffer.from(text)) };
+    });
+  const NO_CODE_FILES = { source: memoryCode({}), gate: () => openGate() };
+
+  it("goes to them first: one whose text was not reached is found by its name until it is, and they count as files", async () => {
+    const root = tmpDir();
+    let t = 0;
+    // Each look at the clock takes 300 ms, so an entry takes that long, and in two seconds seven are made.
+    const search = (q: string) => findOnDisk(root, q, { ...NO_CODE_FILES, attached: texts(10), now: () => (t += 300), budgetMs: 2_000 });
+    const first = await search("list");
+    expect(first.cut).toBe("Searched 7 of 10 files in 2 seconds. Search again to go on from there.");
+    const read = first.files.filter((f) => f.line !== undefined).map((f) => f.name);
+    const left = first.files.filter((f) => f.line === undefined).map((f) => f.name);
+    expect([read.length + left.length, left.sort()]).toEqual([5, ["list-7.txt", "list-8.txt", "list-9.txt"]]);
+    // By now all are read. The last one, before that:
+    dropIndexOf(root);
+    expect((await search("list")).files.find((f) => f.name === "list-9.txt")).toEqual({
+      kind: "attachment",
+      hash: String(9).padStart(64, "0"),
+      name: "list-9.txt",
+      title: "text",
+      text: "",
+      words: ["list"],
+    });
+    const next = await search("quokka");
+    expect(next.cut).toBeNull();
+    expect(next.files.map((f) => f.text)).toEqual([0, 1, 2, 3, 4].map((i) => `The quokka ${i} runs.`));
+  });
+
+  it("is one for both: what they take is gone for the code, which is counted with them", async () => {
+    const root = tmpDir();
+    let t = 0;
+    const code = memoryCode(new Map(Array.from({ length: 100 }, (_, i) => [`f${i}.ts`, `const quokka = ${i};\n`])));
+    const gate = openGate({ mask: (_p, text) => ((t += 100), text) });
+    const search = (attached: AttachedFile[]) => findOnDisk(root, "quokka", { source: code, gate: () => gate, attached, now: () => t, budgetMs: 2_000 });
+    expect((await search(texts(3))).cut).toBe("Searched 23 of 103 files in 2 seconds. Search again to go on from there.");
+    expect((await search(texts(3))).cut).toBe("Searched 43 of 103 files in 2 seconds. Search again to go on from there.");
+  });
+
+  it("without a limit all are read, and nothing is cut", async () => {
+    let t = 0;
+    const r = await findOnDisk(tmpDir(), "quokka", { ...NO_CODE_FILES, attached: texts(10), now: () => (t += 5_000), budgetMs: null });
+    expect([r.files.length, r.cut]).toEqual([5, null]);
+  });
+
+  it("ends with the one who asked, or with the project: no further file is opened, and nothing is found", async () => {
+    const gone = new AbortController();
+    const removed = projectDir();
+    const cases: [() => void, string, AbortSignal | undefined][] = [
+      [() => gone.abort(), tmpDir(), gone.signal],
+      [() => dropIndexOf(removed), removed, undefined],
+    ];
+    for (const [end, root, signal] of cases) {
+      const opened: number[] = [];
+      const attached = texts(10, (i) => {
+        opened.push(i);
+        if (i === 2) end();
+      });
+      expect(await findOnDisk(root, "quokka", { ...NO_CODE_FILES, attached, signal, save: true })).toEqual({ files: [], cut: null });
+      expect(opened).toEqual([0, 1, 2]);
+    }
+    expect(fs.readdirSync(removed)).toEqual(["architecture"]);
   });
 });

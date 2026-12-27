@@ -1,12 +1,13 @@
-/** The word index as it is kept (Wave 14b): only what changed is made again, what one process stored the next one uses, a file that is not this computer's or not as dp writes it is ignored and made again, nothing goes through a link, nothing is written without a key, what a save keeps and drops, memory, and a project that is deleted while its files are read. */
+/** The word index as it is kept (Wave 14b): only what changed is made again, what one process stored the next one uses, a file that is not this computer's or not as dp writes it is ignored and made again, nothing goes through a link, nothing is written without a key, what a save drops, nothing for a project whose model is gone, memory, and a project that is deleted while its files are read. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as LocalKey from "../../src/assistant/localKey.js";
 import { CONVERSATION_KEY_FILE, sealed } from "../../src/assistant/localKey.js";
 import { CHUNKER_VERSION } from "../../src/assistant/retrieval/chunks.js";
-import { NO_FILES } from "../../src/assistant/retrieval/inFiles.js";
+import { NO_FILES, type AttachedFile } from "../../src/assistant/retrieval/inFiles.js";
 import { queryWords } from "../../src/assistant/retrieval/query.js";
 import { rank } from "../../src/assistant/retrieval/search.js";
 import { dropIndexOf, INDEX_FILE, INDEX_FOLDER, storeOf, trimMemory, WordStore } from "../../src/assistant/retrieval/store.js";
@@ -14,12 +15,20 @@ import type { CodeGate } from "../../src/core/codeFiles.js";
 import { version } from "../../src/core/project.js";
 import { realLoose } from "../../src/core/util.js";
 import { tmpDir } from "./helpers.js";
-import { diskSearch, everything, findOnDisk, goThrough, memoryCode, openGate, pathsIn, write, type Files } from "./retrievalFixture.js";
+import { diskSearch, everything, findOnDisk, goThrough, memoryCode, openGate, pathsIn, projectDir, write, type Files } from "./retrievalFixture.js";
+
+/** How many bytes the next index to be sealed has, whatever is in it (0: as it is). */
+const fake = vi.hoisted(() => ({ bytes: 0 }));
+vi.mock("../../src/assistant/localKey.js", async (original) => {
+  const real = await original<typeof LocalKey>();
+  return { ...real, sealed: (...a: Parameters<typeof real.sealed>) => (fake.bytes ? Buffer.alloc(fake.bytes) : real.sealed(...a)) };
+});
 
 let root: string;
 let keys: string;
 beforeEach(() => {
-  root = tmpDir();
+  root = projectDir();
+  fake.bytes = 0;
   keys = path.join(tmpDir(), "dp");
 });
 afterEach(() => vi.restoreAllMocks());
@@ -33,12 +42,12 @@ const stored = (): string => path.join(folder(), INDEX_FILE);
 const mode = (f: string): number => fs.statSync(f).mode & 0o777;
 
 /** One search over `files` by a process that just started: the files it had to read anew, and what it found. */
-async function searched(files: Files, o: { store?: WordStore; save?: boolean | "add"; gate?: Partial<CodeGate>; question?: string } = {}) {
+async function searched(files: Files, o: { store?: WordStore; save?: boolean; gate?: Partial<CodeGate>; question?: string } = {}) {
   const store = o.store ?? process2();
   if (o.save) store.prepareToSave();
   const gate = openGate(o.gate);
   const { docs } = await goThrough(store, memoryCode(files), gate);
-  if (o.save) store.save(new Set(docs.map((d) => d.key)), o.save === true);
+  if (o.save) store.save(new Set(docs.map((d) => d.key)));
   const found = rank(store, docs, queryWords(o.question ?? "zebra order lion"), { limit: 100 }).map((r) => [r.doc.id, r.doc.entry.first[r.chunk], r.score, r.found]);
   return { store, docs, made: [...new Set(gate.masked)].sort(), found };
 }
@@ -108,7 +117,6 @@ describe("on disk", () => {
     await searched(FILES, { save: true });
     const was = everything(root);
     await searched(FILES, { save: true });
-    await searched(FILES, { save: "add" });
     expect(everything(root)).toEqual(was);
   });
 
@@ -118,6 +126,40 @@ describe("on disk", () => {
     expect((await searched(FILES, { store, save: true })).made).toEqual([]);
     expect(fs.existsSync(stored())).toBe(true);
     expect((await searched(FILES)).made).toEqual([]);
+  });
+});
+
+describe("the key of a text", () => {
+  const [file, text] = ["src/a.ts", "const zebra = 1;\n"];
+
+  it("made before this computer had a key is still known as that text's, and as no other's", () => {
+    const store = process2();
+    const early = store.keyOf(file, text);
+    store.prepareToSave();
+    expect(store.keyOf(file, text)).not.toBe(early);
+    for (const key of [early, store.keyOf(file, text)]) {
+      expect(store.isOf(key, file, text)).toBe(true);
+      expect(store.isOf(key, "lib/other.ts", text)).toBe(true); // by its text and its kind, not by its path
+      expect([store.isOf(key, file, `${text} `), store.isOf(key, "src/a.py", text)]).toEqual([false, false]);
+    }
+    expect(process2().isOf(early, file, text)).toBe(false); // that key was of one process
+  });
+
+  it("a search that began without a key shows the right pieces when another one makes the key meanwhile", async () => {
+    write(root, FILES);
+    const { gate } = diskSearch(root);
+    let asked = 0;
+    const own = path.join(process.env.XDG_CONFIG_HOME!, "dp");
+    fs.rmSync(own, { recursive: true, force: true });
+    const later = () => {
+      if (++asked === 2) storeOf(place()).prepareToSave();
+      return gate();
+    };
+    const want = await findOnDisk(root, "zebra order");
+    dropIndexOf(root);
+    expect(fs.existsSync(own)).toBe(false);
+    expect(await findOnDisk(root, "zebra order", { gate: later })).toEqual(want);
+    expect([asked, fs.existsSync(own)]).toEqual([2, true]);
   });
 });
 
@@ -268,7 +310,7 @@ describe("links", () => {
     fs.renameSync(path.join(root, at), path.join(other, "real"));
     fs.symlinkSync(path.join(other, "real"), path.join(root, at));
     const before = everything(other);
-    for (const save of [undefined, true, "add"] as const) expect((await searched({ ...FILES, "new.ts": "zebra\n" }, { save })).made).toEqual([...ALL, "new.ts"].sort());
+    for (const save of [false, true]) expect((await searched({ ...FILES, "new.ts": "zebra\n" }, { save })).made).toEqual([...ALL, "new.ts"].sort());
     expect(everything(other)).toEqual(before);
     expect(fs.lstatSync(path.join(was, at)).isSymbolicLink()).toBe(true);
   });
@@ -300,8 +342,8 @@ describe("links", () => {
 describe("without a key nothing is stored", () => {
   it("a search that does not store makes no key and no folder", async () => {
     const { store, docs } = await searched(FILES);
-    store.save(new Set(docs.map((d) => d.key)), true); // nobody made a key for it
-    expect([fs.readdirSync(root), fs.existsSync(keys)]).toEqual([[], false]);
+    store.save(new Set(docs.map((d) => d.key))); // nobody made a key for it
+    expect([fs.readdirSync(root), fs.existsSync(keys)]).toEqual([["architecture"], false]);
   });
 
   it.each<[string, (file: string) => void]>([
@@ -316,7 +358,7 @@ describe("without a key nothing is stored", () => {
     const { made, found, store } = await searched(FILES, { save: true });
     expect([made, found.length]).toEqual([ALL, 3]);
     expect((await searched(FILES, { store, save: true })).made).toEqual([]);
-    expect(fs.readdirSync(root)).toEqual([]);
+    expect(fs.readdirSync(root)).toEqual(["architecture"]);
     expect(everything(keys)).toEqual(was);
   });
 });
@@ -324,7 +366,7 @@ describe("without a key nothing is stored", () => {
 describe("what a save keeps", () => {
   const words = (): string => fs.readFileSync(stored(), "utf-8");
 
-  it("of someone who sees everything: only what the search went through, so closed and deleted files go, with their words", async () => {
+  it("only what the search went through, so closed and deleted files go, with their words", async () => {
     await searched({ ...FILES, "gone.ts": "const wombat = 1;\n", "closed.ts": "const quokka = 1;\n" }, { save: true });
     expect(words()).toMatch(/wombat.*quokka|quokka.*wombat/);
     await searched({ ...FILES, "closed.ts": "const quokka = 1;\n" }, { save: true, gate: { allows: (p) => p !== "closed.ts" } });
@@ -339,16 +381,72 @@ describe("what a save keeps", () => {
     expect(words()).not.toContain("wombat");
   });
 
-  it("of someone who does not see everything: it adds, and drops nothing", async () => {
+  it("nothing for a project whose model is gone: another process removed it, and its folder gets nothing any more", async () => {
+    const { store, found } = await searched(FILES, { save: true });
+    fs.rmSync(path.join(root, "architecture"), { recursive: true });
+    fs.rmSync(path.join(root, ".dp"), { recursive: true });
+    const next = await searched({ ...FILES, "d.ts": "const wombat = 1;\n" }, { store, save: true, question: "zebra order lion" });
+    expect(next.made).toEqual(["d.ts"]);
+    expect(next.found.map(([id]) => id).sort()).toEqual(found.map(([id]) => id).sort()); // the search itself goes on
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  it("no index that is larger than what dp reads: the one that is there stays", async () => {
     await searched(FILES, { save: true });
-    await searched({ "src/a.ts": FILES["src/a.ts"]!, "src/d.ts": "const wombat = 1;\n" }, { save: "add" });
-    expect(words()).toMatch(/wombat/);
-    expect((await searched({ ...FILES, "src/d.ts": "const wombat = 1;\n" })).made).toEqual([]);
+    const was = everything(root);
+    const more = { ...FILES, "d.ts": "const wombat = 1;\n" };
+    fake.bytes = 256 * 1024 * 1024 + 1;
+    const { store } = await searched(more, { save: true });
+    expect(everything(root)).toEqual(was);
+    // It is not taken for stored: the next save writes it.
+    fake.bytes = 0;
+    await searched(more, { store, save: true });
+    expect((await searched(more)).made).toEqual([]);
   });
 });
 
 describe("in memory", () => {
   const MORE: Files = { "x/one.ts": "const wombat = zebra;\n", "x/two.ts": "const quokka = lion;\n" };
+
+  it("a text that is added again counts once, and so does one that was stored", async () => {
+    const { store } = await searched(FILES, { save: true });
+    const was = store.bytes;
+    const text = FILES["src/a.ts"]!;
+    store.add(store.keyOf("src/a.ts", text), "src/a.ts", text, (t) => t);
+    expect(store.bytes).toBe(was);
+    const next = process2();
+    next.load();
+    expect(next.bytes).toBe(was);
+    next.keep(new Set());
+    expect(next.bytes).toBe(0);
+  });
+
+  it("what a search takes is its entries and each of their words once: all of it is the store", async () => {
+    const { store, docs } = await searched({ ...FILES, ...MORE });
+    const seen = new Uint8Array(store.words.length);
+    const first = docs.reduce((n, d) => n + store.cost(d.entry, seen), 0);
+    expect(first).toBe(store.bytes);
+    // Once more: the words are counted already.
+    const again = docs.reduce((n, d) => n + store.cost(d.entry, seen), 0);
+    expect(again).toBe(first - store.words.reduce((n, w) => n + 60 + 2 * w.length, 0));
+  });
+
+  it("every search keeps to the limit, also one without a code folder", async () => {
+    const text = (name: string, t: string): AttachedFile => ({ hash: name.repeat(8), name: `${name}.txt`, type: "text", size: t.length, read: () => Buffer.from(t) });
+    const [a, b] = [text("a", "The wombat.\n"), text("b", "The quokka.\n")];
+    const other = projectDir();
+    const store = storeOf(place());
+    const its = storeOf({ root: other, codeRoot: other });
+    const source = { ...memoryCode({}), hasRoot: false };
+    await findOnDisk(root, "wombat", { source, attached: [a, b] });
+    expect(store.words).toEqual(expect.arrayContaining(["wombat", "quokka"]));
+    // The limit cannot be reached in a test: each store says that it is that large.
+    const size = vi.spyOn(WordStore.prototype, "bytes", "get").mockReturnValue(300 * 1024 * 1024);
+    await findOnDisk(root, "wombat", { source, attached: [a] });
+    size.mockRestore();
+    expect(storeOf({ root: other, codeRoot: other })).not.toBe(its);
+    expect([storeOf(place()) === store, store.words]).toEqual([true, ["wombat"]]);
+  });
 
   it("what is let go changes no ranking of what is kept, and is read again when it is asked for", async () => {
     const want = (await searched(FILES)).found;
@@ -413,7 +511,7 @@ describe("a project that is deleted", () => {
   });
 
   it("while a search waits for its turn: that one ends too", async () => {
-    const other = tmpDir();
+    const other = projectDir();
     write(other, FILES);
     const all = [findOnDisk(other, "zebra", { save: true }), findOnDisk(root, "zebra", { save: true })];
     dropIndexOf(root);
@@ -425,7 +523,7 @@ describe("a project that is deleted", () => {
 
   it("a project whose folder only starts with the same letters keeps its index, and a new one in the place starts anew", async () => {
     const [shop, shop2] = [path.join(root, "shop"), path.join(root, "shop2")];
-    for (const at of [shop, shop2]) write(at, FILES);
+    for (const at of [shop, shop2]) write(at, { ...FILES, "architecture/workspace.json": "{}" });
     const place2 = { root: shop2, codeRoot: shop2 };
     const [one, two] = [storeOf({ root: shop, codeRoot: shop }), storeOf(place2)];
     dropIndexOf(shop);

@@ -1,9 +1,10 @@
-/** The order in which pieces of files are found (Wave 14b): the same twice and whatever order the files come in, ties by path and then by place, rarer words and names first, tests lower unless they are asked for, the options of `rank`, and what `enoughFor` lets through; going through the files says how many there are and what cut it, one search at a time. */
+/** The order in which pieces of files are found (Wave 14b): the same twice and whatever order the files come in, ties by path and then by place, rarer words and names first, the definition before the rest of a long function, tests lower unless they are asked for, the options of `rank`, and what `enoughFor` lets through; going through the files says how many there are and what cut it, its time counts only what is made, one search makes entries at a time and four are at work at once. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { queryWords } from "../../src/assistant/retrieval/query.js";
-import { bringUpToDate, enoughFor, INDEX_BYTES_MAX, INDEX_FILES_MAX, rank, type UpToDate } from "../../src/assistant/retrieval/search.js";
-import { goThrough, memoryCode, newStore, openGate, randomTexts, rankedIn, type Files } from "./retrievalFixture.js";
+import { bringUpToDate, BUSY, enoughFor, INDEX_BYTES_MAX, INDEX_FILES_MAX, rank, using, type UpToDate } from "../../src/assistant/retrieval/search.js";
+import { SEARCH_MAX_BYTES, WordStore } from "../../src/assistant/retrieval/store.js";
+import { findOnDisk, goThrough, memoryCode, newStore, openGate, projectDir, randomTexts, rankedIn, write, type Files } from "./retrievalFixture.js";
 
 const at = async (...a: Parameters<typeof rankedIn>): Promise<string[]> => (await rankedIn(...a)).map((r) => r.at);
 /** A function long enough to be a piece of its own, with `words` in it. */
@@ -60,6 +61,27 @@ describe("the order", () => {
     expect(await at({ "a.ts": "order\n" }, "how does it work")).toEqual([]);
     expect(await at({}, "order")).toEqual([]);
     expect(await at({ "a.ts": "order\n" }, "zebra")).toEqual([]);
+  });
+
+  describe("a function longer than a piece, in a file that is named like it", () => {
+    /** `close_account.py` of `n` lines, among other files of the usual kind. */
+    const folder = (n: number): Files => ({
+      "src/close_account.py": `def close_account(amount):\n${Array.from({ length: n - 2 }, (_, i) => `    total = total + rate_${i % 7} * amount  # step ${i}\n`).join("")}    return total\n`,
+      ...Object.fromEntries(["orders", "payments", "refunds", "stock", "users"].map((name) => [`src/${name}.ts`, `${fn(`load${name}`, "account")}\n${fn(`save${name}`, name)}`])),
+    });
+    it.each([45, 60, 90, 130])("of %i lines: the piece with its first line comes first", async (n) => {
+      for (const q of ["close_account", "close account"]) expect((await at(folder(n), q))[0], q).toBe("src/close_account.py:1");
+    });
+    it("in a file with another name, all of its pieces are found by its name", async () => {
+      const files = { "src/ledger.py": folder(90)["src/close_account.py"]! };
+      for (const q of ["close_account", "close account"]) expect((await at(files, q)).sort(), q).toEqual(["src/ledger.py:1", "src/ledger.py:41", "src/ledger.py:81"]);
+    });
+  });
+
+  it("two words that code has as one name count less than a word as it was typed", async () => {
+    const files = { "a.ts": "const parseorder = 1;\n", "b.ts": "const zebra = 1;\n" };
+    expect(await at(files, "parse order zebra")).toEqual(["b.ts:1", "a.ts:1"]);
+    expect(await at(files, "parseorder zebra")).toEqual(["a.ts:1", "b.ts:1"]);
   });
 
   it("the words a piece has are told as the question says them", async () => {
@@ -175,7 +197,169 @@ describe("going through the files", () => {
     expect([r.total, r.counted]).toEqual([90, true]);
   });
 
-  it("goes through one search at a time, and each gets all of its files", async () => {
+  it("a limit that left nothing out is no cut: every file behind it is closed", async () => {
+    const open = (p: string): boolean => !p.startsWith("z");
+    const many = new Map([...Array.from({ length: INDEX_FILES_MAX }, (_, i) => `src/f${i}.ts`), "z1.ts", "z2.ts"].map((p) => [p, "x\n"]));
+    const r = await goThrough(newStore(), memoryCode(many), openGate({ allows: open }));
+    expect([r.searched, r.total, r.counted, [...r.cuts]]).toEqual([INDEX_FILES_MAX, INDEX_FILES_MAX, true, []]);
+    const mb = "x ".repeat(400_000);
+    const fit = Math.floor(INDEX_BYTES_MAX / mb.length);
+    const large = new Map([...Array.from({ length: fit }, (_, i) => `f${i}.ts`), "z1.ts", "z2.ts"].map((p) => [p, mb]));
+    const l = await goThrough(newStore(), memoryCode(large), openGate({ allows: open }));
+    expect([l.searched, l.total, l.counted, [...l.cuts]]).toEqual([fit, fit, true, []]);
+  });
+
+  it("stops where the words of the files would take too much memory, and says how many files there are", async () => {
+    const files = new Map(Array.from({ length: 10 }, (_, i) => [`f${i}.ts`, `order ${i}\n`]));
+    const each = vi.spyOn(WordStore.prototype, "cost").mockReturnValue(SEARCH_MAX_BYTES / 3);
+    const store = newStore();
+    const r = await goThrough(store, memoryCode(files));
+    expect([r.searched, r.total, r.counted, [...r.cuts], r.docs.map((d) => d.id)]).toEqual([3, 10, true, ["words"], ["f0.ts", "f1.ts", "f2.ts"]]);
+    each.mockRestore();
+    expect((await goThrough(store, memoryCode(files))).cuts.size).toBe(0);
+  });
+
+  it("other files that were not listed: not everything was searched, and nobody knows how many there are", async () => {
+    const files = memoryCode({ "a.ts": "order\n" });
+    const r = await bringUpToDate(newStore(), files, openGate(), files.files(), { budgetMs: null, more: true });
+    expect([r.searched, r.total, r.counted, [...r.cuts]]).toEqual([1, 1, false, ["list"]]);
+  });
+
+  describe("its time counts only the making of entries", () => {
+    /** 100 files on a disk that takes `read` milliseconds for each, and `make` for the entry of each, by the clock of the search. */
+    function slow(o: { read: number; make: number; judge?: number }) {
+      let t = 0;
+      const code = memoryCode(new Map(Array.from({ length: 100 }, (_, i) => [`f${String(i).padStart(2, "0")}.ts`, `order ${i}\n`])));
+      const source = { ...code, read: (p: string) => ((t += o.read), code.read(p)) };
+      const gate = openGate({ allows: () => ((t += o.judge ?? 0), true), mask: (_p, text) => ((t += o.make), text) });
+      const store = newStore();
+      const search = (budgetMs: number, paths = code.files()): Promise<UpToDate> => goThrough(store, source, gate, { budgetMs, now: () => t }, paths);
+      return { gate, files: code.files(), search, pass: (ms: number) => void (t += ms) };
+    }
+
+    /** Someone else's search that has the turn until it is told to end. */
+    async function turnTaken(): Promise<() => Promise<void>> {
+      let free = (): void => {};
+      const held = using(newStore(), { budgetMs: null }, async (work) => {
+        await work.entry("k", "a.ts", "order\n", (t) => t);
+        await new Promise<void>((r) => (free = r));
+      });
+      await new Promise((r) => setTimeout(r, 0));
+      return async () => (free(), void (await held));
+    }
+
+    it("a disk however slow: each search makes as much as its time allows, until all is there", async () => {
+      for (const read of [0, 1_000, 60_000]) {
+        const s = slow({ read, make: 100 });
+        const came: number[] = [];
+        for (let i = 0; i < 6; i++) came.push((await s.search(2_000)).searched);
+        expect(came, `${read} ms a file`).toEqual([20, 40, 60, 80, 100, 100]);
+      }
+    });
+
+    it("an entry that takes longer than all of the time: one for each search", async () => {
+      const s = slow({ read: 0, make: 5_000 });
+      expect([(await s.search(2_000)).searched, (await s.search(2_000)).searched, (await s.search(2_000)).searched]).toEqual([1, 2, 3]);
+    });
+
+    it("a folder that is all there is never cut, however slow its disk and its gate, and however short the time", async () => {
+      const s = slow({ read: 60_000, make: 100, judge: 500 });
+      await s.search(Infinity);
+      for (const budget of [2_000, 1]) {
+        const r = await s.search(budget);
+        expect([r.searched, r.total, r.counted, [...r.cuts]], `${budget} ms`).toEqual([100, 100, true, []]);
+      }
+      expect(s.gate.masked).toHaveLength(100);
+    });
+
+    it("what is there already is found when the time is up, also behind the files that are missing", async () => {
+      const s = slow({ read: 0, make: 100 });
+      await s.search(Infinity, s.files.slice(90));
+      const r = await s.search(2_000);
+      expect([r.searched, r.total, [...r.cuts]]).toEqual([30, 100, ["time"]]);
+      expect(r.docs.map((d) => d.id)).toEqual([...s.files.slice(0, 20), ...s.files.slice(90)]);
+    });
+
+    it("waiting for the turn counts too, but no turn is needed for what is there", async () => {
+      const s = slow({ read: 0, make: 0 });
+      await s.search(Infinity);
+      const free = await turnTaken();
+      expect((await s.search(20)).cuts.size).toBe(0);
+      const other = slow({ read: 0, make: 0 });
+      expect([...(await other.search(20)).cuts]).toEqual(["time"]);
+      await free();
+      expect((await other.search(20)).searched).toBe(100);
+    });
+
+    it("a search that got its turn late has what is left of its time", async () => {
+      const s = slow({ read: 0, make: 100 });
+      const free = await turnTaken();
+      const waits = s.search(2_000);
+      s.pass(1_500);
+      await free();
+      expect((await waits).searched).toBe(5);
+    });
+  });
+
+  describe("four searches at once in the whole process", () => {
+    /** Searches that stay at work until they are let go. */
+    function holdAll(n: number) {
+      const go: (() => void)[] = [];
+      const done = Array.from({ length: n }, (_, i) => using(newStore(), { budgetMs: null }, () => new Promise<number>((r) => go.push(() => r(i)))));
+      return { go, done };
+    }
+    const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+
+    it("one more waits for a place until its time is up, and one without a limit until it has one", async () => {
+      const { go, done } = holdAll(4);
+      await tick();
+      expect(go).toHaveLength(4);
+      let ran = 0;
+      const store = newStore();
+      expect(await using(store, { budgetMs: 20 }, async () => ran++)).toBe(BUSY);
+      const [patient, next] = [using(store, { budgetMs: null }, async () => ++ran), using(store, { budgetMs: null }, async () => ++ran)];
+      await tick();
+      expect([ran, store.users]).toEqual([0, 0]);
+      go[2]!();
+      expect([await done[2], await patient, await next]).toEqual([2, 1, 2]); // in the order they came
+      for (const i of [0, 1, 3]) go[i]!();
+      expect(await Promise.all(done)).toEqual([0, 1, 2, 3]);
+    });
+
+    it("a search that fails, is stopped, or whose project goes while it waits gives its place back", async () => {
+      for (let i = 0; i < 6; i++) await expect(using(newStore(), { budgetMs: null }, () => Promise.reject(new Error("broken")))).rejects.toThrow("broken");
+      for (let i = 0; i < 6; i++) expect(await using(newStore(), { budgetMs: null, signal: AbortSignal.abort() }, async () => 1)).toBeNull();
+      const { go, done } = holdAll(4);
+      await tick();
+      const removed = newStore();
+      let ran = false;
+      const waits = using(removed, { budgetMs: null }, async () => (ran = true));
+      removed.close();
+      go[0]!();
+      expect([await waits, ran, removed.users]).toEqual([null, false, 0]);
+      for (const g of go.slice(1)) g();
+      await Promise.all(done);
+      const after = holdAll(4);
+      await tick();
+      expect(after.go).toHaveLength(4);
+      for (const g of after.go) g();
+      await Promise.all(after.done);
+    });
+
+    it("find says that it did not look, and finds everything once there is a place", async () => {
+      const root = projectDir();
+      const file = { "a.ts": "const order = 1;\n" };
+      write(root, file);
+      const { go, done } = holdAll(4);
+      await tick();
+      expect(await findOnDisk(root, "order", { budgetMs: 20 })).toEqual({ files: [], cut: "The files were not searched: other searches are still at work. Search again in a moment." });
+      for (const g of go) g();
+      await Promise.all(done);
+      expect(await findOnDisk(root, "order", { budgetMs: 20 })).toMatchObject({ files: [{ path: "a.ts" }], cut: null });
+    });
+  });
+
+  it("makes entries for one search at a time, and each gets all of its files", async () => {
     const store = newStore();
     const files = new Map(Array.from({ length: 300 }, (_, i) => [`f${i}.ts`, `order ${i}\n`]));
     const gate = openGate();

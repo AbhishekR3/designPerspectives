@@ -55,7 +55,9 @@ const TEXTS: Record<string, (n: number) => string> = {
   digits: (n) => "1".repeat(n),
   "digits and letters": (n) => "1a".repeat(n / 2),
   "one combining mark over and over": (n) => `a${"\u0301".repeat(n)}`,
+  "combining marks of two kinds": (n) => `a${"\u0301".repeat(n / 2)}${"\u0316".repeat(n / 2)}`,
   "letters that come apart": (n) => "\u1e69".repeat(n), // one letter, two marks
+  "signs that come apart into a mark alone": (n) => `\u30ab${"\uff9e\uff9f".repeat(n / 2)}`,
   "# lines": (n) => "# a\n".repeat(n / 4),
   "# runs": (n) => "#".repeat(n),
   "# and spaces": (n) => `# ${" #".repeat(n / 2)}`,
@@ -81,7 +83,7 @@ describe("on a text of a megabyte", () => {
   }
 });
 
-/** Marks of two kinds behind one letter: normalising a text sorts them, which is quadratic in how many there are. No more than these here, or a run takes minutes. */
+/** Marks of two kinds behind one letter: normalising a text sorts them, which is quadratic in how many there are, so dp drops them first. No more than these where a whole search meets them, or a run that does not takes minutes. */
 const MARKS = 40_000;
 const marks = (n = MARKS): string => `${"\u0301".repeat(n / 2)}${"\u0316".repeat(n / 2)}`;
 
