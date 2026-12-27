@@ -158,6 +158,6 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the command line and the routes: `cli-digest.test.ts` (`dp digest build` and `dp digest status`: what they print, the parts chosen, their exit codes) and `digest-routes.test.ts` (who may build and read, that the routes are about main, that a GET writes nothing);
   - the file for coding agents: `context-file.test.ts` (`dp context --write`: what the file holds and never holds, a text of the model stays a text, what a role sees, whose file dp writes over).
 
-  Browser tests: `browser/digests.spec.ts` (building, what is out of date, reading a text, who may build, by keyboard and in a narrow window) and `browser/digest-summaries.spec.ts` (asking for, keeping, accepting and discarding a summary on the Import page, one part after another with Next).
+  Browser tests: `browser/digests.spec.ts` (building, what is out of date, reading a text, who may build, by keyboard and in a narrow window) and `browser/digest-summaries.spec.ts` (asking for, keeping, accepting and discarding a summary on the Import page, one part after another with Next), `browser/digest-meanwhile.spec.ts` (what happens while something else does: a double click, a build that ends, a look that is slow or fails) and `browser/bmo-preview-wait.spec.ts` (why a preview takes long).
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.
