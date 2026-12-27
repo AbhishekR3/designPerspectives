@@ -121,6 +121,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-020 to PRO-12 (commit 3038bbe).                                                                                    |
 | 2026-12-14 | Out of scope: moved to local/decisions.md (MCP server: future, not scheduled).                                                         |
 | 2026-12-15 | Out of scope: the MCP server moved to local/decisions.md; its read-only first step (`dp context`, `dp find`) stays planned for Wave 2. |
+| 2026-12-26 | Back in scope and in decisions.md: the MCP server is in 1.0.0 as Wave 36; the agent reads and proposes drafts, for a project or a hub on one computer. |
 
 ## PRO-13 - Sharing: read-only serve now, static export after the deployment stage
 
