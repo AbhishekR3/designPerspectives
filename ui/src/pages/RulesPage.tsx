@@ -24,6 +24,7 @@ import { api, ApiError } from "../api";
 import { FindingsList } from "../common/Findings";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
 import { Icon } from "../common/icons";
+import { forgetTyped } from "../common/leaveField";
 import { notify } from "../common/notify";
 import {
   alsoInText,
@@ -728,6 +729,7 @@ function Limit({
   const busy = useRef(false);
   /** What was entered or left while another text was on its way: saved after it. */
   const next = useRef<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -773,7 +775,10 @@ function Limit({
         setProblem(refused);
       }
       // What was typed on while it was being saved stays, until the field is left.
-      if (refused === null) setText((t) => (t === sent ? null : t));
+      if (refused === null) {
+        if (field.current?.value === sent) forgetTyped(field.current);
+        setText((t) => (t === sent ? null : t));
+      }
     }
     busy.current = false;
   };
@@ -820,10 +825,13 @@ function Limit({
       ) : (
         <input
           {...common}
+          ref={field}
           {...(p.kind === "number" ? { type: "number", min: p.min, max: p.max, step: 1 } : { type: "text", autoComplete: "off" })}
           value={text ?? shown}
           // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts), which saves such a field as leaving it does.
           data-unsaved={unsaved ? "true" : undefined}
+          // Then Ctrl/Cmd+Z takes the last save back; while something is typed the key is the field's own.
+          data-saved={text === null || text === saving ? "true" : undefined}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => text !== null && void save(text)}
           onKeyDown={onKey}

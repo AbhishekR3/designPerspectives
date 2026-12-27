@@ -54,6 +54,9 @@ let impactItems: (rows: readonly ImpactRow[]) => string[];
 let impactProblem: (row: ImpactRow, rows: readonly ImpactRow[]) => string | null;
 let listKey: (rows: string, sort: Sort, query: string, onlyGaps: boolean) => string;
 let rowsKey: (version: { model: string; compare: string | null }, defs: readonly { name: string; description: string }[]) => string;
+let clickedStars: (own: number | undefined, star: number) => number | null;
+let arrowStar: (shown: number | undefined, up: boolean) => number;
+let noNumber: (field: { value: string; badInput: boolean }, inputType: string | undefined) => boolean;
 let ratingsSent: () => Promise<boolean>;
 let rateOne: (mutate: (fn: () => Promise<unknown>) => Promise<boolean>, shown: string, id: string, patch: Record<string, unknown>) => Promise<boolean>;
 let pageApi: {
@@ -74,7 +77,7 @@ beforeAll(async () => {
   const rate = "../../ui/src/common/rateOne.js";
   const api = "../../ui/src/api.js";
   const menus = "../../ui/src/contextMenus.js";
-  ({ modelRows, partRows, nextSort, sortRows, hasGap, matches, inOrder, listKey, rowsKey, insideOf, vitalityInput } = await import(text));
+  ({ modelRows, partRows, nextSort, sortRows, hasGap, matches, inOrder, listKey, rowsKey, insideOf, vitalityInput, clickedStars, arrowStar, noNumber } = await import(text));
   ({ impactWords, impactRows, newImpactRow, impactItems, impactProblem } = await import(impact));
   ({ rateOne, ratingsSent } = await import(rate));
   pageApi = await import(api);
@@ -107,6 +110,31 @@ const DATA = answer([
 ]);
 const all = () => modelRows(DATA, byId(ELEMENTS));
 const label = (r: PageRow) => `${r.part.name}/${r.name}`;
+
+describe("what a click and an arrow key do to stars", () => {
+  it("a click clears only where exactly that star is set, not a quarter near it and not what comes from the system", () => {
+    expect(clickedStars(4, 4)).toBeNull();
+    expect([3.75, 4.25, 3, undefined].map((own) => clickedStars(own, 4))).toEqual([4, 4, 4, 4]);
+  });
+
+  it("an arrow goes to the next whole star above or below", () => {
+    expect([3, 3.25, 3.75, 4].map((v) => arrowStar(v, true))).toEqual([4, 4, 4, 5]);
+    expect([3, 3.25, 3.75, 4].map((v) => arrowStar(v, false))).toEqual([2, 3, 3, 3]);
+  });
+
+  it("an arrow goes from the last star to the first and back, and from an unrated row as from the first star", () => {
+    expect([arrowStar(5, true), arrowStar(4.75, true), arrowStar(1, false), arrowStar(1.25, false)]).toEqual([1, 5, 5, 1]);
+    expect([arrowStar(undefined, true), arrowStar(undefined, false)]).toEqual([2, 5]);
+  });
+
+  it("text that is no number is told from an emptied field, also when the browser drops it as it is typed", () => {
+    expect(noNumber({ value: "", badInput: true }, "insertText")).toBe(true);
+    expect(noNumber({ value: "", badInput: false }, "insertText")).toBe(true);
+    expect(noNumber({ value: "", badInput: false }, "insertFromPaste")).toBe(true);
+    for (const how of ["deleteContentBackward", "deleteByCut", "historyUndo", undefined]) expect(noNumber({ value: "", badInput: false }, how), how).toBe(false);
+    expect(noNumber({ value: "3", badInput: false }, "insertText")).toBe(false);
+  });
+});
 
 describe("the rows", () => {
   it("of the whole model keep the order of the answer, with each part's name and kind", () => {

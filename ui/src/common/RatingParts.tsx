@@ -4,6 +4,9 @@ import { setByText } from "../../../src/shared/characteristics";
 import type { CharacteristicDef, Rating } from "../types";
 import { useChosen } from "./chosen";
 
+/** Said on a row whose name was taken from the list or renamed there, on main for example while a draft rates it: the server only lets it be cleared. */
+export const NOT_LISTED = "Not in the project's list of characteristics.";
+
 /** `name`: what a screen reader says it is about, with the part where a table holds several. */
 export function DrivingToggle({ name, driving: stored, onSave }: { name: string; driving: boolean; onSave?(driving: boolean): Promise<boolean> }) {
   const { value: driving, choose } = useChosen(stored);

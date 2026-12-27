@@ -3385,6 +3385,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 .char-table .stars-field {
   max-width: 128px;
 }
+/* The number of stars that are text is under them in both columns, where the field is for a person who can change them. */
+.char-table .stars-read {
+  flex-basis: 100%;
+}
 .char-kind {
   display: block;
   font-weight: 400;
@@ -3393,9 +3397,18 @@ button.fold[aria-expanded="false"] .fold-mark {
 .char-table .char-cell {
   min-width: 148px;
 }
-/* The labels that only a screen reader says stay inside the box that scrolls. */
+/*
+ * The labels that only a screen reader says stay inside the box that scrolls. A side that has more of the table beyond it is lit:
+ * the two covers of the page's colour move with the table, and hide the light where the table ends.
+ */
 .char-wrap .table-wrap {
   position: relative;
+  background:
+    linear-gradient(to right, var(--bg) 50%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--bg) 50%, transparent) right / 40px 100% no-repeat local,
+    linear-gradient(to right, var(--more), transparent) left / 20px 100% no-repeat scroll,
+    linear-gradient(to left, var(--more), transparent) right / 20px 100% no-repeat scroll;
+  --more: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 /* Past a long table by keyboard: it shows when it has the focus. */
 .char-skip:not(:focus) {

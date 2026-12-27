@@ -2042,6 +2042,7 @@ export default function App({
                   <CharacteristicsPage
                     state={panelState}
                     table={characteristics}
+                    opening={loading && version.model !== state.model.ref}
                     partId={page!.slice("characteristics/".length) || null}
                     onRate={panelState.readOnly ? undefined : (id, patch) => rateOne(mutate, state.model.ref, id, patch)}
                     onPart={(id) => followTo(id ? `characteristics/${id}` : "characteristics")}

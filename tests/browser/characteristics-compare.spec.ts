@@ -94,6 +94,43 @@ test("another comparison keeps the table and what is typed in it, and a save goe
   expect(storedRow(server, APP, "Elasticity")).toBeUndefined();
 });
 
+test("while another version is being opened there is no star to click: none goes to the version that is left", async ({ page, server }) => {
+  const { a } = await options(server);
+  await page.reload();
+  await openTable(page, APP, `m=draft:${a}&c=main&`);
+  await quiet(page);
+  const state = gate();
+  await page.route("**/api/state", async (route) => {
+    await state.until;
+    await route.continue();
+  });
+  const picker = page.getByTestId("version-showing");
+  await picker.selectOption("main");
+  await picker.focus();
+  await expect(page.getByTestId("characteristics-opening")).toHaveText("Opening the other version…");
+  await expect(page.getByTestId("rate-Scalability-1")).toHaveCount(0);
+  state.open();
+  await expect(page.getByTestId("rating-value-Scalability")).toHaveValue("3");
+  await expect(picker).toBeFocused();
+  await page.getByTestId("rate-Scalability-1").click();
+  await waitUntil(async () => storedRow(server, APP, "Scalability")?.rating === 1);
+  expect(storedRow(server, APP, "Scalability", a)?.rating).toBe(5);
+});
+
+test("a version that cannot be opened: the table is back as it was, with its sort", async ({ page, server }) => {
+  const { a } = await options(server);
+  await page.reload();
+  await openTable(page);
+  await page.getByTestId("characteristics-sort-name").click();
+  const first = page.locator('[data-testid^="char-row-"]').first();
+  await expect(first).toContainText("Availability");
+  await page.route("**/api/state", (route) => (route.request().headers()["x-dp-model"] ? route.fulfill({ status: 500, json: { detail: "Not today" } }) : route.continue()));
+  await page.getByTestId("version-showing").selectOption(`draft:${a}`);
+  await expect(page.getByTestId("error")).toContainText("Not today");
+  await expect(page.getByTestId("version-showing")).toHaveValue("main");
+  await expect(first).toContainText("Availability");
+});
+
 test("a git version can be shown read-only, compared with, and typed under Other…", async ({ page, server }) => {
   repo(server);
   await rate(server, APP, { name: "Scalability", rating: 4 });

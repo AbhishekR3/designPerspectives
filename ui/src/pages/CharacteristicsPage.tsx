@@ -46,7 +46,7 @@ import { Icon } from "../common/icons";
 import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { VitalitySection } from "./VitalitySection";
-import { DrivingToggle, RatingDetails } from "../common/RatingParts";
+import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
 import { VisibleOnly } from "../common/Visibility";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
@@ -59,6 +59,8 @@ const SHOWN = 200;
 interface Props {
   state: AppState;
   table: CharacteristicsApi;
+  /** Another version is on its way: the pickers name it already, and the table would still be of the one before. */
+  opening: boolean;
   /** The part the address names; null: the whole model. */
   partId: string | null;
   /** Save one row. Absent: this person cannot change ratings here. */
@@ -78,7 +80,7 @@ interface Props {
   onAskBmo?(element: string): void;
 }
 
-export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings, onAskBmo }: Props) {
+export function CharacteristicsPage({ state, table, opening, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings, onAskBmo }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const elements = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
@@ -178,6 +180,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
               key={partId ?? ""}
               state={state}
               table={table}
+              opening={opening}
               part={part}
               elements={elements}
               onRate={onRate}
@@ -199,6 +202,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
 interface TableProps {
   state: AppState;
   table: CharacteristicsApi;
+  opening: boolean;
   part: ElementSummary | null;
   elements: ReadonlyMap<string, ElementSummary>;
   onRate: Props["onRate"];
@@ -219,7 +223,7 @@ const COLUMNS: { id: SortColumn; label: string }[] = [
   { id: "gap", label: "Gap" },
 ];
 
-function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
+function Table({ state, table, opening, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
   const { data, fresh, error, reload } = table;
   const [sort, setSort] = useState<Sort>(null);
   const [query, setQuery] = useState("");
@@ -252,6 +256,13 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   // The table is asked for once the model is reloaded, so a choice shows until both are there.
   const settled = useContext(SettledContext) && fresh;
 
+  // No star can be clicked meanwhile: it would go to the version that is left.
+  if (opening)
+    return (
+      <p className="muted" role="status" data-testid="characteristics-opening">
+        Opening the other version…
+      </p>
+    );
   const failed = error && (
     <p className="error" role="alert">
       Could not load the table: {error}{" "}
@@ -396,6 +407,8 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
                   row={r}
                   whole={!part}
                   def={defs.get(r.name)}
+                  // While the table is read again its rows can have the names of the list before.
+                  listed={defs.has(r.name) || !fresh}
                   decisions={decisions}
                   comparing={!!compared}
                   open={open.has(r.key)}
@@ -439,6 +452,8 @@ interface RowProps {
   row: PageRow;
   whole: boolean;
   def: CharacteristicDef | undefined;
+  /** Its name is in the project's list. Else nothing of the row can be set, only cleared. */
+  listed: boolean;
   decisions: ReadonlyMap<string, CharacteristicDecision>;
   comparing: boolean;
   open: boolean;
@@ -451,12 +466,14 @@ interface RowProps {
   onMetric: Props["onMetric"];
 }
 
-function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
+function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
   const { name, part } = row;
   const ids = whole ? `${part.id}-${name}` : name;
   const said = (what: string) => `${whole ? `${part.name}: ` : ""}${name}, ${what}`;
-  const save = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
+  const send = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
+  const save = listed ? send : undefined;
   const inherited = row.targetFrom !== undefined;
+  const own = row.rating !== undefined || (!inherited && row.target !== undefined) || !!row.driving || !!row.note;
   const stored = isStars(row.rating) || (!inherited && isStars(row.target));
   const details = useId();
   const mark = comparing ? changeMark(row) : "";
@@ -501,6 +518,26 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
               Details
             </button>
           </span>
+          {!listed && (
+            <span className="char-hints">
+              <span className="muted small">{NOT_LISTED}</span>
+              {send && own && (
+                <button
+                  className="tiny"
+                  aria-label={`Clear: ${whole ? `${part.name}, ` : ""}${name}`}
+                  title="Takes the stars, Driving and the reason of this row away"
+                  onClick={(e) => {
+                    // The button goes once there is nothing left to clear: the focus stays at the table.
+                    e.currentTarget.closest<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+                    void send({ rating: null, target: null, driving: null, note: null });
+                  }}
+                  data-testid={`char-clear-${ids}`}
+                >
+                  Clear
+                </button>
+              )}
+            </span>
+          )}
           {hints.length > 0 && (
             <span className="char-hints">
               {hints.map((h) => (

@@ -3,3 +3,10 @@ export function saveByLeaving(field: HTMLElement): void {
   field.blur();
   if (field.isConnected) field.focus();
 }
+
+/** What is in a field is saved: the browser forgets what was typed before, else its own undo brings an old text back, to be saved as a new edit. */
+export function forgetTyped(field: HTMLInputElement): void {
+  const { value } = field;
+  field.value = "";
+  field.value = value;
+}
