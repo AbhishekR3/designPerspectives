@@ -212,7 +212,9 @@
                 "properties": {
                   "dp.example": "{\"fromAccount\":\"acc-1029\",\"toIban\":\"<payee IBAN>\",\"amount\":\"125.00\",\"currency\":\"EUR\",\"reference\":\"Invoice 2026-118\"}",
                   "dp.format": "JSON request body",
-                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/payments\"}, {\"method\": \"GET\", \"path\": \"/api/payments/:id\"}]"
+                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/payments\"}, {\"method\": \"GET\", \"path\": \"/api/payments/:id\"}]",
+                  "dp.contract": "[{\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\"}]",
+                  "dp.contract.seen": "[{\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\", \"pointer\": \"/paths/~1api~1payments/post\", \"hash\": \"1:152ef3ae452f7fd643c540c5c80abe76e1f285b2948146401f0f783d63b478d2\", \"fields\": {\"request body\": {\"\": \"object!\", \"accountId\": \"string!\", \"amountPence\": \"integer!\", \"idempotencyKey\": \"string!\", \"payeeAccount\": \"string!\", \"payeeSortCode\": \"string!\", \"reference\": \"string!\"}, \"response 202\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}, \"response 401\": {\"\": \"object\", \"error\": \"string!\"}, \"response 422\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}}, \"by\": \"Ana Lima\", \"date\": \"2026-11-13\"}, {\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\", \"pointer\": \"/paths/~1api~1payments~1{id}/get\", \"hash\": \"1:b81fc414c7064011aeee405675634dc655320c19a30d8499fe09e8aa0d8edcac\", \"fields\": {\"request path\": {\"id\": \"string!\"}, \"response 200\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}, \"response 401\": {\"\": \"object\", \"error\": \"string!\"}}, \"by\": \"Ana Lima\", \"date\": \"2026-11-13\"}]"
                 }
               }
             ],
@@ -705,7 +707,8 @@
                     "tags": "Relationship",
                     "properties": {
                       "dp.kind": "async-message",
-                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]",
+                      "dp.contract": "[{\"kind\": \"jsonschema\", \"file\": \"sample_code/payments/events.schema.json\", \"direction\": \"message\"}]"
                     }
                   }
                 ],
@@ -784,7 +787,8 @@
                     "tags": "Relationship",
                     "properties": {
                       "dp.kind": "async-message",
-                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                      "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"read\", \"ops\": \"R\"}]",
+                      "dp.contract.seen": "[{\"kind\": \"jsonschema\", \"file\": \"sample_code/payments/events.schema.json\", \"direction\": \"message\", \"hash\": \"1:747607319bf703e9583e92368f89b09ad69544de7d6c18279af3182c71cd1b4e\", \"fields\": {\"message\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\", \"type\": \"string!\"}}, \"by\": \"Tom Becker\", \"date\": \"2026-11-13\"}]"
                     }
                   },
                   {

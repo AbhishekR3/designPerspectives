@@ -13,7 +13,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `attachments/`                              | Attached files: a sketch on the comment and a runbook on the Payments Service, copied to `architecture/attachments/`  |
 | `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
 | `history.json`                              | The made-up git history a new demo folder starts with (for backtracking)                                              |
-| `sample_code/`                              | The example source code the model points to (Python and TypeScript; copied to `sample_code/` in your demo folder)     |
+| `sample_code/`                              | The example code the model points to (Python, TypeScript and two contract files), copied to your demo folder          |
 | `traces/`                                   | One made-up OpenTelemetry trace file (`sample.jsonl`), copied to `traces/` of a demo project, for System Testing mode |
 | `web-app/`                                  | The page of the demo system: a small "Internet banking" page that calls real services, started by `dp serve --demo`   |
 | `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
@@ -21,7 +21,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `roles-example.json`                        | An example role file: the three presets and a role that does not see what is planned (stop 34)                        |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
 | `bmo-example/`                              | Two example prompts with their replies for BMO by handoff, to try BMO without a key                                   |
-| `ci-examples/`                              | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI)                     |
+| `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests (GitHub Actions and GitLab CI)             |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
 
@@ -174,7 +174,7 @@ To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over 
 
 Real architecture changes are planned before they are built. A draft is a copy of the model you can change freely; the main model stays as it is until you apply the draft.
 
-The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them and proposes a decision. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
+The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them, proposes a decision and plans one edit of the code: the message about a payment's outcome drops a field (stop 35). In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
 2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
@@ -442,8 +442,8 @@ While you work on a draft, others change the main model. This stop makes such a 
 2. Under **Drafts**, open _Tell customers when a payment is held_. The strip above the diagram says **main +1** and has a new button. Press **Update from main…**.
 3. **Payments Service** has one row, because you and the draft both changed it. You see what each side changed. dp never blends two texts, so you choose: press **Keep the draft's**. Below, dp lists what the draft will still change in the main model. Press **Update the draft**. **main +1** is gone, and Undo would take the update back.
 4. Go back to the **Main model** and change the **Owner** of **Payments Service**. Open the draft and press **Update from main…** again. This time you changed a field that the draft did not touch, so there is a third choice. Press **Keep both**, then **Update the draft**: the draft has your owner and its own description.
-5. Press **Apply…**, then **Apply**. The draft is gone from the list, and the main model has its changes.
-6. Press Ctrl+Z (Cmd+Z on a Mac). The main model is as before, and a message says that the draft is back. Press **Open the draft** to see it.
+5. Press **Apply…**. The dialog names the code file that will be written, and under **Consumers to tell** who reads what it changes (stop 35). Press **Apply**. The draft is gone from the list, the main model has its changes and the planned file is in `sample_code/`.
+6. Press Ctrl+Z (Cmd+Z on a Mac). The main model and the code file are as before, and a message says that the draft is back. Press **Open the draft** to see it.
 
 If you go straight to **Apply…** while there is a conflict, the dialog lists it and offers **Update this draft first**.
 
@@ -505,6 +505,19 @@ The first prints the report and writes nothing; the second writes `partner-site/
 Read **Who it is for** in the report: the role, its list, and how much was left out. Open `partner-site/index.html`: the containers of **Internet Banking System**, without the parts that Pat cannot see.
 
 The list decides what dp shows. Someone who has the git repository can still read every file in it.
+
+### 35. A contract changes: who has to know
+
+A contract is what one part sends and another reads: an OpenAPI file for calls, or a JSON Schema for a message. The demo's Payments Service has one of each, in `sample_code/payments/`. The model says which line each belongs to, and each part that reads one has marked it as checked.
+
+1. In the main model, open the containers of **Internet Banking System** and double-click **Payments Service**. Click the line from **Single-Page Application** to **Payments Controller**. Its section **Contract** names `openapi.json` and the two calls that the line makes, checked by Ana Lima. dp also says that it cannot tell whether two more lines use it. One is the Mobile App's, which has no endpoints: dp counts what the model does not say, and does not guess.
+2. Click the line from **Event Publisher** to **Payment Events**. Its contract is `events.schema.json`, the message on the topic. Nobody drew a line from the publisher to who reads it: dp finds the **Event Listener** of the Notification Service through the topic's data, which the listener reads. Tom Becker checked it.
+3. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). It plans a new version of `events.schema.json` without the field `type`. The change list says under **Consumers to tell** that the Event Listener reads it. In the containers or in the components of **Notification Service**, the listener's side has the badge **contract changed**, and **Findings** says that the change can break it. It can: `sample_code/notifications/templates.ts` picks the text of a message by `type`. Press **Apply…** to see the same list before anything is written, then **Cancel**.
+4. Now change a contract in the code, without the model. Go back to the **Main model**. In the demo folder, open `sample_code/payments/events.schema.json` in your editor, change `"mainframeReference":` to `"reference":`, save the file and reload the page.
+5. The line of the **Event Listener** has the badge **contract changed**. The bell lists it as new, the Findings button shows 1, and the finding says that `mainframeReference` is gone from the message.
+6. In a terminal, in the demo folder, run `dp contracts`: each contract, who reads it and how it stands. Then run `dp contracts --fail-on breaking; echo $?`. The last line is `1`, so a CI job fails here (see `ci-examples/`).
+7. Press **Mark as checked** on the listener's use of the contract: you have looked, and the badge and the finding go. The mark is stored in the model, so others see in the changes who checked and when.
+8. Press Ctrl+Z (Cmd+Z on a Mac) to take your mark back, change `"reference":` to `"mainframeReference":` in the file again, and reload the page. The demo is as it was.
 
 ### Start your own
 

@@ -673,7 +673,7 @@ describe("scan: determinism", () => {
       "queue:docker-compose.yml:broker",
     ]);
     expect(ev.facts.filter((f) => f.level === "c4").length).toBe(36);
-    expect(ev.files.total).toBe(41);
+    expect(ev.files.total).toBe(43);
     expect(ev.files).toMatchObject({ byLanguage: { python: 13, typescript: 23 }, notAnalysable: {}, binary: 0 });
     expect(ev.limits).toEqual([]);
     expect(ids(ev, "c4")).toMatchInlineSnapshot(`

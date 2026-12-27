@@ -1,0 +1,76 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Payments Service", "version": "1.0.0" },
+  "paths": {
+    "/api/payments": {
+      "post": {
+        "summary": "Make a payment",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "The payment was accepted or is held for review.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentOutcome" } } }
+          },
+          "401": {
+            "description": "The session has expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          },
+          "422": {
+            "description": "The payment was rejected.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentOutcome" } } }
+          }
+        }
+      }
+    },
+    "/api/payments/{id}": {
+      "get": {
+        "summary": "Payment status",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "Where the payment stands.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentOutcome" } } }
+          },
+          "401": {
+            "description": "The session has expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PaymentRequest": {
+        "type": "object",
+        "required": ["accountId", "payeeSortCode", "payeeAccount", "amountPence", "reference", "idempotencyKey"],
+        "properties": {
+          "accountId": { "type": "string" },
+          "payeeSortCode": { "type": "string" },
+          "payeeAccount": { "type": "string" },
+          "amountPence": { "type": "integer" },
+          "reference": { "type": "string" },
+          "idempotencyKey": { "type": "string" }
+        }
+      },
+      "PaymentOutcome": {
+        "type": "object",
+        "required": ["paymentId", "status"],
+        "properties": {
+          "paymentId": { "type": "string" },
+          "status": { "type": "string", "enum": ["completed", "rejected", "held-for-review"] },
+          "reason": { "type": "string" },
+          "mainframeReference": { "type": "string" }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
+    }
+  }
+}

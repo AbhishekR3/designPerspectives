@@ -1,0 +1,8 @@
+{
+  "files": {
+    "sample_code/payments/events.schema.json": {
+      "change": "changed",
+      "base": "7a894d499ee4aca7194a594af7f62d67cf864ccb"
+    }
+  }
+}
