@@ -317,8 +317,8 @@ export interface RankOptions {
   classes?: ReadonlySet<FileClass>;
   /** At most this many pieces of one file. */
   perFile?: number;
-  /** Which pieces count at all, by the words they have. */
-  enough?: (found: readonly number[]) => boolean;
+  /** Which pieces count at all, by the words they have (`found`), and by those that are not only in the name of the file (`own`). */
+  enough?: (found: readonly number[], own: readonly number[]) => boolean;
   limit: number;
 }
 

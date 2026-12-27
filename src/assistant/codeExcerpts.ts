@@ -456,6 +456,8 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   const entries: ObjectExcerpt[] = [];
   const leftOut: LeftOut[] = [];
   let used = 0;
+  /** How many hidden values the first lines of a file show: those behind the cut are not in them. */
+  const hiddenIn = (lines: readonly string[], cut: boolean, all: number): number => (cut ? Math.min(all, lines.join("\n").split(MASK).length - 1) : all);
   const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
   let files = 0;
   /** One excerpt: its lines, the first one's number (absent: 1), the title's note and what a search says of it. `size`: what it takes, `around`: that without its lines. */
@@ -485,7 +487,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     }
     const { lines, total } = cutLines(r.text, MUST_FILE_BYTES);
     const cut = lines.length < total;
-    add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, r.redactions, undefined, true);
+    add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, hiddenIn(lines, cut, r.redactions), undefined, true);
     if (cut) entries[entries.length - 1]!.unsent = { after: lines.length, ranges: gapsOf([[1, lines.length]], total) };
   }
 
@@ -545,11 +547,12 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     const cut = lines.length < total;
     const windows = cut && opts.keep ? windowsOf(opts.keep(rel, r.text), lines.length, total) : [];
     const note = windows.length ? `lines 1-${lines.length} of ${total}` : cut ? `first ${lines.length} of ${total} lines` : `${total} lines`;
+    const redactions = hiddenIn(lines, cut, r.redactions);
     const mine = foundIn(rel);
     if (mine.length) {
       // From its start the file shows some of what was found of it: those lines are not sent twice, and their room is the file's.
       const all = cutLines(r.text, Infinity).lines;
-      const whole = excerpt(rel, lines, note, r.redactions);
+      const whole = excerpt(rel, lines, note, redactions);
       const left = mine.map((x) => {
         if (x.to <= lines.length) return null;
         if (x.from > lines.length) return x;
@@ -575,7 +578,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
       continue;
     }
     const before = entries.length;
-    const after = add(rel, lines, note, r.redactions) ? lines.length : 0;
+    const after = add(rel, lines, note, redactions) ? lines.length : 0;
     /** The runs of lines sent, in order. */
     const sent: [number, number][] = after ? [[1, after]] : [];
     if (windows.length) {

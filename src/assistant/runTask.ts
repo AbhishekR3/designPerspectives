@@ -1455,7 +1455,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           codeShare,
           found,
         });
-        look = { in: s.codePaths, texts: [[s.name, sel.element, s.description, ...s.technology].join(" ")] };
+        look = { in: s.codePaths, texts: [[s.name, sel.element, s.description, s.technology].join(" ")] };
         const people = peopleExtras(env, { noteIds: [sel.element], stickyOn: [sel.element], threadIds: [sel.element] }, sel.threads);
         pickable = people.pickable;
         inputs = {
@@ -1483,7 +1483,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           found,
           facts: false,
         });
-        look = { in: codePaths, texts: [[r.description, ...r.technology, ...ends.map((e) => nameOf(src, e))].join(" ")] };
+        look = { in: codePaths, texts: [[r.description, r.technology, ...ends.map((e) => nameOf(src, e))].join(" ")] };
         const people = peopleExtras(env, { noteIds: [id, ...ends], stickyOn: [id], threadIds: [id] }, sel.threads);
         pickable = people.pickable;
         inputs = {
