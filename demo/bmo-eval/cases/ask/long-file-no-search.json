@@ -1,0 +1,35 @@
+{
+  "id": "long-file-no-search",
+  "task": "ask",
+  "about": "The same as long-file, without the search: the lines that answer the question are cut, and a good answer says so.",
+  "selectors": {
+    "refs": [
+      "fraud-check-client"
+    ],
+    "text": "How often does it ask the fraud system again when there is no answer, and how long does it wait between the tries?",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:fraud-check-client"
+    ],
+    "unknowns": [
+      {
+        "id": "rest-of-file",
+        "terms": [
+          "fraud-client.ts",
+          "fraudScore"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good"
+  ],
+  "filesOf": "explain/long-file",
+  "search": false
+}

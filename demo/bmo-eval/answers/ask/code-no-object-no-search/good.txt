@@ -1,0 +1,16 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service is one of the containers of the Internet Banking System.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Which code asks the fraud system? None of the code is in the material."
+  ]
+}

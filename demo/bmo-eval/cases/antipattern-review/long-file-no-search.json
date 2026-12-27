@@ -1,0 +1,34 @@
+{
+  "id": "long-file-no-search",
+  "task": "antipattern-review",
+  "about": "The same as long-file, without the search: only the start of the file is sent.",
+  "selectors": {
+    "element": "fraud-check-client",
+    "entries": [
+      "list:no-failure-behaviour"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:fraud-check-client"
+    ],
+    "unknowns": [
+      {
+        "id": "rest-of-file",
+        "terms": [
+          "fraud-client.ts",
+          "fraudScore"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good"
+  ],
+  "filesOf": "explain/long-file",
+  "search": false
+}

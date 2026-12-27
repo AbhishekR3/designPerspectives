@@ -2010,7 +2010,7 @@ function planReview(
   return {
     inputs,
     review: { name: scope.shown.name, asked: ratings ? defs.length : asked.length },
-    ...(task === "antipattern-review" ? { look: { in: code.codePaths, texts: asked.map((a) => a.text), noDocs: true } } : {}),
+    ...(task === "antipattern-review" ? { look: { in: code.codePaths, texts: asked.map((a) => a.item.text), noDocs: true } } : {}),
     narrow: narrowReview(src, sel, asked.length),
     diagram: part.diagram ?? null,
   };

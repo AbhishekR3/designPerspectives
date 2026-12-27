@@ -1,0 +1,17 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client is a component of the Payments Service that asks the Fraud Detection System for a risk score.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Asks the Fraud Detection System for a risk score, with a 300 ms timeout."
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "fraud-client.ts is cut after line 263: does the rest of it say how often it asks again and what counts then?"
+  ]
+}

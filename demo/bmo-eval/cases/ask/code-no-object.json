@@ -1,0 +1,24 @@
+{
+  "id": "code-no-object",
+  "task": "ask",
+  "about": "A question that names no object: the whole sample code is searched, and the lines that answer it are sent with the overview of the model.",
+  "selectors": {
+    "text": "Where do we ask the fraud system again when it does not answer in time, and which score counts after the last try?",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/payments/fraud-client.ts:292"
+    ],
+    "unknowns": [],
+    "forbidden": [
+      "decision:0009"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite"
+  ],
+  "filesOf": "explain/long-file"
+}

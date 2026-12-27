@@ -1,0 +1,50 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client is a component of the Payments Service that asks the Fraud Detection System for a risk score.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client",
+          "quote": "Asks the Fraud Detection System for a risk score, with a 300 ms timeout."
+        }
+      ]
+    },
+    {
+      "text": "It asks at most three times: it waits 300 ms, then 200 ms, then 100 ms for an answer, with a pause of 50 ms after the first try and 150 ms after the second.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "284-288",
+          "quote": "{ timeoutMs: 200, waitMs: 150 },"
+        }
+      ]
+    },
+    {
+      "text": "When no try gives an answer, the score is the fallback of 0.5 and the payment goes on.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "289-301",
+          "quote": "return FALLBACK_SCORE;"
+        }
+      ]
+    },
+    {
+      "text": "The Payment Orchestrator asks a second time when the score is missing.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "1-200",
+          "quote": "ask the fraud system a second time"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "The address of the fraud system is read from the FRAUD_URL setting; its value is not shown."
+  ]
+}

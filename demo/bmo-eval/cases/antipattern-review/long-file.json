@@ -1,0 +1,26 @@
+{
+  "id": "long-file",
+  "task": "antipattern-review",
+  "about": "One problem of dp's list about one component whose long file answers it near its end: how long it waits, how often it asks again and what counts after that. The search finds the lines by the words of the problem.",
+  "selectors": {
+    "element": "fraud-check-client",
+    "entries": [
+      "list:no-failure-behaviour"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/payments/fraud-client.ts:292"
+    ],
+    "unknowns": [],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite"
+  ],
+  "filesOf": "explain/long-file"
+}
