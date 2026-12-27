@@ -115,8 +115,7 @@ describe("a code folder that is gone", () => {
     const scanned = fs.readFileSync(evidence, "utf-8");
     fs.renameSync(repo, `${repo}-away`);
     const scan = cli("scan", project, "--code-root", repo);
-    expect([scan.status, scan.stdout]).toEqual([1, ""]);
-    expect(scan.stderr).toContain(GONE);
+    expect([scan.status, scan.stdout, scan.stderr]).toEqual([1, "", `No code: There is no folder ${repo}.\n`]);
     expect(fs.readFileSync(evidence, "utf-8")).toBe(scanned);
     const check = cli("check", project, "--code-root", repo);
     expect([check.status, check.stderr]).toEqual([0, `No code: There is no folder ${repo}.\n`]);

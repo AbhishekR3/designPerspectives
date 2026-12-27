@@ -135,7 +135,7 @@ describe("one project of a hub that names a code folder", () => {
     ]) {
       const r = dp(args);
       expect(r.status, `${args.join(" ")} ${r.stdout}`).not.toBe(0);
-      expect(r.stderr, args.join(" ")).toContain(`No code: Nobody has confirmed the folder ${repo} on the computer that runs dp.`);
+      expect(r.stderr, args.join(" ")).toBe(`No code: Nobody has confirmed the folder ${repo} on the computer that runs dp.\n`);
       expect(r.stdout, args.join(" ")).not.toMatch(/main\.ts|own\.ts/);
     }
     expect(fs.existsSync(path.join(shop, "architecture", "import", "evidence.json"))).toBe(false);

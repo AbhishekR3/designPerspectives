@@ -888,6 +888,9 @@ describe("the command line", () => {
     expect(now.stderr).toBe(`${gone}\n`);
     expect(JSON.parse(now.stdout).errors).toEqual([]);
     expect(dp("check", "--hub", dir).stdout).toContain(`! [shop] ${gone}`);
+    // As text it is among the warnings, and said once.
+    const said = dp("check", path.join(dir, "shop"));
+    expect([said.status, said.stdout.split(gone).length - 1, said.stderr]).toEqual([0, 1, ""]);
     // --code-root still wins, and a command that reads no code says nothing about it.
     expect(dp("check", path.join(dir, "shop"), "--code-root", path.join(dir, "moved")).stderr).toBe("");
     expect(dp("metrics", path.join(dir, "shop")).stderr).toBe("");
