@@ -315,7 +315,7 @@ export const RULES = {
     class: "computed",
     means: "What a service sends or takes changed since somebody checked it, in a way that can break the one who uses it.",
     explain:
-      'A field is gone or has another type, something new is required, or the operation is not there any more. Look at the code of the one who uses it, change it where it needs to, then press "Mark as checked". dp compares the fields that were there when it was checked: it does not know which of them the code uses.',
+      'A field is gone, its type changed so that it can break somebody, something new is required, or the operation is not there any more. Look at the code of the one who uses it, change it where it needs to, then press "Mark as checked". dp compares the fields that were there when it was checked: it does not know which of them the code uses.',
   },
   "contract/changed": {
     title: "Contracts that are as they were when checked",
@@ -323,7 +323,8 @@ export const RULES = {
     severity: "warning",
     class: "computed",
     means: "What a service sends or takes changed since somebody checked it, and dp cannot tell whether that breaks the one who uses it.",
-    explain: 'A new field, a limit, a list of allowed values: some of it is harmless and some is not, and dp does not guess. Look at the change, then press "Mark as checked".',
+    explain:
+      'A new field, a wider type for what is sent or a narrower one for what comes back, a limit, a list of allowed values: some of it is harmless and some is not, and dp does not guess. Look at the change, then press "Mark as checked".',
   },
   // Target: the relationship that has the contract. Key facts: the kind, file, pointer and direction as the contract has them, then the part
   // that cannot be used: "" for all of it, a pointer, the endpoint that names nothing in the file, or "endpoints" when the relationship names none.

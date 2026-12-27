@@ -1362,6 +1362,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-11-20 | Decided with the plan of Wave 13, not built. The owner's answers to Q13.1 to Q13.5 (word for word in the [review of Wave 13](waves/wave-13-review.md)): JSON only; the output of a service is its answers, its messages and the data it writes; the line of the one who uses it keeps what was checked; no e-mail or webhooks; four kinds of breaking change, and anything else is "impact unknown". |
 | 2026-12-27 | Built (Wave 13), as a new entry. The owner's answer of this day: a mark keeps a fingerprint and a list of field names and types, so that dp can say what changed without reading git, and never a value. Different from the wave's plan: `dp.contract` is a list, because one relationship often carries several operations or messages; a mark is a merge unit of its own; marking also takes an acknowledgement away; `--fail-on breaking` also fails when a contract that was checked cannot be read. |
+| 2026-12-27 | Changed and built, from the owner's answer to OQ-MOD-5, the recommendation (word for word in the [review of Wave 13](waves/wave-13-review.md)): a type that changed is breaking by direction, and no longer always. For what is received it breaks when a type can come that could not before, for what is sent when a type is not taken any more. Trade-off: fewer false alarms in CI, for a rule that is harder to explain than "the type changed". |
 
 ## Answered questions and where they went
 

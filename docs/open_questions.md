@@ -35,13 +35,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **Roles.** A local agent does not sign in. Recommended: as `dp context`, `--as ROLE` is required once a role has a "Cannot see" list, and the hidden parts stay hidden in reading and in drafts.
   6. **A protocol library or our own code?** Recommended: decide after reading the current protocol specification. A library is less upkeep and adds a runtime dependency to the three the server has.
 
-### OQ-MOD-5: does a type that only allows more count as a breaking change of a contract?
-
-- **What is settled:** MOD-21: for a contract, every change of a type counts as breaking. The owner's answer to Q13.5 names "a type change" without exceptions (the [review of Wave 13](waves/wave-13-review.md)).
-- **Affects:** MOD-21, `src/core/contractFields.ts`, the findings `contract/breaking` and `dp contracts --fail-on breaking`. No stored data changes with either answer.
-- **Question:** some changes of a type break nobody. A field of a request that was text and may be `null` now still takes what everybody sends, and a field of an answer that could be `null` and never is now is still understood. Should dp call these "changed, impact unknown" instead of "breaking"?
-- **Recommended** [Proposal]: yes, by direction: for what is sent, breaking only when a type that was taken is not taken any more; for what is received, only when a type can come that could not before; a whole number counts as a number. Trade-off: fewer false alarms in CI, for a rule that is harder to explain than "the type changed".
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.

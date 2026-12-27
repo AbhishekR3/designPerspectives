@@ -26,7 +26,7 @@ A line of the model can name the file that says what a service sends or takes. W
 `src/core/contractReader.ts` (which files may be read), `contractShape.ts` (OpenAPI, JSON Schema and samples), `contractCanon.ts` (the form that is hashed), `contractFields.ts` (fields and what breaks), `impact.ts` (who uses what), `contracts.ts` (what each user is told, and marking), `topics.ts` (topics and who reads them, moved out of `rules/runtime.ts`) and new parts of `endpoints.ts`.
 
 1. **The fingerprint** is the same whatever the white space, the order of keys, the documentation words and the names of path parameters. References inside the file are followed, those to another file are not, and dp says so.
-2. **Breaking or not known.** Four changes are breaking, by direction: a field that is gone, another type, a field that must be sent now, an operation that is gone. Everything else reads "changed, impact unknown".
+2. **Breaking or not known.** Four changes are breaking, by direction: a field that is gone, another type (changed after the merge, see "Questions"), a field that must be sent now, an operation that is gone. Everything else reads "changed, impact unknown".
 3. **Who uses it** is found through endpoints and data letters, also through a topic. The way a line points counts in two places only ("Differences", 11). What the model does not say is counted ("dp cannot tell whether 2 more relationships use it"), not guessed.
 4. **A file that moved** is compared with what was checked under its old name.
 5. **A run has an end:** 5,000 uses, and 2 seconds for a page or 60 for the commands, once for reading and once for comparing. The section, Findings, "Consumers to tell" and the commands say what was not reached. The bell and the home page do not say it, and work it out again the next time.
@@ -116,7 +116,7 @@ The demo's Payments Service has an OpenAPI file and a JSON Schema for its messag
 
 1. **JSON only.** No YAML, AsyncAPI or protobuf. A file over 1 MB is not read.
 2. **Consumers in other projects of a hub** are not found.
-3. **A type that allows more than before counts as breaking,** for example text that may be `null` now. Among "impact unknown" are a field of an answer that is not always there any more, a field of a request that is new and optional, and a new way to sign in.
+3. **A type that allows more than before counts as breaking,** for example text that may be `null` now. (Changed after the merge, see "Questions".) Among "impact unknown" are a field of an answer that is not always there any more, a field of a request that is new and optional, and a new way to sign in.
 4. **A reference to another file is not followed.** A change behind it gives no finding, and `--fail-on` passes; the text of the use and `dp contracts` say that dp does not look there. A path that is wholly in another file reads "cannot be read".
 5. **"As checked" says that the file is as it was when somebody looked,** not that the code still fits it. dp also does not know which fields a consumer really uses.
 6. **An operation that goes from one contract file to another,** while contracts name both, reads "not checked yet", also when it changed on the way. The same holds for moved files that fit equally well.
@@ -156,8 +156,10 @@ The rows for the [manual test plan](../manual-test-plan.md) are there: MT-DRAFT-
 
 ## Questions
 
-**One question for the owner, not blocking.** Should a type that only allows more, for example a request field that was text and may be `null` now, still count as breaking? The answer to Q13.5 names "a type change" without exceptions, so dp counts it, and reports one too many rather than one too few. The first code review asked for the finer rule.
-It is OQ-MOD-5 in [open_questions.md](../open_questions.md).
+**One question for the owner,** open when the wave was merged. Should a type that only allows more, for example a request field that was text and may be `null` now, still count as breaking? The answer to Q13.5 names "a type change" without exceptions, so dp counts it, and reports one too many rather than one too few. The first code review asked for the finer rule.
+It was OQ-MOD-5. The recommendation: count it by direction. For what is sent, breaking only when a type that was taken is not taken any more; for what is received, only when a type can come that could not before; a whole number counts as a number.
+
+**Answered on December 27, 2026,** after the merge: "Yes go with best reasoning". Built the same day on a branch of its own, before the release; the rule as it is now is in MOD-21 of [decisions.md](../decisions.md).
 
 One question was asked before the build, on December 27, 2026. The question and the answer as given:
 

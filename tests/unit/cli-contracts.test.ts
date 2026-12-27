@@ -59,6 +59,16 @@ describe("dp contracts", () => {
     expect(dp(dir).stdout.match(/Some of them refer to another file, which dp does not follow: a change there is not seen\./g)).toHaveLength(1);
   });
 
+  it("--fail-on breaking: passes for an answer whose type allows less than before, and fails when it allows more", { timeout: 60_000 }, () => {
+    const dir = checkedShop();
+    change(dir, { ...PAID, total: "integer" });
+    expect(exits(dir)).toEqual([0, 0, 1]);
+    expect(dp(dir).stdout).toContain("Of another type: response 200 total.");
+    change(dir, { ...PAID, total: { type: "number", nullable: true } });
+    expect(exits(dir)).toEqual([0, 1, 1]);
+    expect(dp(dir).stdout).toContain('Breaking: "total" in response 200 was number and is null or number now.');
+  });
+
   it("--fail-on: breaking, changed, unreadable after it was checked, and unreadable before", { timeout: 120_000 }, () => {
     const dir = checkedShop();
     expect(exits(dir)).toEqual([0, 0, 0]);
