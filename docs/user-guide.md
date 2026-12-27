@@ -1311,7 +1311,8 @@ wrong, so read its reasons before you use them.
 2. Tick what BMO looks for: dp's list, reference notes, decisions. BMO is not asked about findings and rules, because they are dp's own checks.
 3. Press **Ask BMO about 12 problems** or **Ask BMO about 3 decisions** (the number is what you ticked, at most 20). Look at the request, then send it.
 
-The answer opens in the same window. Nothing goes on the checklist unless you choose it.
+The answer opens in the same window. Nothing goes on the checklist unless you choose it. The answer is not saved, so
+a citation chip, which closes the window, asks first.
 
 **Ask about a review you started.** Press **Ask BMO about these rows**, then **Look at the request**. If the review has problems and decisions,
 choose which of them to ask about. BMO looks at one part at a time. So in a review of the whole model you also choose a

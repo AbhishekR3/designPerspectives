@@ -27,6 +27,7 @@ import {
   countsText,
   askedText,
   dpOwn,
+  leaveQuestion,
   fromOf,
   keepAnswers,
   NO_WHOLE_MODEL,
@@ -292,6 +293,17 @@ describe("what the form says before BMO is asked", () => {
     expect(selectionLabel(["e1", "e2"], isElement)).toBe("The 2 selected boxes");
     expect(selectionLabel(["l1", "l2"], isElement)).toBe("The 2 selected lines");
     expect(selectionLabel(["e1", "e2", "e3", "l1"], isElement)).toBe("What is selected: 3 boxes and 1 line");
+  });
+});
+
+describe("leaving an answer that nothing keeps", () => {
+  it("says that it is gone and where the chip goes, and offers to stay", () => {
+    expect(leaveQuestion("API Application")).toEqual({
+      title: "Leave BMO's answer?",
+      message: "BMO's answer is not saved anywhere: it is gone when you go to API Application. Copy it first to keep it.",
+      confirmLabel: "Go",
+      cancelLabel: "Stay",
+    });
   });
 });
 

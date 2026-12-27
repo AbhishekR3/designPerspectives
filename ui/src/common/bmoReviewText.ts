@@ -186,6 +186,19 @@ export function selectionLabel(ids: readonly string[], isElement: (id: string) =
   return `What is selected: ${plural(boxes, "box", "boxes")} and ${plural(lines, "line")}`;
 }
 
+// ------------------------------------------------------------------ leaving an answer that nothing keeps
+
+/** Said with the question about typed text, when the answer goes too. */
+export const ANSWER_GOES = "BMO's answer is not saved anywhere, and it is gone too.";
+
+/** Asked before a chip closes the window over an answer to the form (a started review keeps its answers). `to`: where the chip goes. */
+export const leaveQuestion = (to: string) => ({
+  title: "Leave BMO's answer?",
+  message: `BMO's answer is not saved anywhere: it is gone when you go to ${to}. Copy it first to keep it.`,
+  confirmLabel: "Go",
+  cancelLabel: "Stay",
+});
+
 // ------------------------------------------------------------------ asking from a started review
 
 /** A part of the design as the answers of a review keep it. */

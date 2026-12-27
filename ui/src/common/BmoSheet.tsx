@@ -39,12 +39,14 @@ import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
 import { plural } from "./plural";
-import { countsText } from "./bmoReviewText";
+import { ANSWER_GOES, countsText, leaveQuestion } from "./bmoReviewText";
 import { blockRows } from "./bmoBlocksText";
 import { Icon } from "./icons";
 import { Visibility } from "./Visibility";
 import { builtFor } from "../../../src/shared/hidingWords";
-import { confirmScope } from "./unsavedRegistry";
+import { confirmDialog } from "./dialogs";
+import { objectName } from "./objectName";
+import { confirmScope, unsavedIn } from "./unsavedRegistry";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
 
@@ -155,9 +157,14 @@ export function BmoSheet({
   // A row of a review can have a text that is being written: closing the sheet would lose it.
   const mayClose = () => confirmScope("dialog");
   const close = () => void mayClose().then((ok) => ok && onClose());
-  /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. */
-  const leave = (go: () => void) =>
-    void mayClose().then((ok) => {
+  /** Nothing keeps the answer about a part when no review is started: a chip would throw it away. */
+  const mayLeave = (to: string) => {
+    if (!rows?.review || reviewTools?.kept) return mayClose();
+    return unsavedIn("dialog") ? confirmScope("dialog", ANSWER_GOES) : confirmDialog(leaveQuestion(to));
+  };
+  /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. `to`: where it goes, in words. */
+  const leave = (to: string, go: () => void) =>
+    void mayLeave(to).then((ok) => {
       if (!ok) return;
       onClose();
       go();
@@ -341,13 +348,13 @@ export function BmoSheet({
           textActions={textActions}
           onOpenDraft={onOpenDraft}
           onOpenDecisions={onOpenDecisions}
-          onReveal={onReveal && ((id) => leave(() => onReveal(id)))}
-          onOpenFile={onOpenFile && ((path, lines) => leave(() => onOpenFile(path, lines)))}
-          onOpenDecision={onOpenDecision && ((id) => leave(() => onOpenDecision(id)))}
-          onOpenComment={onOpenComment && ((id) => leave(() => onOpenComment(id)))}
-          onOpenSticky={onOpenSticky && ((d, id) => leave(() => onOpenSticky(d, id)))}
-          onOpenDoc={onOpenDoc && ((id, h) => leave(() => onOpenDoc(id, h)))}
-          onGoTo={onGoTo && ((section, page) => leave(() => onGoTo(section, page)))}
+          onReveal={onReveal && ((id) => leave((reviewTools && objectName(reviewTools.state, id)) ?? id, () => onReveal(id)))}
+          onOpenFile={onOpenFile && ((path, lines) => leave(path, () => onOpenFile(path, lines)))}
+          onOpenDecision={onOpenDecision && ((id) => leave(`decision ${id}`, () => onOpenDecision(id)))}
+          onOpenComment={onOpenComment && ((id) => leave("the comment", () => onOpenComment(id)))}
+          onOpenSticky={onOpenSticky && ((d, id) => leave("the sticky note", () => onOpenSticky(d, id)))}
+          onOpenDoc={onOpenDoc && ((id, h) => leave("the help", () => onOpenDoc(id, h)))}
+          onGoTo={onGoTo && ((section, page) => leave("the question", () => onGoTo(section, page)))}
           into={request.into}
           reviewTools={reviewTools}
           at={at}
