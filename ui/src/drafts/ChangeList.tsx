@@ -187,14 +187,14 @@ function show(v: unknown): string {
 export function GhostPanel({ node, edge, change, against }: { node?: DiagramNode; edge?: DiagramEdge; change?: ObjectChange; against: string }) {
   return (
     <div className="panel-body" data-testid="ghost-panel">
-      <div className="panel-kind">{node ? KIND_LABEL[node.kind] : "Relationship"} · not in this version</div>
+      <div className="panel-kind">
+        {node ? KIND_LABEL[node.kind] : "Relationship"} · {change?.change === "removed" ? "not in this version" : "not on this diagram any more"}
+      </div>
       <h2 className="panel-title">{node ? node.name : edge?.description || "Relationship"}</h2>
       {node?.description && <p>{node.description}</p>}
       {(node?.technologies.length ?? 0) > 0 && <p className="muted small">{node!.technologies.join(", ")}</p>}
       <p className="muted small">
-        {change?.change === "removed"
-          ? `Removed: it exists in ${against} but not in the version you are looking at.`
-          : `Not on this diagram any more (it is still in the model, shown on another diagram).`}
+        {change?.change === "removed" ? `Removed: it exists in ${against} but not in the version you are looking at.` : `It is still in the model, and shown on another diagram.`}
       </p>
     </div>
   );

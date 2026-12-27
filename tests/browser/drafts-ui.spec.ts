@@ -21,6 +21,26 @@ function git(server: Server, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: server.root, stdio: "ignore" });
 }
 
+test("a box that only left this diagram is not called removed: its element is still in the model", async ({ page, server }) => {
+  const id = await createDraft(server, "No mails");
+  await call(server, "DELETE", "/elements/e-mail-component", { draft: id });
+  await openDiagram(page, "components-api-application");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  // Removed from the model, and only without a line to this diagram.
+  await expect(node(page, "e-mail-component")).toContainText("Removed");
+  await expect(node(page, "e-mail-system")).toHaveClass(/ghost/);
+  await expect(node(page, "e-mail-system")).toContainText("Not on this diagram");
+  await expect(node(page, "e-mail-system")).not.toContainText("Removed");
+  await expect(page.getByTestId("chip-removed")).toHaveText("Removed or not on this diagram2");
+  await node(page, "e-mail-system").click();
+  await expect(page.getByTestId("ghost-panel")).toContainText("not on this diagram any more");
+  await expect(page.getByTestId("ghost-panel")).toContainText("It is still in the model");
+  await expect(page.getByTestId("ghost-panel")).not.toContainText("not in this version");
+  await node(page, "e-mail-component").click();
+  await expect(page.getByTestId("ghost-panel")).toContainText("not in this version");
+});
+
 test("a draft that no import made asks for no import review, on the page or in its Apply dialog", async ({ page, server }) => {
   const id = await createDraft(server, "Plain");
   await call(server, "PATCH", "/elements/atm", { draft: id, body: { description: "Changed in the draft" } });

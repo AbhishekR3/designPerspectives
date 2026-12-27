@@ -23,6 +23,7 @@ import type { AppState, Diagram, MetricLevel, MetricsResponse, TagGroup } from "
 import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
+import { removedLabel } from "../drafts/ghostText";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -175,7 +176,8 @@ export function Dock({
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
   const c = active ? counts(active, diagram, state, techs, findings?.marks, metrics?.marks) : null;
-  const items = active ? legendItems(active, state, diagram) : [];
+  const legend = active ? legendItems(active, state, diagram) : [];
+  const items = active?.kind === "changes" ? legend.map((it) => (it.key === "removed" ? { ...it, label: removedLabel(diagram.nodes, state) } : it)) : legend;
   const spec = active ? encodeSpec(active) : "";
   // The cost of what the diagram is about, with costly boxes around it (other systems) in their own figure.
   const cost = diagramCost(diagram, state.elements);
