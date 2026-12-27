@@ -55,7 +55,7 @@ import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { matchesNothing } from "./core/visibility.js";
 import { UnreadableFile, type Workspace } from "./core/workspace.js";
-import { foundBy, partLines, searchText } from "./shared/foundWords.js";
+import { foundBy, lineRange, searchText } from "./shared/foundWords.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
 import { pushedText, terminalReason, waitingText } from "./shared/pushWords.js";
@@ -1844,7 +1844,7 @@ function bmoCommands(p: Command): void {
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
           for (const f of pv.files)
             err(
-              `  ${terminalLine(f.path)}  ${f.bytes} bytes, ${partLines(f) ?? `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`,
+              `  ${terminalLine(f.path)}  ${f.bytes} bytes, ${lineRange(f) ? `lines ${lineRange(f)}` : `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`,
             );
           if (pv.search) err(terminalLine(searchText(pv.search)));
           err(sizeLine(pv));

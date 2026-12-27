@@ -2,8 +2,8 @@
 
 import type { BmoPreview, BmoSentFile } from "./types.js";
 
-/** "lines 120-158" for a part of a file; null for one sent from its first line. */
-export const partLines = (f: Pick<BmoSentFile, "first" | "lines">): string | null => (f.first === undefined ? null : `lines ${f.first}-${f.first + f.lines - 1}`);
+/** "120-158" for a part of a file; null for one sent from its first line. */
+export const lineRange = (f: Pick<BmoSentFile, "first" | "lines">): string | null => (f.first === undefined ? null : `${f.first}-${f.first + f.lines - 1}`);
 
 /** "found by search: retry, payment" for an excerpt that a search found; null for any other. */
 export const foundBy = (f: Pick<BmoSentFile, "found">): string | null => (f.found ? `found by search: ${f.found.words.join(", ")}` : null);
