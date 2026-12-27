@@ -109,12 +109,12 @@ function fills(word: string, segment: string): boolean {
   return word.length - last.length > at && word.endsWith(last);
 }
 
-/** How many words of the endpoint fill a parameter of the path; null when it is another path. */
-function filled(endpoint: readonly string[], path: readonly string[]): number | null {
+/** How many words of the endpoint fill a parameter of the path behind a base; null when it is another path. */
+function filled(endpoint: readonly string[], base: readonly string[], path: readonly string[]): number | null {
   let n = 0;
   for (let i = 0; ; i++) {
-    const [a, b] = [endpoint[i], path[i]];
-    if ((a === "*" && i === endpoint.length - 1) || (b === "*" && i === path.length - 1) || (a === undefined && b === undefined)) return n;
+    const [a, b] = [endpoint[i], i < base.length ? base[i] : path[i - base.length]];
+    if ((a === "*" && i === endpoint.length - 1) || (b === "*" && i === base.length + path.length - 1) || (a === undefined && b === undefined)) return n;
     if (a === undefined || b === undefined) return null;
     if (a === b) continue;
     if (a.includes(PARAM) || !fills(a, b)) return null;
@@ -122,16 +122,20 @@ function filled(endpoint: readonly string[], path: readonly string[]): number | 
   }
 }
 
+const NO_BASES: readonly string[] = [];
+
 /** Which of the operations an endpoint is about, in the order given; the rules are at the top. The paths are made ready once, and each endpoint is looked up once. */
 export function operationsFor<T extends PathTemplate>(operations: readonly T[]): (ep: Endpoint) => readonly T[] {
-  const paths = new Map<string, { ways: string[][]; operations: T[] }>();
+  /** Each list of bases, made ready once: thousands of paths can share it. */
+  const behind = new Map<readonly string[], { n: number; bases: string[][] }>();
+  const paths = new Map<string, { bases: readonly string[][]; path: string[]; operations: T[] }>();
   for (const op of operations) {
-    const key = JSON.stringify([op.path, op.bases ?? []]);
+    const list = op.bases ?? NO_BASES;
+    let ready = behind.get(list);
+    if (!ready) behind.set(list, (ready = { n: behind.size, bases: [[], ...list.map(plainPath)] }));
+    const key = `${ready.n} ${op.path}`;
     let at = paths.get(key);
-    if (!at) {
-      const path = plainPath(op.path);
-      paths.set(key, (at = { ways: [path, ...(op.bases ?? []).map((base) => [...plainPath(base), ...path])], operations: [] }));
-    }
+    if (!at) paths.set(key, (at = { bases: ready.bases, path: plainPath(op.path), operations: [] }));
     at.operations.push(op);
   }
   const place = new Map(operations.map((op, i) => [op, i]));
@@ -140,7 +144,7 @@ export function operationsFor<T extends PathTemplate>(operations: readonly T[]):
     let fewest = Infinity;
     let found: T[] = [];
     for (const p of paths.values()) {
-      const n = Math.min(...p.ways.map((way) => filled(endpoint, way) ?? Infinity));
+      const n = Math.min(...p.bases.map((base) => filled(endpoint, base, p.path) ?? Infinity));
       if (n === Infinity || n > fewest) continue;
       if (n < fewest) found = [];
       fewest = n;

@@ -32,7 +32,7 @@
  */
 
 import { byText } from "./contractCanon.js";
-import { CONTRACT_KEY, contractKey, isContractKind, pointerKey, storedContracts, storedMarks, type ContractIdentity } from "./contractData.js";
+import { CONTRACT_KEY, contractKey, isContractKind, isSamePlace, pointerKey, storedContracts, storedMarks, type StoredMark } from "./contractData.js";
 import { operationFinder, type ContractOperation } from "./contractShape.js";
 import type { Snapshot } from "./diff.js";
 import { endpointKey, operationsFor } from "./endpoints.js";
@@ -51,7 +51,15 @@ export interface ContractFiles {
   operations: (ref: ContractRef) => readonly ContractOperation[] | null;
   /** The fingerprint of one operation, schema or sample (for `openapi` the pointer is always there); null when there is none. */
   fingerprint: (ref: ContractRef) => string | null;
-  /** Whether the time to look at files is over: what is asked from then on is not told of. */
+  /** Whether the time for it is over: what is asked from then on is not told of. */
+  isOver?: () => boolean;
+}
+
+/** What an `ImpactIndex` may leave out. */
+export interface ImpactLimits {
+  /** Whether a line is hidden from the person this is for: no other line is left out of `cannotTell` because of it, which would tell of it. */
+  isHidden?: (line: string) => boolean;
+  /** Whether the time is over: nobody is looked for any more, and the caller says that it was cut short. */
   isOver?: () => boolean;
 }
 
@@ -136,15 +144,19 @@ export class ImpactIndex {
   private readonly matchers = new Map<readonly ContractOperation[], OpenApiUse["named"]>();
   /** Of an OpenAPI contract, by service: who uses it beside the lines that have it. */
   private readonly others = new Map<string, Pick<ContractImpact, "users" | "unmatched" | "cannotTell">>();
+  private readonly isHidden: (line: string) => boolean;
+  private readonly isOver: () => boolean;
 
   constructor(
     readonly idx: Index,
     private readonly operations: ContractFiles["operations"],
     /** What the lines say of data (`RuleContext.held`, or `heldFacts`). */
     private readonly facts: () => AccessFacts,
-    /** Whether a line is hidden from the person this is for: no other line is left out of `cannotTell` because of it, which would tell of it. */
-    private readonly isHidden: (line: string) => boolean = () => false,
-  ) {}
+    { isHidden = () => false, isOver = () => false }: ImpactLimits = {},
+  ) {
+    this.isHidden = isHidden;
+    this.isOver = isOver;
+  }
 
   /** The container an element is or is in; itself when it is in none. */
   boxAt(id: string): string {
@@ -253,7 +265,7 @@ export class ImpactIndex {
     return { sure: fromOutside(to.get(service), service), maybe };
   }
 
-  /** The contracts of the model, line by line. */
+  /** The contracts of the model, line by line. When the time is over on the way the rest is without anybody who makes or uses it. */
   contracts(): ContractImpact[] {
     const out: ContractImpact[] = [];
     for (const r of this.idx.relationships.values()) if (r.properties?.[CONTRACT_KEY]) for (const ref of storedContracts(r)) out.push(this.of(r, ref));
@@ -263,7 +275,7 @@ export class ImpactIndex {
   /** Who makes and who uses what a contract on a line describes. */
   of(r: Relationship, ref: ContractRef): ContractImpact {
     const out: ContractImpact = { relationshipId: r.id, ref, producers: [], data: [], users: [], unmatched: [], cannotTell: [], restsOn: [] };
-    if (!isContractKind(ref.kind) || !this.idx.elements.has(r.sourceId) || !this.idx.elements.has(r.destinationId)) return out;
+    if (this.isOver() || !isContractKind(ref.kind) || !this.idx.elements.has(r.sourceId) || !this.idx.elements.has(r.destinationId)) return out;
     const isData = ref.kind !== "openapi" && (ref.direction === "message" || ref.direction === "data" || (ref.direction === undefined && this.data().byLine.has(r.id)));
     if (isData) this.ofData(r, ref, out);
     else this.ofApi(r, ref, out);
@@ -291,7 +303,7 @@ export class ImpactIndex {
     const named = operationsFor(own);
     const { sure, maybe } = this.linesTo(service, r.id);
     const look = (line: Relationship, isSure: boolean): void => {
-      if (this.hasToo(line.id, ref)) return;
+      if (this.isOver() || this.hasToo(line.id, ref)) return;
       const theirs = this.endpointsOf(line);
       const endpoints = own.filter((e) => theirs.some((x) => named(x).includes(e)));
       if (endpoints.length && isSure) out.users.push(userOf(line, { endpoints }));
@@ -326,9 +338,16 @@ export class ImpactIndex {
   /** The operations of an OpenAPI contract that endpoints name, and the endpoints that name none of the file. */
   private usedOf(ref: ContractRef, endpoints: readonly Endpoint[]): { operations: ContractOperation[]; unmatched: Endpoint[] } {
     const { only, all, named } = this.file(ref);
-    const operations = new Set(endpoints.flatMap((e) => named(e)));
+    const operations = new Set<ContractOperation>();
+    const unmatched: Endpoint[] = [];
+    for (const e of endpoints) {
+      if (this.isOver()) break;
+      const found = named(e);
+      for (const op of found) operations.add(op);
+      if (all && !found.length) unmatched.push(e);
+    }
     if (only) return { operations: operations.has(only) ? [only] : [], unmatched: [] };
-    return { operations: [...operations], unmatched: all ? endpoints.filter((e) => !named(e).length) : [] };
+    return { operations: [...operations], unmatched };
   }
 
   /** Who uses an OpenAPI contract of a service beside the lines that have it: the same for each of those. */
@@ -336,7 +355,7 @@ export class ImpactIndex {
     const out: Pick<ContractImpact, "users" | "unmatched" | "cannotTell"> = { users: [], unmatched: [], cannotTell: [] };
     const { only, all } = this.file(ref);
     const look = (line: Relationship, isSure: boolean): void => {
-      if (this.hasToo(line.id, ref)) return;
+      if (this.isOver() || this.hasToo(line.id, ref)) return;
       const endpoints = this.endpointsOf(line);
       const { operations, unmatched } = this.usedOf(ref, endpoints);
       if (isSure && operations.length) out.users.push(userOf(line, { operations }));
@@ -423,6 +442,12 @@ export const heldFacts = (idx: Index): (() => AccessFacts) => once(() => accessF
 
 // ------------------------------------------------------------------ who should hear of a change
 
+/** Who uses a contract, by relationship, and what of it each one uses; and the data it is of. */
+interface Coverage {
+  users: Map<string, Set<string>>;
+  data: Set<string>;
+}
+
 /** The names of the data that an element lists itself. */
 const dataOf = (idx: Index, id: string): string[] => getJson<unknown>(idx.elements.get(id), DATA_KEY).flatMap((d) => (isObj(d) && typeof d.name === "string" && d.name ? [d.name] : []));
 
@@ -445,8 +470,11 @@ const usedBy = (u: ContractUser, other: string): string[] => {
 export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick<Snapshot, "workspace">, code?: { before: ContractFiles; after: ContractFiles }): ConsumersToTell[] {
   const [a, b] = [buildIndex(before.workspace), buildIndex(after.workspace)];
   const nothing: ContractFiles["operations"] = () => null;
-  const was = new ImpactIndex(a, code?.before.operations ?? nothing, heldFacts(a));
-  const is = new ImpactIndex(b, code?.after.operations ?? nothing, heldFacts(b));
+  const isOver = (): boolean => !!(code?.before.isOver?.() || code?.after.isOver?.());
+  const was = new ImpactIndex(a, code?.before.operations ?? nothing, heldFacts(a), { isOver });
+  const is = new ImpactIndex(b, code?.after.operations ?? nothing, heldFacts(b), { isOver });
+  /** The model as it is with the files as they were: who used an operation that is gone. */
+  const wasInFile = code ? new ImpactIndex(b, code.before.operations, heldFacts(b), { isOver }) : is;
   const nameOf = (id: string): string => b.elements.get(id)?.name ?? a.elements.get(id)?.name ?? id;
 
   const rows = new Map<string, { row: ConsumersToTell; told: Set<string> }>();
@@ -467,12 +495,13 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
     if (most) row.cannotTell = most;
   };
   /** Tells the users of a contract, each of what it uses. `other`: what it is where the model has no name for it. */
-  const tellOf = (impact: ContractImpact, producerId: string, other: string, why: string, isTold: (u: ContractUser) => boolean, isSilentToo = false): void => {
-    const told = impact.users.filter(isTold);
-    const by = groupBy(
-      told.flatMap((u) => usedBy(u, other).map((what) => ({ what, u }))),
-      (x) => x.what,
+  const tellOf = (impact: ContractImpact, producerId: string, other: string, why: string, isTold: (u: ContractUser, what: string) => boolean, isSilentToo = false): void => {
+    const told = impact.users.flatMap((u) =>
+      usedBy(u, other)
+        .filter((what) => isTold(u, what))
+        .map((what) => ({ what, u })),
     );
+    const by = groupBy(told, (x) => x.what);
     for (const [what, list] of by) {
       tell(
         producerId,
@@ -493,11 +522,36 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
 
   /** Whether a line says something else about data than it did, or of something else. */
   let dataChanged = false;
-  /** The lines that have a contract of a file now, by the contract. */
-  const holding = groupBy(
-    [...b.relationships.values()].flatMap((r) => (r.properties?.[CONTRACT_KEY] ? storedContracts(r).flatMap((ref) => (ref.file === undefined ? [] : [{ r, key: contractKey(ref) }])) : [])),
-    (x) => x.key,
-  );
+  /** For the contracts of a file, on whichever lines of a model they stand: by the contract and who makes what it describes, who uses it and what of it, and the data it is of. */
+  const coverageIn = (idx: Index, index: ImpactIndex): ((key: string, producers: readonly string[]) => Coverage[]) => {
+    const lines = groupBy(
+      [...idx.relationships.values()].flatMap((r) => (r.properties?.[CONTRACT_KEY] ? storedContracts(r).flatMap((ref) => (ref.file === undefined ? [] : [{ r, ref, key: contractKey(ref) }])) : [])),
+      (x) => x.key,
+    );
+    const known = new Map<string, Map<string, Coverage>>();
+    return (key, producers) => {
+      let by = known.get(key);
+      if (!by) {
+        known.set(key, (by = new Map()));
+        for (const { r, ref } of lines.get(key) ?? []) {
+          const impact = index.of(r, ref);
+          for (const p of impact.producers) {
+            const at: Coverage = by.get(p) ?? { users: new Map(), data: new Set() };
+            by.set(p, at);
+            for (const name of impact.data) at.data.add(name);
+            for (const u of impact.users) {
+              const uses = at.users.get(u.relationshipId) ?? new Set();
+              at.users.set(u.relationshipId, uses);
+              for (const what of usedBy(u, ref.file ?? "")) uses.add(what);
+            }
+          }
+        }
+      }
+      return producers.flatMap((p) => by.get(p) ?? []);
+    };
+  };
+  const coveredNow = coverageIn(b, wasInFile);
+  const coveredBefore = coverageIn(a, was);
   for (const r of a.relationships.values()) {
     const now = b.relationships.get(r.id);
     if (valueOf(r, ACCESS_KEY) !== valueOf(now, ACCESS_KEY) || (valueOf(r, ACCESS_KEY) && (r.sourceId !== now?.sourceId || r.destinationId !== now.destinationId))) dataChanged = true;
@@ -512,9 +566,11 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
         if (keys.has(key)) continue;
         const why = has.some((x) => x.kind === ref.kind && !old.has(contractKey(x))) ? "the contract was changed" : "the contract was removed";
         const impact = was.of(r, ref);
-        // Another line says the same of the same service: the contract only went there.
-        if (holding.get(key)?.some((x) => is.of(x.r, ref).producers.some((p) => impact.producers.includes(p)))) continue;
-        tellOf(impact, producerOf(was, r, impact), ref.file ?? "the example data", why, (u) => u.relationshipId !== r.id, true);
+        // Another line can say the same of the same service: for whom it does, the contract only went there.
+        const still = coveredNow(key, impact.producers);
+        const isStill = (u: ContractUser, what: string): boolean => still.some((c) => c.users.get(u.relationshipId)?.has(what));
+        const isSame = still.some((c) => impact.data.every((name) => c.data.has(name)));
+        tellOf(impact, producerOf(was, r, impact), ref.file ?? "the example data", why, (u, what) => u.relationshipId !== r.id && !isStill(u, what), !isSame);
       }
     }
     if (!now) continue;
@@ -589,35 +645,38 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
       );
   }
 
-  // The files, for the contracts that both versions have.
+  // The files, for the contracts that both versions have, on this line or on another one that is about the same.
   if (code) {
-    /** The model as it is with the file as it was: who used an operation that is gone. */
-    const wasInFile = new ImpactIndex(b, code.before.operations, heldFacts(b));
-    const marks = new Map<string, ReadonlySet<string>>();
+    const marks = new Map<string, readonly StoredMark[]>();
     /** Whether somebody checked something on a line as it is now. */
     const isChecked = (line: string, ref: ContractRef, hash: string): boolean => {
       let known = marks.get(line);
-      const keyOf = (x: ContractIdentity): string => contractKey({ ...x, pointer: pointerKey(x.kind, x.pointer) });
-      if (!known) marks.set(line, (known = new Set(storedMarks(b.relationships.get(line)).map((m) => `${keyOf(m)} ${m.hash}`))));
-      return known.has(`${keyOf(ref)} ${hash}`);
+      if (!known) marks.set(line, (known = storedMarks(b.relationships.get(line))));
+      return known.some((m) => m.hash === hash && m.kind === ref.kind && m.file === ref.file && m.direction === ref.direction && isSamePlace(ref.kind, m.pointer, ref.pointer));
     };
-    const isOver = (): boolean => !!(code.before.isOver?.() || code.after.isOver?.());
     files: for (const r of b.relationships.values()) {
       if (!r.properties?.[CONTRACT_KEY]) continue;
       const old = new Set(storedContracts(a.relationships.get(r.id)).map(contractKey));
       for (const ref of storedContracts(r)) {
-        if (ref.file === undefined || !isContractKind(ref.kind) || !old.has(contractKey(ref))) continue;
+        if (isOver()) break files;
+        if (ref.file === undefined || !isContractKind(ref.kind)) continue;
         const isApi = ref.kind === "openapi";
         const now = is.of(r, ref);
+        // One that this line has only now is no news, but for those who had it by another line.
+        const before = old.has(contractKey(ref)) ? null : coveredBefore(contractKey(ref), now.producers);
+        const hadIt = (u: ContractUser): boolean => !before || before.some((c) => c.users.has(u.relationshipId));
         // An operation whose parameters are called something else is told of once, by the name it has now.
-        const told = new Set<string>();
+        const told = new Map<string, string[]>();
         const oncePerLine = (u: ContractUser, op: ContractOperation): boolean => {
           const key = `${u.relationshipId} ${pointerKey(ref.kind, op.pointer)}`;
-          return !told.has(key) && !!told.add(key);
+          const known = told.get(key) ?? [];
+          if (known.some((pointer) => isSamePlace(ref.kind, pointer, op.pointer))) return false;
+          told.set(key, [...known, op.pointer]);
+          return true;
         };
         const users: { u: ContractUser; op?: ContractOperation }[] = isApi
-          ? [now, wasInFile.of(r, ref)].flatMap((x) => x.users.flatMap((u) => u.operations.filter((op) => oncePerLine(u, op)).map((op) => ({ u, op }))))
-          : now.users.map((u) => ({ u }));
+          ? [now, wasInFile.of(r, ref)].flatMap((x) => x.users.filter(hadIt).flatMap((u) => u.operations.filter((op) => oncePerLine(u, op)).map((op) => ({ u, op }))))
+          : now.users.filter(hadIt).map((u) => ({ u }));
         for (const { u, op } of users) {
           const one: ContractRef = op ? { ...ref, pointer: op.pointer } : ref;
           const [x, y] = [code.before.fingerprint(one), code.after.fingerprint(one)];

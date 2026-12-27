@@ -5,13 +5,16 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as fileGate from "../../src/assistant/fileGate.js";
 import { projectCodeGate } from "../../src/assistant/fileGate.js";
+import { diffMarkdown } from "../../src/core/cliReports.js";
 import { consumersOfChange } from "../../src/core/consumersOfChange.js";
 import { CONTRACT_KEY } from "../../src/core/contractData.js";
+import { diffModels, type Snapshot } from "../../src/core/diff.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import { CONSUMERS_CUT } from "../../src/shared/contractText.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
-import type { ApplyPreview, ChangesResponse, ConsumersToTell, RebasePreview } from "../../src/shared/types.js";
+import type { ApplyPreview, ChangesResponse, ConsumersToTell, RebasePreview, WhoToTell } from "../../src/shared/types.js";
 import { git } from "./commitFixture.js";
 import { openApi, PAYMENTS, payShop, put, write } from "./contractFixture.js";
 import { client, ok, type Client } from "./helpers.js";
@@ -151,7 +154,18 @@ describe("a file that only one side may open", () => {
     const at = projectCodeGate(project);
     if ("problem" in at) throw new Error(at.problem);
     const shut = { ...at, gate: { ...at.gate, closed: () => "it is closed" } };
-    expect(consumersOfChange(project, project, () => ({ before: at, after: shut }))).toEqual([]);
-    expect(consumersOfChange(project, project, () => ({ before: at, after: { problem: "No code." } }))).toEqual([]);
+    expect(consumersOfChange(project, project, () => ({ before: at, after: shut }))).toEqual({});
+    expect(consumersOfChange(project, project, () => ({ before: at, after: { problem: "No code." } }))).toEqual({});
+  });
+});
+
+describe("dp diff when dp stopped before the end", () => {
+  it("says it, with and without a list", () => {
+    const one: Snapshot = new Project(payShop());
+    const md = (who: WhoToTell): string => diffMarkdown(diffModels(one, one, "base"), one, one, "main", "head", undefined, who);
+    expect(md({})).not.toContain("Consumers to tell");
+    expect(md({ consumersCut: true })).toContain(`### Consumers to tell\n\n${CONSUMERS_CUT}\n`);
+    const row = { producerId: "payments", producer: "Payments", what: "POST /x", why: "it changed", consumers: [{ id: "web", name: "Web", relationshipId: "web--payments" }] };
+    expect(md({ consumersToTell: [row], consumersCut: true })).toMatch(/\| Payments \| POST \/x \|.*\n\ndp stopped before/);
   });
 });

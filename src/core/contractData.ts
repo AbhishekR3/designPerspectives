@@ -19,7 +19,6 @@
  * it without an import cycle.
  */
 
-import { endpointKey } from "./endpoints.js";
 import { inlineJson, isObj, ONE_LINE_BAD, sha1, type Obj } from "./util.js";
 import { operationOfPointer } from "../shared/contractText.js";
 import {
@@ -64,10 +63,23 @@ export const contractKey = (ref: ContractIdentity): string => JSON.stringify([re
 /** The identity as a short ID: 16 hex characters. */
 export const contractId = (ref: ContractIdentity): string => sha1(contractKey(ref)).slice(0, 16);
 
-/** What a pointer leads to, as one text to compare: an operation of an OpenAPI file is the same whatever the parameters of its path are called. Any other pointer is itself. */
+/** What a pointer leads to, as one text to look it up by: of an operation of an OpenAPI file without the names of the parameters of its path. Any other pointer is itself. Two with the same text need not be the same thing (`isSamePlace`). */
 export function pointerKey(kind: string, pointer = ""): string {
   const operation = kind === "openapi" ? operationOfPointer(pointer) : null;
-  return operation ? endpointKey(operation) : pointer;
+  return operation ? `${operation.method} ${operation.path.replace(/\{[^{}]*\}/g, "{}")}` : pointer;
+}
+
+/**
+ * Whether two pointers lead to the same thing. An operation of an OpenAPI file is the same whatever the parameters of its path are called,
+ * for no call sends their names; but not when a name stands at another place: "/convert/{from}/{to}" and "/convert/{to}/{from}" ask for
+ * the opposite. Everything else of the path counts as it is written, a "/" at the end too.
+ */
+export function isSamePlace(kind: string, a = "", b = ""): boolean {
+  if (a === b) return true;
+  if (kind !== "openapi" || pointerKey(kind, a) !== pointerKey(kind, b)) return false;
+  const [x, y] = [a, b].map((pointer) => [...pointer.matchAll(/\{([^{}]*)\}/g)].map(([, name]) => name!)) as [string[], string[]];
+  const at = new Map(y.map((name, i) => [name, i]));
+  return x.every((name, i) => !at.has(name) || y[i] === name);
 }
 
 /** The key of a mark as a unit of the model (modelUnits.ts). */
@@ -194,7 +206,7 @@ export function contractFiles(r: Holder | null | undefined): string[] {
 export function coversMark(c: ContractRef, on: string, mark: ContractIdentity, marked: string): boolean {
   if (c.kind !== mark.kind || (c.file ?? "") !== (mark.file ?? "")) return false;
   if (c.direction !== undefined && c.direction !== mark.direction) return false;
-  if ((c.pointer || c.kind === "jsonschema") && pointerKey(c.kind, c.pointer) !== pointerKey(c.kind, mark.pointer)) return false;
+  if ((c.pointer || c.kind === "jsonschema") && !isSamePlace(c.kind, c.pointer, mark.pointer)) return false;
   return mark.file !== undefined || c.kind !== "sample" || (mark.line ?? marked) === on;
 }
 

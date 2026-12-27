@@ -9,7 +9,8 @@
  *   `deprecated` and `x-…` of the operation are in each. Where the service runs (`servers`, `host`, `basePath`) is in none: the paths
  *   only help to find the operation of an endpoint.
  * - A parameter of the path counts by its place there and not by its name, which no call sends: "/orders/{id}" and "/orders/{orderId}"
- *   are the same operation, and a pointer to the one finds the other (`operationFinder`).
+ *   are the same operation, and a pointer to the one finds the other (`operationFinder`), unless a name went to another place
+ *   (`isSamePlace`).
  * - A sample is its top level only: each key of a JSON object with its JSON type, of a list the keys of its first object.
  *
  * What the fields of a contract are, and which change to them breaks somebody, is in contractFields.ts.
@@ -17,8 +18,7 @@
 
 import { byText, ContractDoc, dataText, Forms, METHODS, own, saysSomething, sha256, TOO_LARGE, type Place } from "./contractCanon.js";
 import { asFields, escaped, FieldLister, fieldPath, SAMPLE_PART, SHAPE_FIELDS_MAX, typeOf, type FieldList, type FieldRow, type Listing } from "./contractFields.js";
-import { pointerKey } from "./contractData.js";
-import { endpointKey } from "./endpoints.js";
+import { isSamePlace, pointerKey } from "./contractData.js";
 import { isObj, ONE_LINE_BAD, type Obj } from "./util.js";
 import { CONTRACT_FIELD_PATH_MAX, CONTRACT_FIELDS_MAX, type ContractDirection, type ContractFields } from "../shared/types.js";
 
@@ -174,11 +174,12 @@ export function operationFinder(operations: readonly ContractOperation[]): Opera
       if (!alike) {
         alike = new Map();
         for (const op of operations) {
-          const key = endpointKey(op);
+          const key = pointerKey("openapi", op.pointer);
           alike.set(key, alike.has(key) ? null : op);
         }
       }
-      return alike.get(pointerKey("openapi", pointer)) ?? null;
+      const op = alike.get(pointerKey("openapi", pointer));
+      return op && isSamePlace("openapi", op.pointer, pointer) ? op : null;
     };
     finders.set(operations, find);
   }
@@ -200,20 +201,25 @@ interface OperationParts {
 
 type Side = "request" | "response" | "both";
 
-/** The paths of the servers (a list of `{url, variables}`), without the "/" at the end; none for a server at the root. */
+/** The most servers of one list that are looked at, and the longest address and base: each path of a file is compared behind each of them. */
+const SERVERS_MAX = 20;
+const ADDRESS_MAX = 2000;
+const BASE_MAX = 300;
+
+/** The paths of the servers (a list of `{url, variables}`), without the "/" at the end; none for a server at the root, or with an address that nobody has. */
 function basesOf(servers: unknown): string[] {
   const out = new Set<string>();
-  for (const s of Array.isArray(servers) ? servers.slice(0, 20) : []) {
+  for (const s of Array.isArray(servers) ? servers.slice(0, SERVERS_MAX) : []) {
     const url = isObj(s) ? own(s, "url") : undefined;
-    if (!isObj(s) || typeof url !== "string") continue;
+    if (!isObj(s) || typeof url !== "string" || url.length > ADDRESS_MAX) continue;
     const variables = own(s, "variables");
     const full = url.replace(/\{([^{}]*)\}/g, (as: string, name: string) => {
       const v = isObj(variables) ? own(variables, name) : undefined;
       const value = isObj(v) ? own(v, "default") : undefined;
-      return typeof value === "string" ? value : as;
+      return typeof value === "string" && value.length <= BASE_MAX ? value : as;
     });
     const base = pathOnly(full);
-    if (base) out.add(base);
+    if (base && base.length <= BASE_MAX) out.add(base);
   }
   return [...out];
 }
@@ -257,6 +263,8 @@ export class OpenApiFile {
     const operations: ContractOperation[] = [];
     const elsewhere: string[] = [];
     const known = new Map<unknown, Map<string, OperationParts>>();
+    /** By the list of servers, which many operations can share. */
+    const bases = new Map<unknown, string[]>();
     const paths = own(root, "paths");
     const base = own(root, "basePath");
     const rootBases = isV2 ? (typeof base === "string" && pathOnly(base) ? [pathOnly(base)] : []) : basesOf(own(root, "servers"));
@@ -273,11 +281,12 @@ export class OpenApiFile {
         const op = own(item, name);
         if (!isObj(op)) continue;
         const servers = own(op, "servers") ?? own(item, "servers");
+        if (servers !== undefined && !bases.has(servers)) bases.set(servers, basesOf(servers));
         const operation: ContractOperation = {
           method: name.toUpperCase(),
           path,
           pointer: `/paths/${path.replaceAll("~", "~0").replaceAll("/", "~1")}/${name}`,
-          bases: servers === undefined ? rootBases : basesOf(servers),
+          bases: bases.get(servers) ?? rootBases,
         };
         const like = JSON.stringify([name, ...parameters.keys()]);
         const parts = made.get(like) ?? this.partsOf(item, op, parameters);

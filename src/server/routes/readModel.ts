@@ -61,8 +61,7 @@ export function registerRead(app: Hono, ctx: Ctx): void {
   app.get("/api/changes", (c) => {
     const found = changes();
     const { src: s, cmp, code, cmpCode } = sel();
-    const consumers = cmp ? consumersSeen(ctx, cmp, s, () => ({ before: cmpCode ?? code, after: code })) : [];
-    return c.json({ ...found, ...(consumers.length ? { consumersToTell: consumers } : {}) } satisfies ChangesResponse);
+    return c.json({ ...found, ...(cmp ? consumersSeen(ctx, cmp, s, () => ({ before: cmpCode ?? code, after: code })) : {}) } satisfies ChangesResponse);
   });
 
   /** Every object note (dp.notes) and every sticky note of the version shown, in model order. */

@@ -311,7 +311,7 @@ describe("messages and data", () => {
 test("a line that somebody may not see changes nothing in what they are told dp cannot tell", () => {
   const seenWithout = (hidden: string, parts: Parts): string[][] => {
     const idx = buildIndex(model(parts));
-    return [new ImpactIndex(idx, readFile, heldFacts(idx)), new ImpactIndex(idx, readFile, heldFacts(idx), (line) => line === hidden)].map((i) => i.contracts()[0]!.cannotTell);
+    return [new ImpactIndex(idx, readFile, heldFacts(idx)), new ImpactIndex(idx, readFile, heldFacts(idx), { isHidden: (line) => line === hidden })].map((i) => i.contracts()[0]!.cannotTell);
   };
   const lines = [call("web", "api", ["GET /orders"], API), call("ext", "shop", []), call("ext", "secret", [])];
   expect(seenWithout("ext--secret", { containers: boxes("web", "api", "secret"), systems: [outside("ext")], lines })).toEqual([[], ["ext--shop"]]);

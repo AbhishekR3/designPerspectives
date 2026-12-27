@@ -23,7 +23,7 @@ import { buildIndex } from "../../core/modelEdits.js";
 import type { Project } from "../../core/project.js";
 import { isObj } from "../../core/util.js";
 import { isoDay } from "../../shared/decisionAlerts.js";
-import { CONTRACT_MARKS_MAX, type ConsumersToTell, type ContractsResponse } from "../../shared/types.js";
+import { CONTRACT_MARKS_MAX, type ContractsResponse, type WhoToTell } from "../../shared/types.js";
 import { findingsRunner } from "../findingsRun.js";
 import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
 
@@ -39,12 +39,7 @@ export function contractCode(project: Project, source?: CodeSource): CodeOfBoth[
 }
 
 /** Who should hear of the change from `before` to `after`, both as the person sees them, with the code of each. */
-export function consumersSeen(
-  ctx: Pick<Ctx, "project">,
-  before: Pick<Snapshot, "workspace">,
-  after: Pick<Snapshot, "workspace">,
-  code: () => { before: CodeSource; after: CodeSource },
-): ConsumersToTell[] {
+export function consumersSeen(ctx: Pick<Ctx, "project">, before: Pick<Snapshot, "workspace">, after: Pick<Snapshot, "workspace">, code: () => { before: CodeSource; after: CodeSource }): WhoToTell {
   return consumersOfChange(before, after, () => {
     const sources = code();
     return { before: contractCode(ctx.project, sources.before), after: contractCode(ctx.project, sources.after) };

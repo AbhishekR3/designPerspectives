@@ -255,10 +255,10 @@ export function ContractSection({
     if (focusSeq) setChoice(true);
   }, [focusSeq]);
 
-  // The button that was pressed goes with the mark: the focus goes to the row it was on.
+  // The button that was pressed goes with the mark: the focus goes to the row it was on, or to the head when that went too (an operation that is gone).
   useEffect(() => {
     if (!done) return;
-    root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(done.row)}"]`)?.focus();
+    (root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(done.row)}"]`) ?? head.current)?.focus();
     setSaid(done.n === 1 ? "Marked as checked." : `${done.n} marked as checked.`);
   }, [done]);
 

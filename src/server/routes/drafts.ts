@@ -15,7 +15,7 @@ import { ApplyConflict, DraftLinked, RebaseConflict, type ApplyRecord, type Betw
 import { ModelError } from "../../core/modelEdits.js";
 import type { Workspace } from "../../core/workspace.js";
 import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, ConsumersToTell, RebaseChoice, RebasePreview, RebaseSide } from "../../shared/types.js";
+import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebasePreview, RebaseSide, WhoToTell } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
@@ -70,11 +70,8 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   /** What the request's person sees of the project; null: everything. */
   const sight = () => ctx.sel().sight;
 
-  /** Who should hear of what a preview shows, as the field of its answer; nothing when nobody should. */
-  const told = (shown: BetweenTwo | null): { consumersToTell?: ConsumersToTell[] } => {
-    const consumers = shown ? consumersSeen(ctx, shown.before, shown.after, () => shown.code) : [];
-    return consumers.length ? { consumersToTell: consumers } : {};
-  };
+  /** Who should hear of what a preview shows, as fields of its answer. */
+  const told = (shown: BetweenTwo | null): WhoToTell => (shown ? consumersSeen(ctx, shown.before, shown.after, () => shown.code) : {});
 
   /**
    * Run a change of a draft for the request's person. The conflicts of one with a rule were worked out on what they see, so they may go to

@@ -230,6 +230,8 @@ export class ContractReader implements ContractFiles {
   private readonly ms: number;
   /** When the time is over; it starts anew when the files are read, so a slow disk leaves time to compare what it gave. */
   private end: number | null = null;
+  /** Somebody was told that the time is over, or a file was not read because of it: then not everything was looked at. */
+  isCut = false;
 
   /** `files`: the ones that will be asked for, which are read together. Another one is read when it is asked for. */
   constructor(
@@ -247,7 +249,9 @@ export class ContractReader implements ContractFiles {
   isOver(): boolean {
     const now = this.now();
     this.end ??= now + this.ms;
-    return now >= this.end;
+    if (now < this.end) return false;
+    this.isCut = true;
+    return true;
   }
 
   /** The text of a file, or why it is not there to look at. */
@@ -294,6 +298,7 @@ export class ContractReader implements ContractFiles {
     const { source, budget } = code;
     withRealpathMemo(() => {
       const open: string[] = [];
+      const wasCut = this.isCut;
       for (const file of files) {
         const no = whyNot(code, file);
         if (no) texts.set(file, no);
@@ -306,7 +311,10 @@ export class ContractReader implements ContractFiles {
         if (this.isOver()) break;
       }
       this.end = null;
-      for (const file of open) if (!texts.has(file)) texts.set(file, notChecked(`${STOPPED} file`));
+      const left = open.filter((file) => !texts.has(file));
+      for (const file of left) texts.set(file, notChecked(`${STOPPED} file`));
+      // The time can be over with the last file: then none is left.
+      this.isCut = wasCut || left.length > 0;
     });
   }
 }

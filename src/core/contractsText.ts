@@ -92,7 +92,9 @@ export function contractFailures(level: ContractFailOn, index: Index, { contract
   const unseen = (found?.contracts ?? []).some(
     (c) => c.ref.file !== undefined && (notChecked !== null || c.items.some((i) => i.state === "not-checked") || c.problems.some((p) => p.state === "not-checked")),
   );
-  if (unseen) out.push(notChecked ? `Failed: ${notChecked}` : "Failed: dp could not look at a contract file.");
+  if (unseen && notChecked) out.push(`Failed: ${notChecked}`);
+  else if (unseen && !found?.isCut) out.push("Failed: dp could not look at a contract file.");
+  if (found?.isCut) out.push("Failed: dp stopped before it had looked at every contract.");
   const broken = [...index.relationships.values()].some((r) => contractProblems(r.properties?.[CONTRACT_KEY]).length || markProblems(r.properties?.[CONTRACT_SEEN_KEY]).length);
   if (broken) out.push("Failed: the model holds a contract, or a mark of one, that dp cannot read. dp check says which.");
   return out;

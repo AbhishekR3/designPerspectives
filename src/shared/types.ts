@@ -1713,10 +1713,16 @@ export interface ConsumersToTell {
   cannotTell?: number;
 }
 
-/** `GET /api/changes`: the changes, and who should hear of them; `consumersToTell` is left out when nobody should. */
-export interface ChangesResponse extends ChangeSet {
+/** Who should hear of the changes between two versions, as a part of an answer. */
+export interface WhoToTell {
+  /** Left out when nobody should. */
   consumersToTell?: ConsumersToTell[];
+  /** dp stopped before it had compared every contract, so somebody can be missing. */
+  consumersCut?: true;
 }
+
+/** `GET /api/changes`: the changes, and who should hear of them. */
+export interface ChangesResponse extends ChangeSet, WhoToTell {}
 
 // ---- findings and acknowledgements (Wave 6): one shape for everything a check says "needs a look"
 
@@ -2085,7 +2091,7 @@ export interface DraftInfo {
   partial?: true;
 }
 
-export interface ApplyPreview {
+export interface ApplyPreview extends WhoToTell {
   changes: ChangeSet;
   conflicts: Conflict[];
   /** Planned code edits that Apply writes to the code folder (when asked to). */
@@ -2094,8 +2100,6 @@ export interface ApplyPreview {
   held?: ApplyHeld;
   /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
   renumbered: DecisionRenumber[];
-  /** Who should hear of what the apply would change; left out when nobody should. */
-  consumersToTell?: ConsumersToTell[];
 }
 
 /** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
@@ -2161,7 +2165,7 @@ export interface RebaseRename {
 }
 
 /** What updating a draft from main would do, with the choices sent. */
-export interface RebasePreview {
+export interface RebasePreview extends WhoToTell {
   /** Objects added, changed or removed in main since the draft started. */
   behind: number;
   /** Whether main differs at all from the draft's copy of it, places and styles included, which `behind` does not count: false when there is nothing to update. */
@@ -2175,8 +2179,6 @@ export interface RebasePreview {
   unused: string[];
   /** What the draft would change against the new main; null while something is open. */
   changes: ChangeSet | null;
-  /** Who should hear of `changes`; left out when nobody should, or while something is open. */
-  consumersToTell?: ConsumersToTell[];
   /** What nobody is asked about and no option names, a sentence each: a connector stage that loses its link to an element main removed,
    *  a sticky note of main on something the draft removed, a decision that still names something main removed. Empty while something is open. */
   notes: string[];

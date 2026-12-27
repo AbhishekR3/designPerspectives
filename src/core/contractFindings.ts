@@ -11,6 +11,7 @@ import { ACKS_KEY, readAcks, ruleOf } from "./ackData.js";
 import { byText } from "./contractCanon.js";
 import { SAMPLE_PART } from "./contractFields.js";
 import { differenceText, GONE, hidesContract, idOf, problemText, type ContractsFound, type FoundContract, type FoundItem, type FoundProblem } from "./contracts.js";
+import { STOPPED } from "./contractReader.js";
 import { isProblem, sampleShape } from "./contractShape.js";
 import { endsAsEvidence, inGroup, lineName, restingOnAll, type FindingKey, type Found, type NotRun, type ProducerResult } from "./findings.js";
 import { EXAMPLE_KEY, type Index } from "./modelEdits.js";
@@ -158,6 +159,15 @@ function notLooked(idx: Index, { contracts, notChecked }: ContractsFound): NotRu
       if (list) list.push(c);
       else closed.set(why, [c]);
     }
+  }
+  // One without a file is of the example data of a relationship, which is there: only the end of the run keeps dp from it.
+  const cut = contracts.filter((c) => c.ref.file === undefined && c.problems.some((p) => p.state === "not-checked"));
+  if (cut.length) {
+    out.push({
+      rules: CONTRACT_RULES,
+      reason: `The example data of ${plural(cut.length, "relationship was", "relationships were")} not checked: ${STOPPED}.`,
+      restsOn: restingOnAll(cut.map((c) => c.relationshipId)),
+    });
   }
   for (const [why, list] of closed) {
     const files = [...new Set(list.map((c) => c.ref.file!))].sort(byText);

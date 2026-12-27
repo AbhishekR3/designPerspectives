@@ -2431,7 +2431,7 @@ export default function App({
                     {changes && (
                       <>
                         <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
-                        <ConsumersToTellList list={changes.consumersToTell} partial={!!state.partial} onShowLine={showConsumer} />
+                        <ConsumersToTellList who={changes} partial={!!state.partial} onShowLine={showConsumer} />
                         <ChangeList changes={changes} partial={!!state.partial} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
                       </>
                     )}

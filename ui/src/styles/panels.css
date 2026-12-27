@@ -1183,6 +1183,11 @@ button.change-item:disabled {
 
 /* ---------------------------------------------------------------- contracts (Wave 13) */
 
+/* The badge on a line brings the section into view and gives its head the focus: below the bar of the panel, which stays at the top. */
+.contracts,
+.contracts [data-row] {
+  scroll-margin-top: 48px;
+}
 .contracts ul {
   list-style: none;
   margin: 0;

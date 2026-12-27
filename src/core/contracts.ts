@@ -33,6 +33,7 @@ import {
   contractKey,
   coversMark,
   isContractKind,
+  isSamePlace,
   markProblems,
   marksToCompare,
   pointerKey,
@@ -63,6 +64,7 @@ import {
   type ContractRow,
   type ContractsResponse,
   type ContractState,
+  type Endpoint,
   type Finding,
 } from "../shared/types.js";
 
@@ -181,7 +183,10 @@ export function contractsOf({ index, code, facts, hides, memo }: ContractsInput)
       contracts,
       notChecked: files.length && reader.closed !== null ? `Contract files were not checked: ${reader.closed}` : null,
       hides: hides ?? null,
-      isCut: engine.isCut || reader.isOver(),
+      // Asked for when it is needed: where the files went is looked for after the run too.
+      get isCut() {
+        return engine.isCut || reader.isCut;
+      },
       movesOn: (line) => engine.movesOn(line),
     };
   });
@@ -206,18 +211,22 @@ const ELSEWHERE = "in another file, which dp does not follow";
 
 /** The most things that one run compares: a file and a model made for it can have millions. */
 const ITEMS_MAX = 5_000;
+/** The most bases of a whole file that an operation without a place in it is looked for behind. */
+const BASES_MAX = 50;
 const NOT_REACHED: NoLook = { state: "not-checked", why: STOPPED };
 
 /** A contract file of one kind, as one text. */
 const placeOf = ({ kind, file }: ContractIdentity): string => JSON.stringify([kind, file ?? ""]);
 const fileIn = (place: string): string => (JSON.parse(place) as [string, string])[1];
-/** What a contract or a mark is of within its file: the operation, however its path parameters are called, or the pointer, and the direction. */
+/** What a contract or a mark is of within its file, to look it up by: the operation without the names of its path parameters, or the pointer, and the direction. */
 const withinOf = ({ kind, pointer, direction }: ContractIdentity): string => JSON.stringify([pointerKey(kind, pointer), direction ?? ""]);
+/** Whether two are of the same thing, each in its own file. */
+const isSameWithin = (a: ContractIdentity, b: ContractIdentity): boolean => a.kind === b.kind && a.direction === b.direction && isSamePlace(a.kind, a.pointer, b.pointer);
 
 const NO_MOVES: Moves = new Map();
-/** How well a file fits what somebody checked in another one: how much of it is exactly as it was, whether the file has the same name, and how much of it is there at all. */
-type Fit = readonly [same: number, isNamed: number, has: number];
-const byFit = (a: Fit, b: Fit): number => b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
+/** How well a file fits what somebody checked in another one: how much of it is exactly as it was, whether the file has the same name, how much of it is there at all, and whether nobody checked anything in the file yet. */
+type Fit = readonly [same: number, isNamed: number, has: number, isFree: number];
+const byFit = (a: Fit, b: Fit): number => b[0] - a[0] || b[1] - a[1] || b[2] - a[2] || b[3] - a[3];
 
 type User = Pick<ContractUser, "relationshipId" | "elementId">;
 /** What an item is now. */
@@ -228,7 +237,7 @@ class Engine {
   private impacts: readonly ContractImpact[] = [];
   private readonly marks = new Map<string, Map<string, StoredMark>>();
   /** The marks of a relationship that name a file, by `placeOf` and `withinOf`. */
-  private readonly within = new Map<string, Map<string, { key: string; mark: StoredMark }>>();
+  private readonly within = new Map<string, Map<string, { key: string; mark: StoredMark }[]>>();
   private readonly moves = new Map<string, Moves>();
   /** By relationship, the contracts of a file that are about it. */
   private about: Map<string, ContractRef[]> | null = null;
@@ -244,7 +253,7 @@ class Engine {
     facts: () => AccessFacts,
     private readonly hides: Hides | null,
   ) {
-    this.impact = new ImpactIndex(idx, reader.operations, facts, hides ? (line) => hides.any([line]) : undefined);
+    this.impact = new ImpactIndex(idx, reader.operations, facts, { isHidden: hides ? (line) => hides.any([line]) : undefined, isOver: () => reader.isOver() });
   }
 
   run(): FoundContract[] {
@@ -267,10 +276,14 @@ class Engine {
     return marks;
   }
 
-  private marksWithin(line: string): Map<string, { key: string; mark: StoredMark }> {
+  /** The mark on a relationship that is of the same thing as `of`, in the file of a place. */
+  private markIn(line: string, place: string, of: ContractIdentity): { key: string; mark: StoredMark } | null {
     let within = this.within.get(line);
-    if (!within) this.within.set(line, (within = new Map([...this.marksOn(line)].map(([key, mark]) => [`${placeOf(mark)} ${withinOf(mark)}`, { key, mark }]))));
-    return within;
+    if (!within) {
+      const all = [...this.marksOn(line)].map(([key, mark]) => ({ key, mark }));
+      this.within.set(line, (within = groupBy(all, ({ mark }) => `${placeOf(mark)} ${withinOf(mark)}`)));
+    }
+    return within.get(`${place} ${withinOf(of)}`)?.find(({ mark }) => isSameWithin(mark, of)) ?? null;
   }
 
   /** The contracts of a file that are about a relationship: its own, and those of others that it uses, or may. */
@@ -291,8 +304,9 @@ class Engine {
 
   /**
    * Where the files went that somebody checked on a relationship: a file that its marks name and no contract about it does any more, to one
-   * that a contract about it names and none of its marks does. Each goes to the one that fits best (`fit`), and one takes the place of one.
-   * Where two fit as well as each other dp does not choose.
+   * that a contract about it names. Each goes to the one that fits best (`fit`), and one takes the place of one. Where two fit as well as
+   * each other dp does not choose. The new file can have marks already, of who may not see the old ones or of a draft: they come first, and
+   * the old ones are of the rest.
    */
   movesOn(line: string): Moves {
     const known = this.moves.get(line);
@@ -302,11 +316,11 @@ class Engine {
     const files = new Set(refs.map((r) => r.file));
     const lost = groupBy(marks, (m) => (files.has(m.file) ? null : placeOf(m)));
     const taken = new Set(marks.map(placeOf));
-    const free = lost.size ? groupBy(refs, (r) => (taken.has(placeOf(r)) ? null : placeOf(r))) : new Map<string, ContractRef[]>();
+    const named = lost.size ? groupBy(refs, placeOf) : new Map<string, ContractRef[]>();
     const pairs: { from: string; to: string; file: string; fit: Fit; date: string }[] = [];
     for (const [from, of] of lost) {
-      for (const [to, by] of free) {
-        const fit = this.fit(of, by);
+      for (const [to, by] of named) {
+        const fit = this.fit(of, by, taken.has(to) ? (m) => this.markIn(line, to, m) !== null : null);
         if (fit) pairs.push({ from, to, file: by[0]!.file!, fit, date: of.reduce((d, m) => (m.date > d ? m.date : d), "") });
       }
     }
@@ -320,27 +334,29 @@ class Engine {
       if (alike.length === 1) moves.set(best.from, best.file);
       left = left.filter((p) => !alike.some((x) => p.from === x.from || p.to === x.to));
     }
-    const found = moves.size ? moves : NO_MOVES;
+    // The time was over on the way: a file that was not looked at could fit better.
+    const found = moves.size && !this.reader.isOver() ? moves : NO_MOVES;
     this.moves.set(line, found);
     return found;
   }
 
-  /** How well a file fits these marks of another one; null when it has nothing of what they are of. */
-  private fit(marks: readonly StoredMark[], refs: readonly ContractRef[]): Fit | null {
+  /** How well a file fits these marks of another one; null when it has nothing of what they are of, or somebody checked all of that there (`isMarked`; null for a file without marks). */
+  private fit(marks: readonly StoredMark[], refs: readonly ContractRef[], isMarked: ((m: StoredMark) => boolean) | null): Fit | null {
     const { kind, file } = refs[0]!;
     if (kind !== marks[0]!.kind || file === undefined) return null;
     const text = this.reader.at(file);
-    let [same, has] = [0, 0];
+    let [same, has, left] = [0, 0, 0];
     for (const m of marks) {
       const mark = { ...m, file };
       if (this.reader.isOver() || !refs.some((r) => r.direction === m.direction && coversMark(r, "", mark, ""))) continue;
       const look = text instanceof ContractText ? text.look(mark as ContractPlace) : text;
       if (look.state !== "seen" && look.gone) continue;
       has++;
+      if (!isMarked?.(m)) left++;
       if (look.state === "seen" && look.hash === m.hash) same++;
     }
     const name = (f: string): string => f.slice(f.lastIndexOf("/") + 1);
-    return has ? [same, name(marks[0]!.file!) === name(file) ? 1 : 0, has] : null;
+    return left ? [same, name(marks[0]!.file!) === name(file) ? 1 : 0, has, isMarked ? 0 : 1] : null;
   }
 
   /** The files whose marks count for one: itself, and the one it took the place of. Who may not see all is not told of that one: it can be the file of something they do not see. */
@@ -358,7 +374,7 @@ class Engine {
     if (mark) return { mark, key, isMoved: false };
     if (of.file === undefined) return null;
     for (const place of this.placesFor(line, of)) {
-      const found = this.marksWithin(line).get(`${place} ${withinOf(of)}`);
+      const found = this.markIn(line, place, of);
       if (!found) continue;
       // The file can have both: then the mark is of the operation that is called what the mark says.
       const now = of.kind === "openapi" ? this.operationIn(of.file, found.mark.pointer) : null;
@@ -382,9 +398,9 @@ class Engine {
     );
   }
 
-  /** Whether another OpenAPI contract about this relationship has an operation in its file. */
+  /** Whether another OpenAPI contract about this relationship is of an operation that its file has: one that covers the same directions of it. */
   private isInAnother(line: string, ref: ContractRef, pointer: string): boolean {
-    return this.refsAbout(line).some((r) => r.kind === "openapi" && r.file !== ref.file && this.operationIn(r.file!, pointer) !== null);
+    return this.refsAbout(line).some((r) => r.kind === "openapi" && r.file !== ref.file && coversMark(r, "", { ...ref, file: r.file, pointer }, "") && this.operationIn(r.file!, pointer) !== null);
   }
 
   // ---------------------------------------------------------------- items
@@ -399,8 +415,10 @@ class Engine {
   }
 
   private item(out: FoundContract, of: FoundItem["of"], what: string, { relationshipId, elementId }: User, now: Now): void {
-    this.items++;
     const checked = this.checkedAs(relationshipId, of);
+    // The time was over while dp looked for where a file went: whether somebody checked it is not known.
+    if (!checked && !("no" in now) && this.marksOn(relationshipId).size && this.isStopped(out)) now = { no: NOT_REACHED, finding: null };
+    this.items++;
     const item: FoundItem = {
       id: contractId(of),
       of,
@@ -528,7 +546,7 @@ class Engine {
     if (ref.pointer) return;
 
     // What somebody checked, what the endpoints still name, and what is not in the file any more.
-    const bases = [...new Set(api.operations.flatMap((op) => op.bases))];
+    const bases = [...new Set(api.operations.flatMap((op) => op.bases))].slice(0, BASES_MAX);
     const lines = new Map([...users, ...unmatched].map((u) => [u.relationshipId, u]));
     const checked = new Map<string, Set<string>>();
     const gone = new Map<string, ContractOperation>();
@@ -562,16 +580,30 @@ class Engine {
     out.items.sort((x, y) => (place.get(x.relationshipId) ?? 0) - (place.get(y.relationshipId) ?? 0));
     const inOther = operationsFor(api.pathsElsewhere.map((at): ContractOperation => ({ method: "*", path: at, pointer: "", bases })));
     // The relationship can have an OpenAPI file for each of its endpoints: only what none of them has is a mistake, and the first one says it.
-    const others = storedContracts(this.idx.relationships.get(impact.relationshipId)).filter((r) => r.kind === "openapi" && contractKey(r) !== contractKey(ref));
-    const isFirst = storedContracts(this.idx.relationships.get(impact.relationshipId)).find((r) => r.kind === "openapi" && !r.pointer);
-    const more = others.some((r) => r.file !== ref.file) ? ", and neither have the other OpenAPI files of this relationship" : "";
+    const all = storedContracts(this.idx.relationships.get(impact.relationshipId)).filter((r) => r.kind === "openapi");
+    const others = all.filter((r) => contractKey(r) !== contractKey(ref));
+    const first = all.find((r) => !r.pointer);
+    const isFirst = !first || contractKey(first) === contractKey(ref);
+    // Who may not see one of them is not told that there is one.
+    const files = others.filter((r) => r.file !== ref.file && !this.hides?.path(r.file ?? ""));
+    /** Whether another one is of it, or may be: its file cannot be read. */
+    const isOf = (r: ContractRef, e: Endpoint): boolean => {
+      const ops = this.impact.inFile(r, e);
+      return !ops || ops.some((op) => !r.pointer || isSamePlace(r.kind, r.pointer, op.pointer));
+    };
     for (const e of own?.endpoints ?? []) {
+      if (this.isStopped(out)) return;
       const words = endpointWords(e);
       const shown = inWords(words);
       if (settled.has(words)) continue;
       const isElsewhere = inOther(e).length > 0;
-      if (!isElsewhere && ((isFirst && contractKey(isFirst) !== contractKey(ref)) || others.some((r) => this.impact.inFile(r, e)?.length !== 0))) continue;
-      this.problem(out, words, { state: "unreadable", why: isElsewhere ? `${shown} is ${ELSEWHERE}` : `it has no operation for ${shown}${more}` });
+      if (!isElsewhere && (!isFirst || others.some((r) => isOf(r, e)))) continue;
+      this.problem(out, words, {
+        state: "unreadable",
+        why: isElsewhere
+          ? `${shown} is ${ELSEWHERE}`
+          : `it has no operation for ${shown}${files.length && files.every((r) => this.impact.inFile(r, e)?.length === 0) ? ", and neither have the other OpenAPI files of this relationship" : ""}`,
+      });
     }
   }
 
@@ -716,6 +748,8 @@ export interface MarkPlan {
   inUse: ReadonlySet<string>;
   /** The files that took the place of others: their marks go along with the first one that is marked. */
   moves: Moves;
+  /** The run ended before everything was looked at: what is in use, and what moved where, is not all known. */
+  isCut: boolean;
 }
 
 /** What a person marks is not what they were shown: the contract changed since, or is not there any more. */
@@ -743,15 +777,17 @@ export function markPlan(found: ContractsFound | null, relationshipId: string, a
     if (!shape || "state" in shape) throw new ModelError(`${item.what} cannot be marked as checked: dp cannot read it.`);
     return { ...rest, now: { hash: shape.hash, fields: shape.fields, ...(shape.cut && { cut: true as const }) } };
   });
-  return { relationshipId, items, inUse: new Set(all.flatMap((i) => (i.checked ? [i.checked.key] : []))), moves: found?.movesOn(relationshipId) ?? NO_MOVES };
+  const moves = found?.movesOn(relationshipId) ?? NO_MOVES;
+  return { relationshipId, items, inUse: new Set(all.flatMap((i) => (i.checked ? [i.checked.key] : []))), moves, isCut: !!found?.isCut };
 }
 
 /**
  * Mark things as checked, as they are now (an edit of the model, for `ctx.edit`): the marks go on the consumer's relationship, each in the
  * place of the one it was compared with, and the acknowledgement of a finding that a mark answers goes. So do the marks of contracts that
- * are not in the model any more, unless something is still compared with them. `by` and `date` are the server's.
+ * are not in the model any more, unless something is still compared with them, or the run did not look at everything. `by` and `date`
+ * are the server's.
  */
-export function markChecked(idx: Index, { relationshipId, items, inUse, moves }: MarkPlan, { by, date }: { by?: string | null; date: string }): void {
+export function markChecked(idx: Index, { relationshipId, items, inUse, moves, isCut }: MarkPlan, { by, date }: { by?: string | null; date: string }): void {
   const r = idx.relationships.get(relationshipId);
   if (!r) throw new ModelError("That relationship is not in the model any more.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ModelError("A mark needs a date (YYYY-MM-DD).");
@@ -784,12 +820,12 @@ export function markChecked(idx: Index, { relationshipId, items, inUse, moves }:
       continue;
     }
     marks.delete(key);
-    if (!marks.has(contractKey(now))) marks.set(contractKey(now), now);
+    if (![...marks.values()].some((x) => x.file === file && isSameWithin(x, now))) marks.set(contractKey(now), now);
   }
   const contracts = [...idx.relationships.values()].flatMap((x) => (x.properties?.[CONTRACT_KEY] ? storedContracts(x).map((ref) => ({ on: x.id, ref })) : []));
-  for (const [key, m] of [...marks]) if (!inUse.has(key) && !isNew.has(key) && !waits.has(key) && !contracts.some(({ on, ref }) => coversMark(ref, on, m, r.id))) marks.delete(key);
+  if (!isCut) for (const [key, m] of [...marks]) if (!inUse.has(key) && !isNew.has(key) && !waits.has(key) && !contracts.some(({ on, ref }) => coversMark(ref, on, m, r.id))) marks.delete(key);
   // Nothing is compared with these now, and nobody could take them away to make room.
-  if (marks.size > CONTRACT_MARKS_MAX) for (const key of [...marks.keys()]) if (!inUse.has(key) && !isNew.has(key)) marks.delete(key);
+  if (!isCut && marks.size > CONTRACT_MARKS_MAX) for (const key of [...marks.keys()]) if (!inUse.has(key) && !isNew.has(key)) marks.delete(key);
   if (marks.size > CONTRACT_MARKS_MAX) throw new ModelError(`One relationship holds at most ${CONTRACT_MARKS_MAX} things that were checked. "${lineName(idx, r)}" would have ${marks.size}.`);
   writeMarks(r, [...marks.values()]);
 

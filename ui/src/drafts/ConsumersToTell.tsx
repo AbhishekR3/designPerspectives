@@ -1,15 +1,17 @@
 /**
  * "Consumers to tell" (Wave 13): who should hear of what a change does to something they read, for the change list, the apply
- * dialog and the update dialog. Nothing is shown when nobody should.
+ * dialog and the update dialog. Nothing is shown when nobody should, unless dp stopped before it had compared everything.
  */
 import { useId } from "react";
 import { cannotTellWords } from "../common/contractsText";
 import { VisibleOnly } from "../common/Visibility";
-import type { ConsumersToTell } from "../types";
+import { CONSUMERS_CUT } from "../../../src/shared/contractText";
+import type { WhoToTell } from "../types";
 
-export function ConsumersToTellList({ list, partial = false, onShowLine }: { list: readonly ConsumersToTell[] | undefined; partial?: boolean; onShowLine(relationshipId: string): void }) {
+export function ConsumersToTellList({ who, partial = false, onShowLine }: { who: WhoToTell | null | undefined; partial?: boolean; onShowLine(relationshipId: string): void }) {
   const id = useId();
-  if (!list?.length) return null;
+  const list = who?.consumersToTell ?? [];
+  if (!list.length && !who?.consumersCut) return null;
   return (
     <section className="consumers-to-tell" aria-labelledby={id} data-testid="consumers-to-tell">
       <h4 id={id}>
@@ -40,6 +42,7 @@ export function ConsumersToTellList({ list, partial = false, onShowLine }: { lis
           </li>
         ))}
       </ul>
+      {who?.consumersCut && <p className="muted small">{CONSUMERS_CUT}</p>}
     </section>
   );
 }

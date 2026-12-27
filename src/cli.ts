@@ -815,9 +815,9 @@ export function program(): Command {
       const comments = atBase && atHead ? commentDiffCounts(atBase, atHead) : null;
       // Who should hear of it, also when only a contract file differs; --no-code reads none.
       const contractCode = () => ({ before: projectCodeGate(project, beforeCode), after: projectCodeGate(project, afterCode) });
-      const consumers = consumersOfChange(before, after, o.code === false ? undefined : contractCode);
-      const json = () => JSON.stringify({ ...cs, comments, ...(consumers.length ? { consumersToTell: consumers } : {}) }, null, 2) + "\n";
-      const text = o.format === "json" ? json() : diffMarkdown(cs, before, after, baseLabel, headLabel, comments, consumers);
+      const who = consumersOfChange(before, after, o.code === false ? undefined : contractCode);
+      const json = () => JSON.stringify({ ...cs, comments, ...who }, null, 2) + "\n";
+      const text = o.format === "json" ? json() : diffMarkdown(cs, before, after, baseLabel, headLabel, comments, who);
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(o.format === "json" ? text : terminalSafe(text));
       const s = cs.summary;

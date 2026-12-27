@@ -12,7 +12,7 @@ import type { Snapshot } from "./diff.js";
 import { consumersToTell, type ContractFiles } from "./impact.js";
 import type { OrProblem } from "./rules/context.js";
 import { withRealpathMemo } from "./util.js";
-import type { ConsumersToTell, ContractRef } from "../shared/types.js";
+import type { ConsumersToTell, ContractRef, WhoToTell } from "../shared/types.js";
 
 /** Where the contract files of the two versions are (`projectCodeGate` in src/assistant/fileGate.ts), or why they are not read. */
 export interface CodeOfBoth {
@@ -22,17 +22,19 @@ export interface CodeOfBoth {
 
 type Version = Pick<Snapshot, "workspace">;
 
-/** `code`: asked for only when there is a contract file to read. Empty when there is nothing to tell, or a model cannot be read. */
-export function consumersOfChange(before: Version, after: Version, code?: () => CodeOfBoth): ConsumersToTell[] {
+const answer = (list: ConsumersToTell[], isCut = false): WhoToTell => ({ ...(list.length ? { consumersToTell: list } : {}), ...(isCut ? { consumersCut: true as const } : {}) });
+
+/** `code`: asked for only when there is a contract file to read. Nothing when there is nothing to tell, or a model cannot be read. */
+export function consumersOfChange(before: Version, after: Version, code?: () => CodeOfBoth): WhoToTell {
   const [a, b] = [indexOrNull(before.workspace), indexOrNull(after.workspace)];
-  if (!a || !b) return [];
-  if (!code || !contractFilesIn(a, b)?.length) return consumersToTell(before, after);
+  if (!a || !b) return {};
+  if (!code || !contractFilesIn(a, b)?.length) return answer(consumersToTell(before, after));
   const files = contractFilesIn(a, b) ?? [];
   const sides = code();
   return withRealpathMemo(() => {
     const [was, is] = [new ContractReader(sides.before, files), new ContractReader(sides.after, files)];
     // Without both sides nothing can be said of the files: a side that was not looked at would read as a file that is gone.
-    if (was.closed !== null || is.closed !== null) return consumersToTell(before, after);
+    if (was.closed !== null || is.closed !== null) return answer(consumersToTell(before, after));
     const notLookedAt = (ref: ContractRef): boolean => {
       if (ref.file === undefined) return false;
       const text = is.at(ref.file);
@@ -40,6 +42,7 @@ export function consumersOfChange(before: Version, after: Version, code?: () => 
     };
     // The same holds for one file: what dp may not open now, or did not get to, is not told of.
     const old: ContractFiles = { operations: was.operations, fingerprint: (ref) => (notLookedAt(ref) ? null : was.fingerprint(ref)), isOver: () => was.isOver() };
-    return consumersToTell(before, after, { before: old, after: is });
+    const list = consumersToTell(before, after, { before: old, after: is });
+    return answer(list, was.isCut || is.isCut);
   });
 }

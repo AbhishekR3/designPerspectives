@@ -283,7 +283,7 @@ export function MergeEditor({
         <div data-testid="update-result">
           <Renames numbers={preview.renumbered} ids={preview.renamed} />
           <Also notes={preview.notes ?? []} />
-          <ConsumersToTellList list={preview.consumersToTell} partial={partial} onShowLine={(id) => void confirmLeave().then((yes) => yes && onShowLine(id))} />
+          <ConsumersToTellList who={preview} partial={partial} onShowLine={(id) => void confirmLeave().then((yes) => yes && onShowLine(id))} />
           {count === 0 ? (
             <p>After the update the draft changes nothing compared with main.</p>
           ) : (

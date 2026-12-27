@@ -29,7 +29,7 @@ import type { Project } from "./project.js";
 import { ratingsChangeText } from "../shared/characteristics.js";
 import { fileChangeWords } from "../shared/codeChangeWords.js";
 import { conditionText } from "../shared/conditions.js";
-import { contractListText } from "../shared/contractText.js";
+import { CONSUMERS_CUT, contractListText } from "../shared/contractText.js";
 import { accessListText } from "../shared/dataAccess.js";
 import { markdownCell } from "../shared/text.js";
 import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
@@ -50,6 +50,7 @@ import type {
   FindingsResponse,
   ObjectChange,
   StaleAcknowledgement,
+  WhoToTell,
 } from "../shared/types.js";
 
 export interface CheckResult {
@@ -407,7 +408,9 @@ function fieldValue(f: FieldChange, v: unknown): unknown {
 }
 
 /** The section "Consumers to tell": who (the element and its relationship), of what and why, and how many dp cannot tell of. */
-function consumerLines(rows: readonly ConsumersToTell[], before: Index, after: Index): string[] {
+/** The section "Consumers to tell"; none when there is nothing to say. */
+function consumerLines({ consumersToTell: rows = [], consumersCut }: WhoToTell, before: Index, after: Index): string[] {
+  if (!rows.length && !consumersCut) return [];
   const line = (id: string): string => {
     const [idx, r] = after.relationships.has(id) ? [after, after.relationships.get(id)] : [before, before.relationships.get(id)];
     return r ? lineName(idx, r) : id;
@@ -416,13 +419,13 @@ function consumerLines(rows: readonly ConsumersToTell[], before: Index, after: I
   return [
     "### Consumers to tell",
     "",
-    "| Producer | What changed | Why | Consumers (relationship) | dp cannot tell |",
-    "|---|---|---|---|---|",
+    ...(rows.length ? ["| Producer | What changed | Why | Consumers (relationship) | dp cannot tell |", "|---|---|---|---|---|"] : []),
     ...rows.map(
       (r) =>
         `| ${cell(r.producer)} | ${cell(r.what)} | ${cell(r.why, Infinity)} | ${cell(who(r), Infinity)} | ${r.cannotTell ? plural(r.cannotTell, "more relationship", "more relationships") : ""} |`,
     ),
-    "",
+    ...(rows.length ? [""] : []),
+    ...(consumersCut ? [CONSUMERS_CUT, ""] : []),
   ];
 }
 
@@ -455,24 +458,17 @@ function markText(c: ObjectChange): string {
  * `consumers`: who should hear of the changes (consumersOfChange.ts), which can be somebody also when the model is the same and only a
  * contract file differs.
  */
-export function diffMarkdown(
-  cs: ChangeSet,
-  before: Snapshot,
-  after: Snapshot,
-  baseLabel: string,
-  headLabel: string,
-  comments?: CommentDiffCounts | null,
-  consumers: readonly ConsumersToTell[] = [],
-): string {
+export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null, consumers: WhoToTell = {}): string {
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
+  const toTell = consumerLines(consumers, ia, ib);
   const s = cs.summary;
   const out: string[] = ["## Architecture changes", "", `Compared ${baseLabel} with ${headLabel}.`, ""];
   const commentLine = comments === undefined ? null : commentDiffLine(comments, baseLabel);
   if (s.added + s.changed + s.removed === 0 && !cs.code.length) {
     out.push(s.layout ? `No model changes (${s.layout} layout change${s.layout === 1 ? "" : "s"} only).` : "No architecture changes.");
     if (commentLine) out.push("", commentLine);
-    if (consumers.length) out.push("", ...consumerLines(consumers, ia, ib));
+    if (toTell.length) out.push("", ...toTell);
     return out.join("\n").trimEnd() + "\n";
   }
   out.push(
@@ -566,6 +562,6 @@ export function diffMarkdown(
     }
     out.push("", "</details>", "");
   }
-  if (consumers.length) out.push(...consumerLines(consumers, ia, ib));
+  out.push(...toTell);
   return out.join("\n");
 }

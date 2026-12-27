@@ -355,7 +355,7 @@ export function ApplyDialog({
           <>
             <p>The main model will get these changes; changes made to it since the draft was made are kept. {undoBefore(!!held, writesCode)}</p>
             <SummaryChips s={cs.summary} />
-            <ConsumersToTellList list={preview?.consumersToTell} partial={partial} onShowLine={onShowLine} />
+            <ConsumersToTellList who={preview} partial={partial} onShowLine={onShowLine} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>
         )}
