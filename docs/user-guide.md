@@ -1324,7 +1324,7 @@ then stands on each row, under **What dp found**. Rows marked **Does not apply**
 - **Present**, **Possible** and **Possibly violated** need a reason that cites something BMO was sent, such as a box, a line or a file. Without one
   the row says "No citation dp could check.", and you cannot take the answer over. For a decision, the reason must also cite something of the design.
 - **Not found** and **Holds** are BMO's word. They prove nothing.
-- Where BMO and dp's own check do not agree, the row says so. Neither changes the other.
+- Where BMO and dp's own check do not agree, the row says so. Neither changes the other. A finding of dp's about something outside the part, which only names a box in it, stands last, says that it is about something outside the part, and never makes the two disagree.
 - BMO can also say what it would do, or suggest that a decision is superseded or deprecated. That is advice and changes nothing.
 
 **Use the answer.**

@@ -83,6 +83,11 @@ describe("what a row says", () => {
     expect(dpOwn({ state: "found", findings: found(3), more: 0, reasons: [], rules: [] }).titles).toEqual(["F1", "F2", "F3"]);
   });
 
+  it("says which finding is about something outside the part", () => {
+    const findings = ["here", "there"].map((id) => ({ id, title: `F ${id}` }) as Finding);
+    expect(dpOwn({ state: "found", findings, outside: ["there"], more: 0, reasons: [], rules: [] }).titles).toEqual(["F here", "F there (about something outside this part)"]);
+  });
+
   it("says why dp could not look at everything", () => {
     const own = dpOwn({ state: "not-checked", findings: [], more: 0, reasons: ["The code is not read here."], rules: [] });
     expect(own).toEqual({ text: "dp's own check: dp could not check everything here.", titles: [], reasons: ["The code is not read here."] });

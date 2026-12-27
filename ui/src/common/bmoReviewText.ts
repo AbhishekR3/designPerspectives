@@ -3,7 +3,7 @@
  * the checklist or into a comment, and which answers stand beside a row of a started review. Pure.
  */
 
-import { BMO_SUGGESTED, bmoVerdictLabel, entryKey, namesProblem } from "../../../src/shared/bmoReview.js";
+import { BMO_SUGGESTED, bmoVerdictLabel, dpTitle, entryKey, namesProblem } from "../../../src/shared/bmoReview.js";
 import { FROM_SYSTEM, isStars, neededFor } from "../../../src/shared/characteristics.js";
 import {
   ANSWER_MAX,
@@ -37,7 +37,7 @@ const DP_TITLES = 3;
 /** dp's own word about the same thing, the titles of what it found, and why it could not look at everything. */
 export function dpOwn(dp: DesignReviewCheck): { text: string; titles: string[]; reasons: string[] } {
   if (dp.state === "none") return { text: "dp has no check for this.", titles: [], reasons: [] };
-  const titles = dp.findings.slice(0, DP_TITLES).map((f) => f.title);
+  const titles = dp.findings.slice(0, DP_TITLES).map((f) => dpTitle(dp, f));
   const rest = dp.findings.length - titles.length + dp.more;
   return { text: `dp's own check: ${dpText(dp)}`, titles: rest > 0 ? [...titles, `and ${rest} more`] : titles, reasons: dp.reasons };
 }

@@ -1395,6 +1395,8 @@ export interface DesignReviewCheck {
   state: DesignReviewCheckState;
   /** What dp found in the scope, open ones first, at most REVIEW_FINDINGS_MAX. */
   findings: Finding[];
+  /** The IDs of those that are about something outside the scope and only name what is in it: after the others, and no word on the scope itself. */
+  outside?: string[];
   more: number;
   /** What could not be checked, in sentences; also when something was found. */
   reasons: string[];
