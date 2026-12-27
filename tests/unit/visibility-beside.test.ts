@@ -753,6 +753,8 @@ describe("the home page", () => {
     const usage = await gina.get("/api/catalog/usage");
     expect(usage.status).toBe(200);
     saysNothing(usage.text);
+    expect(usage.json().partial).toBe(true);
+    expect(await ok(ada.get("/api/catalog/usage"))).not.toHaveProperty("partial");
   });
 
   it("the last commit of a card has a fixed text when it touches a part hidden from them in any project, also on the card of another project", async () => {
@@ -847,6 +849,27 @@ describe("the shared catalog", () => {
     const updated = async (who: Client) => (await ok(who.get("/api/home"))).catalogUpdates.flatMap((u: any) => u.projects.map((x: any) => x.project)).sort();
     expect(await updated(ada)).toEqual(["other", "shop"]);
     expect(await updated(gina)).toEqual(["other"]);
+  });
+
+  it("says that it is of the visible parts, and so do its totals on the home page, whether or not anything is left out", async () => {
+    const said = async (who: Client) => [(await ok(who.get("/api/catalog/usage"))).partial, (await ok(who.get("/api/home"))).shared.partial];
+    for (const at of ["shop", "catalog"]) {
+      const p = await hub([at]);
+      const { dir, ada, gina, on } = p;
+      expect([await said(ada), await said(gina)], at).toEqual([
+        [undefined, undefined],
+        [true, true],
+      ]);
+      await linkAll(p);
+      await ok(on(ada, "shop").patch("/api/elements/vault-service", { tags: { Access: "Secret" } }));
+      expect([await said(ada), await said(gina)], at).toEqual([
+        [undefined, undefined],
+        [true, true],
+      ]);
+      // A project that they may not open says nothing of them.
+      setRole(usersPath(dir), "gina", "none", at, projectScopes(servedProjects(dir)));
+      expect(await said(await new Client("", {}, createHubApp(dir).app).as("gina")), at).toEqual([undefined, undefined]);
+    }
   });
 
   it("nothing is said of data that only a hidden entry lists; of data that nobody lists it is", async () => {

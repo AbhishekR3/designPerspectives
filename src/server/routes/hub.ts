@@ -137,7 +137,10 @@ function usageModels(hub: HubCtx, c: Context, visible: HubEntry[]): UsageModels 
   return out;
 }
 
-const usageOf = (hub: HubCtx, { projects, catalog, parts }: UsageModels): SharedUsage => sharedUsage(projects, catalog, parts.has(hub.catalogId ?? ""));
+const usageOf = (hub: HubCtx, { projects, catalog, parts }: UsageModels): SharedUsage => ({
+  ...sharedUsage(projects, catalog, parts.has(hub.catalogId ?? "")),
+  ...(parts.size ? { partial: true as const } : {}),
+});
 
 /** The newest catalog changes that reached a project the person may open, without the entries and the copies they do not see. */
 function updatesSeen(hub: HubCtx, visible: HubEntry[], { parts }: UsageModels): CatalogUpdate[] {
@@ -211,6 +214,7 @@ export function usageAttention(u: SharedUsage): { attention: AttentionItem[]; sh
           assets: u.assets.length,
           sharedAssets: u.assets.filter((a) => a.flags.includes("used-by-several")).length,
           multiWriter: u.assets.filter((a) => a.flags.includes("several-writers")).length,
+          ...(u.partial ? { partial: true as const } : {}),
         }
       : null;
   return { attention, shared };

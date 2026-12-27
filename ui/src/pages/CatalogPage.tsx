@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
+import { VisibleOnly } from "../common/Visibility";
+import { catalogNone } from "../common/visibilityText";
 import { KIND_LABEL, type AssetUse, type HubInfo, type SharedUsage } from "../types";
 import { accessLetters, accessWords } from "../../../src/shared/dataAccess";
 import { projectLink } from "../hooks/useNavigation";
@@ -72,6 +74,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
     filter === "several" ? a.flags.includes("used-by-several") : filter === "writers" ? a.flags.includes("several-writers") : filter === "sensitive" ? a.sensitive : true,
   );
   const projects = hub.projects.filter((p) => !p.catalog);
+  const none = catalogNone(!!u.partial);
 
   const sync = async (project: string, elementId: string) => {
     try {
@@ -100,7 +103,8 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
           <p className="muted">
             {isHub
               ? "Elements several projects use, the copies each project keeps, and who reads and writes each table, topic or bucket."
-              : "The data each element holds and which elements read and write it. In a hub, the same view spans every project."}
+              : "The data each element holds and which elements read and write it. In a hub, the same view spans every project."}{" "}
+            <VisibleOnly on={!!u.partial} testId="catalog-visible-only" />
           </p>
         </div>
         <span className="grow" />
@@ -146,7 +150,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
         <section>
           <h2 className="home-h2">Shared elements</h2>
           {u.elements.length === 0 ? (
-            <p className="muted">The catalog is empty. Open it and add the systems, databases and people several projects share.</p>
+            <p className="muted">{none.elements}</p>
           ) : (
             <div className="table-wrap">
               <table className="home-table" data-testid="catalog-elements">
@@ -172,7 +176,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                         </td>
                         <td>
                           {e.usedBy.length === 0 ? (
-                            <span className="muted">No project yet</span>
+                            <span className="muted">{none.projects}</span>
                           ) : (
                             e.usedBy.map((x) => {
                               const differs = x.name !== e.name;
@@ -240,7 +244,11 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
         </div>
         {u.assets.length === 0 ? (
           <p className="muted">
-            No data listed yet. Select a database, broker or store and add its tables or topics under <strong>Data</strong> in its panel; then say on each line which ones it reads or writes.
+            {none.data ?? (
+              <>
+                No data listed yet. Select a database, broker or store and add its tables or topics under <strong>Data</strong> in its panel; then say on each line which ones it reads or writes.
+              </>
+            )}
           </p>
         ) : (
           <div className="table-wrap">

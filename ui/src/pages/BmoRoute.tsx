@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { connectChoice, llmConnected, routeLine, setConnectChoice, switchTo } from "../common/bmoConnect";
 import { errorMessage, notify } from "../common/notify";
+import { settingsNeed } from "../common/visibilityText";
 import type { BmoNotSecretEntry, BmoNotSecretList, BmoRouteTest, BmoStatus, CredentialTestResult } from "../types";
 
 const RESULT_WORD: Record<CredentialTestResult, string> = { works: "Works", refused: "Refused", unreachable: "Can't reach", locked: "Locked" };
@@ -93,7 +94,7 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
           </select>
         </label>
       )}
-      <NotSecretList canAdmin={status.canAdmin} project={inHub ? project : undefined} />
+      <NotSecretList canAdmin={status.canAdmin} partial={!!status.partial} project={inHub ? project : undefined} />
     </div>
   );
 }
@@ -102,7 +103,7 @@ type Row = { kind: "path"; path: string; key: string } | { kind: "pattern"; patt
 const toRows = (entries: BmoNotSecretEntry[]): Row[] => entries.map((e) => ("pattern" in e ? { kind: "pattern", pattern: e.pattern } : { kind: "path", path: e.path, key: e.key }));
 const toEntries = (rows: Row[]): BmoNotSecretEntry[] => rows.map((r) => (r.kind === "pattern" ? { pattern: r.pattern.trim() } : { path: r.path.trim(), key: r.key.trim() }));
 
-function NotSecretList({ canAdmin, project }: { canAdmin: boolean; project?: string }) {
+function NotSecretList({ canAdmin, partial, project }: { canAdmin: boolean; partial: boolean; project?: string }) {
   const [list, setList] = useState<BmoNotSecretList | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -201,7 +202,7 @@ function NotSecretList({ canAdmin, project }: { canAdmin: boolean; project?: str
             </div>
           ) : (
             <p className="muted small" data-testid="bmo-ns-readonly">
-              Changing this list needs the bmo.settings permission.
+              {settingsNeed("this list", partial)}
             </p>
           )}
           {saveError && (
