@@ -1,4 +1,4 @@
-/** Attached files in `find` (Wave 14b): a text file by its masked words, any other and one whose name says that it holds secrets by its name, only when something refers to it, never a file on someone's computer, and in the same time as the code. */
+/** Attached files in `find` (Wave 14b): a text file by its masked words, any other and one whose name says that it holds secrets by its name, only when something refers to it, never a file on someone's computer, how many the limits left out, and in the same time as the code. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -153,14 +153,60 @@ describe("which files", () => {
   });
 });
 
-describe("the time of a search", () => {
-  const texts = (n: number, read: (i: number) => void = () => {}): AttachedFile[] =>
-    Array.from({ length: n }, (_, i) => {
-      const text = `The quokka ${i} runs.\n`;
-      return { hash: String(i).padStart(64, "0"), name: `list-${i}.txt`, type: "text", size: text.length, read: () => (read(i), Buffer.from(text)) };
-    });
-  const NO_CODE_FILES = { source: memoryCode({}), gate: () => openGate() };
+/** `n` attached texts, each `size` bytes long at least. */
+const texts = (n: number, read: (i: number) => void = () => {}, size = 0): AttachedFile[] =>
+  Array.from({ length: n }, (_, i) => {
+    const text = `The quokka ${i} runs.\n`.padEnd(size);
+    return { hash: String(i).padStart(64, "0"), name: `list-${i}.txt`, type: "text", size: text.length, read: () => (read(i), Buffer.from(text)) };
+  });
+const NO_CODE_FILES = { source: memoryCode({}), gate: () => openGate() };
 
+describe("more files than a search looks at", () => {
+  const LEFT = "left out: a search looks at 500 attached files at most.";
+  const BY_NAME = "searched by name only: a search reads 4 MB of their text at most.";
+  /** The largest that is read, so 16 of them are 4 MB. */
+  const LARGE = 256 * 1024;
+
+  it("behind the 500th: how many were left out is said, for one and for several", async () => {
+    for (const [n, said] of [
+      [500, null],
+      [501, `1 attached file was ${LEFT}`],
+      [1_700, `1,200 attached files were ${LEFT}`],
+    ] as const) {
+      const opened: number[] = [];
+      const r = await findOnDisk(tmpDir(), "quokka", { ...NO_CODE_FILES, attached: texts(n, (i) => opened.push(i)) });
+      expect([r.files.length, r.cut, Math.max(...opened)], String(n)).toEqual([5, said, 499]);
+    }
+  });
+
+  it("behind 4 MB of text: how many were searched by their name only, by which they are found", async () => {
+    expect((await findOnDisk(tmpDir(), "quokka", { ...NO_CODE_FILES, attached: texts(16, undefined, LARGE) })).cut).toBeNull();
+    const opened: number[] = [];
+    const root = tmpDir();
+    const attached = texts(17, (i) => opened.push(i), LARGE);
+    const r = await findOnDisk(root, "16", { ...NO_CODE_FILES, attached });
+    expect(r).toEqual({ files: [expect.objectContaining({ name: "list-16.txt", title: "text", text: "" })], cut: `1 attached file was ${BY_NAME}` });
+    expect(opened).not.toContain(16);
+    expect((await findOnDisk(root, "quokka", { ...NO_CODE_FILES, attached: texts(20, undefined, LARGE) })).cut).toBe(`4 attached files were ${BY_NAME}`);
+    // Behind both limits: each is said.
+    expect((await findOnDisk(root, "quokka", { ...NO_CODE_FILES, attached: texts(505, undefined, LARGE) })).cut).toBe(`5 attached files were ${LEFT} 484 attached files were ${BY_NAME}`);
+    // A file that has no text to read is not one of them.
+    const picture: AttachedFile = { hash: "f".repeat(64), name: "sketch.png", type: "png", size: LARGE, read: () => null };
+    expect((await findOnDisk(root, "sketch", { ...NO_CODE_FILES, attached: [...texts(16, undefined, LARGE), picture] })).cut).toBeNull();
+  });
+
+  it("said behind what else cut the search, which does not count them", async () => {
+    let t = 0;
+    const gate = openGate({ mask: (_p, text) => ((t += 100), text) });
+    const source = memoryCode(new Map(Array.from({ length: 100 }, (_, i) => [`f${i}.ts`, `const quokka = ${i};\n`])));
+    const cut = async (attached: AttachedFile[]) => (await findOnDisk(tmpDir(), "quokka", { source, gate: () => gate, attached, now: () => t, budgetMs: 2_000 })).cut;
+    const more = "in 2 seconds. Search again to go on from there.";
+    expect(await cut(texts(503))).toBe(`Searched 520 of 600 files ${more} 3 attached files were ${LEFT}`);
+    expect(await cut(texts(18, undefined, LARGE))).toBe(`Searched 36 of 116 files ${more} 2 attached files were ${BY_NAME}`);
+  });
+});
+
+describe("the time of a search", () => {
   it("goes to them first: one whose text was not reached is found by its name until it is, and they count as files", async () => {
     const root = tmpDir();
     let t = 0;

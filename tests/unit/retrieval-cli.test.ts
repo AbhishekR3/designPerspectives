@@ -1,4 +1,4 @@
-/** `dp find` with the files of the code folder and the attached files (Wave 14b): the model first, then "In files", the JSON, the exit codes, the stored index that the next run reads, what does not reach a terminal, and a folder dp cannot write. */
+/** `dp find` with the files of the code folder and the attached files (Wave 14b): the model first, then "In files", the JSON, why there is no code, the exit codes, the stored index that the next run reads, what does not reach a terminal, and a folder dp cannot write. */
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -45,6 +45,19 @@ describe("what it prints", () => {
     expect(r.files.cut).toBeNull();
     expect(dp("find", "payments", "--json", "--path", dir).stdout).toBe(a.stdout);
     expect(r.files).toEqual((await ok(client(dir).get("/api/find", { q: "payments" }))).files);
+  });
+
+  it("a code folder that is missing is said once, on standard error; --json says it in the JSON too", () => {
+    const dir = project();
+    const gone = path.join(tmpDir(), "gone");
+    const said = `No code: There is no folder ${gone}.\n`;
+    const r = dp("find", "payments", "--code-root", gone, "--path", dir);
+    expect([r.status, r.stderr]).toEqual([FIND_EXIT.found, said]);
+    expect(r.stdout).toMatch(/^element: Payments Service/);
+    expect(r.stdout).not.toContain("not searched");
+    const j = dp("find", "payments", "--json", "--code-root", gone, "--path", dir);
+    expect([j.status, j.stderr]).toEqual([FIND_EXIT.found, said]);
+    expect((JSON.parse(j.stdout) as FindResponse).files).toMatchObject({ cut: null, problem: "The code was not searched: The code folder is not there any more." });
   });
 
   it("exit 0 when only a file has the words, 1 when nothing has", () => {
