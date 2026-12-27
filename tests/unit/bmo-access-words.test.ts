@@ -212,7 +212,7 @@ describe("the canned eval's new explain cases", () => {
     const fx = makeFixture();
     try {
       const dest = { provider: "canned", model: null, host: null };
-      const { built, problems } = buildCases(fx, cases, dest);
+      const { built, problems } = await buildCases(fx, cases, dest);
       expect(problems).toEqual([]);
       const report = await runEval({ fx, built, dest, answers: (b) => b.c.canned, backendFor: (b, kind) => cannedBackend(CASES_DIR, b, kind === "model" ? "good" : kind) });
       expect(report.rows).toHaveLength(4);

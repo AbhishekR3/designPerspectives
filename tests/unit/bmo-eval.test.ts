@@ -47,7 +47,7 @@ describe("the shipped cases", () => {
 
   beforeAll(async () => {
     fx = makeFixture();
-    ({ built, problems } = buildCases(fx, cases, DEST));
+    ({ built, problems } = await buildCases(fx, cases, DEST));
     report = await cannedRun(fx, built);
   });
   afterAll(() => fx.dispose());
@@ -79,20 +79,20 @@ describe("the shipped cases", () => {
     expect(built.map((b) => b.c.key)).toEqual(cases.map((c) => c.key));
   });
 
-  it("sticky: and comment: refs are looked up in the model and in the pack's stickies and threads", () => {
+  it("sticky: and comment: refs are looked up in the model and in the pack's stickies and threads", async () => {
     const base = cases.find((c) => c.key === "challenge/containers-internet-banking-system")!;
     const withExpect = (facts: string[], forbidden: string[]): EvalCase => ({
       ...base,
       expect: { ...base.expect, facts: [...base.expect.facts, ...facts], forbidden: [...base.expect.forbidden, ...forbidden] },
     });
     // The diagram's sticky note and its open thread are in the pack: expected, the case is usable.
-    expect(buildCases(fx, [withExpect(["sticky:st-demo-rate-limits", "comment:c-0de0000001"], [])], DEST).problems).toEqual([]);
+    expect((await buildCases(fx, [withExpect(["sticky:st-demo-rate-limits", "comment:c-0de0000001"], [])], DEST)).problems).toEqual([]);
     // Forbidden but in the pack: caught.
-    const forb = buildCases(fx, [withExpect([], ["sticky:st-demo-rate-limits", "comment:c-0de0000001"])], DEST).problems.join("\n");
+    const forb = (await buildCases(fx, [withExpect([], ["sticky:st-demo-rate-limits", "comment:c-0de0000001"])], DEST)).problems.join("\n");
     expect(forb).toContain("forbidden sticky:st-demo-rate-limits is in the pack");
     expect(forb).toContain("forbidden comment:c-0de0000001 is in the pack");
     // Expected but not in the model, or on another diagram (not in the pack).
-    const bad = buildCases(fx, [withExpect(["sticky:st-nope", "comment:c-nope", "sticky:st-demo-landscape"], [])], DEST).problems.join("\n");
+    const bad = (await buildCases(fx, [withExpect(["sticky:st-nope", "comment:c-nope", "sticky:st-demo-landscape"], [])], DEST)).problems.join("\n");
     expect(bad).toContain('no sticky note "st-nope"');
     expect(bad).toContain('no comment thread "c-nope"');
     expect(bad).toContain("expected sticky:st-demo-landscape is not in the pack");
@@ -166,25 +166,25 @@ describe("the shipped cases", () => {
     for (const k of ["part", "combine"]) expect(parse({ selectors: { ...raw.selectors, [k]: {} } })).toThrow(/"selectors"/);
   });
 
-  it("turn: a part reply that no longer passes, or parts that miss a unit, make the case unusable and say why", () => {
+  it("turn: a part reply that no longer passes, or parts that miss a unit, make the case unusable and say why", async () => {
     const c = combine();
-    const problemsOf = (over: Partial<EvalCase>) => buildCases(fx, [{ ...c, ...over }], DEST).problems.join("\n");
+    const problemsOf = async (over: Partial<EvalCase>) => (await buildCases(fx, [{ ...c, ...over }], DEST)).problems.join("\n");
     const withReply = (text: string) => problemsOf({ replies: { ...c.replies, "part-2": text } });
     const reply = c.replies!["part-2"]!;
-    expect(withReply(reply.replace("Only held and failed payments.", "Every payment."))).toMatch(/part 2 \(part-2.json\): .*stale: a statement is held back \(bad-cite\)/);
+    expect(await withReply(reply.replace("Only held and failed payments.", "Every payment."))).toMatch(/part 2 \(part-2.json\): .*stale: a statement is held back \(bad-cite\)/);
     // One cite of two no longer holds: the statement is still shown, and the case is stale all the same.
-    expect(withReply(reply.replace('"Channel Router"', '"Channel Switch"'))).toMatch(/stale: the cite of model "notification-service" does not hold/);
-    expect(withReply("not JSON")).toMatch(/part 2 \(part-2.json\): .*stale/);
-    expect(problemsOf({ replies: {} })).toMatch(/part 1 \(part-1.json\): the reply was not read/);
+    expect(await withReply(reply.replace('"Channel Router"', '"Channel Switch"'))).toMatch(/stale: the cite of model "notification-service" does not hold/);
+    expect(await withReply("not JSON")).toMatch(/part 2 \(part-2.json\): .*stale/);
+    expect(await problemsOf({ replies: {} })).toMatch(/part 1 \(part-1.json\): the reply was not read/);
     const [one, two] = (c.turn as EvalCombine).combine;
-    expect(problemsOf({ turn: { combine: [one!, { ...two!, ids: ["notification-service"] }] } })).toMatch(/must cover each of these once/);
+    expect(await problemsOf({ turn: { combine: [one!, { ...two!, ids: ["notification-service"] }] } })).toMatch(/must cover each of these once/);
   });
 
-  it("turn: the combined hash covers the parts' replies, also what their prompt does not hold", () => {
+  it("turn: the combined hash covers the parts' replies, also what their prompt does not hold", async () => {
     const c = combine();
     const changed = { ...c, replies: { ...c.replies, "part-1": c.replies!["part-1"]!.replace("completed, rejected, held for review", "held for review") } };
-    const [a] = buildCases(fx, [c], DEST).built;
-    const [b] = buildCases(fx, [changed], DEST).built;
+    const [a] = (await buildCases(fx, [c], DEST)).built;
+    const [b] = (await buildCases(fx, [changed], DEST)).built;
     expect(b!.confirmHash).toBe(a!.confirmHash);
     expect(combinedHash([b!])).not.toBe(combinedHash([a!]));
   });
@@ -217,17 +217,17 @@ describe("the shipped cases", () => {
     expect(b.prompt.user).toContain('- container "API Application" (api-application)');
   });
 
-  it("turn of an import: a fixed reply that no longer passes, adds an object to the model, or parts that miss a candidate, make the case unusable", () => {
+  it("turn of an import: a fixed reply that no longer passes, adds an object to the model, or parts that miss a candidate, make the case unusable", async () => {
     const c = last();
     const turn = c.turn as EvalAfter;
-    const problemsOf = (over: Partial<EvalCase>) => buildCases(fx, [{ ...c, ...over }], DEST).problems.join("\n");
+    const problemsOf = async (over: Partial<EvalCase>) => (await buildCases(fx, [{ ...c, ...over }], DEST)).problems.join("\n");
     const reply = c.replies!["part-1"]!;
-    expect(problemsOf({ replies: { "part-1": "not JSON" } })).toMatch(/part 1 \(part-1.json\): .*stale/);
-    expect(problemsOf({ replies: { "part-1": reply.replace('"id": "api-application"', '"id": "new-api"').replace('"name": "API Application"', '"name": "New API"') } })).toMatch(
+    expect(await problemsOf({ replies: { "part-1": "not JSON" } })).toMatch(/part 1 \(part-1.json\): .*stale/);
+    expect(await problemsOf({ replies: { "part-1": reply.replace('"id": "api-application"', '"id": "new-api"').replace('"name": "API Application"', '"name": "New API"') } })).toMatch(
       /proposes "new-api", which the model does not have/,
     );
-    expect(problemsOf({ replies: {} })).toMatch(/the reply was not read/);
-    expect(problemsOf({ turn: { ...turn, ids: ["c2:broker"] } })).toMatch(/must cover each of these once: c2:api/);
+    expect(await problemsOf({ replies: {} })).toMatch(/the reply was not read/);
+    expect(await problemsOf({ turn: { ...turn, ids: ["c2:broker"] } })).toMatch(/must cover each of these once: c2:api/);
   });
 
   const TOLD = "import-level/c2-told";
@@ -257,7 +257,7 @@ describe("the shipped cases", () => {
     expect(parse(raw.interview, { id: "x", task: "explain", selectors: { element: "payments-service" } }, "explain/x.json")).toThrow(/only for the task "import-level"/);
   });
 
-  it("interview: the prompt is the one a project gets where a person gave these answers on the page, and nothing is written", () => {
+  it("interview: the prompt is the one a project gets where a person gave these answers on the page, and nothing is written", async () => {
     const told: Record<"c1" | "c2", EvalInterview> = {
       c1: {
         context: { about: "The online bank." },
@@ -277,12 +277,13 @@ describe("the shipped cases", () => {
         ],
       },
     };
-    const mine = (["c1", "c2"] as const).map((level) => {
+    const mine: string[] = [];
+    for (const level of ["c1", "c2"] as const) {
       const c = withInterview(told[level], { selectors: { level }, expect: { facts: [], unknowns: [], forbidden: [] } });
-      const { built: b, problems: none } = buildCases(fx, [c], DEST);
+      const { built: b, problems: none } = await buildCases(fx, [c], DEST);
       expect(none).toEqual([]);
-      return b[0]!.prompt.user;
-    });
+      mine.push(b[0]!.prompt.user);
+    }
     expect(fs.existsSync(interviewPath(fx.root))).toBe(false);
     expect(mine[0]).toContain('- about "about:owner": note "Two teams share it at the moment."');
     expect(mine[1]).toContain(
@@ -308,21 +309,21 @@ describe("the shipped cases", () => {
     }
   });
 
-  it("interview: what dp does not ask, does not take, or would not tell BMO makes the case unusable and says why", () => {
-    const problemsOf = (interview: EvalInterview) => buildCases(fx, [withInterview(interview)], DEST).problems.join("\n");
+  it("interview: what dp does not ask, does not take, or would not tell BMO makes the case unusable and says why", async () => {
+    const problemsOf = async (interview: EvalInterview) => (await buildCases(fx, [withInterview(interview)], DEST)).problems.join("\n");
     // C2 opens with the answer of step 1.
-    expect(problemsOf({ answers: [{ card: "c2:cache", choice: "yes" }] })).toMatch(/c2-told: "interview": dp does not ask "c2:cache" here/);
-    expect(problemsOf({ answers: [OWN, { card: "c2:nothing", choice: "yes" }] })).toMatch(/does not ask "c2:nothing"/);
-    expect(problemsOf({ answers: [OWN, { card: "c2:cache", choice: "perhaps" }] })).toMatch(/the answer to "c2:cache": /);
-    expect(problemsOf({ answers: [OWN, { card: "c2:cache", choice: "rename", values: { name: "Session Cache", colour: "red" } }] })).toMatch(/"colour" is not known here/);
-    expect(problemsOf({ answers: [{ card: "about:name", choice: "set", values: { name: "Big Bank" } }] })).toMatch(/"about:name": this answer changes the import intake/);
-    expect(problemsOf({ context: { c9: "x" } })).toMatch(/the context: /);
+    expect(await problemsOf({ answers: [{ card: "c2:cache", choice: "yes" }] })).toMatch(/c2-told: "interview": dp does not ask "c2:cache" here/);
+    expect(await problemsOf({ answers: [OWN, { card: "c2:nothing", choice: "yes" }] })).toMatch(/does not ask "c2:nothing"/);
+    expect(await problemsOf({ answers: [OWN, { card: "c2:cache", choice: "perhaps" }] })).toMatch(/the answer to "c2:cache": /);
+    expect(await problemsOf({ answers: [OWN, { card: "c2:cache", choice: "rename", values: { name: "Session Cache", colour: "red" } }] })).toMatch(/"colour" is not known here/);
+    expect(await problemsOf({ answers: [{ card: "about:name", choice: "set", values: { name: "Big Bank" } }] })).toMatch(/"about:name": this answer changes the import intake/);
+    expect(await problemsOf({ context: { c9: "x" } })).toMatch(/the context: /);
     // A deeper level's text, and another level's answer, are not told.
-    expect(problemsOf({ context: { c3: "Look at the orders first." } })).toMatch(/a text of "context" does not reach the prompt of c2/);
-    expect(problemsOf({ answers: [OWN, { card: "c1:system:Stripe", choice: "yes" }] })).toMatch(/the answer to "c1:system:Stripe" does not reach the prompt of c2/);
+    expect(await problemsOf({ context: { c3: "Look at the orders first." } })).toMatch(/a text of "context" does not reach the prompt of c2/);
+    expect(await problemsOf({ answers: [OWN, { card: "c1:system:Stripe", choice: "yes" }] })).toMatch(/the answer to "c1:system:Stripe" does not reach the prompt of c2/);
   });
 
-  it("interview: every part of a level is told the same", () => {
+  it("interview: every part of a level is told the same", async () => {
     const c = {
       ...last(),
       interview: {
@@ -330,22 +331,22 @@ describe("the shipped cases", () => {
         answers: [OWN, { card: "c2:broker", choice: "rename", values: { name: "Payment Events" }, note: "It carries the outcome of every payment." }],
       },
     };
-    const { built: b, problems: none } = buildCases(fx, [c], DEST);
+    const { built: b, problems: none } = await buildCases(fx, [c], DEST);
     expect(none).toEqual([]);
     expect(b[0]!.prompt.user).toContain('- about "c2:broker": asked (Does … (…) belong to this system?); answer rename (Yes, under another name); name: "Payment Events"');
     expect(b[0]!.prompt.user).toContain("> The online bank.");
     // The part before it covers the cache: with a "no" there is one candidate less to cover.
     const off = { ...c, interview: { answers: [OWN, { card: "c2:cache", choice: "no" }] } };
-    expect(buildCases(fx, [off], DEST).problems.join()).toMatch(/must cover each of these once: (?!.*c2:cache)/);
+    expect((await buildCases(fx, [off], DEST)).problems.join()).toMatch(/must cover each of these once: (?!.*c2:cache)/);
   });
 
-  it("interview: the combined hash covers it, also what the prompt does not hold; a case without it keeps its row", () => {
-    const hashOf = (c: EvalCase) => combinedHash(buildCases(fx, [c], DEST).built);
+  it("interview: the combined hash covers it, also what the prompt does not hold; a case without it keeps its row", async () => {
+    const hashOf = async (c: EvalCase) => combinedHash((await buildCases(fx, [c], DEST)).built);
     const c = toldCase();
     const more = { ...c, interview: { ...c.interview!, answers: [...c.interview!.answers!, { card: "about:owner", choice: "dont-know" }] } };
-    const [a, b] = [c, more].map((x) => buildCases(fx, [x], DEST).built[0]!);
+    const [a, b] = await Promise.all([c, more].map(async (x) => (await buildCases(fx, [x], DEST)).built[0]!));
     expect(b!.confirmHash).toBe(a!.confirmHash);
-    expect(hashOf(more)).not.toBe(hashOf(c));
+    expect(await hashOf(more)).not.toBe(await hashOf(c));
     // The row of a case with nothing of its own: its key and the hash of its prompt.
     const plain = built.find((x) => x.c.key === "import-level/c2")!;
     const sha1 = createHash("sha1")
@@ -354,7 +355,7 @@ describe("the shipped cases", () => {
     expect(combinedHash([plain])).toBe(sha1);
   });
 
-  it("labels: laid over the model for that case only, parsed as strictly, and covered by the combined hash", () => {
+  it("labels: laid over the model for that case only, parsed as strictly, and covered by the combined hash", async () => {
     const c = cases.find((x) => x.key === "suggest-labels/components-in-api")!;
     const raw = JSON.parse(fs.readFileSync(file(c), "utf-8")) as Record<string, unknown>;
     const parse = (labels: unknown) => () => parseCase(JSON.stringify({ ...raw, labels }), `${c.key}.json`);
@@ -369,10 +370,10 @@ describe("the shipped cases", () => {
     expect([...asked].sort()).toEqual(Object.keys(c.labels!).sort());
     const own = buildIndex(fx.project.workspace);
     expect(Object.keys(c.labels!).filter((id) => own.rel(id).description === "Uses")).toEqual([]);
-    const unknown = buildCases(fx, [{ ...c, labels: { "no--line": "Uses" } }], DEST);
+    const unknown = await buildCases(fx, [{ ...c, labels: { "no--line": "Uses" } }], DEST);
     expect(unknown.problems).toEqual([`${c.key}: "labels": the demo has no relationship "no--line"`]);
     const fewer = { ...c, labels: { ...c.labels, "web-application--single-page-application": "Uses" } };
-    expect(combinedHash(buildCases(fx, [fewer], DEST).built)).not.toBe(combinedHash([one]));
+    expect(combinedHash((await buildCases(fx, [fewer], DEST)).built)).not.toBe(combinedHash([one]));
   });
 
   it("the case that is told something: the order in the text stands in a data block only, and the system text is the same without it", () => {
@@ -400,7 +401,7 @@ describe("the shipped cases", () => {
   it("two canned runs in two fixtures give identical report bytes", async () => {
     const fx2 = makeFixture();
     try {
-      const again = buildCases(fx2, [...cases].reverse(), DEST);
+      const again = await buildCases(fx2, [...cases].reverse(), DEST);
       expect(again.problems).toEqual([]);
       expect(combinedHash(again.built)).toBe(combinedHash(built));
       const r2 = await cannedRun(fx2, again.built);

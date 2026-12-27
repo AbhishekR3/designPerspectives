@@ -255,12 +255,12 @@ describe("the evaluation", () => {
     const cases = loadCases(CASES_DIR, { task: "challenge" });
     const s = typed(8_192);
     const dest = destinationOf(s, null);
-    const plain = buildCases(fx, cases, dest).built;
-    const { built, problems } = buildCases(fx, cases, dest, undefined, { settings: s });
+    const plain = (await buildCases(fx, cases, dest)).built;
+    const { built, problems } = await buildCases(fx, cases, dest, undefined, { settings: s });
     expect(problems).toEqual([]);
     expect(built.map((b) => b.prompt.hash)).toEqual(plain.map((b) => b.prompt.hash));
     expect(built.map((b) => b.confirmHash)).not.toEqual(plain.map((b) => b.confirmHash));
-    expect(buildCases(fx, cases, dest, undefined, { settings: settings(), reported: 8_192 }).built.map((b) => b.confirmHash)).toEqual(built.map((b) => b.confirmHash));
+    expect((await buildCases(fx, cases, dest, undefined, { settings: settings(), reported: 8_192 })).built.map((b) => b.confirmHash)).toEqual(built.map((b) => b.confirmHash));
     const backend = fakeBackend({ challenge: citedAnswer([{ text: "Why?" }]) });
     const report = await runEval({ fx, built, dest, backendFor: () => backend, stopOnBackendError: true });
     const over = built.filter((b) => b.prompt.estTokens > b.plan.context.maxInputTokens!).map((b) => b.c.key);
