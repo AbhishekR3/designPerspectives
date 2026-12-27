@@ -9,7 +9,7 @@ Each prompt is exactly as dp writes it:
 
 | Prompt | Template | Choices | Hash |
 | --- | --- | --- | --- |
-| `prompt.md` | `explain-object@6` | the Architect lens, no choices changed | `c093233469527d2046d1351229e3161f3137280b` |
+| `prompt.md` | `explain-object@6` | the Architect lens, no choices changed | `8464ad87dbe424138c9c42fe511c6ea1eff5e696` |
 | `review-prompt.md` | `antipattern-review@1` | the API Application, dp's list of 12, no reference note | `336ca04a8582beafee57b1eff4d367d40d2000f6` |
 
 ## Explain

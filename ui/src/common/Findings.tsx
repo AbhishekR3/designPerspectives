@@ -30,6 +30,14 @@ export interface FindingsListProps extends FindingsResponse {
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   onAcknowledge(finding: string, reason: string): Promise<boolean>;
   onClear(finding: string): Promise<boolean>;
+  /** How to mark as checked what a finding is about (a contract, Wave 13); null when there is nothing to mark for it. */
+  mark?(finding: string): (() => Promise<boolean>) | null;
+  /** Findings that this person cannot acknowledge. */
+  noAcknowledge?(rule: string): boolean;
+  /** Scroll to this finding and give it the focus (a notice of the bell); `seq` tells one request from the next. */
+  show?: { id: string; seq: number } | null;
+  /** The finding of `show` has the focus: the request is used up, so that the page does not go to it again. */
+  onShown?(): void;
   /** Where the reason form lives, for the unsaved-changes question. */
   guardScope: GuardScope;
   /** Focused when the section that was worked in is gone. */
@@ -299,6 +307,31 @@ export function FindingsList(p: FindingsListProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each action
   }, [done]);
 
+  // A finding asked for: its block opens, and once its row is there it gets the focus. Once for each request.
+  const shownSeq = useRef(0);
+  useEffect(() => {
+    const show = p.show;
+    if (!show || shownSeq.current === show.seq) return;
+    const block = open.flatMap((g) => g.blocks.map((b) => ({ key: `${g.severity} ${b.rule}`, b }))).find((x) => x.b.findings.some((f) => f.id === show.id));
+    if (block && folds[block.key] !== true) return setFolds((x) => ({ ...x, [block.key]: true }));
+    const row = root.current?.querySelector<HTMLElement>(`[data-testid="finding-${CSS.escape(show.id)}"]`);
+    // Not in this answer yet (it may be on its way), or not listed: the page's heading keeps the focus.
+    if (!row) return;
+    shownSeq.current = show.seq;
+    // After the page has taken the focus to its heading.
+    window.setTimeout(() => {
+      row.scrollIntoView({ block: "center" });
+      row.focus({ preventScroll: true });
+      p.onShown?.();
+    }, 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each request
+  }, [p.show, open, folds]);
+  const markChecked = async (id: string, run: () => Promise<boolean>, section: SectionKey) => {
+    const place = placeOf(`finding-${id}`, section);
+    setSaid("");
+    if (await run()) setDone({ what: "Marked as checked.", ...place });
+  };
+
   const openForm = async (id: string) => {
     if (form && form !== id && leaveForm.current && !(await leaveForm.current())) return;
     typed.current = "";
@@ -335,8 +368,9 @@ export function FindingsList(p: FindingsListProps) {
   const row = (f: Finding, section: SectionKey, inBlock = false) => {
     const about = `${f.title} (${p.targetName(f.target)})`;
     const Title = heading(level + (inBlock ? 2 : 1));
+    const marking = section === "acknowledged" ? null : (p.mark?.(f.id) ?? null);
     return (
-      <li key={f.id} className="finding" data-row data-rule={f.rule} data-testid={`finding-${f.id}`}>
+      <li key={f.id} className="finding" data-row data-rule={f.rule} data-testid={`finding-${f.id}`} tabIndex={-1}>
         <div className="finding-head">
           <span className="finding-severity">
             <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
@@ -369,7 +403,12 @@ export function FindingsList(p: FindingsListProps) {
           ) : (
             <div className="finding-actions">
               {f.severity === "error" && <span className="muted small">Has to be fixed.</span>}
-              {can && f.severity !== "error" && !f.acknowledged && (
+              {marking && (
+                <button className="small" data-act onClick={() => void markChecked(f.id, marking, section)} aria-label={`Mark as checked: ${about}`} data-testid={`finding-mark-${f.id}`}>
+                  Mark as checked
+                </button>
+              )}
+              {can && f.severity !== "error" && !f.acknowledged && !p.noAcknowledge?.(f.rule) && (
                 <button className="small" data-act onClick={() => void openForm(f.id)} aria-label={`Acknowledge: ${about}`} data-testid={`finding-ack-${f.id}`}>
                   Acknowledge
                 </button>

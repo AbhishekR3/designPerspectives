@@ -20,6 +20,7 @@ function changes(...elements: ObjectChange[]): ChangeSet {
     settings: [],
     stickies: [],
     acks: [],
+    marks: [],
     summary: { ...SUMMARY, added: n("added"), changed: n("changed"), removed: n("removed") },
   } as unknown as ChangeSet; // the lists a message reads
 }

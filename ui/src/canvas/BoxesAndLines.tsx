@@ -41,6 +41,7 @@ import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, t
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { KIND_HUE } from "../lineColours";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
+import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
 import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords";
 
@@ -186,6 +187,8 @@ export type C4NodeData = {
   comments: CommentCount | null;
   /** System testing mode: the breakpoint, point and trace marks of this box. */
   testing?: NodeMark | null;
+  /** A line of this box uses a contract that changed since it was checked (Wave 13). */
+  contract: ContractMarkKind | null;
   /** The box has a line to a part this person's role does not show them. */
   hiddenLinks: boolean;
   /** This person's role does not show everything: the figures of a box are of the visible parts only. */
@@ -550,6 +553,18 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
               Tradeoffs {el.tradeoffs.length}
             </span>
           )}
+          {data.contract && (
+            <span
+              className={`badge contract-badge ${data.contract}`}
+              data-tip={`${badgeWords(data.contract)}: select the box, then the relationship`}
+              aria-label={badgeWords(data.contract)}
+              role="img"
+              data-testid={`contract-node-${el.id}`}
+              data-state={data.contract}
+            >
+              <Icon name={STATE_ICON[data.contract]} size={10} /> Contract
+            </span>
+          )}
           {has("code") && el.codePaths.length > 0 && el.kind !== "file" && (
             <span className="badge subtle" data-tip={`Linked to code: ${el.codePaths.join(", ")}`}>
               Code
@@ -741,6 +756,11 @@ export type C4EdgeData = {
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
   testing?: EdgeMark | null;
+  /** It uses a contract that changed since it was checked; the badge is a button that opens the Contract section. */
+  contract: ContractMarkKind | null;
+  /** The two boxes of a line with a badge ("Web to Payments"), so that each badge has its own name. */
+  contractEnds: string;
+  onContract(id: string): void;
   hasDetail: boolean;
   editable: boolean;
   /** Only in the compared version (drawn faded, dotted). */
@@ -1223,9 +1243,27 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               </span>
             </div>
           )}
-          {(data.kind || data.sensitivityLevel || data.hasNotes || data.stageCount > 0 || (data.comments?.open ?? 0) > 0 || data.testing) && (
+          {(data.kind || data.sensitivityLevel || data.hasNotes || data.stageCount > 0 || (data.comments?.open ?? 0) > 0 || data.testing || data.contract) && (
             <div className="edge-badges">
               {data.testing && <EdgeTestingBadges id={data.testId} mark={data.testing} />}
+              {data.contract && (
+                <button
+                  type="button"
+                  className={`badge contract-badge ${data.contract}`}
+                  title={`${badgeWords(data.contract)}. Show the contract.`}
+                  aria-label={`${badgeWords(data.contract)}: show the contract of ${data.contractEnds}`}
+                  data-testid={`contract-edge-${data.testId}`}
+                  data-state={data.contract}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    data.onContract(data.testId);
+                  }}
+                >
+                  <Icon name={STATE_ICON[data.contract]} size={10} /> Contract changed
+                </button>
+              )}
               {data.kind && <span className="badge subtle">{data.kind.replace(/-/g, " ")}</span>}
               {data.stageCount > 0 && <span className="badge subtle">{data.stageCount} stages</span>}
               {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}

@@ -40,6 +40,7 @@ import { actingAs, decide, heldHub, ROLES_BROKEN, ruleOf, signedOutWho, type Who
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
+import { contractCode } from "./contracts.js";
 import { noticeQuery, noticeStores, signedOutNames } from "./notices.js";
 
 /** One project of the hub; `ctx()` builds it on first use and throws when its model cannot be loaded. */
@@ -334,7 +335,8 @@ export function registerHub(app: Hono, hub: HubCtx): void {
         load: () => {
           const x = e.ctx();
           const sight = x.sightFor(who);
-          return { project: x.project, drafts: x.drafts, seen: sight && { sight, person: who.user?.name ?? null, refSources: x.refSources } };
+          const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
+          return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project) };
         },
       };
     });

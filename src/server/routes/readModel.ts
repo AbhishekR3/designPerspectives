@@ -19,10 +19,11 @@ import { HiddenPart } from "../../core/visibleEdit.js";
 import { needSeenStep } from "../../core/seenDrafts.js";
 import type { Sight } from "../../core/visibleModel.js";
 import { HIDDEN_COMMIT, HIDDEN_DRAFT, NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import type { ChangeSet, UndoneApply, UndoResponse } from "../../shared/types.js";
+import type { ChangeSet, ChangesResponse, UndoneApply, UndoResponse } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { codePair, HttpError, state, type Ctx, type Selection } from "../routeContext.js";
 import { noCodeDuringGit } from "./commit.js";
+import { consumersSeen } from "./contracts.js";
 
 export function registerRead(app: Hono, ctx: Ctx): void {
   const { project, drafts, gitModels, readOnly, sel, disk } = ctx;
@@ -57,7 +58,11 @@ export function registerRead(app: Hono, ctx: Ctx): void {
     return c.json(d);
   });
 
-  app.get("/api/changes", (c) => c.json(changes()));
+  app.get("/api/changes", (c) => {
+    const found = changes();
+    const { src: s, cmp, code, cmpCode } = sel();
+    return c.json({ ...found, ...(cmp ? consumersSeen(ctx, cmp, s, () => ({ before: cmpCode ?? code, after: code })) : {}) } satisfies ChangesResponse);
+  });
 
   /** Every object note (dp.notes) and every sticky note of the version shown, in model order. */
   app.get("/api/notes", (c) => c.json(notesOf(sel().src.workspace)));

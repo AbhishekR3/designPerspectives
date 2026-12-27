@@ -15,12 +15,14 @@
 import type { Context, Hono } from "hono";
 import { cleanAuthor } from "../../core/comments.js";
 import { wrongIds } from "../../core/checklist.js";
+import { contractNews } from "../../core/contractNews.js";
 import { projectNotices, type ProjectNoticeOptions } from "../../core/notices.js";
 import { SeenPlaces } from "../../core/seenPlaces.js";
 import type { Sight } from "../../core/visibleModel.js";
 import type { NoticeList } from "../../shared/types.js";
 import { itemsFor } from "../checklistRequest.js";
 import { HttpError, type Ctx } from "../routeContext.js";
+import { contractCode } from "./contracts.js";
 
 /** The longest `since` taken, in characters. */
 const SINCE_MAX = 40;
@@ -79,9 +81,11 @@ export function signedOutNames(me: string | null, gitName: string | null): strin
 export function noticeStores(x: Ctx, sight: Sight | null, person: string | null): Omit<ProjectNoticeOptions, "me" | "signedIn" | "since" | "now"> {
   const { project, drafts, comments } = x;
   const all = x.checklist.list();
-  if (!sight) return { project, drafts, comments, checklist: all };
+  const code = () => contractCode(project);
+  if (!sight) return { project, drafts, comments, checklist: all, contracts: () => contractNews(project, code) };
   const places = new SeenPlaces(sight, project, drafts);
-  return { project, drafts, comments, places, checklist: itemsFor(x, places, all, person), wrong: wrongIds(all) };
+  const contracts = () => contractNews(project, code, { sight, hidden: () => places.main.hidden });
+  return { project, drafts, comments, places, contracts, checklist: itemsFor(x, places, all, person), wrong: wrongIds(all) };
 }
 
 export function registerNotices(app: Hono, ctx: Ctx): void {

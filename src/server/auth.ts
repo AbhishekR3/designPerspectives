@@ -181,6 +181,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   // routes/findings.ts: an acknowledgement is model data (dp.acks), so it takes the right to change the version shown
   "POST /api/findings/acknowledge": "edit",
   "POST /api/findings/clear": "edit",
+  // routes/contracts.ts: a mark is model data (dp.contract.seen), as an acknowledgement is
+  "POST /api/contracts/checked": "edit",
   // routes/sidecar.ts
   "POST /api/tag-groups": "edit",
   "PUT /api/tag-groups/:name": "edit",

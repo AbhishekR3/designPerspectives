@@ -385,6 +385,19 @@ describe("start from a copy of a project", () => {
     const rated = expected.model.softwareSystems.flatMap((x) => x.containers ?? []).filter((x) => x.properties?.["dp.characteristics"]?.includes('"by"'));
     expect(rated.map((x) => x.id)).toEqual(["payments-service"]);
     for (const x of rated) x.properties!["dp.characteristics"] = x.properties!["dp.characteristics"]!.replace(', "by": "Ana Lima", "date": "2026-11-10"', "");
+    // Nor with what somebody checked of a contract (Wave 13): the demo has it on two relationships.
+    let marked = 0;
+    const unmark = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const { properties } = node as { properties?: Record<string, string> };
+      if (properties?.["dp.contract.seen"]) {
+        delete properties["dp.contract.seen"];
+        marked++;
+      }
+      Object.values(node).forEach(unmark);
+    };
+    unmark(expected.model);
+    expect(marked).toBe(2);
     expect(dst.workspace).toEqual({ ...expected, name: "Copy" });
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);

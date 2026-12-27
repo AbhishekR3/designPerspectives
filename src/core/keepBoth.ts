@@ -15,6 +15,7 @@
  * Pure. All three versions must have the object: two objects that share an ID are another case (rebase.ts).
  */
 
+import { CONTRACT_KEY, contractKey, contractProblems, isContractKind, readContract } from "./contractData.js";
 import { MAX_IMPACTS } from "./decisions.js";
 import { STEP_DATA_PROPERTY } from "./flows.js";
 import {
@@ -233,6 +234,14 @@ const PROPERTY_LISTS: Record<string, Merger | undefined> = Object.assign(Object.
   [SENSITIVE_KEY]: property(named("item"), cleans(cleanSensitive)),
   [DATA_KEY]: property(byName, cleans(cleanData)),
   [ACCESS_KEY]: property(named("asset"), (_list, text) => accessProblems(text)),
+  // Two contracts under one identity are the same one. A row that dp cannot read, or of a kind it does not know, is matched by all it says.
+  [CONTRACT_KEY]: property(
+    (x) => {
+      const ref = readContract(x);
+      return ref && isContractKind(ref.kind) ? contractKey(ref) : canon(x);
+    },
+    (_list, text) => contractProblems(text),
+  ),
   [COST_KEY]: property(named("item"), cleans(cleanCost)),
   [CHARS_KEY]: property(byName, undefined, rating),
   [ATTACHMENTS_KEY]: property(

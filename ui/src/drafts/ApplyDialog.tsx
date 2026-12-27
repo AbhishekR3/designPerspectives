@@ -11,6 +11,7 @@ import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflic
 import { interviewPath } from "../pages/importRoute";
 import { goOnText, nextOpen, nextSection } from "../pages/interviewText";
 import { ChangeList } from "./ChangeList";
+import { ConsumersToTellList } from "./ConsumersToTell";
 import { SummaryChips } from "./DraftList";
 import { aboutCodeFile, updateHelps } from "./mergeEditorText";
 import { undoBefore, undoModelOnly } from "./undoText";
@@ -36,6 +37,8 @@ export function ApplyDialog({
   guided = false,
   note = null,
   permissions,
+  partial = false,
+  onShowLine,
   onClose,
   onApplied,
   beforeApply,
@@ -50,6 +53,10 @@ export function ApplyDialog({
   note?: string | null;
   /** What the person may do in this project, for BMO's summary. */
   permissions: AppState["permissions"];
+  /** The person's role leaves parts out. */
+  partial?: boolean;
+  /** A consumer was chosen: the dialog closes and its relationship is shown. */
+  onShowLine(relationshipId: string): void;
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
@@ -348,6 +355,7 @@ export function ApplyDialog({
           <>
             <p>The main model will get these changes; changes made to it since the draft was made are kept. {undoBefore(!!held, writesCode)}</p>
             <SummaryChips s={cs.summary} />
+            <ConsumersToTellList who={preview} partial={partial} onShowLine={onShowLine} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>
         )}

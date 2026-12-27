@@ -9,10 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { diskCodeOf } from "./codeFiles.js";
+import { contractsResponse, type ContractsFound } from "./contracts.js";
 import { ownFolderTest } from "./codeView.js";
 import { keyCodeListText } from "./keyCode.js";
 import { computeFindings, dataAccess, longSamples, type ComputedFindings, type FindingsInput } from "./findingChecks.js";
-import { checkLines, linesOf, targetText, unknownSettings } from "./findings.js";
+import { checkLines, lineName, linesOf, targetText, unknownSettings } from "./findings.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
 import { buildIndex, type Index } from "./modelEdits.js";
@@ -28,6 +29,7 @@ import type { Project } from "./project.js";
 import { ratingsChangeText } from "../shared/characteristics.js";
 import { fileChangeWords } from "../shared/codeChangeWords.js";
 import { conditionText } from "../shared/conditions.js";
+import { CONSUMERS_CUT, contractListText } from "../shared/contractText.js";
 import { accessListText } from "../shared/dataAccess.js";
 import { markdownCell } from "../shared/text.js";
 import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
@@ -38,6 +40,9 @@ import type {
   CommentDiffCounts,
   CommentThread,
   Condition,
+  ConsumersToTell,
+  ContractRef,
+  ContractsResponse,
   DataAccess,
   FieldChange,
   Finding,
@@ -45,6 +50,7 @@ import type {
   FindingsResponse,
   ObjectChange,
   StaleAcknowledgement,
+  WhoToTell,
 } from "../shared/types.js";
 
 export interface CheckResult {
@@ -87,6 +93,8 @@ export interface CheckOptions {
    * says key code was not checked (only when some element has key code).
    */
   keyCode?: FindingsInput["keyCode"];
+  /** Read contract files through this gate; left out: through the one for key code, which is the same. */
+  contracts?: FindingsInput["contracts"];
   /** Presets to run besides those the project has on, for this check only. A rule the team switched off stays off. */
   presets?: readonly PresetId[];
   /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
@@ -147,7 +155,7 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
  *
  * The findings that are errors by dp's own table (broken connections) are model problems already, so they have no line of their own.
  *
- * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
+ * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved, and key code and contract files that were not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
  * an element that is gone, bottleneck candidates); what a rule of a preset somebody switched on could not judge; stale acknowledgements; and with `comments` the comment counts, always last.
  */
@@ -178,6 +186,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     characteristics: main.sidecar.characteristics,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : (main.codeRoot ?? undefined) },
     keyCode: opts.keyCode,
+    contracts: opts.contracts ?? opts.keyCode,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
@@ -209,6 +218,29 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   const line = commentsLine(counts);
   if (line) infos.push(line);
   return { ...result, comments: counts };
+}
+
+/**
+ * The contracts of the main model as `dp contracts` shows them, from the same run of the checks as the server's list: the findings about
+ * them with the project's rules and acknowledgements. Nothing else is checked. `code`: where the contract files are read, or why not.
+ */
+export function contractsReport(main: Project, index: Index, code: FindingsInput["contracts"]): { response: ContractsResponse; found: ContractsFound | null } {
+  const notHere = { problem: "Not looked at here." };
+  const run = computeFindings({
+    workspace: main.workspace,
+    decisions: main.decisions,
+    index,
+    rules: readRules(main.sidecar),
+    tagGroups: main.sidecar.tagGroups,
+    characteristics: main.sidecar.characteristics,
+    code: notHere,
+    contracts: code,
+    scan: notHere,
+    attachments: notHere,
+    checklist: notHere,
+    review: notHere,
+  });
+  return { response: contractsResponse({ index, run }), found: run.contracts };
 }
 
 /** What may refer to a stored file, read from the disk (a running server has its own stores), or why it cannot be read. */
@@ -370,8 +402,30 @@ function fieldValue(f: FieldChange, v: unknown): unknown {
   if (f.field === "condition") return v ? conditionText(v as Condition) : "none";
   if (f.field === "keyCode") return Array.isArray(v) && v.length ? keyCodeListText(v) : "none";
   if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
+  if (f.field === "contracts") return contractListText(Array.isArray(v) ? (v as ContractRef[]) : []);
   if (f.field !== "attachments" || !Array.isArray(v)) return v;
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
+}
+
+/** The section "Consumers to tell": who (the element and its relationship), of what and why, and how many dp cannot tell of; none when there is nothing to say. */
+function consumerLines({ consumersToTell: rows = [], consumersCut }: WhoToTell, before: Index, after: Index): string[] {
+  if (!rows.length && !consumersCut) return [];
+  const line = (id: string): string => {
+    const [idx, r] = after.relationships.has(id) ? [after, after.relationships.get(id)] : [before, before.relationships.get(id)];
+    return r ? lineName(idx, r) : id;
+  };
+  const who = (row: ConsumersToTell): string => row.consumers.map((c) => `${c.name} (${line(c.relationshipId)})`).join(", ") || "not known";
+  return [
+    "### Consumers to tell",
+    "",
+    ...(rows.length ? ["| Producer | What changed | Why | Consumers (relationship) | dp cannot tell |", "|---|---|---|---|---|"] : []),
+    ...rows.map(
+      (r) =>
+        `| ${cell(r.producer)} | ${cell(r.what)} | ${cell(r.why, Infinity)} | ${cell(who(r), Infinity)} | ${r.cannotTell ? plural(r.cannotTell, "more relationship", "more relationships") : ""} |`,
+    ),
+    ...(rows.length ? [""] : []),
+    ...(consumersCut ? [CONSUMERS_CUT, ""] : []),
+  ];
 }
 
 /** A sticky note's changed fields; "Stuck to" with its before and after (a note freed from a deleted box: "Stuck to: Payments → the diagram"). */
@@ -392,20 +446,29 @@ function ackReason(c: ObjectChange): string {
   return c.change === "changed" ? `${String(f.before)} → ${String(f.after)}` : String(f.after ?? f.before);
 }
 
+/** When something of a contract was checked, for a table cell; of a mark made again also what else differs. Who checked it is not in the text. */
+function markText(c: ObjectChange): string {
+  return c.fields.map((f) => (f.field !== "date" ? f.label : c.change === "changed" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : String(f.after ?? f.before))).join(", ");
+}
+
 /**
  * The change set as Markdown, for a pull request comment. `comments`: what `dp diff` counted of the comment threads (a line
  * after the summary when something is new), null when git could not read them (a line that says so); left out: no line.
+ * `consumers`: who should hear of the changes (consumersOfChange.ts), which can be somebody also when the model is the same and only a
+ * contract file differs.
  */
-export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null): string {
+export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null, consumers: WhoToTell = {}): string {
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
+  const toTell = consumerLines(consumers, ia, ib);
   const s = cs.summary;
   const out: string[] = ["## Architecture changes", "", `Compared ${baseLabel} with ${headLabel}.`, ""];
   const commentLine = comments === undefined ? null : commentDiffLine(comments, baseLabel);
   if (s.added + s.changed + s.removed === 0 && !cs.code.length) {
     out.push(s.layout ? `No model changes (${s.layout} layout change${s.layout === 1 ? "" : "s"} only).` : "No architecture changes.");
     if (commentLine) out.push("", commentLine);
-    return out.join("\n") + "\n";
+    if (toTell.length) out.push("", ...toTell);
+    return out.join("\n").trimEnd() + "\n";
   }
   out.push(
     `**${s.added} added · ${s.changed} changed · ${s.removed} removed**${s.code ? ` · ${s.code} code file${s.code === 1 ? "" : "s"}` : ""}${s.layout ? ` (and ${s.layout} layout change${s.layout === 1 ? "" : "s"})` : ""}`,
@@ -464,6 +527,11 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     for (const c of cs.acks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Acknowledgement of /, ""))} | ${cell(ackReason(c), Infinity)} |`);
     out.push("");
   }
+  if (cs.marks.length) {
+    out.push("### Contracts marked as checked", "", "| Change | Contract and relationship | Checked on |", "|---|---|---|");
+    for (const c of cs.marks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Contract check of /, ""))} | ${cell(markText(c))} |`);
+    out.push("");
+  }
   if (settings.length) {
     out.push("### Settings", "", "| Change | Setting | What changed |", "|---|---|---|");
     // A list of words can be longer than a cell usually is; cut, the value after the change would be the part that is missing.
@@ -493,5 +561,6 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     }
     out.push("", "</details>", "");
   }
+  out.push(...toTell);
   return out.join("\n");
 }

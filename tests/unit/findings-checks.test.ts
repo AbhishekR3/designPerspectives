@@ -40,8 +40,8 @@ const KEY_RULES: RuleId[] = ["key-code/file-missing", "key-code/name-missing", "
 const PATH_RULES: RuleId[] = ["code/path-hidden", "code/path-own-folder", "code/path-missing"];
 const LINK_RULES: RuleId[] = ["decision/link-missing", "decision/link-own-folder"];
 const DECISION_RULES: RuleId[] = ["decision/about-gone", ...LINK_RULES, "decision/assumption-gone", "decision/impact-unknown"];
-/** The warnings the shop has none of: the two of the characteristics table (Wave 9) have tests of their own. */
-const NOT_IN_THE_SHOP: RuleId[] = ["structure/many-driving", "decision/impact-unknown"];
+/** The warnings the shop has none of: the two of the characteristics table (Wave 9) and those about contracts (Wave 13, contract-findings.test.ts) have tests of their own. */
+const NOT_IN_THE_SHOP: RuleId[] = ["structure/many-driving", "decision/impact-unknown", "contract/breaking", "contract/changed", "contract/unreadable"];
 /** dp's own warnings; the empty fields per C4 level and the rules of the checklist have tests of their own (rules-*.test.ts). */
 const WARNINGS = RULE_IDS.filter((r) => ruleState(DEFAULT_RULES, r).on && RULES[r].severity === "warning" && RULES[r].category !== "c4" && !NOT_IN_THE_SHOP.includes(r));
 
@@ -473,7 +473,8 @@ describe("a check that did not run", () => {
     expect(r.errors.length).toBeGreaterThan(0);
     expect(r.findings.map((f) => f.rule)).toEqual(["decision/link-own-folder", "decision/link-missing", "decision/assumption-gone", "attachment/store-near-cap"]);
     expect(r.stale).toEqual([]);
-    const on = RULE_IDS.filter((x) => ruleState(DEFAULT_RULES, x).on);
+    // Live calls are looked at only where there are some, so never here.
+    const on = RULE_IDS.filter((x) => ruleState(DEFAULT_RULES, x).on && x !== "contract/live-shape");
     // The expected impacts of decisions need no index, so that rule ran and found nothing.
     expect(notCheckedRules(r)).toEqual(on.filter((x) => x !== "decision/impact-unknown" && !r.findings.some((f) => f.rule === x)).sort());
     expect(r.notChecked).toEqual([{ rules: expect.any(Array), reason: "Two objects of the model share an ID, so dp cannot tell its objects apart." }]);

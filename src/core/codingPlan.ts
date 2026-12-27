@@ -20,7 +20,8 @@ import { ImportReader } from "./importReader.js";
 import { keyCodeListText } from "./keyCode.js";
 import { buildIndex, CODE_KEY, getJson, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
 import { ratingsChangeText } from "../shared/characteristics.js";
-import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type DraftInfo, type PlanItem } from "../shared/types.js";
+import { contractListText } from "../shared/contractText.js";
+import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type ContractRef, type DraftInfo, type PlanItem } from "../shared/types.js";
 
 const KIND: Record<string, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
 /** Fields that need code work when they change; the rest are documentation in the model. */
@@ -162,7 +163,7 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
     const mapped = pa.length > 0 && pb.length > 0;
     if (c.change === "changed") {
       const codeFields = c.fields.filter((f) => CODE_FIELDS.has(f.field));
-      const detail = c.fields.map((f) => `${f.label}: ${show(f.before)} → ${show(f.after)}`);
+      const detail = c.fields.map((f) => `${f.label}: ${valueText(f.field, f.before)} → ${valueText(f.field, f.after)}`);
       items.push({
         id: `rel:${c.id}:${codeFields.length ? "change" : "doc"}`,
         section: sectionOf(idx, r.sourceId),
@@ -225,8 +226,11 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
   return items;
 }
 
-/** A changed field's value in a plan line: key code in words (as in `dp diff`), anything else as `show` gives it. */
-const valueText = (field: string, v: unknown): string => (field === "keyCode" && Array.isArray(v) && v.length ? keyCodeListText(v) : show(v));
+/** A changed field's value in a plan line: key code and contracts in words (as in `dp diff`), anything else as `show` gives it. */
+const valueText = (field: string, v: unknown): string => {
+  if (!Array.isArray(v) || !v.length) return show(v);
+  return field === "keyCode" ? keyCodeListText(v) : field === "contracts" ? contractListText(v as ContractRef[]) : show(v);
+};
 
 function show(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";

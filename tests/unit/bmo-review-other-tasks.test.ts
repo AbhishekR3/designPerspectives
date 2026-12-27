@@ -38,12 +38,13 @@ async function shop(): Promise<string> {
   return dir;
 }
 
+// The first four were taken again when lenses got the section "contracts" (Wave 13): the word in the list of what the audience sees is the only thing that changed.
 const BEFORE: [string, Record<string, unknown>, string][] = [
-  ["explain an element", { task: "explain", element: "a", lens: "architect" }, "054947c80045ba3b284096f04c9332fb78d9231e"],
-  ["explain a line", { task: "explain", relationship: "a--b", lens: "architect" }, "5e68ba7e2ef68160797d51ecb47c1d7d5e14fc3b"],
-  ["explain a diagram", { task: "explain", diagram: "containers-shop", lens: "architect" }, "fde1179d6c049d8bb0c765d1c5bb7e7ff91809c3"],
+  ["explain an element", { task: "explain", element: "a", lens: "architect" }, "8de9fef628b308e4e6696deaa7a74422b862aec1"],
+  ["explain a line", { task: "explain", relationship: "a--b", lens: "architect" }, "4e1596d229b721395ba8fbb441be94349ad41952"],
+  ["explain a diagram", { task: "explain", diagram: "containers-shop", lens: "architect" }, "f3d533eb5339c992bfd3dac3955e91ec1772fde5"],
   // A question gets the project's roles too: this hash was taken again when a role could hold `commit` (Wave 17a) and `push` (Wave 17c), the only thing that changed.
-  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "14c336d44eb5d93e26b6d10f35743f24f23f82c8"],
+  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "85c8c65aedbce519fd2efddad0200b45528fc05b"],
   ["challenge", { task: "challenge", diagram: "containers-shop" }, "d555cf47ede77cfe54e6c72ee600e37c98adca8e"],
 ];
 

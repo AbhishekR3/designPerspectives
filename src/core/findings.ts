@@ -30,7 +30,7 @@
  * through src/import/unmappedCode.ts) and nothing of src/assistant.
  */
 
-import { ACKS_KEY, findingId, isAbout, readAcks, ruleOf, type StoredAck } from "./ackData.js";
+import { ACKS_KEY, findingId, isAbout, onContract, readAcks, ruleOf, type StoredAck } from "./ackData.js";
 import { ackHolders } from "./acknowledgements.js";
 import { targetNamesIn } from "./comments.js";
 import { parseKey, titleOf, validRef } from "./diagrams.js";
@@ -344,9 +344,11 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
   const results = onlyOn(given, state);
 
   const acks: { ack: StoredAck; target: ObjectTarget }[] = [];
+  const ruled = hasRule(input.hidden);
   for (const { holder, target } of ackHolders(ws, idx)) {
     if (holder.properties?.[ACKS_KEY] === undefined) continue;
-    for (const ack of readAcks(holder)) acks.push({ ack, target });
+    // Neither joined nor called stale for a person with a rule, as the model they see has none (`onContract`).
+    for (const ack of readAcks(holder)) if (!ruled || !onContract(ack.finding)) acks.push({ ack, target });
   }
   // Only on the object its finding is about: an acknowledgement elsewhere (a file edited by hand) silences nothing, so nobody
   // can miss in a review what is silenced.

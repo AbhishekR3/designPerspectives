@@ -33,14 +33,14 @@ describe("the built-in lenses", () => {
     devops: {
       name: "DevOps",
       visibleLevels: ["context", "container", "component"],
-      visibleSections: ["technology", "characteristics", "details", "notes", "usage", "sensitive", "code"],
+      visibleSections: ["technology", "characteristics", "details", "notes", "usage", "sensitive", "code", "contracts"],
       defaultOverlay: "@tech",
       showTechnology: true,
     },
     security: {
       name: "Security",
       visibleLevels: ["landscape", "context", "container", "component"],
-      visibleSections: ["technology", "characteristics", "details", "notes", "tradeoffs", "usage", "sensitive"],
+      visibleSections: ["technology", "characteristics", "details", "notes", "tradeoffs", "usage", "sensitive", "contracts"],
       defaultOverlay: "@char:Security",
       showTechnology: true,
     },

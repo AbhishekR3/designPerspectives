@@ -67,9 +67,9 @@ Material for this task follows, in 5 data blocks.
 
 
 
-<<<DATA name="manifest" fence="8ef87cf363634759">>>
+<<<DATA name="manifest" fence="3f3415edf8dc95a3">>>
 dp wrote this manifest. The data blocks after it hold:
-- lens: 1 item, about 33 tokens
+- lens: 1 item, about 36 tokens
 - subject: 1 item, about 262 tokens
 - decisions: 1 item, about 145 tokens (budget 14,829 tokens)
 - notes: 1 item, about 56 tokens (budget 14,829 tokens)
@@ -79,12 +79,12 @@ Left out (4):
 - dp.links of session-cache — left out on purpose: a link may hold a token
 - dp.sensitive of session-cache — left out on purpose: it may hold secrets, tokens or personal data
 - coupling figures (who depends on whom as numbers, instability, dependency cycles) — not carried yet
-<<<END DATA fence="8ef87cf363634759">>>
+<<<END DATA fence="3f3415edf8dc95a3">>>
 
-<<<DATA name="lens" fence="8ae6e8d01f9c6adb">>>
+<<<DATA name="lens" fence="a12ba0c5e95b1136">>>
 Lens: Architect
-Sections this audience sees: technology, characteristics, cost, details, notes, tradeoffs, usage, sensitive, code
-<<<END DATA fence="8ae6e8d01f9c6adb">>>
+Sections this audience sees: technology, characteristics, cost, details, notes, tradeoffs, usage, sensitive, code, contracts
+<<<END DATA fence="a12ba0c5e95b1136">>>
 
 <<<DATA name="subject" fence="b465bc28dd607b47">>>
 Object: container session-cache "Session Cache"

@@ -334,7 +334,7 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
   library: "the library (the reference notes)",
   keycode: "key code",
   findings: "findings and acknowledgements",
-  contracts: "contract references",
+  contracts: "contracts, and what was checked of them",
 };
 
 const WITH_WORDS: Record<WithName, string> = {
@@ -503,6 +503,7 @@ export function buildReport(input: ReportInput): ExportReport {
   const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
   const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
   byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
+  if (state.relationships.some((r) => r.contracts.length)) byDefault.push("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
   byDefault.push(...leftOutOfReviews(input.leftOutRows));
 
   // The secret check: named fields, then every string of the data files.

@@ -15,6 +15,7 @@ import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { Obj } from "../../src/core/util.js";
 import type { Workspace } from "../../src/core/workspace.js";
 import type { ServerOptions } from "../../src/server/app.js";
+import type { ContractsResponse } from "../../src/shared/types.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
 import { Client, writeTestUsers, type Res } from "./helpers.js";
 
@@ -66,6 +67,12 @@ export function write(root: string, files: Record<string, string>): void {
 
 // ------------------------------------------------------------------ the project
 
+/** An OpenAPI file with one operation that answers with one field. */
+const apiFile = (path: string, method: string, field: string): string =>
+  JSON.stringify({
+    openapi: "3.0.0",
+    paths: { [path]: { [method]: { responses: { 200: { content: { "application/json": { schema: { type: "object", properties: { [field]: { type: "number" } } } } } } } } } },
+  });
 const OPEN_FILES: Record<string, string> = {
   "README.md": "# The shop\n\nIt sells things.\n",
   "src/web/page.ts": 'import { take } from "../api/orders/take";\nexport const page = () => take();\n',
@@ -73,9 +80,15 @@ const OPEN_FILES: Record<string, string> = {
   "src/api/payments/pay.ts": 'import { zqxOpenDoor } from "../../zqxvault/zqxfile";\nexport function pay() {\n  return 1;\n}\n'.replace(/^.*zqx.*\n/, ""),
   "src/loose/loose.ts": "export const loose = 1;\n",
   "package.json": '{ "name": "shop", "dependencies": { "left": "1.0.0" } }\n',
+  "src/api/api.json": apiFile("/orders", "get", "total"),
 };
+/** What a hidden part writes and a visible one reads (contracts, Wave 13): its schema is in a hidden folder. */
+const orderSchema = (...fields: string[]): string => JSON.stringify({ type: "object", properties: Object.fromEntries(fields.map((f) => [f, { type: "string" }])) });
+const ORDER_SCHEMA = "src/zqxvault/zqxorder.json";
 /** Only the hidden parts hold these. */
 const CLOSED_FILES: Record<string, string> = {
+  [ORDER_SCHEMA]: orderSchema("zqxfield", "zqxgonefield"),
+  "src/zqxvault/zqxapi.json": apiFile("/zqxendpoint", "post", "zqxanswerfield"),
   "src/zqxvault/zqxfile.ts": 'import { take } from "../api/orders/take";\nexport function zqxOpenDoor() {\n  return "zqxinsidetext" + take();\n}\n',
   "src/zqxvault/zqxkeysfile.ts": 'import { zqxOpenDoor } from "./zqxfile";\nexport class ZqxKeyRing {}\nexport const ring = zqxOpenDoor();\n',
   "src/zqxsign.ts": "export const zqxSignature = 1;\n",
@@ -144,6 +157,7 @@ function firstModel(p: Project): void {
     const asks = line("page", "orders", "Asks", {
       technology: ["HTTPS"],
       endpoints: [{ method: "GET", path: "/orders" }],
+      contract: [{ kind: "openapi", file: "src/api/api.json", direction: "response" }],
       stages: [{ name: "Check" }, { name: "Look up", elementId: "zqxkeysid" }, { name: "Send", elementId: "bank" }],
     });
     line("orders", "payments", "Hands over", { dataAccess: [{ asset: "orders", ops: "CR" }] });
@@ -154,6 +168,7 @@ function firstModel(p: Project): void {
       example: '{"zqxsample": 1}',
       format: "zqxformat",
       endpoints: [{ method: "POST", path: "/zqxendpoint" }],
+      contract: [{ kind: "openapi", file: "src/zqxvault/zqxapi.json" }],
       codePaths: ["src/zqxsign.ts"],
       condition: { flag: "zqxflag", text: "ZQXconditiontext" },
       stages: [{ name: "ZQXstagename", description: "ZQXstagedescription" }],
@@ -161,6 +176,8 @@ function firstModel(p: Project): void {
     });
     line("orders", "zqxvaultid", "ZQXwrites", { dataAccess: [{ asset: "zqxtable", ops: "CRU" }] });
     line("zqxkeysid", "bank", "ZQXtells");
+    // A visible relationship ("Hands over") reads what this one writes: what is said of its contract is said on that one.
+    line("zqxkeysid", "payments", "ZQXfills", { dataAccess: [{ asset: "orders", ops: "U" }], contract: [{ kind: "jsonschema", file: ORDER_SCHEMA, direction: "data" }] });
     line("web", "zqxlateid", "ZQXreads");
     line("api", "zqxledgerid", "ZQXbooks");
     line("zqxpagesid", "zqxkeysid", "ZQXbetween");
@@ -236,6 +253,8 @@ export interface LeakIds {
   reviews: { closed: string; mixed: string };
   stickies: { closed: string; open: string };
   findings: { closed: string[]; open: string[] };
+  /** What each relationship uses of a contract; `isHidden`: the contract is on a hidden one, also where the one that uses it is not. */
+  contracts: { id: string; hash: string | null; line: string; isHidden: boolean }[];
   /** The stored chat that a person had before their role got its list. */
   conversations: Record<"arch" | "nina", string>;
 }
@@ -345,6 +364,15 @@ export async function leakProject(dir: string): Promise<LeakIds> {
   const mixed = await review({ type: "project" }, { decisions: ["0002", "0004", "0005"] });
   const reviews = { closed: ofVault.review.id as string, mixed: mixed.review.id as string };
 
+  // Every contract is checked, and then the hidden one that a visible relationship uses changes.
+  const uses = async (): Promise<LeakIds["contracts"]> =>
+    ((await good(arch.get("/api/contracts"))) as ContractsResponse).contracts.flatMap((c) =>
+      c.items.map((i) => ({ id: i.id, hash: i.hash, line: i.consumer.relationshipId, isHidden: WORD.test(c.ref.file ?? "") })),
+    );
+  for (const { line, id, hash } of await uses()) await good(arch.post("/api/contracts/checked", { relationshipId: line, items: [{ id, hash }] }));
+  write(dir, { [ORDER_SCHEMA]: orderSchema("zqxfield", "zqxnewfield") });
+  const contracts = await uses();
+
   // Acknowledge a finding of a hidden part, and one of a visible part.
   const found = (await good(arch.get("/api/findings"))).findings as { id: string }[];
   const inHidden = (f: (typeof found)[number]): boolean => WORD.test(JSON.stringify(f));
@@ -367,7 +395,7 @@ export async function leakProject(dir: string): Promise<LeakIds> {
   };
   write(dir, { "traces/t.json": JSON.stringify({ resourceSpans: [{ resource: { attributes: [kv("service.name", "zqxtraceservice")] }, scopeSpans: [{ spans: [span] }] }] }) });
 
-  return { drafts: { before, untags, plain: plainDraft, hers }, commits: { first, tag, plain }, files, threads, items, reviews, stickies, findings, conversations };
+  return { drafts: { before, untags, plain: plainDraft, hers }, commits: { first, tag, plain }, files, threads, items, reviews, stickies, findings, contracts, conversations };
 }
 
 export async function signIn(dir: string, ids: LeakIds, base = serve(dir)): Promise<LeakPlace> {
@@ -418,11 +446,19 @@ export const seenNames = (ids: LeakIds): Names => ({
 
 export const hiddenNames = (ids: LeakIds): Names => ({
   element: ["zqxvaultid", "zqxkeysid", "zqxlateid", "zqxledgerid", "zqxbooksid", "zqxpagesid"],
-  line: ["payments--zqxkeysid", "orders--zqxvaultid", "zqxkeysid--bank", "web--zqxlateid", "api--zqxledgerid", "zqxpagesid--zqxkeysid"],
+  line: ["payments--zqxkeysid", "orders--zqxvaultid", "zqxkeysid--bank", "zqxkeysid--payments", "web--zqxlateid", "api--zqxledgerid", "zqxpagesid--zqxkeysid"],
   diagram: ["context-zqxledgerid", "containers-zqxledgerid", "components-zqxvaultid", "components-zqxlateid", "code-zqxkeysid", "connector-payments--zqxkeysid", "flow-zqxflowtitle"],
   decision: ["0002", "0003"],
   draft: [ids.drafts.before, ids.drafts.untags],
-  file: ["src/zqxvault/zqxfile.ts", "src/zqxvault/zqxkeysfile.ts", "src/zqxsign.ts", "src/zqxlate/zqxlatefile.ts", "src/zqxvault/package.json", "src/zqxvault/zqxplanned.ts"],
+  file: [
+    "src/zqxvault/zqxfile.ts",
+    "src/zqxvault/zqxkeysfile.ts",
+    "src/zqxsign.ts",
+    "src/zqxlate/zqxlatefile.ts",
+    "src/zqxvault/package.json",
+    "src/zqxvault/zqxplanned.ts",
+    "src/zqxvault/zqxorder.json",
+  ],
   folder: ["src/zqxvault", "src/zqxlate"],
   hash: [ids.files.closed],
   review: [ids.reviews.closed],
@@ -444,7 +480,7 @@ const inventId = (id: string): string => {
 export function inventName(name: string): string {
   if (/^000[23]$/.test(name)) return `09${name.slice(2)}`;
   if (/^(c|k|r|st)-[0-9a-f]{10}$/.test(name)) return inventId(name);
-  if (/^([0-9a-f]{32}|[0-9a-f]{64})$/.test(name)) return turned(name);
+  if (/^([0-9a-f]{16}|[0-9a-f]{32}|[0-9a-f]{64})$/.test(name)) return turned(name);
   if (/^[a-z0-9/-]+:[0-9a-f]{10}(-[0-9a-f]{10})?$/.test(name)) return name.replace(/:./, (m) => (m === ":0" ? ":1" : ":0"));
   return invent(name);
 }
@@ -534,6 +570,7 @@ export const READS: Record<string, (n: Names) => Ask[]> = {
   "POST /api/drafts/:id/rebase-preview": (n) => n.draft.map((id) => post(`/api/drafts/${id}/rebase-preview`)),
   "GET /api/find": (n) => [...n.words, ...n.element.slice(0, 2)].map((w) => get(`/api/find?q=${q(w)}`)),
   "GET /api/findings": plain("/api/findings"),
+  "GET /api/contracts": plain("/api/contracts"),
   "GET /api/health": plain("/api/health"),
   "GET /api/help/search": (n) => n.words.slice(0, 2).map((w) => get(`/api/help/search?q=${q(w)}`)),
   "GET /api/history": plain("/api/history", "/api/history?limit=2", "/api/history?project=shop"),
@@ -594,6 +631,7 @@ export const BY_VERSION: ReadonlySet<string> = new Set([
   "GET /api/code/tree",
   "GET /api/comments",
   "GET /api/context",
+  "GET /api/contracts",
   "GET /api/decisions",
   "GET /api/decisions/compliance",
   "GET /api/decisions/:id",

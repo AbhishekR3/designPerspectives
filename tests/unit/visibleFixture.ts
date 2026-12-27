@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { findingId } from "../../src/core/ackData.js";
+import { contractKey, storedContracts, storedMarks, writeMarks, type StoredMark } from "../../src/core/contractData.js";
 import { createDecision, deleteDecision, setDecisionStatus, updateDecision } from "../../src/core/decisions.js";
 import { diagramRefs, moveWithLayout, setPositions } from "../../src/core/diagrams.js";
 import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
@@ -186,7 +187,8 @@ export const EDITS: Record<string, (g: Given) => unknown> = {
   },
   "note on something": (g) => {
     const key = g.one(diagrams(g));
-    const on = g.ws.views.systemLandscapeViews.concat(g.ws.views.containerViews, g.ws.views.componentViews, g.ws.views.systemContextViews).find((v) => v.key === key)!;
+    const on = g.ws.views.systemLandscapeViews.concat(g.ws.views.containerViews, g.ws.views.componentViews, g.ws.views.systemContextViews).find((v) => v.key === key);
+    if (!on) throw new ops.ModelError("There is nothing to choose from."); // an empty model has no stored view
     return addSticky(g.ws, key, { text: `On ${g.word}`, x: 5, y: 5, on: g.one([...on.elements, ...on.relationships]).id }, { id: `st-${g.word}` });
   },
   "change a note": (g) => updateSticky(g.ws, ...g.one(notes(g)), { text: `Changed ${g.word}`, x: g.n(100) }),
@@ -232,6 +234,28 @@ export const EDITS: Record<string, (g: Given) => unknown> = {
     return acknowledgeFinding(g.ws, g.idx, { type: "element", id }, { finding: findingId("descriptions", { type: "element", id }, []), reason: `Fine ${g.word}`, by: "Ada", date: "2026-12-26" });
   },
   cost: (g) => ops.updateElement(g.ws, g.sc, g.one(elementsIn(g)), { cost: [{ item: g.word, monthly: g.n(100) }] }),
+  contracts: (g) => {
+    const of = [
+      { kind: "openapi", file: "api/shop.json" },
+      { kind: "openapi", file: "api/shop.json", pointer: "/paths/~1orders/get" },
+      { kind: "jsonschema", file: `schemas/${g.word}.json`, direction: "message" },
+      { kind: "sample" },
+    ];
+    return ops.updateRelationship(g.ws, g.one(lines(g)), { contract: of.filter(() => g.n(2) === 1) });
+  },
+  "mark as checked": (g) => {
+    const held = lines(g).flatMap((on) => storedContracts(g.idx.rel(on)).map((c) => ({ c, on })));
+    const { c, on } = g.one(held);
+    const r = g.idx.rel(g.one(lines(g)));
+    const mark = {
+      ...c,
+      ...(c.kind === "sample" ? { line: on } : c.kind === "openapi" && !c.pointer ? { pointer: "/paths/~1pay/post" } : {}),
+      hash: `1:${g.word}`,
+      by: "Ada",
+      date: "2026-12-26",
+    } as StoredMark;
+    writeMarks(r, [...storedMarks(r).filter((m) => contractKey(m) !== contractKey(mark)), mark]);
+  },
 };
 
 /** An edit of a kind: the same choices for the same seed and the same model. `taken`: as the server has them of every version (`Drafts.decisionNumbers`). */

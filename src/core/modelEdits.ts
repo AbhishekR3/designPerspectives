@@ -47,6 +47,12 @@
  *                    value, a flag, or words ("10% of users"). Only the parts set, in that order, each one line: flag and value
  *                    at most 60, text at most 200 characters; a value needs a flag (`cleanCondition`, `conditionOf`; the words
  *                    shown and the chip on a line: src/shared/conditions.ts)
+ *   dp.contract      JSON [{"kind","file","pointer","direction"}]   relationships; the files that say what travels along it, at most
+ *                    CONTRACTS_MAX, each once: an OpenAPI file, a JSON Schema or a sample (contractData.ts has the rules). A row of a
+ *                    kind dp does not know (a newer dp's), one it cannot read, and the fields it does not know are kept (`cleanContracts`)
+ *   dp.contract.seen JSON [{"kind","file","pointer","direction","line","hash","fields","cut","by","date"}]   the consumer's
+ *                    relationship; what an operation, message or schema was when a person marked it as checked. Never set by
+ *                    updateRelationship; the server sets by and date. "line", the ID of another relationship, follows its new ID
  *   dp.run.url       address it runs at (http/https, no path)     elements; where an intercept point of the testing mode
  *                    forwards to. Read from the older dp.ui.url when absent; a write removes the older key
  *   dp.otel.service  service.name in trace files                  elements; when it differs from the ID and name
@@ -94,6 +100,19 @@ import path from "node:path";
 import { BUILT_IN_DOTS, closedInModel, hiddenInModel } from "./dotPaths.js";
 import { attachmentNameProblem, cleanAttacher, inlineJson, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
 import { ACKS_KEY, retargetAcks } from "./ackData.js";
+import {
+  CONTRACT_KEY,
+  CONTRACT_SEEN_KEY,
+  contractKey,
+  contractProblem,
+  contractRows,
+  isContractKind,
+  marksReadable,
+  readContract,
+  renameMarkLines,
+  storedContracts,
+  writeContracts,
+} from "./contractData.js";
 import { anchorOn, freeStickies, readStickies, STICKIES_KEY, stickyProblems, writeStickies } from "./stickyData.js";
 import { followTagGroup } from "./rulesData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
@@ -102,6 +121,7 @@ import {
   ATTACHMENT_HASH_RE,
   ATTACHMENT_TYPES,
   ATTACHMENTS_PER_OBJECT,
+  CONTRACTS_MAX,
   DATA_ACCESS_LETTERS,
   DATA_ACCESS_MAX,
   DATA_KINDS,
@@ -186,6 +206,8 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.code.paths",
   "dp.code.to",
   "dp.condition",
+  "dp.contract",
+  "dp.contract.seen",
   "dp.cost",
   "dp.data",
   "dp.data.access",
@@ -1343,6 +1365,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     endpoints: getJson<Endpoint>(r, ENDPOINTS_KEY),
     dataAccess: accessOf(r),
     condition: conditionOf(r),
+    contracts: storedContracts(r),
     attachments: attachmentsOf(r),
   };
 }
@@ -1641,7 +1664,7 @@ export function followEnds(rels: readonly Pick<Relationship, "id" | "sourceId" |
 
 /**
  * Rewrite the IDs of elements and relationships, old to new, wherever dp keeps them: relationship ends, connector stage links
- * (`dp.stages`), every diagram and flow view (key, scope, element and relationship lists, what a sticky note is stuck to), sidecar
+ * (`dp.stages`), the relationship that a "checked" mark of a sample names (`dp.contract.seen`), every diagram and flow view (key, scope, element and relationship lists, what a sticky note is stuck to), sidecar
  * styles and layouts (diagram keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), and the
  * IDs of the acknowledged findings on each object that gets a new ID or key (`dp.acks`). Decisions are records of their own: the
  * caller changes what they name.
@@ -1704,6 +1727,8 @@ function stillNamed(w: Workspace, sc: Sidecar, old: Iterable<string>): Set<strin
     for (const r of el.relationships) {
       const raw = r.properties?.[STAGES_KEY];
       if (raw && !stagesRead(raw)) search(raw);
+      const marks = r.properties?.[CONTRACT_SEEN_KEY];
+      if (marks !== undefined && !marksReadable(marks)) search(marks);
     }
   }
   visit(w);
@@ -1759,6 +1784,7 @@ function withIds(ws: Workspace, sidecar: Sidecar, ids: ReadonlyMap<string, strin
         for (const st of stages) if (st.elementId) st.elementId = mapId(st.elementId);
         setJson(r, STAGES_KEY, stages);
       }
+      renameMarkLines(r, ids);
     }
   }
   for (const list of VIEW_LISTS) {
@@ -1999,6 +2025,77 @@ export function updateRelationship(ws: Workspace, relId: string, patch: Obj): vo
     if (next) setJson(r, ACCESS_KEY, next); // null: nothing changed, so the stored value keeps its bytes
   }
   if ("condition" in patch) setCondition(r, cleanCondition(patch.condition));
+  if ("contract" in patch) {
+    const stored = contractRows(r);
+    if ("problem" in stored) throw new ModelError(`The contracts stored on this relationship cannot be read: ${stored.problem}. Fix ${CONTRACT_KEY} in workspace.json first.`);
+    const next = cleanContracts(patch.contract, stored.rows);
+    if (next) writeContracts(r, next); // null: nothing changed, so the stored value keeps its bytes
+  }
+}
+
+// --------------------------------------------------------------------------- contracts of relationships (dp.contract, Wave 13)
+
+const CONTRACT_FIELDS = ["kind", "file", "pointer", "direction"];
+
+/**
+ * The `dp.contract` rows to write for a request, or null when it changes nothing: the property is then not written, so its bytes
+ * stay as they are. `items` is the whole list as the page shows it, each `{kind, file?, pointer?, direction?}`; `stored` the rows
+ * as stored. The path of a file is cleaned as a code path is, and refused when it leads out of the code folder or has a name that
+ * starts with a dot. No file is read: that is the checks' job.
+ * - A contract that is stored already keeps its row as it was, the fields dp does not know included.
+ * - A stored row that this dp cannot read, or of a kind it does not know, is never written over: it is kept after the others,
+ *   whether the request names it or not. A request cannot add one.
+ * - The limit is CONTRACTS_MAX rows. An edit is refused only when it adds some, so a list over the limit can still be made shorter.
+ */
+export function cleanContracts(items: unknown, stored: readonly unknown[] = []): unknown[] | null {
+  if (items !== null && items !== undefined && !Array.isArray(items)) throw new ModelError("Contracts must be a list.");
+  // What the page shows (`storedContracts`): the first CONTRACTS_MAX rows that can be read, each once. Those of a kind dp knows can be changed.
+  const known = new Map<string, unknown>();
+  const kept: unknown[] = [];
+  const keptKeys = new Set<string>();
+  for (const v of stored) {
+    const ref = readContract(v);
+    const key = ref ? contractKey(ref) : "";
+    if (known.has(key)) continue; // listed twice reads as one, so the second goes with the next change
+    if (ref && isContractKind(ref.kind) && known.size + keptKeys.size < CONTRACTS_MAX) known.set(key, v);
+    else {
+      kept.push(v);
+      if (ref) keptKeys.add(key);
+    }
+  }
+  const out: unknown[] = [];
+  const keys: string[] = [];
+  for (const x of (items as unknown[] | null | undefined) ?? []) {
+    const it = `Contract ${keys.length + 1}`;
+    if (!isObj(x)) throw new ModelError("Every contract must be an object with a kind.");
+    const extra = Object.keys(x).find((k) => !CONTRACT_FIELDS.includes(k));
+    if (extra !== undefined) throw new ModelError(`A contract has no field "${extra}". Use kind, file, pointer and direction.`);
+    const row: Obj = {};
+    // "" clears a part, as it does everywhere in a patch.
+    for (const k of CONTRACT_FIELDS) if (!blank(x[k])) row[k] = x[k];
+    if (typeof row.file === "string") {
+      const given = row.file.trim();
+      const rel = normpath(given.replace(/\\/g, "/"));
+      if (given === "" || rel === ".") delete row.file;
+      else if (rel.startsWith("/") || rel === ".." || rel.startsWith("../") || /^[A-Za-z]:/.test(rel)) throw new ModelError(`A contract must be inside the code folder: "${given}".`);
+      else row.file = rel;
+    }
+    if (typeof row.kind === "string" && !isContractKind(row.kind)) {
+      const ref = readContract(row);
+      if (ref && keptKeys.has(contractKey(ref))) continue; // kept below, with all it holds
+      throw new ModelError(`dp does not know a contract of the kind "${row.kind.slice(0, 60)}".`);
+    }
+    const bad = contractProblem(row, it);
+    if (bad) throw new ModelError(bad);
+    const key = contractKey(readContract(row)!);
+    if (keys.includes(key)) throw new ModelError(`${it} is listed twice.`);
+    keys.push(key);
+    out.push(known.get(key) ?? row);
+  }
+  const total = out.length + kept.length;
+  if (total > CONTRACTS_MAX && total > stored.length) throw new ModelError(`A relationship holds at most ${CONTRACTS_MAX} contracts; this change would give it ${total}.`);
+  if (keys.length === known.size && [...known.keys()].every((k, i) => k === keys[i])) return null;
+  return [...out, ...kept];
 }
 
 // --------------------------------------------------------------------------- conditions on relationships (dp.condition, Wave 4)

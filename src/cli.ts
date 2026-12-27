@@ -23,7 +23,10 @@ import { gitPlace, isRefused } from "./core/gitPlace.js";
 import { acceptedText, acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
 import { lookAtRemote, pushCommits, pushState, type PushAsk } from "./core/gitPush.js";
 import { acceptRemote } from "./core/gitRemote.js";
-import { checkProject, commentDiffCounts, diffMarkdown, refSourcesOf, type CheckOptions } from "./core/cliReports.js";
+import { checkProject, commentDiffCounts, contractsReport, diffMarkdown, refSourcesOf, type CheckOptions } from "./core/cliReports.js";
+import { consumersOfChange } from "./core/consumersOfChange.js";
+import { CONTRACT_FAIL_ON, contractFailures, contractsText, type ContractFailOn } from "./core/contractsText.js";
+import { indexOrNull } from "./core/designReview.js";
 import { AttachmentStore, attachmentsPath } from "./core/attachments.js";
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
@@ -232,6 +235,8 @@ export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 /** `dp metrics`'s exit codes: printed; the model cannot be measured (or `--json` with `--csv`); no model (openProject). */
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
+/** `dp contracts`: `failed` only with `--fail-on`. */
+export const CONTRACTS_EXIT = { ok: 0, failed: 1, noModel: 2 } as const;
 /** `dp commit`'s exit codes: committed, or the setting is set; refused, failed, or nothing to commit; no model (openProject). */
 export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp push`: pushed, set, or nothing to push; refused, or it did not work; no model. */
@@ -731,6 +736,38 @@ export function program(): Command {
       else process.stdout.write((o.csv ? metricsCsv : metricsText)(buildIndex(project.workspace), found.levels, o.level));
     });
 
+  p.command("contracts")
+    .description(
+      `The contracts on the model's relationships (OpenAPI files, JSON Schemas, example data): who makes each, who uses it, and whether it changed since somebody checked it. Read-only: mark them as checked in the browser. Exit code: ${CONTRACTS_EXIT.ok} OK, ${CONTRACTS_EXIT.failed} --fail-on failed, ${CONTRACTS_EXIT.noModel} no model, or the model cannot be read.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--json", "Print the contracts as JSON. Exit codes stay the same.")
+    .addOption(
+      new Option(
+        "--fail-on <what>",
+        "Fail on an open finding (not acknowledged, its rule on): breaking, a change that breaks, or a contract that was checked and cannot be read now; any, also a change of any kind and every contract dp cannot read. Both fail when a contract file could not be looked at.",
+      ).choices(CONTRACT_FAIL_ON),
+    )
+    .option("--code-root <folder>", "Folder holding the contract files (default: the one its hub names, else the project folder).")
+    .action((dir: string, o: { json?: boolean; failOn?: ContractFailOn; codeRoot?: string }) => {
+      const project = openProject(dir, o.codeRoot, false, false, CONTRACTS_EXIT.noModel);
+      const index = indexOrNull(project.workspace);
+      if (!index) {
+        for (const e of project.loadErrors) console.error(terminalLine(e));
+        console.error("The model cannot be read: dp check says what is wrong.");
+        process.exitCode = CONTRACTS_EXIT.noModel;
+        return;
+      }
+      const { response, found } = contractsReport(project, index, projectCodeGate(project));
+      if (o.json) process.stdout.write(JSON.stringify(response, null, 2) + "\n");
+      else process.stdout.write(contractsText(index, response));
+      if (!o.failOn) return;
+      const failures = contractFailures(o.failOn, index, response, found);
+      for (const f of failures) console.error(terminalLine(f));
+      // The exit code, not process.exit: standard output to a pipe drains first.
+      if (failures.length) process.exitCode = CONTRACTS_EXIT.failed;
+    });
+
   p.command("diff")
     .description("What changed in the model since a git ref (branch, tag or commit), as Markdown or JSON.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -776,7 +813,11 @@ export function program(): Command {
       const atBase = gitModels.commentsAt(o.base);
       const atHead = o.head ? gitModels.commentsAt(o.head) : new CommentStore(commentsPath(project.root), { readOnly: true }).list();
       const comments = atBase && atHead ? commentDiffCounts(atBase, atHead) : null;
-      const text = o.format === "json" ? JSON.stringify({ ...cs, comments }, null, 2) + "\n" : diffMarkdown(cs, before, after, baseLabel, headLabel, comments);
+      // Who should hear of it, also when only a contract file differs; --no-code reads none.
+      const contractCode = () => ({ before: projectCodeGate(project, beforeCode), after: projectCodeGate(project, afterCode) });
+      const who = consumersOfChange(before, after, o.code === false ? undefined : contractCode);
+      const json = () => JSON.stringify({ ...cs, comments, ...who }, null, 2) + "\n";
+      const text = o.format === "json" ? json() : diffMarkdown(cs, before, after, baseLabel, headLabel, comments, who);
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
       else process.stdout.write(o.format === "json" ? text : terminalSafe(text));
       const s = cs.summary;
@@ -2797,8 +2838,9 @@ function sayNoFolder(code: CodePlace): void {
  * above it lists has the code folder the hub gives it, which is said on standard error. So is one that cannot be used, or is not there, and
  * there is no code then.
  * `noCode`: the command reads no code, so nothing is looked up. `warns`: the command prints why the hub's folder cannot be used itself.
+ * `unreadable`: the exit code for a model that cannot be read.
  */
-function openProject(dir: string, codeRoot?: string, noCode = false, warns = false): Project {
+function openProject(dir: string, codeRoot?: string, noCode = false, warns = false, unreadable: number = CHECK_EXIT.problems): Project {
   try {
     if (codeRoot || noCode) {
       const project = new Project(dir, codeRoot ?? null);
@@ -2815,7 +2857,7 @@ function openProject(dir: string, codeRoot?: string, noCode = false, warns = fal
       process.exit(CHECK_EXIT.noModel);
     }
     console.error(`Could not read the model: ${(e as Error).message}`);
-    process.exit(CHECK_EXIT.problems);
+    process.exit(unreadable);
   }
 }
 

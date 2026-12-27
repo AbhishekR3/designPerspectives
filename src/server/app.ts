@@ -33,6 +33,7 @@ import { registerHelp } from "./routes/help.js";
 import { registerImport } from "./routes/import.js";
 import { registerPeople, registerRoles } from "./routes/people.js";
 import { registerCatalog, registerFlows, registerModel } from "./routes/model.js";
+import { registerContracts } from "./routes/contracts.js";
 import { registerFindings } from "./routes/findings.js";
 import { registerMetrics } from "./routes/metrics.js";
 import { registerNotices } from "./routes/notices.js";
@@ -150,6 +151,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerChecklist(app, ctx);
   registerReviews(app, ctx); // design reviews: rows of the checklist, beside what dp's rules say (Wave 31)
   registerFindings(app, ctx); // the findings of the version shown, and their acknowledgements (Wave 6)
+  registerContracts(app, ctx); // the contracts of the version shown, and what was marked as checked (Wave 13)
   registerMetrics(app, ctx); // GET only: coupling and cycles of the version shown (Wave 7)
   registerCharacteristics(app, ctx); // GET only: the needed and current stars of the version shown (Wave 9)
   registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown

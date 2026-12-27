@@ -12,7 +12,7 @@ export type Level = "landscape" | "context" | "container" | "component" | "code"
 export const LEVELS: Level[] = ["landscape", "context", "container", "component", "code"];
 export type DiagramLevel = Level | "connector" | "flow";
 
-export const SECTIONS = ["technology", "characteristics", "cost", "details", "notes", "tradeoffs", "usage", "sensitive", "code"] as const;
+export const SECTIONS = ["technology", "characteristics", "cost", "details", "notes", "tradeoffs", "usage", "sensitive", "code", "contracts"] as const;
 export type Section = (typeof SECTIONS)[number];
 export const SECTION_LABEL: Record<Section, string> = {
   technology: "Technology",
@@ -24,6 +24,7 @@ export const SECTION_LABEL: Record<Section, string> = {
   usage: "Usage",
   sensitive: "Sensitive information",
   code: "Code",
+  contracts: "Contract",
 };
 
 export interface Link {
@@ -425,6 +426,8 @@ export interface Relationship {
   dataAccess: DataAccess[];
   /** When the relationship is used (`dp.condition`), or null when it always is (or the stored value cannot be read). */
   condition: Condition | null;
+  /** The files that say what travels along it (`dp.contract`, Wave 13). */
+  contracts: ContractRef[];
   /** Files attached to it (`dp.attachments`), in the order attached. */
   attachments: AttachmentRef[];
 }
@@ -915,17 +918,17 @@ export interface CommentDiffCounts {
 // ------------------------------------------------------------------ notices (Wave 34, REC-01)
 
 /** What a notice is about. Later waves add kinds through the source list in src/core/notices.ts. */
-export type NoticeKind = "comment" | "draft-changed" | "draft-behind" | "decision" | "bmo";
+export type NoticeKind = "comment" | "draft-changed" | "draft-behind" | "decision" | "bmo" | "contract";
 
 /** How a notice's `sig` shows that there is something new: a higher count, a later ISO time, or a different text. */
 export type NoticeChange = "count" | "time" | "text";
 
-/** What a notice opens. Never an element ID: a thread is named by its own ID. */
-export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id: string } | { type: "decision"; id: string } | { type: "checklist" };
+/** What a notice opens. Never an element ID: a thread is named by its own ID. `finding`: the Findings page, at the finding with that ID. */
+export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id: string } | { type: "decision"; id: string } | { type: "checklist" } | { type: "finding"; id: string };
 
 /** The newest news about one subject, for one person. Computed per request: the server stores nothing about who read what. */
 export interface Notice {
-  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (`<base>`: a hash of the draft's base copy, so a new subject after each rebase), `decision:<id>` or `bmo`. */
+  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (`<base>`: a hash of the draft's base copy, so a new subject after each rebase), `decision:<id>`, `bmo` or `contract:<findingId>`. */
   subject: string;
   kind: NoticeKind;
   /** An event: when the newest thing it reports happened or reached this server (ISO 8601, UTC). A state (something that holds now): null. */
@@ -1588,6 +1591,140 @@ export interface Audience {
 
 // ------------------------------------------------------------------ planned change (Stage C)
 
+// ---- contracts (Wave 13): the file that says what a service sends or takes, and who has checked it
+
+/** The kinds of contract this version reads. A stored entry of another kind is kept, and reported as one it cannot read. */
+export const CONTRACT_KINDS = ["openapi", "jsonschema", "sample"] as const;
+export type ContractKind = (typeof CONTRACT_KINDS)[number];
+
+/** What a contract describes: what a service answers, what it takes, what it publishes, or the data it writes. */
+export const CONTRACT_DIRECTIONS = ["response", "request", "message", "data"] as const;
+export type ContractDirection = (typeof CONTRACT_DIRECTIONS)[number];
+
+/** The most contracts on one relationship. */
+export const CONTRACTS_MAX = 12;
+/** The most marks ("checked") on one relationship. */
+export const CONTRACT_MARKS_MAX = 60;
+/** The most fields a mark keeps, and the longest path of one, in characters. */
+export const CONTRACT_FIELDS_MAX = 200;
+export const CONTRACT_FIELD_PATH_MAX = 200;
+/** The longest JSON pointer of a contract, in characters. */
+export const CONTRACT_POINTER_MAX = 500;
+
+/** One entry of `dp.contract` on a relationship (src/core/contractData.ts). */
+export interface ContractRef {
+  /** One of CONTRACT_KINDS, or a kind that a newer dp wrote. */
+  kind: string;
+  /** A JSON file, relative to the code folder. Without one (`sample` only) the sample is the relationship's own `dp.example`. */
+  file?: string;
+  /** A JSON pointer into the file. Without one: the whole schema, or for `openapi` the operations that the endpoints of a line name. */
+  pointer?: string;
+  /** Without one (`openapi`, `sample`): requests and responses. */
+  direction?: ContractDirection;
+}
+
+/** The fields of one operation, message or schema: by part ("request body", "response 200", "message"), then by path ("items[].id"), the JSON type, with "!" at the end when it is required. "?": a place dp does not compare field by field. */
+export type ContractFields = Record<string, Record<string, string>>;
+
+/** One entry of `dp.contract.seen` on a consumer's relationship: what one operation, message or schema was when somebody checked it. `pointer` is always the resolved one. */
+export interface ContractMark {
+  kind: string;
+  file?: string;
+  pointer?: string;
+  direction?: ContractDirection;
+  /** Only for a sample without a file: the relationship whose `dp.example` it is. */
+  line?: string;
+  /** `<version of the form>:<sha256 of the canonical form>`. */
+  hash: string;
+  fields?: ContractFields;
+  /** Fields were left out, because there are too many. */
+  cut?: true;
+  /** Who checked it; set by the server, absent when not known. */
+  by?: string;
+  /** YYYY-MM-DD, set by the server (UTC). */
+  date: string;
+}
+
+/** A difference that breaks a consumer. */
+export interface ContractChange {
+  kind: "removed-field" | "type-changed" | "now-required" | "removed-operation";
+  /** "" for a removed operation. */
+  part: string;
+  path: string;
+  before?: string;
+  after?: string;
+}
+
+/**
+ * `unchecked`: nobody marked it as checked; `same`: as it was then; `changed`: different, impact unknown; `breaking`: different, with at
+ * least one change that breaks; `unreadable`: dp cannot make sense of the file; `not-checked`: dp could not look (no code folder, a closed file).
+ */
+export type ContractState = "unchecked" | "same" | "changed" | "breaking" | "unreadable" | "not-checked";
+
+/** One operation, message or schema of a contract, as one consumer's relationship sees it. */
+export interface ContractItem {
+  /** Names the item in `POST /api/contracts/checked`; the same on every run. */
+  id: string;
+  /** What it is in words: "POST /api/payments", or the name of the data. */
+  what: string;
+  consumer: { elementId: string; name: string; relationshipId: string };
+  state: ContractState;
+  /** The fingerprint now, to send back with a mark; "gone" for an operation that is not in the file any more, null when it cannot be told. */
+  hash: string | null;
+  /** One answer holds at most 100,000 of them, over all its items; `text` counts them all. */
+  changes: ContractChange[];
+  /** The changes, or why dp cannot tell, in words. */
+  text: string;
+  checked: { by?: string; date: string } | null;
+  /** The finding about it, when there is one (`Finding.id`), and whether somebody acknowledged that one. */
+  finding: string | null;
+  acknowledged: boolean;
+}
+
+/** One contract on the relationship that carries it, with everybody who reads what it describes. */
+export interface ContractRow {
+  relationshipId: string;
+  ref: ContractRef;
+  /** Whose output or input it is: the service that is called, or those that publish or write. */
+  producers: { id: string; name: string }[];
+  items: ContractItem[];
+  /** Relationships that may use it, where the model does not say: no endpoints, no data letters, or an end at a whole system. */
+  cannotTell: number;
+  /** Why dp cannot use the contract, or a part of it, each with the finding that says so (null when dp may not look, or the rule is off). */
+  problems: { text: string; finding: string | null; acknowledged: boolean }[];
+}
+
+/** `GET /api/contracts`: the contracts of the version shown, in the order of the model's relationships. */
+export interface ContractsResponse {
+  contracts: ContractRow[];
+  /** Why no file was looked at, or null. */
+  notChecked: string | null;
+}
+
+/** Who should hear of a change to the model, or to a contract file, between two versions (src/core/impact.ts). */
+export interface ConsumersToTell {
+  producerId: string;
+  producer: string;
+  /** What changed: "POST /api/payments", or the name of the data. */
+  what: string;
+  /** How, in a few words. */
+  why: string;
+  consumers: { id: string; name: string; relationshipId: string }[];
+  /** Relationships that may use it, where the model does not say. */
+  cannotTell?: number;
+}
+
+/** Who should hear of the changes between two versions, as a part of an answer. */
+export interface WhoToTell {
+  /** Left out when nobody should. */
+  consumersToTell?: ConsumersToTell[];
+  /** dp stopped before it had compared every contract, so somebody can be missing. */
+  consumersCut?: true;
+}
+
+/** `GET /api/changes`: the changes, and who should hear of them. */
+export interface ChangesResponse extends ChangeSet, WhoToTell {}
+
 // ---- findings and acknowledgements (Wave 6): one shape for everything a check says "needs a look"
 
 /** error: also a problem of `dp check`, and it cannot be acknowledged. warning: fails `dp check --strict` until acknowledged. info: never fails. */
@@ -1861,8 +1998,8 @@ export interface FieldChange {
 
 export interface ObjectChange {
   id: string;
-  type: "element" | "relationship" | "flow" | "decision" | "setting" | "sticky" | "acknowledgement";
-  /** Element kind, "relationship", "flow", "sticky", "acknowledgement", or the setting's kind (tag group, lens, ...). */
+  type: "element" | "relationship" | "flow" | "decision" | "setting" | "sticky" | "acknowledgement" | "mark";
+  /** Element kind, "relationship", "flow", "sticky", "acknowledgement", "mark", or the setting's kind (tag group, lens, ...). */
   kind: string;
   name: string;
   change: Exclude<ChangeKind, "inner">;
@@ -1907,6 +2044,11 @@ export interface ChangeSet {
    * shows the object that holds it (null for the project). An added or removed one carries its reason as the field "reason".
    */
   acks: ObjectChange[];
+  /**
+   * Marks that something of a contract was checked (`ContractMark`) added, changed (made again: what it said then, who, date) or removed;
+   * `homeKey` is the diagram that shows the relationship of the consumer who checked it.
+   */
+  marks: ObjectChange[];
   /** Elements not changed themselves but with a changed element or relationship inside (or changed code). */
   inner: string[];
   /** Changes to the code behind mapped objects, when both versions have code to read. */
@@ -1950,7 +2092,7 @@ export interface DraftInfo {
   partial?: true;
 }
 
-export interface ApplyPreview {
+export interface ApplyPreview extends WhoToTell {
   changes: ChangeSet;
   conflicts: Conflict[];
   /** Planned code edits that Apply writes to the code folder (when asked to). */
@@ -2024,7 +2166,7 @@ export interface RebaseRename {
 }
 
 /** What updating a draft from main would do, with the choices sent. */
-export interface RebasePreview {
+export interface RebasePreview extends WhoToTell {
   /** Objects added, changed or removed in main since the draft started. */
   behind: number;
   /** Whether main differs at all from the draft's copy of it, places and styles included, which `behind` does not count: false when there is nothing to update. */

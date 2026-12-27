@@ -3,7 +3,7 @@
  * the design review routes (routes/reviews.ts). What each version may be checked against, and what the person may not see, is
  * decided here and nowhere else.
  *
- * The inputs are those of `dp check` on main; key code is read within the limits of a code search, because these answers are asked
+ * The inputs are those of `dp check` on main; key code and contract files are read within the limits of a code search, because these answers are asked
  * for after every edit. Code is read with dp's built-in list of dot paths only (SEC-02), never what this computer added.
  *
  * The checks run on the whole version (`sel().real`) with what is hidden from the person beside it (`sel().hidden`): on the part they see
@@ -11,9 +11,9 @@
  */
 
 import type { Context } from "hono";
-import { projectCodeGate } from "../assistant/fileGate.js";
+import { projectCodeGate, withoutGlob } from "../assistant/fileGate.js";
 import { projectRefs, REFS_UNREADABLE, versionRefs, type RefSources } from "../core/attachmentRefs.js";
-import { READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
+import { READ_MANY_MAX_BYTES, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { SEARCH_BUDGET_MS } from "../core/codeSearch.js";
 import { ownFolderTest } from "../core/codeView.js";
 import { indexOrNull, type ReviewRun } from "../core/designReview.js";
@@ -24,6 +24,7 @@ import { readRules } from "../core/rules/settings.js";
 import type { Workspace } from "../core/workspace.js";
 import type { RulesSettings } from "../shared/rules.js";
 import type { Ctx } from "./routeContext.js";
+import { maySeeCalls } from "./routes/testing.js";
 
 const EXPORTED = "A static export holds the model only, so";
 const AT_REF = "A git version has only the model and the code, so";
@@ -59,16 +60,23 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
   };
 
   const codeAt = (source: CodeSource) => ({ source, own: ownFolderTest(ctx.project, source) });
-  const keyCodeAt = (source: CodeSource, first: string | undefined): FindingsInput["keyCode"] => {
+  /** Key code and contract files, through one gate, each within the limits. */
+  const gated = (source: CodeSource, first: string | undefined): Pick<FindingsInput, "keyCode" | "contracts"> => {
     const at = projectCodeGate(ctx.project, source);
-    return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES }, first };
+    if ("problem" in at) return { keyCode: at, contracts: at };
+    const { gate } = at;
+    // Why a contract file was not opened is told, and to a person with a rule without the pattern that closes it: a pattern can name what they cannot see.
+    const plain: CodeGate = { ...gate, closed: (rel) => withoutGlob(gate.closed(rel) ?? "") || null };
+    const budget = { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES };
+    return { keyCode: { ...at, budget, first }, contracts: { source, gate: ctx.sel().sight ? plain : gate, budget } };
   };
 
   /** What the version the request shows may be checked against. `first`: the finding the request is about. */
-  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist" | "review" | "noDecisions"> => {
+  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "contracts" | "noContracts" | "scan" | "attachments" | "checklist" | "review" | "noDecisions"> => {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
+        noContracts: "A static export does not hold who checked a contract, so contracts were not compared.",
         scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
         attachments: { problem: `${EXPORTED} attached files were not checked.` },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
@@ -84,7 +92,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     if (ref === "main") {
       return {
         code: codeAt(ctx.disk),
-        keyCode: keyCodeAt(ctx.disk, first),
+        ...gated(ctx.disk, first),
         scan: { root: ctx.project.root },
         attachments: { ...attachments, refs: sight ? (src) => versionRefs(ctx.sel().real, src) : projectRefs },
         checklist,
@@ -96,7 +104,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
       const code = ctx.drafts.code(ctx.draftId(ref));
       return {
         code: codeAt(code),
-        keyCode: keyCodeAt(code, first),
+        ...gated(code, first),
         scan: { root: ctx.project.root },
         attachments: {
           ...attachments,
@@ -110,7 +118,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     const code = ctx.gitCodes.of(ref.slice("ref:".length));
     return {
       code: codeAt(code),
-      keyCode: keyCodeAt(code, first),
+      ...gated(code, first),
       scan: { problem: `${AT_REF} source files that no component maps were not looked for.` },
       attachments: { problem: `${AT_REF} attached files were not checked.` },
       checklist: { problem: `${AT_REF} the assumptions that decisions cite were not checked.` },
@@ -118,7 +126,18 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     };
   };
 
-  return (_c, { first, rules } = {}) => {
+  /**
+   * What System Testing last saw, for the rule about example data: only on main, where its points resolve, and only for a person who
+   * may look at the calls. A person with a rule may not (the testing routes refuse them whole). Left out, the rule does not run.
+   */
+  const live = (c: Context): Pick<FindingsInput, "live"> => {
+    const { ref, sight } = ctx.sel();
+    if (ref !== "main" || sight || ctx.noCode || !maySeeCalls(c, ctx)) return {};
+    const shapes = ctx.testing.lastShapes();
+    return shapes.length ? { live: shapes } : {};
+  };
+
+  return (c, { first, rules } = {}) => {
     const { real, hidden } = ctx.sel();
     const { workspace, decisions, sidecar } = real;
     const index = indexOrNull(workspace);
@@ -136,6 +155,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         characteristics: sidecar.characteristics,
         hidden,
         ...inputs(first),
+        ...live(c),
       }),
     };
   };

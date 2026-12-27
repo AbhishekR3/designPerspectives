@@ -34,7 +34,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | Sharing                            | A9, A26                        |
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
-| MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42             |
+| MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42, A44        |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6, A43   |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
@@ -786,3 +786,22 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: SEC-04, SEC-08, MOD-09.
   - Open: which fields; whether a role that cannot see the cost may set it.
 - Non-Technical Notes: Until then, keep such a value out of the model, or tag the element so that the role does not see it at all.
+
+---
+
+# A44 - Read YAML contracts
+
+## A44 - 01
+
+- Status: Proposed, no release version
+- Feature Information: A relationship's contract can name an OpenAPI or JSON Schema file that is written in YAML, not only in JSON.
+- Feature Value to this tool: Most OpenAPI files that people write by hand are YAML. Today a team exports them to JSON first, in CI or by hand, and points the contract at the exported file.
+- Current Implementation: Contracts are built (MOD-21) and read JSON only. The text of a file is parsed in one place (`readContractText` in `src/core/contractShape.ts`), and everything after it works on the parsed document, so the fingerprint, the fields and the comparison need no change. There is no YAML parser in the server: the import scan reads what it needs from YAML files line by line, which is not enough for a contract.
+- Proposal: [interpretation] Add one well-known YAML parser as a dependency and use it for contract files only. Read the types that JSON has and refuse the rest with a sentence (tags of a language, a file with several documents). Keep the limits: 1 MB, and a limit on aliases, which can make a small file very large. Validate with one contract in both forms: it has to give the same fingerprint, so that changing from the exported JSON to the YAML file asks nobody to check again.
+- Technical Notes:
+  - Size: S to M.
+  - Trade-off: the server has three runtime dependencies, and each one more has to be kept up to date and trusted with files from a repository. The owner decided on JSON only for the first version (Wave 13, Q13.1) and decides on the dependency when this is built.
+  - A mark names its file, so a contract that moves from `openapi.json` to `openapi.yaml` is a file that moved (MOD-21).
+  - Links: MOD-21, STK-02.
+  - Open: which parser; whether dp shows the line in the YAML file where a field is.
+- Non-Technical Notes: Until then: most tools for OpenAPI can write JSON in one command, which fits in the CI job that runs `dp contracts`.

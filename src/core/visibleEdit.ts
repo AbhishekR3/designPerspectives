@@ -9,8 +9,15 @@
  *
  * Before it is written, the result is looked at again as a whole: each hidden part is as it was, and the person sees exactly what they
  * made. So a case nobody thought of above is refused, not written.
+ *
+ * Marks of contracts (Wave 13) are the one exception, since a mark is hidden by where its contract is (`HiddenSet.marks`) and not by what
+ * the person does to it: one goes out of sight when they change the contract it is of, or comes back with it, and stays as it is in the
+ * model; and one that they do not see goes with its line when they delete that, as an acknowledgement about a contract does. A mark that
+ * they make themselves is carried like anything else.
  */
 
+import { onContract } from "./ackData.js";
+import { contractFiles } from "./contractData.js";
 import { syncSupersedes } from "./decisions.js";
 import { FLOW_PROPERTY } from "./flows.js";
 import { DRAFT_ON_MAIN, merge3, modelOf } from "./merge.js";
@@ -157,7 +164,7 @@ const linksOf = (u: Extract<Unit, { t: "rel" }>): string[] =>
 function pathsIn(u: Unit | undefined): string[] {
   if (u?.t !== "el" && u?.t !== "rel") return [];
   const o = u.v as { properties?: Record<string, string> };
-  return [...storedCodePaths(o), ...storedKeyCode(o).map((k) => k.path), ...[CODE_FROM_KEY, CODE_TO_KEY].flatMap((k) => o.properties?.[k] ?? [])];
+  return [...storedCodePaths(o), ...storedKeyCode(o).map((k) => k.path), ...contractFiles(o), ...[CODE_FROM_KEY, CODE_TO_KEY].flatMap((k) => o.properties?.[k] ?? [])];
 }
 
 /** The real model with the change: each unit the person changed as they made it, each other one as it is. */
@@ -205,12 +212,15 @@ function withoutOrder(u: Extract<Unit, { t: "view" }>): Unit {
   return { ...u, v };
 }
 
+/** Whether a unit is a mark of a contract, or an acknowledgement about one, on a line that `other` does not have. It says nothing without its line, so nobody has to be told that it was there. */
+const withoutItsLine = (u: Unit, other: Units): boolean => (u.t === "seen" ? !other.has(`rel:${u.rel}`) : u.t === "ack" && onContract(u.v.finding) && !other.has(u.holder));
+
 /** Each unit that was not seen is as it was, and so is each part of a unit that was not seen. */
 function keepsHidden(view: VisibleModel, real: Units, result: Units): void {
   for (const [key, r] of real) {
     const b = view.units.get(key);
     const n = result.get(key);
-    if (!b) refuseIf(!alike(r, n));
+    if (!b) refuseIf(!alike(r, n) && !withoutItsLine(r, result));
     else if (n && view.cleaned.has(key)) {
       const [seen, was, is] = [fieldsOf(b), fieldsOf(r), fieldsOf(n)];
       for (const [field, value] of was) refuseIf(!same(seen.get(field), value) && !same(is.get(field), value) && !workedOut(r, field));
@@ -227,8 +237,11 @@ const viewsInOrder = (view: VisibleModel, units: Units): string[] =>
 
 /** What the person sees of the result is what they made. */
 function seesTheirs(view: VisibleModel, made: Units, seen: Units): void {
-  refuseIf(seen.size !== made.size || !same(viewsInOrder(view, seen), viewsInOrder(view, made)));
+  const out = new Set([...made].flatMap(([key, a]) => (a.t === "seen" && !seen.has(key) && alike(view.units.get(key), a) ? [key] : [])));
+  const back = [...seen].filter(([key, s]) => s.t === "seen" && !made.has(key) && !view.units.has(key)).length;
+  refuseIf(seen.size - back !== made.size - out.size || !same(viewsInOrder(view, seen), viewsInOrder(view, made)));
   for (const [key, a] of made) {
+    if (out.has(key)) continue;
     const s = seen.get(key);
     refuseIf(!alike(s, a) && !(a.t === "view" && s?.t === "view" && alike(withoutOrder(s), withoutOrder(a))));
   }
@@ -242,7 +255,7 @@ export function sameHidden(sight: Sight, before: ModelParts, after: ModelParts):
   const hiddenIn = (m: ModelParts, also: HiddenSet[] = []): HiddenSet => hiddenBeside(m, sight.rule, main, also);
   // What one of them hides counts in the other too, so something that would come out of hiding, or go into it, is a difference.
   const [b, a] = [hiddenIn(before), hiddenIn(after)];
-  const [was, is] = [notSeen(before, hiddenIn(before, [a])), notSeen(after, hiddenIn(after, [b]))];
+  const [was, is] = [notSeen(before, hiddenIn(before, [a]), after), notSeen(after, hiddenIn(after, [b]), before)];
   refuseIf(!was || !is || was.size !== is.size);
   for (const [key, fields] of was!) {
     const now = is!.get(key);
@@ -252,15 +265,15 @@ export function sameHidden(sight: Sight, before: ModelParts, after: ModelParts):
   refuseIf(gone.size !== goes.size || [...gone].some(([key, unit]) => goes.get(key) !== unit));
 }
 
-/** The hidden units of a model, and of the cleaned ones the fields that are not shown as they are; null when nothing of it can be shown. */
-function notSeen(model: ModelParts, hidden: HiddenSet): Map<string, Fields> | null {
+/** The hidden units of a model, and of the cleaned ones the fields that are not shown as they are; null when nothing of it can be shown. `other`: the model it is compared with. */
+function notSeen(model: ModelParts, hidden: HiddenSet, other: ModelParts): Map<string, Fields> | null {
   if (hidden.everything) return null;
-  const units = unitsInStep(model);
+  const [units, others] = [unitsInStep(model), unitsInStep(other)];
   const seen = visibleUnits(units, hidden);
   const out = new Map<string, Fields>();
   for (const [key, u] of units) {
     const s = seen.get(key);
-    if (s === u) continue;
+    if (s === u || (!s && withoutItsLine(u, others))) continue;
     const fields = fieldsOf(u);
     if (s) for (const [field, value] of fieldsOf(s)) if (same(fields.get(field), value)) fields.delete(field);
     // What dp works out changes with what the person decides: that their decision replaced one is no change of the hidden one that did too.
@@ -278,9 +291,10 @@ function notSeen(model: ModelParts, hidden: HiddenSet): Map<string, Fields> | nu
  */
 function goneFrom(sight: Sight, model: ModelParts, beside: ModelParts): Map<string, string> {
   const seen = seenUnits(sight, model, beside);
+  const others = unitsInStep(beside);
   const out = new Map<string, string>();
   for (const [key, u] of unitsInStep(model)) {
-    if (seen.has(key)) continue;
+    if (seen.has(key) || withoutItsLine(u, others)) continue;
     // The number of a view says nothing: dp gives a file without them numbers at its first edit.
     out.set(key, canon(u.t === "view" ? withoutOrder(u) : u));
   }

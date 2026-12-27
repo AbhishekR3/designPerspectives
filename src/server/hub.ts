@@ -57,6 +57,7 @@ import {
 } from "../core/codeFolder.js";
 import { confirmedFolders, confirmFolder, forgetFolder, namedFolder, type ConfirmedFolder } from "../core/codeFolderRecord.js";
 import { ACKS_KEY } from "../core/ackData.js";
+import { CONTRACT_SEEN_KEY } from "../core/contractData.js";
 import { ModelError, withoutProperties, withoutRaters } from "../core/modelEdits.js";
 import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, usersPath, type OnlyPeopleIAdd } from "../core/users.js";
@@ -1003,10 +1004,10 @@ export class Hub {
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
         if (from) {
-          // The copy is named for the new project, not after its source, and starts with no finding acknowledged (as every copy, MOD-19)
-          // and with nobody named on its ratings, whose stars it keeps (MOD-14).
+          // The copy is named for the new project, not after its source, and starts with no finding acknowledged (as every copy, MOD-19),
+          // with no contract checked (nobody looked at one for this project) and with nobody named on its ratings, whose stars it keeps (MOD-14).
           const model = { ...structuredClone(from.workspace), name: name.trim() || id };
-          withoutProperties(model, [ACKS_KEY]);
+          withoutProperties(model, [ACKS_KEY, CONTRACT_SEEN_KEY]);
           withoutRaters(model);
           new Project(root).write(model, structuredClone(from.sidecar), structuredClone(from.decisions));
           new AttachmentStore(attachmentsPath(root)).copyFrom(from.attachments, files);

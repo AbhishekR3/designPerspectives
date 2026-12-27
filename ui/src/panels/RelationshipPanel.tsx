@@ -5,6 +5,8 @@ import { Discussion } from "../common/comments";
 import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
 import { DataAccessSection } from "./DataSections";
+import { ContractSection } from "./ContractSection";
+import { usedBy as usedContracts } from "../common/contractsText";
 import { AppearsInSection } from "./AppearsInSection";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
@@ -20,6 +22,8 @@ import { lineSeen } from "../common/visibilityText";
 
 export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   const { state, diagram, mutate, lens } = p;
+  /** Relationships whose Contract section was shown on this line: it stays when its last contract is removed, with the focus in it. */
+  const hadContract = useRef(new Set<string>());
   const edge = diagram.edges.find((e) => e.id === edgeId);
   if (!edge) return null;
   const byId = new Map(state.elements.map((e) => [e.id, e]));
@@ -83,7 +87,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
 
   if (edge.derived) {
     return (
-      <div className="panel-body" data-testid="edge-panel">
+      <div className="panel-body" data-testid="edge-panel" tabIndex={-1}>
         <div className="panel-kind">Derived connection</div>
         <p className="muted">
           {name(edge.source)} → {name(edge.target)} is not drawn in the model directly. It comes from these relationships between elements inside them:
@@ -130,6 +134,14 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
             title={rels.length > 1 ? `Data access: ${name(r.sourceId)} → ${name(r.destinationId)}` : undefined}
           />
         ))}
+        {has("contracts") &&
+          rels
+            .filter((r) => {
+              const has = hadContract.current.has(r.id) || r.contracts.length > 0 || usedContracts(p.contracts.api.data, r.id).length > 0;
+              if (has) hadContract.current.add(r.id);
+              return has;
+            })
+            .map((r) => <ContractSection key={`con-${r.id}`} rel={r} state={state} mutate={mutate} panel={p.contracts} title={`Contract: ${name(r.sourceId)} → ${name(r.destinationId)}`} />)}
         {!state.readOnly && (
           <Section title="Appearance">
             <StylePanel target={edge.id} style={style} edge mutate={mutate} />
@@ -150,7 +162,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
     unknown: "On the code diagram this line has no file, so it ends at the element's own box. Choose the file here to set it.",
   };
   return (
-    <div className="panel-body" data-testid="edge-panel">
+    <div className="panel-body" data-testid="edge-panel" tabIndex={-1}>
       <div className="panel-kind panel-kind-row">
         <span>Relationship {seenOf(r)}</span>
         <span className="row">
@@ -231,6 +243,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
           Endpoints: <code>{r.endpoints.map((e) => `${e.method === "*" ? "" : e.method + " "}${e.path}`).join(", ")}</code>
         </p>
       )}
+      {has("contracts") && <ContractSection key={r.id} rel={r} state={state} mutate={mutate} panel={p.contracts} />}
       {!state.readOnly && (
         <Section title="Condition" count={r.condition ? 1 : 0} testId="sec-rel-condition" defaultOpen={!!r.condition}>
           <p className="muted small">When does this line apply? A feature flag and its value, or a few words.</p>

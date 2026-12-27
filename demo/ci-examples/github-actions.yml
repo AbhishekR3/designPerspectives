@@ -29,6 +29,9 @@ jobs:
       # counts), and `--preset structure` also runs the rules of that preset here. Which rules a project runs by itself is set on its Rules page.
       - name: Check the model
         run: dp check
+      # From 0.13.0 on: fail when a contract file changed in a way that can break who reads it.
+      - name: Check the contracts
+        run: dp contracts --fail-on breaking
       - name: Describe the changes
         env:
           BASE: ${{ github.base_ref }}

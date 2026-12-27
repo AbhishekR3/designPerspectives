@@ -45,7 +45,7 @@ function bare(n: number, prefix = "Box"): string {
 describe("every rule", () => {
   it("is checked by exactly one check, or by the checklist alone, and a check answers for no other", () => {
     const dir = brokenShop();
-    const input = inputOf(dir, { rules: settings(Object.fromEntries(RULE_IDS.filter(canSwitch).map((r) => [r, { off: false }]))), review: reviewOf(dir) });
+    const input = inputOf(dir, { rules: settings(Object.fromEntries(RULE_IDS.filter(canSwitch).map((r) => [r, { off: false }]))), review: reviewOf(dir), live: [] });
     const { workspace, index, decisions, tagGroups } = input;
     const ctx = ruleContext({ workspace, index, decisions, tagGroups, review: input.review!, state: statesOf(input.rules) });
     const checks = [...ownChecks(input, ctx, []), ...ruleChecks(ctx)];

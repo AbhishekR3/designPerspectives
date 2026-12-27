@@ -1180,3 +1180,112 @@ button.change-item:disabled {
 .dock-coupling {
   max-width: 560px;
 }
+
+/* ---------------------------------------------------------------- contracts (Wave 13) */
+
+/* The badge on a line brings the section into view and gives its head the focus: below the bar of the panel, which stays at the top. */
+.contracts,
+.contracts [data-row] {
+  scroll-margin-top: 48px;
+}
+.contracts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.contracts p {
+  margin: 0;
+}
+.contract-head-look {
+  margin-left: var(--space-3);
+  color: var(--amber);
+  font-size: 11px;
+}
+.contract-sub {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: var(--space-2) 0;
+}
+.contract-card,
+.contract-item,
+.contract-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.contract-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+.contract-title {
+  font-weight: 600;
+}
+.contract-item {
+  border-left: 2px solid var(--line-strong);
+  padding-left: var(--space-3);
+  align-items: flex-start;
+}
+.contract-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.contract-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 11px;
+  color: var(--muted);
+}
+.contract-state.breaking,
+.contract-state.unreadable {
+  color: var(--danger);
+}
+.contract-state.changed {
+  color: var(--amber);
+}
+.contract-problem {
+  color: var(--amber);
+}
+.contracts button.small,
+.contracts button.link {
+  min-height: 24px;
+}
+.contract-add {
+  align-self: flex-start;
+}
+.consumers-to-tell {
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.consumers-to-tell h4 {
+  margin: 0 0 var(--space-2);
+}
+.consumers-to-tell ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.consumers-to-tell > ul > li + li {
+  margin-top: var(--space-3);
+}
+.consumers-to-tell ul.consumers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.consumers-to-tell button.link {
+  min-height: 24px;
+}

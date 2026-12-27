@@ -113,6 +113,8 @@ import type {
   ObservedTrace,
   TraceList,
   ChangeSet,
+  ChangesResponse,
+  ContractsResponse,
   FindingsResponse,
   MetricsResponse,
   ScanMetricsResponse,
@@ -451,6 +453,9 @@ export const api = {
   findings: () => request<FindingsResponse>("GET", "/findings"),
   findingAcknowledge: (finding: string, reason: string) => request<FindingsResponse>("POST", "/findings/acknowledge", { finding, reason }),
   findingClear: (finding: string) => request<FindingsResponse>("POST", "/findings/clear", { finding }),
+  /** The contracts of the version shown (Wave 13), and marking what one of them says as checked, a change of that version. */
+  contracts: () => request<ContractsResponse>("GET", "/contracts"),
+  contractsChecked: (relationshipId: string, items: { id: string; hash: string | null }[]) => request<ContractsResponse>("POST", "/contracts/checked", { relationshipId, items }),
   /** Switch presets and rules of the version shown on or off, and set their severity and limits (MOD-20). What is not named stays; null: back to dp's own. */
   changeRules: (change: RulesChange) => request("PATCH", "/rules-settings", change),
   /** The characteristics table of the version shown (MOD-14): the whole model. */
@@ -494,7 +499,7 @@ export const api = {
   makeVariant: (key: string, body: { label: string; group?: string; sourceLabel?: string }) => request<{ key: string }>("POST", `/flows/${enc(key)}/variants`, body),
   updateFlow: (key: string, body: object) => request("PUT", `/flows/${enc(key)}`, body),
   deleteFlow: (key: string) => request("DELETE", `/flows/${enc(key)}`),
-  changes: () => request<ChangeSet>("GET", "/changes"),
+  changes: () => request<ChangesResponse>("GET", "/changes"),
   /** What a draft changes, whatever version is shown. */
   draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),

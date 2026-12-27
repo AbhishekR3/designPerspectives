@@ -26,6 +26,8 @@ export interface FindingsApi {
   /** Whether it worked; a failure is shown as that of any other edit. */
   acknowledge(finding: string, reason: string): Promise<boolean>;
   clear(finding: string): Promise<boolean>;
+  /** Another edit that answers findings (marking a contract as checked): the findings are read again as part of it. */
+  after(edit: () => Promise<unknown>): Promise<boolean>;
 }
 
 /** `watching`: the Findings page or the findings overlay is open. `mutate` is that of useModel. */
@@ -98,14 +100,15 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
     return () => window.removeEventListener("focus", onFocus);
   }, [loaded, watching, reload]);
 
+  /** Runs an edit and shows the findings it answers with; null when there are none to show, and then the new version of the model asks for them. */
   const change = useCallback(
-    async (fn: () => Promise<FindingsResponse>) => {
+    async (fn: () => Promise<FindingsResponse | null>) => {
       const ok = await mutate(async () => {
         const asked = ofRef.current;
         const askedWith = settings.current;
         const data = await fn();
         edits.current++;
-        if (asked === ofRef.current) setHeld({ of: asked, data, askedWith });
+        if (data && asked === ofRef.current) setHeld({ of: asked, data, askedWith });
       });
       // A refusal can mean that the finding is gone (the code changed): look again.
       if (!ok) reload();
@@ -124,5 +127,15 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
     reload,
     acknowledge: useCallback((finding, reason) => change(() => api.findingAcknowledge(finding, reason)), [change]),
     clear: useCallback((finding) => change(() => api.findingClear(finding)), [change]),
+    after: useCallback(
+      (edit) =>
+        change(async () => {
+          const model = requestedModel();
+          await edit();
+          // The edit is made, whatever comes of this: another version may be opening by now, and a request that fails is no refusal of the edit.
+          return requestedModel() === model ? api.findings().catch(() => null) : null;
+        }),
+      [change],
+    ),
   };
 }

@@ -42,7 +42,7 @@ System Testing ships in 1.0.0, on by default, as **basic testing of calls betwee
 8. **Basic traces stay in 1.0.0:** the trace picker stays in the testing strip, `registerTraces` stays mounted and the trace view stays part of System Testing's screens. Nothing changes here except that the wording matches RUN-03 (basic trace files only). The demo's sample trace and its tour paragraph stay. Detailed trace analysis (more formats, a live collector, durations, critical path, backtracking from a trace, trace data as BMO evidence) is a planned feature after 1.0.0 and is not built here.
 9. **Main model only**, as today.
 10. **The demo tour** gains a System Testing chapter that needs no extra flag: start `dp serve --demo`, open an intercept point on the web app's line, pause a call from the demo page, change a value, release, then "Send this call to BMO".
-11. **Wave 13's "Live calls" step** is always shown (the mode is always there).
+11. **Wave 13's comparison of live calls with the example data** (the rule `contract/live-shape`, a suggestion on the Findings page) runs whenever System Testing has seen a call.
 
 ## Determinism
 

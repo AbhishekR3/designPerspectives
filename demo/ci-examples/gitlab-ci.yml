@@ -17,6 +17,8 @@ architecture:
     # `dp check` fails on problems only. From 0.11.0 on, `dp check --fail-on warn` fails on warnings too (an acknowledged one never
     # counts), and `--preset structure` also runs the rules of that preset here. Which rules a project runs by itself is set on its Rules page.
     - dp check
+    # From 0.13.0 on: fail when a contract file changed in a way that can break who reads it.
+    - dp contracts --fail-on breaking
     - dp diff --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --out dp-diff.md
     - >
       curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN"

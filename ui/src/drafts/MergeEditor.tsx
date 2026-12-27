@@ -7,6 +7,7 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
 import type { ObjectChange, RebasePreview, RebaseResponse, RebaseRow, RebaseSide } from "../types";
 import { ChangeList, FieldDiff } from "./ChangeList";
+import { ConsumersToTellList } from "./ConsumersToTell";
 import { SummaryChips } from "./DraftList";
 import {
   behindWords,
@@ -35,6 +36,8 @@ const UNFOLDED_MAX = 8;
 export function MergeEditor({
   draftId,
   title,
+  partial = false,
+  onShowLine,
   onClose,
   beforeUpdate,
   onUpdated,
@@ -42,6 +45,10 @@ export function MergeEditor({
 }: {
   draftId: string;
   title: string;
+  /** The person's role leaves parts out. */
+  partial?: boolean;
+  /** A consumer was chosen: the dialog closes and its relationship is shown. */
+  onShowLine(relationshipId: string): void;
   onClose(): void;
   /** Asked before the draft is updated (the draft is shown after it): false updates nothing. */
   beforeUpdate(): Promise<boolean>;
@@ -276,6 +283,7 @@ export function MergeEditor({
         <div data-testid="update-result">
           <Renames numbers={preview.renumbered} ids={preview.renamed} />
           <Also notes={preview.notes ?? []} />
+          <ConsumersToTellList who={preview} partial={partial} onShowLine={(id) => void confirmLeave().then((yes) => yes && onShowLine(id))} />
           {count === 0 ? (
             <p>After the update the draft changes nothing compared with main.</p>
           ) : (
