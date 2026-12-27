@@ -96,7 +96,7 @@ export const DEVOPS: Lens = makeLens({
   name: "DevOps",
   visibleLevels: ["context", "container", "component"],
   defaultOverlay: "@tech",
-  visibleSections: ["technology", "characteristics", "details", "notes", "usage", "sensitive", "code"],
+  visibleSections: ["technology", "characteristics", "details", "notes", "usage", "sensitive", "code", "contracts"],
   builtin: true,
 });
 /** For the people who look for weak points: who reaches what, and what is sensitive. Its overlay depends on the project (`lensesOf`). */
@@ -104,7 +104,7 @@ export const SECURITY: Lens = makeLens({
   id: "security",
   name: "Security",
   visibleLevels: ["landscape", "context", "container", "component"],
-  visibleSections: ["technology", "characteristics", "details", "notes", "tradeoffs", "usage", "sensitive"],
+  visibleSections: ["technology", "characteristics", "details", "notes", "tradeoffs", "usage", "sensitive", "contracts"],
   builtin: true,
 });
 /** For product owners and others who care about value, cost and why. */

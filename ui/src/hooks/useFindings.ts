@@ -26,6 +26,8 @@ export interface FindingsApi {
   /** Whether it worked; a failure is shown as that of any other edit. */
   acknowledge(finding: string, reason: string): Promise<boolean>;
   clear(finding: string): Promise<boolean>;
+  /** Another edit that answers findings (marking a contract as checked): the findings are read again as part of it. */
+  after(edit: () => Promise<unknown>): Promise<boolean>;
 }
 
 /** `watching`: the Findings page or the findings overlay is open. `mutate` is that of useModel. */
@@ -124,5 +126,13 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
     reload,
     acknowledge: useCallback((finding, reason) => change(() => api.findingAcknowledge(finding, reason)), [change]),
     clear: useCallback((finding) => change(() => api.findingClear(finding)), [change]),
+    after: useCallback(
+      (edit) =>
+        change(async () => {
+          await edit();
+          return api.findings();
+        }),
+      [change],
+    ),
   };
 }

@@ -27,6 +27,9 @@ const STATE_WORDS: Record<ContractState, string> = {
 /** The states in the order of the count at the end. */
 const STATES = Object.keys(STATE_WORDS) as ContractState[]; // the keys of a Record over the union are its members
 
+/** Every use of a contract once: the same file on two relationships gives the same use in both blocks. */
+const usesOf = (contracts: readonly ContractRow[]): ContractItem[] => [...new Map(contracts.flatMap((c) => c.items).map((i) => [`${i.consumer.relationshipId} ${i.id}`, i])).values()];
+
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** One block for each contract, then the counts. `dp cannot tell`: relationships that may use a contract, where the model does not say. */
@@ -38,7 +41,7 @@ export function contractsText(index: Index, { contracts, notChecked }: Contracts
     block(index, c, add);
     lines.push("");
   }
-  const items = contracts.flatMap((c) => c.items);
+  const items = usesOf(contracts);
   const byState = STATES.flatMap((s) => {
     const n = items.filter((i) => i.state === s).length;
     return n ? [`${n} ${STATE_WORDS[s]}`] : [];
@@ -81,7 +84,7 @@ export function contractFailures(level: ContractFailOn, index: Index, { contract
     return level === "any" && i.state === "changed";
   };
   const out: string[] = [];
-  const items = contracts.flatMap((c) => c.items).filter(fails).length;
+  const items = usesOf(contracts).filter(fails).length;
   // A problem that no use of the contract shows, such as an endpoint that the file has no operation for.
   const problems = level === "any" ? contracts.flatMap((c) => c.problems).filter(open).length : 0;
   if (items || problems) out.push(`Failed: ${[...(items ? [count(items, "use")] : []), ...(problems ? [count(problems, "problem")] : [])].join(" and ")} to look at.`);

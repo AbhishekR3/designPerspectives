@@ -22,6 +22,7 @@ import {
 } from "../../../src/shared/rules";
 import { api, ApiError } from "../api";
 import { FindingsList } from "../common/Findings";
+import { isContractRule } from "../common/contractsText";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { forgetTyped, useSavedHere } from "../common/leaveField";
@@ -73,6 +74,8 @@ import type { AppState, FindingSeverity } from "../types";
 interface Props {
   state: AppState;
   findings: FindingsApi;
+  /** As on the Findings page. */
+  mark(finding: string): (() => Promise<boolean>) | null;
   /** This person may change the rules of the version shown (a change of the model). */
   can: boolean;
   /** The address of the page: `rules`, or `rules/<rule>`. */
@@ -112,6 +115,8 @@ interface Ctx {
   limit(rule: RuleId, p: RuleParam, value: RuleParamValue): Promise<string | null>;
   onOpenNote(slug: string): void;
   onOpenFile: Props["onOpenFile"];
+  mark: Props["mark"];
+  noAcknowledge?(rule: string): boolean;
 }
 
 /** Why nothing can be changed here, for a page that shows everything as text. */
@@ -121,7 +126,7 @@ function readOnlyText(state: AppState): string {
   return "You can read the rules here, not change them.";
 }
 
-export function RulesPage({ state, findings, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile, onAskBmo }: Props) {
+export function RulesPage({ state, findings, mark, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile, onAskBmo }: Props) {
   const { data, error } = findings;
   const settings = state.rulesSettings;
   const asked = ruleOfPage(page) ?? null;
@@ -239,6 +244,8 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
     tagGroups: state.tagGroups.map((g) => g.name),
     findings,
     counts,
+    mark,
+    noAcknowledge: state.partial ? isContractRule : undefined,
     targets,
     notes,
     canNote: state.can.reference && !state.model.ref.startsWith("ref:"),
@@ -651,6 +658,8 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
             onOpenFile={ctx.onOpenFile}
             onAcknowledge={ctx.findings.acknowledge}
             onClear={ctx.findings.clear}
+            mark={ctx.mark}
+            noAcknowledge={ctx.noAcknowledge}
             guardScope="page:rules"
             fallbackFocus={heading}
             level={level === 3 ? 4 : 5}

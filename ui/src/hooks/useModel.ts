@@ -11,7 +11,7 @@ import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import { notShown, versionLabel } from "../common/versions";
 import type { Filter, OverlaySpec } from "../colourOverlays";
-import type { AppState, ChangeSet, Diagram, Selection, UndoneApply } from "../types";
+import type { AppState, ChangesResponse, Diagram, Selection, UndoneApply } from "../types";
 
 type Version = { model: string; compare: string | null };
 const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
@@ -73,7 +73,7 @@ export function useModel(p: {
   versionRef.current = version;
   // Versions opened before in this browser (DRF-04): added only when a switch has loaded, never from the address on the first load.
   const [recent, setRecent] = useState<RecentVersion[]>([]);
-  const [changes, setChanges] = useState<ChangeSet | null>(null);
+  const [changes, setChanges] = useState<ChangesResponse | null>(null);
   const [error, setError] = useErrorSlot();
   // The first load failed (shown full-screen, with Retry).
   const [loadError, setLoadError] = useState<string | null>(null);

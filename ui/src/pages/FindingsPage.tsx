@@ -10,6 +10,8 @@ import { Icon } from "../common/icons";
 import { VisibleOnly } from "../common/Visibility";
 import { dialogOpen } from "../panels/formParts";
 import type { FindingsApi } from "../hooks/useFindings";
+import type { ContractsApi } from "../hooks/useContracts";
+import { isContractRule } from "../common/contractsText";
 import { useFindingTargets } from "../hooks/useFindingTargets";
 import { useReferenceNotes } from "../hooks/useReferenceNotes";
 import type { AppState } from "../types";
@@ -18,6 +20,11 @@ import { isExport } from "../exportMode";
 interface Props {
   state: AppState;
   findings: FindingsApi;
+  contracts: ContractsApi;
+  /** How to mark as checked what a finding is about; null when it is about nothing that can be marked. */
+  mark(finding: string): (() => Promise<boolean>) | null;
+  /** The finding a notice asked for. */
+  show: { id: string; seq: number } | null;
   can: boolean;
   onClose(): void;
   /** Show an element, or the line of a relationship, on its diagram (closes the page). */
@@ -33,7 +40,7 @@ interface Props {
   onOpenNote?(slug: string): void;
 }
 
-export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenReviews, onOpenNote }: Props) {
+export function FindingsPage({ state, findings, contracts, mark, show, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenReviews, onOpenNote }: Props) {
   const { data, error, loading, reload } = findings;
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -100,6 +107,7 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
                 setChecked("");
                 setAsked(true);
                 reload();
+                contracts.reload();
               }}
               aria-busy={loading}
               title="Check again: a change of the code does not show by itself"
@@ -135,6 +143,10 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
             onOpenFile={onOpenFile}
             onAcknowledge={findings.acknowledge}
             onClear={findings.clear}
+            mark={mark}
+            // A role with a "Cannot see" list cannot acknowledge findings about contracts (the server refuses).
+            noAcknowledge={state.partial ? isContractRule : undefined}
+            show={show}
             onOpenRule={onOpenRules}
             notesOf={notes.of}
             onOpenNote={onOpenNote}

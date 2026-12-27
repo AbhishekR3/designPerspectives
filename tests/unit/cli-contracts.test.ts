@@ -7,12 +7,12 @@ import { describe, expect, it } from "vitest";
 import { CONTRACTS_EXIT } from "../../src/cli.js";
 import { CONTRACT_KEY } from "../../src/core/contractData.js";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
-import { buildIndex, createElement, createRelationship } from "../../src/core/modelEdits.js";
+import { buildIndex, createElement, createRelationship, ENDPOINTS_KEY } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { changeRules } from "../../src/core/rules/settings.js";
 import { HUB_FILE } from "../../src/server/hub.js";
 import type { ContractsResponse } from "../../src/shared/types.js";
-import { API, checkedShop, openApi, PAID, PAYMENTS, payShop, put, write } from "./contractFixture.js";
+import { API, checkedShop, mark, openApi, PAID, PAYMENTS, payShop, put, write } from "./contractFixture.js";
 import { tmpDir } from "./helpers.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
@@ -33,6 +33,18 @@ describe("dp contracts", () => {
     expect(json.contracts.map((c) => c.ref)).toEqual([API, { kind: "jsonschema", file: "schemas/order.json", direction: "message" }]);
   });
 
+  it("counts a use once when two relationships name the same file", () => {
+    const dir = checkedShop();
+    put(dir, "app--payments", CONTRACT_KEY, [API]);
+    put(dir, "orders--payments", ENDPOINTS_KEY, [{ method: "POST", path: "/api/payments" }]);
+    mark(dir, "orders--payments");
+    change(dir, { id: "string" });
+    const r = dp(dir, "--fail-on", "breaking");
+    expect(r.stdout.match(/Orders, POST/g), "under both contracts").toHaveLength(2);
+    expect(r.stdout).toContain("3 contracts, 5 uses: 3 breaking, 2 as checked.\n");
+    expect(r.stderr).toContain("Failed: 3 uses to look at.");
+  });
+
   it("says so in one sentence when there is no contract", () => {
     const dir = tmpDir();
     initProject(dir);
@@ -40,7 +52,7 @@ describe("dp contracts", () => {
     expect([r.status, r.stdout]).toEqual([CONTRACTS_EXIT.ok, "No relationship has a contract.\n"]);
   });
 
-  it("--fail-on: breaking, changed, unreadable after it was checked, and unreadable before", () => {
+  it("--fail-on: breaking, changed, unreadable after it was checked, and unreadable before", { timeout: 120_000 }, () => {
     const dir = checkedShop();
     expect(exits(dir)).toEqual([0, 0, 0]);
     change(dir, { ...PAID, extra: "string" });

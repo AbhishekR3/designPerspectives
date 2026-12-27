@@ -63,7 +63,7 @@ describe("what a finding about a contract says", () => {
       severity: "warning",
       class: "computed",
       title: 'What "Payments" answers (POST /api/payments) changed in a way that can break "Web"',
-      detail: 'It was checked on 2026-12-24. Since then: "total" is gone from response 200. Look at what "Web" does with it, then mark it as checked with "Mark as checked".',
+      detail: 'It was checked on 2026-12-24. Since then: "total" is gone from response 200. Look at what "Web" does with it, then press "Mark as checked".',
     });
     expect(app!.target).toEqual({ type: "relationship", id: "app--payments" });
     expect(JSON.stringify(about(run(dir)))).not.toContain("Ann");
@@ -89,9 +89,7 @@ describe("what a finding about a contract says", () => {
       'POST /api/payments of "Payments" is gone, and "App" uses it',
       'What "Orders" sends (Order) changed since it was checked for "Stats"',
     ]);
-    expect(of(run(dir), "contract/changed")[0]!.detail).toBe(
-      'It was checked on 2026-12-24. New: message note. dp cannot tell whether that breaks "Stats". Look at it, then mark it as checked with "Mark as checked".',
-    );
+    expect(of(run(dir), "contract/changed")[0]!.detail).toBe('It was checked on 2026-12-24. New: message note. dp cannot tell whether that breaks "Stats". Look at it, then press "Mark as checked".');
     write(dir, "api/payments.json", "openapi: 3.0.0\n");
     expect(of(run(dir), "contract/unreadable")).toMatchObject([
       {
@@ -276,6 +274,23 @@ describe('for a person whose role has a "Cannot see" list', () => {
       expect([rows(), told().length], id).toEqual([["web--payments", "stats--events"], 1]);
       expect([rows(over), told(over)], id).toEqual([["web--payments"], []]);
     }
+  });
+
+  it("the same file on a relationship they see and on a hidden one: who uses both is told by the first, and nothing of the second", () => {
+    const shop = checkedShop();
+    put(shop, "app--payments", CONTRACT_KEY, [API]);
+    put(shop, "orders--payments", ENDPOINTS_KEY, [{ method: "POST", path: "/api/payments" }]);
+    mark(shop, "orders--payments");
+    const { dir, over } = hiding("app", shop);
+    const ofOrders = (r: ComputedFindings): Finding[] => of(r, "contract/breaking").filter((f) => f.target.type === "relationship" && f.target.id === "orders--payments");
+    const rows = list(dir).contracts.filter((c) => c.items.some((i) => i.consumer.relationshipId === "orders--payments"));
+    expect(
+      rows.map((c) => c.relationshipId),
+      "both rows have the one who uses it",
+    ).toEqual(["web--payments", "app--payments"]);
+    expect(ofOrders(run(dir))).toHaveLength(1);
+    expect(ofOrders(run(dir, over)), "the same finding as for everybody").toEqual(ofOrders(run(dir)));
+    expect(JSON.stringify([list(dir, over), about(run(dir, over))])).not.toMatch(/"App"|app--/);
   });
 
   it("a hidden consumer: the others are told as before, and it is not counted", () => {

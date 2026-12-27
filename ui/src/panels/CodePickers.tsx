@@ -9,7 +9,7 @@ import { useLocalFiles } from "../common/LocalFiles";
 import { extOf, neverReason, SOURCE_TEXT } from "../../../src/shared/openLists";
 
 /** Browse the code folder and pick a file or folder. `filesOnly`: a folder can only be opened. */
-export function CodePicker({ onPick, onClose, filesOnly = false }: { onPick(path: string): void; onClose(): void; filesOnly?: boolean }) {
+export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onPick(path: string): void; onClose(): void; filesOnly?: boolean; accept?(file: string): boolean }) {
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<{ name: string; path: string; type: "dir" | "file" }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -45,18 +45,20 @@ export function CodePicker({ onPick, onClose, filesOnly = false }: { onPick(path
             </button>
           </li>
         )}
-        {entries.map((e) => (
-          <li key={e.path} className="row between">
-            <button className="link" onClick={() => (e.type === "dir" ? walk(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
-              {e.type === "dir" ? "📁" : "📄"} {e.name}
-            </button>
-            {(e.type === "file" || !filesOnly) && (
-              <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
-                Select
+        {entries
+          .filter((e) => e.type === "dir" || !accept || accept(e.name))
+          .map((e) => (
+            <li key={e.path} className="row between">
+              <button className="link" onClick={() => (e.type === "dir" ? walk(e.path) : onPick(e.path))} data-testid={`pick-${e.path}`}>
+                {e.type === "dir" ? "📁" : "📄"} {e.name}
               </button>
-            )}
-          </li>
-        ))}
+              {(e.type === "file" || !filesOnly) && (
+                <button onClick={() => onPick(e.path)} aria-label={`Select ${e.name}`} title={`Select ${e.name}`}>
+                  Select
+                </button>
+              )}
+            </li>
+          ))}
         {entries.length === 0 && !error && <li className="muted">Empty folder</li>}
       </ul>
     </Modal>

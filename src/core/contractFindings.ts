@@ -10,7 +10,7 @@
 import { ACKS_KEY, readAcks, ruleOf } from "./ackData.js";
 import { byText } from "./contractCanon.js";
 import { SAMPLE_PART } from "./contractFields.js";
-import { differenceText, GONE, idOf, problemText, type ContractsFound, type FoundContract, type FoundItem, type FoundProblem } from "./contracts.js";
+import { differenceText, GONE, hidesContract, idOf, problemText, type ContractsFound, type FoundContract, type FoundItem, type FoundProblem } from "./contracts.js";
 import { isProblem, sampleShape } from "./contractShape.js";
 import { endsAsEvidence, inGroup, lineName, restingOnAll, type FindingKey, type Found, type NotRun, type ProducerResult } from "./findings.js";
 import { EXAMPLE_KEY, type Index } from "./modelEdits.js";
@@ -56,7 +56,7 @@ function useFinding(idx: Index, key: FindingKey, uses: readonly Use[]): Found {
   const consumer = `"${nameIn(idx, item.elementId)}"`;
   const mark = item.checked?.mark;
   const file = item.of.file;
-  const marks = 'mark it as checked with "Mark as checked"';
+  const marks = 'press "Mark as checked"';
   const was = mark ? `It was checked on ${mark.date}${item.checked?.isMoved ? `, when the file was ${mark.file}` : ""}. ` : "";
   let title: string;
   let detail: string;
@@ -135,7 +135,12 @@ export function contractFindings(idx: Index, found: ContractsFound | null): Prod
       else uses.set(id, { key: item.finding, uses: [{ item, contract }] });
     }
   }
-  for (const u of uses.values()) out.push(useFinding(idx, u.key, u.uses));
+  // The same file can be on a relationship that a person sees and on one that they do not: they are told by the first one alone.
+  const { hides } = found;
+  for (const { key, uses: all } of uses.values()) {
+    const seen = hides ? all.filter((u) => !hidesContract(hides, u.contract)) : all;
+    out.push(useFinding(idx, key, seen.length ? seen : all));
+  }
   return { rules: CONTRACT_RULES, found: out, notRun: notLooked(idx, found) };
 }
 

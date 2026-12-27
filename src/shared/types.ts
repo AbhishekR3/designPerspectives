@@ -12,7 +12,7 @@ export type Level = "landscape" | "context" | "container" | "component" | "code"
 export const LEVELS: Level[] = ["landscape", "context", "container", "component", "code"];
 export type DiagramLevel = Level | "connector" | "flow";
 
-export const SECTIONS = ["technology", "characteristics", "cost", "details", "notes", "tradeoffs", "usage", "sensitive", "code"] as const;
+export const SECTIONS = ["technology", "characteristics", "cost", "details", "notes", "tradeoffs", "usage", "sensitive", "code", "contracts"] as const;
 export type Section = (typeof SECTIONS)[number];
 export const SECTION_LABEL: Record<Section, string> = {
   technology: "Technology",
@@ -24,6 +24,7 @@ export const SECTION_LABEL: Record<Section, string> = {
   usage: "Usage",
   sensitive: "Sensitive information",
   code: "Code",
+  contracts: "Contract",
 };
 
 export interface Link {

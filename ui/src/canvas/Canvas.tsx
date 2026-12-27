@@ -16,6 +16,7 @@ import {
   type NodeChange,
   type NodeSelectionChange,
 } from "@xyflow/react";
+import type { DiagramContractMarks } from "../common/contractsText";
 import { toPng, toSvg } from "html-to-image";
 import { isExport } from "../exportMode";
 import { canvasInsets } from "./coveredEdges";
@@ -145,6 +146,10 @@ interface Props {
   onlyHereSteps: number[] | null;
   /** The condition of each relationship in full words (`conditionText`), by relationship ID: the title of a chip. */
   conditionTexts: Record<string, string>;
+  /** Lines and boxes that use a contract that changed (Wave 13); null where the lens shows no contracts. */
+  contracts: DiagramContractMarks | null;
+  /** A line's contract badge was pressed. */
+  onContract(edgeId: string): void;
   /** The person's role does not show everything: which boxes connect to a part they cannot see (`AppState.partial`). */
   partial?: PartialView;
   /** Extra layers drawn inside the canvas (the comment notes, which pan and zoom with the diagram). */
@@ -219,6 +224,8 @@ export function Canvas({
   commentCounts,
   testing,
   onComments,
+  contracts,
+  onContract,
   readOnly,
   version,
   lineFilter,
@@ -483,6 +490,7 @@ export function Canvas({
         costLabel: dec.costLabel,
         comments: n.ghost ? null : (commentCounts.element[n.id] ?? null),
         testing: testing?.nodes[n.id] ?? null,
+        contract: n.ghost ? null : (contracts?.nodes.get(n.id) ?? null),
         hiddenLinks: !n.ghost && !!partial?.elements.includes(n.id),
         partial: !!partial,
         onComments: (id) => onComments({ type: "element", id }),
@@ -532,6 +540,7 @@ export function Canvas({
     partial,
     testing,
     onComments,
+    contracts,
   ]);
 
   const openEdge = useCallback(
@@ -556,6 +565,7 @@ export function Canvas({
   const replanAll = useRef(false);
   const planFilter = useRef(lineFilter);
   const planTech = useRef(diagram.lineTechnology);
+  const planContracts = useRef("");
 
   // A box that had the keyboard and is gone (deleted, or renamed to a new ID) takes the focus with it: the canvas takes
   // it, or the box that is selected now.
@@ -598,6 +608,12 @@ export function Canvas({
       planTech.current = diagram.lineTechnology;
       replanAll.current = true;
     }
+    // And when a contract badge comes or goes: the label gets another size.
+    const badged = [...(contracts?.edges.keys() ?? [])].sort().join(" ");
+    if (planContracts.current !== badged) {
+      planContracts.current = badged;
+      replanAll.current = true;
+    }
     // Technology on lines is a setting of the diagram (CAN-06): off, the labels have no technology, in size or in drawing.
     const lineTech = (e: { technologies: string[] }) => (diagram.lineTechnology === false ? [] : e.technologies);
     const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target) && lineFilterKeeps(lineFilter, e.conditions));
@@ -632,6 +648,8 @@ export function Canvas({
       const c = commentsOf(e);
       const badges = [
         ...(testing?.edges[e.id] ? edgeBadgeTexts(testing.edges[e.id]) : []),
+        // The icon takes the room of two characters.
+        contracts?.edges.has(e.id) && "Contract changed  ",
         e.kind && e.kind.replace(/-/g, " "),
         e.stageCount > 0 && `${e.stageCount} stages`,
         e.sensitivityLevel && `Sensitive: ${e.sensitivityLevel}`,
@@ -673,6 +691,7 @@ export function Canvas({
       lineFilter,
       conditionTexts,
       onlyHereSteps,
+      contracts,
     ];
     const cached = lineCache.current?.version === version ? lineCache.current : null;
     const sizeOfLabel = (id: string) => labelSizeOf(byId.get(id)!);
@@ -743,6 +762,8 @@ export function Canvas({
         labelT: labelTs[e.id],
         highlight: current ? "current" : pastSteps.has(e.id) || mark?.watched ? "past" : null,
         testing: mark,
+        contract: e.ghost ? null : (contracts?.edges.get(e.id)?.kind ?? null),
+        onContract,
         response: !!reverse,
         dimmed: (!!step && !current && !pastSteps.has(e.id)) || unfocused.has(e.source) || unfocused.has(e.target),
         testId: e.id,
@@ -808,6 +829,8 @@ export function Canvas({
     lineFilter,
     conditionTexts,
     onlyHereSteps,
+    contracts,
+    onContract,
   ]);
 
   const onNodesChange = useCallback(

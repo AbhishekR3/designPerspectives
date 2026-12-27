@@ -44,6 +44,10 @@ import { useChecklist } from "./hooks/useChecklist";
 import { useFindings } from "./hooks/useFindings";
 import { findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
 import { FindingsPage } from "./pages/FindingsPage";
+import { useContracts } from "./hooks/useContracts";
+import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
+import type { ContractsPanel } from "./panels/ContractSection";
+import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
 import { RulesPage } from "./pages/RulesPage";
 import { noteOfPage, notePage } from "./pages/referenceRoute";
@@ -633,7 +637,7 @@ export default function App({
   const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : followTo(notePage(at)));
   /** Open the findings page (the selection goes). */
   const openFindings = () =>
-    void move({ page: "findings", selection: null }, () => {
+    move({ page: "findings", selection: null }, () => {
       setSelection(null);
       setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
     });
@@ -747,6 +751,38 @@ export default function App({
     findingMarks: marks,
     metricMarks: figureMarks,
   });
+  // Contracts (Wave 13): one instance, asked while the lens shows them or a list of findings is open.
+  const contractsInLens = !!lens?.visibleSections.includes("contracts");
+  const contracts = useContracts(state, contractsInLens || findingsOpen || rulesOpen, loading, findingsOpen || rulesOpen ? findings.data : null);
+  const contractMarks = useMemo(() => {
+    if (!contractsInLens || !contracts.data || !diagram || !state) return null;
+    const parent = new Map(state.elements.map((e) => [e.id, e.parentId]));
+    return diagramContractMarks(contracts.data, diagram.edges, new Set(diagram.nodes.map((n) => n.id)), (id) => parent.get(id));
+  }, [contractsInLens, contracts.data, diagram, state]);
+  /** Mark as checked: an edit of the model, after which the findings and the list are read again. */
+  const markContracts = async (relationshipId: string, items: { id: string; hash: string | null }[]) => {
+    const ok = await findings.after(async () => contracts.put(await api.contractsChecked(relationshipId, items)));
+    if (!ok) contracts.reload();
+    return ok;
+  };
+  /** A contract badge was pressed, or a finding notice: what to open and scroll to, each time anew. */
+  const [contractFocus, setContractFocus] = useState<{ relationshipId: string; seq: number } | null>(null);
+  const [findingFocus, setFindingFocus] = useState<{ id: string; seq: number } | null>(null);
+  const focusSeq = useRef(0);
+  const marksRef = useRef(contractMarks);
+  marksRef.current = contractMarks;
+  const openContract = useCallback(
+    (edgeId: string) => {
+      const relationshipId = marksRef.current?.edges.get(edgeId)?.relationshipId;
+      if (!relationshipId) return;
+      void select({ type: "edge", id: edgeId }).then((ok) => {
+        if (!ok) return;
+        if (!rightOpen) toggleRight();
+        setContractFocus({ relationshipId, seq: ++focusSeq.current });
+      });
+    },
+    [select, rightOpen, toggleRight],
+  );
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
   const clip = useClipboard({ keyRef, mutate, onPasted: setPasted });
@@ -1136,10 +1172,29 @@ export default function App({
   /** From the bell (Wave 34): show what a notice is about. */
   const openNotice = (n: Notice) => {
     const t = n.target;
-    if (t.type === "thread") void openThread(t.id);
-    else if (t.type === "draft") switchTo(`draft:${t.id}`, "base");
-    else if (t.type === "decision") void openDecision(t.id);
-    else openChecklist();
+    switch (t.type) {
+      case "thread":
+        void openThread(t.id);
+        break;
+      case "draft":
+        switchTo(`draft:${t.id}`, "base");
+        break;
+      case "decision":
+        void openDecision(t.id);
+        break;
+      case "checklist":
+        openChecklist();
+        break;
+      case "finding":
+        void openFindings().then((ok) => {
+          if (ok) setFindingFocus({ id: t.id, seq: ++focusSeq.current });
+        });
+        break;
+      default: {
+        const unknown: never = t;
+        return unknown;
+      }
+    }
   };
 
   const shownMenu = menu
@@ -1191,6 +1246,17 @@ export default function App({
   const selectedElement = selection?.type === "node" ? state.elements.find((e) => e.id === selection.id) : undefined;
   /** What the checklist treats as "the selection": the selected box (an element) or line (its relationship). */
   const checklistSelected: CommentTarget | null = selectedElement ? { type: "element", id: selectedElement.id } : selectedEdge ? edgeCommentTarget(selectedEdge) : null;
+  const markFinding = (findingId: string) => {
+    const items = contracts.can && !testingOn ? itemsOfFinding(contracts.data, findingId) : [];
+    const line = items[0]?.consumer.relationshipId;
+    return line === undefined ? null : () => markContracts(line, toSend(items));
+  };
+  const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: (id) => revealFromPage(id), focus: contractFocus };
+  /** "Consumers to tell": the line that a link goes to. */
+  const showConsumer = (relationshipId: string) => {
+    revealFromPage(relationshipId);
+    if (!rightOpen) toggleRight();
+  };
   const panelProps = {
     state: panelState,
     diagram: diagram!,
@@ -1208,6 +1274,7 @@ export default function App({
     onOpenDecision: (id: string) => openDecision(id),
     onOpenTable: characteristicsShown ? openCharacteristics : undefined,
     coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
+    contracts: contractsPanel,
     onExplain: exportView
       ? undefined
       : (t: { element?: string; relationship?: string }, name: string) =>
@@ -1651,6 +1718,8 @@ export default function App({
                     handleRef={canvasRef}
                     commentCounts={comments.counts}
                     testing={decor}
+                    contracts={testingOn ? null : contractMarks}
+                    onContract={openContract}
                     onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
                     readOnly={state.readOnly || testingOn}
                     version={versionKey(version.model, version.compare)}
@@ -1970,6 +2039,9 @@ export default function App({
                 <FindingsPage
                   state={panelState}
                   findings={findings}
+                  contracts={contracts}
+                  mark={markFinding}
+                  show={findingFocus}
                   can={findings.can && !testingOn}
                   onClose={closePage}
                   onReveal={revealRef}
@@ -1984,6 +2056,7 @@ export default function App({
                 <RulesPage
                   state={panelState}
                   findings={findings}
+                  mark={markFinding}
                   can={!panelState.readOnly}
                   page={page!}
                   onPage={(next) => setPage(next, { replace: true })}
@@ -2331,6 +2404,7 @@ export default function App({
                     {changes && (
                       <>
                         <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
+                        <ConsumersToTellList list={changes.consumersToTell} partial={!!state.partial} onShowLine={showConsumer} />
                         <ChangeList changes={changes} partial={!!state.partial} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
                       </>
                     )}
@@ -2412,6 +2486,11 @@ export default function App({
               guided={state.can.import}
               note={applyNote(state)}
               permissions={state.permissions}
+              partial={!!state.partial}
+              onShowLine={(id) => {
+                setModal(null);
+                showConsumer(id);
+              }}
               onClose={() => setModal(null)}
               onUpdate={mayUpdate(modal.draftId) ? () => openUpdate(modal.draftId, modal.title, true) : undefined}
               onApplied={(r, accepted, next) => {
@@ -2444,6 +2523,11 @@ export default function App({
               key={modal.draftId}
               draftId={modal.draftId}
               title={modal.title}
+              partial={!!state.partial}
+              onShowLine={(id) => {
+                setModal(null);
+                showConsumer(id);
+              }}
               onClose={closeUpdate}
               beforeUpdate={() => confirmMove({ version: versionKey(`draft:${modal.draftId}`, "base"), selection: null })}
               onApply={modal.thenApply ? () => setModal({ type: "apply", draftId: modal.draftId, title: modal.title }) : undefined}

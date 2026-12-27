@@ -5,6 +5,8 @@ import { Discussion } from "../common/comments";
 import { StickyList } from "./StickyList";
 import { DecisionSection } from "./DecisionSection";
 import { DataAccessSection } from "./DataSections";
+import { ContractSection } from "./ContractSection";
+import { usedBy as usedContracts } from "../common/contractsText";
 import { AppearsInSection } from "./AppearsInSection";
 import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
@@ -130,6 +132,10 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
             title={rels.length > 1 ? `Data access: ${name(r.sourceId)} → ${name(r.destinationId)}` : undefined}
           />
         ))}
+        {has("contracts") &&
+          rels
+            .filter((r) => r.contracts.length > 0 || usedContracts(p.contracts.api.data, r.id).length > 0)
+            .map((r) => <ContractSection key={`con-${r.id}`} rel={r} state={state} mutate={mutate} panel={p.contracts} title={`Contract: ${name(r.sourceId)} → ${name(r.destinationId)}`} />)}
         {!state.readOnly && (
           <Section title="Appearance">
             <StylePanel target={edge.id} style={style} edge mutate={mutate} />
@@ -231,6 +237,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
           Endpoints: <code>{r.endpoints.map((e) => `${e.method === "*" ? "" : e.method + " "}${e.path}`).join(", ")}</code>
         </p>
       )}
+      {has("contracts") && <ContractSection key={r.id} rel={r} state={state} mutate={mutate} panel={p.contracts} />}
       {!state.readOnly && (
         <Section title="Condition" count={r.condition ? 1 : 0} testId="sec-rel-condition" defaultOpen={!!r.condition}>
           <p className="muted small">When does this line apply? A feature flag and its value, or a few words.</p>

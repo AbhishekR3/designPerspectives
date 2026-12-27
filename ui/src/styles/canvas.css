@@ -925,3 +925,22 @@ button.sticky-row-main {
   display: inline-flex;
   gap: var(--space-2);
 }
+
+/* A contract that changed since it was checked (Wave 13): the icon and the words differ too, not only the colour. */
+.badge.contract-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #fde68a;
+  border-color: var(--amber);
+}
+.badge.contract-badge.breaking {
+  color: #fecaca;
+  border-color: var(--danger);
+}
+button.badge.contract-badge {
+  min-height: 0;
+  line-height: inherit;
+  cursor: pointer;
+  pointer-events: all;
+}

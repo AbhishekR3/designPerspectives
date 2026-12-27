@@ -1,5 +1,6 @@
 import type { AppearsIn } from "../../../src/shared/appearsIn";
 import type { BacktrackQuery } from "../api";
+import type { ContractsPanel } from "./ContractSection";
 import type { Coupling } from "./CouplingSection";
 import type { AppState, CatalogEntry, Diagram, Lens } from "../types";
 
@@ -46,6 +47,8 @@ export interface Common {
   onOpenTable?(id: string): void;
   /** The figures of the Coupling section; absent in a static export without them. */
   coupling?: Coupling;
+  /** The contracts of the version shown (Wave 13). */
+  contracts: ContractsPanel;
   /** How often the name field was asked for (0: not asked); see `useSelection`. */
   focusName: number;
 }

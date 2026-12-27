@@ -501,11 +501,15 @@ export function itemText(item: FoundItem): string {
 
 // ------------------------------------------------------------------ for the API
 
+/** Whether a contract tells of something hidden: it is on a hidden relationship or in a closed file, or one of its makers or holders is hidden. */
+export const hidesContract = (hides: Hides, c: Pick<FoundContract, "relationshipId" | "ref" | "producers" | "restsOn">): boolean =>
+  hides.any([c.relationshipId, ...c.producers, ...c.restsOn]) || (c.ref.file !== undefined && hides.path(c.ref.file));
+
 /** The contracts and the items that the person the run was made for may see: not a contract on a hidden relationship or in a closed file, nor one of whose makers or holders is hidden. */
 function seenOf({ contracts, hides }: ContractsFound): readonly FoundContract[] {
   if (!hides) return contracts;
   return contracts
-    .filter((c) => !hides.any([c.relationshipId, ...c.producers, ...c.restsOn]) && !(c.ref.file !== undefined && hides.path(c.ref.file)))
+    .filter((c) => !hidesContract(hides, c))
     .map((c) => ({
       ...c,
       items: c.items.filter((i) => !hides.any([i.relationshipId, i.elementId])),
