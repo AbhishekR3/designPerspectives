@@ -4,13 +4,13 @@
  * says about itself). Shown in the changes panel while an import draft is open; read-only when the draft is not yours.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
-import { acceptedText, acceptedUnchecked, answeredText, goneItems, goneText } from "./importReviewText";
+import { acceptedText, acceptedUnchecked, answeredText, goneItems, goneText, NOTE_KEPT } from "./importReviewText";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
 
@@ -432,6 +432,7 @@ function FeedbackBox({
   testId: string;
   onSave(text: string): Promise<boolean>;
 }) {
+  const kept = useId();
   const [text, setTextNow] = useState(() => unsavedNotes.get(keep) ?? initial);
   const [saved, setSaved] = useState(initial);
   const setText = (t: string, against = saved) => {
@@ -451,7 +452,10 @@ function FeedbackBox({
   return (
     <label className="field review-feedback">
       <span>{label}</span>
-      <textarea rows={2} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} data-testid={testId} />
+      <textarea rows={2} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} aria-label={label} aria-describedby={kept} data-testid={testId} />
+      <span id={kept} className="muted small" data-testid={`${testId}-kept`}>
+        {NOTE_KEPT}
+      </span>
       <span className="row">
         <button
           className="small"
