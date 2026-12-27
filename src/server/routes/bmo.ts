@@ -618,9 +618,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return { s, options: planOptionsOf(s, { reported, handoff: !!handoff, command }) };
   };
 
-  /** What was made with `from` took a while: 403 when the person may not run BMO any more, 409 when they see something else now. Call it before the wait; what it gives, after. */
+  /** What was made with `from` took a while: 403 when the person may not run BMO any more, 409 when they see something else now, or the settings or the dot paths changed. Call it before the wait; what it gives, after. */
   const rightsAgain = (c: Context, from: BmoEnv): (() => void) => {
     const saw = shownKey(from.sight ?? null, from);
+    const asked = JSON.stringify(settings().s);
+    const dotKey = (): string => ctx.dotPaths.rule().key;
+    const dots = from.view.code.dots?.key ?? dotKey();
     return () => {
       const w = who(c);
       const role = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root)?.role ?? null;
@@ -628,6 +631,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (why) throw new HttpError(403, why);
       const now = sightNow(c)();
       if (now === undefined || shownKey(now, from) !== saw) throw new HttpError(409, new SightChanged("search").message);
+      const { s, problem } = settings();
+      if (!s.enabled) throw new HttpError(409, problem ?? LLM_OFF);
+      if (JSON.stringify(s) !== asked || dotKey() !== dots)
+        throw new HttpError(409, "The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Ask again.");
     };
   };
 

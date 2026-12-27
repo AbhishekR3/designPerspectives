@@ -604,12 +604,17 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       await new Promise((r) => setTimeout(r, ms));
       if (signal.aborted) throw new BmoError("refused", "The planning was cancelled, so nothing was stored.");
     };
-    if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
+    const notBusy = (): void => {
+      if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
+    };
+    notBusy();
+    const env = p.env(c);
+    const again = p.rightsAgain(c, env);
+    // The search has its own limit of how many go on at a time: nobody waits for its index to plan something else.
+    const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
+    notBusy();
     planning = true;
     try {
-      const env = p.env(c);
-      const again = p.rightsAgain(c, env);
-      const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
       const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () =>
         pause(0),
       );

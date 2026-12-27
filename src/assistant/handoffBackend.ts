@@ -50,7 +50,7 @@ import { ensureImportGitignore, importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
-import type { FoundPiece } from "./codeExcerpts.js";
+import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
 import { readPlain } from "./localKey.js";
 import { oneRow } from "./modelText.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
@@ -157,7 +157,7 @@ export function readFound(projectDir: string): Found | null {
     const dir = openBmoHandoffDir(projectDir, false);
     const bytes = dir && readPlain(path.join(dir, FOUND_FILE), FOUND_MAX_BYTES);
     const v: unknown = Buffer.isBuffer(bytes) ? JSON.parse(bytes.toString("utf-8")) : null;
-    if (!isObj(v) || !Array.isArray(v.pieces)) return null;
+    if (!isObj(v) || !Array.isArray(v.pieces) || v.pieces.length > FOUND_PIECES_MAX) return null;
     const line = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
     const pieces = v.pieces.map((p: unknown): FoundPiece | null => {
       if (!isObj(p) || typeof p.path !== "string" || !line(p.first) || !line(p.last) || !line(p.line)) return null;

@@ -109,7 +109,7 @@ import { importHintOf, importLossOf, importPart, importUnits, proposalOf, type E
 import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { PIECE_B } from "./retrieval/search.js";
-import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type FoundPiece, type ObjectExcerptOptions } from "./codeExcerpts.js";
+import { factLine, linesOf, notIn, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, pieceWithout, type FoundPiece, type ObjectExcerpt, type ObjectExcerptOptions, type Sent } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
 import {
   ATTACHMENT_KEY,
@@ -122,6 +122,7 @@ import {
   modelItem,
   seenByOf,
   type ContextPack,
+  type DocItems,
   type LeftOut,
   type PackItem,
   type VisibilityRule,
@@ -957,6 +958,16 @@ function extrasFor(
   const showsCode = o.sections.includes("code");
   const found = o.code && showsCode && o.found?.pieces.length ? o.found.pieces : null;
   const gate = (o.code && (paths.length || found) && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
+  let docs: DocItems | null = null;
+  if (o.docs && gate && !("problem" in gate) && (o.terms.length || o.selectedDocs?.length) && env.view.code.hasRoot) {
+    const codeRoot = realCodeRoot(env.project);
+    docs = docItems(env.view.code, gate.gate, {
+      terms: o.terms.slice(0, MAX_DOC_TERMS),
+      // The walk does not go into them; the gate refuses them anyway (a picked doc, a link), on the real path too.
+      skip: codeRoot === null ? [] : ownFolders(realLoose(env.project.root), codeRoot),
+      ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
+    });
+  }
   if (o.code && (paths.length || found)) {
     if (!showsCode) leftOut.push({ what: "code excerpts", reason: `lens: the lens "${o.lensName ?? "of this task"}" does not show code`, block: "code" });
     else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
@@ -981,8 +992,18 @@ function extrasFor(
         ...(found ? { found: { pieces: found, tokens: Math.min(cap, o.codeShare ?? Infinity) * (paths.length ? FOUND_SHARE : 1) } } : {}),
         ...o.excerpts?.(cap),
       });
+      let { entries } = ex;
+      /** The lines of a file that a section of the docs shows: they are not missing from the code. */
+      let inDocs = (_path: string): [number, number][] => [];
+      if (found && docs) {
+        const once = sentOnce(entries, docs);
+        ({ entries } = once);
+        docs = { ...docs, items: once.sections, leftOut: once.leftOut };
+        inDocs = (path) => once.sections.filter((d) => d.path === path).map((d) => linesOf(d.sent!));
+      }
       // A file may have further excerpts from later lines: each is an item of its own.
-      out.code = ex.entries.map((e) => ({ ...fileItem(e), of: ownerOf(e.sent.path) }));
+      out.code = entries.map((e) => ({ ...fileItem(e), of: ownerOf(e.sent.path) }));
+      if (!entries.length) delete out.code;
       if (cap !== Infinity) out.codeCapTokens = cap;
       for (const l of ex.leftOut) {
         const more = l.path === "(more files)";
@@ -997,7 +1018,9 @@ function extrasFor(
       }
       for (const { sent, unsent } of ex.entries) {
         if (!unsent) continue;
-        const lines = unsent.ranges.map(([from, to]) => `${from}-${to}`).join(", ");
+        const ranges = notIn(unsent.ranges, inDocs(sent.path));
+        if (!ranges.length) continue;
+        const lines = ranges.map(([from, to]) => `${from}-${to}`).join(", ");
         const reason = unsent.found
           ? "budget: only what a search found of it is sent"
           : unsent.after
@@ -1018,41 +1041,53 @@ function extrasFor(
   }
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
-    else if (env.view.code.hasRoot) {
-      const codeRoot = realCodeRoot(env.project);
-      const d = docItems(env.view.code, gate.gate, {
-        terms: o.terms.slice(0, MAX_DOC_TERMS),
-        // The walk does not go into them; the gate refuses them anyway (a picked doc, a link), on the real path too.
-        skip: codeRoot === null ? [] : ownFolders(realLoose(env.project.root), codeRoot),
-        ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
-      });
-      if (d.items.length) Object.assign(out, sentOnce(out.code ?? [], d.items));
-      leftOut.push(...d.leftOut);
+    else if (docs) {
+      if (docs.items.length) out.docs = docs.items;
+      leftOut.push(...docs.leftOut);
     }
   }
   for (const id of o.fieldsOf ?? []) leftOut.push(...fieldLeftOuts(src.workspace, id, o.sections, o.lensName).map((l) => ({ ...l, of: [id] })));
   return out;
 }
 
-/** The code and doc items without what a search found of a doc and a section shows too: the larger of the two is sent, a section then first of all. */
-function sentOnce(code: PackItem[], docs: PackItem[]): Pick<PackExtras, "code" | "docs"> {
-  const ends = (it: PackItem): [number, number] => [it.sent!.first ?? 1, (it.sent!.first ?? 1) + it.sent!.lines - 1];
-  const holds = (a: PackItem, b: PackItem): boolean => {
-    const [[a1, a2], [b1, b2]] = [ends(a), ends(b)];
+/**
+ * The excerpts and the doc sections without the lines that a search found of a doc and a section shows too: a section that holds all of a piece,
+ * or the other way round, goes in alone, and of two that overlap the piece goes in without the lines of the section. A section that something was
+ * found in comes first of all sections. A note on a cut section names only lines that no piece shows.
+ */
+function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[] } {
+  const holds = (a: Sent, b: Sent): boolean => {
+    const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
     return a.path === b.path && a1 <= b1 && a2 >= b2;
   };
-  let sections = docs;
-  const pieces = code.filter((c) => {
-    const found = c.sent?.found;
-    if (!found) return true;
-    if (!sections.some((d) => holds(d, c))) {
-      sections = sections.filter((d) => !holds(c, d));
-      return true;
+  const overlap = (a: Sent, b: Sent): boolean => {
+    const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
+    return a.path === b.path && a1 <= b2 && b1 <= a2;
+  };
+  let sections = docs.items;
+  const kept = entries.flatMap((e) => {
+    const { found } = e.sent;
+    if (!found) return [e];
+    if (sections.some((d) => holds(d.sent!, e.sent))) {
+      sections = sections.map((d) => (holds(d.sent!, e.sent) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
+      return [];
     }
-    sections = sections.map((d) => (holds(d, c) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
-    return false;
+    sections = sections.filter((d) => !holds(e.sent, d.sent!));
+    const beside = sections.filter((d) => overlap(d.sent!, e.sent));
+    sections = sections.map((d) => (beside.includes(d) ? { ...d, rank: -1 } : d));
+    return pieceWithout(
+      e,
+      beside.map((d) => linesOf(d.sent!)),
+    );
   });
-  return { ...(pieces.length ? { code: pieces } : {}), ...(sections.length ? { docs: sections } : {}) };
+  const shown = (path: string): [number, number][] => kept.filter((e) => e.sent.found && e.sent.path === path).map((e) => linesOf(e.sent));
+  const leftOut = docs.leftOut.flatMap((l) => {
+    const cut = docs.cuts.find((c) => c.note === l);
+    if (!cut) return [l];
+    const ranges = notIn([cut.lines], shown(cut.path));
+    return ranges.length ? [{ ...l, what: `${cut.label}, lines ${ranges.map(([a, b]) => `${a}-${b}`).join(", ")}` }] : [];
+  });
+  return { entries: kept, sections, leftOut };
 }
 
 /** Names and IDs to rank doc sections by: the objects' own names and IDs. */

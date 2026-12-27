@@ -57,6 +57,9 @@ export interface FoundPiece {
   words: readonly string[];
 }
 
+/** How many of them one prompt gets at most. */
+export const FOUND_PIECES_MAX = 12;
+
 export interface LeftOut {
   path: string;
   reason: string;
@@ -306,6 +309,60 @@ export interface ObjectExcerpt {
   unsent?: { after: number; ranges: [number, number][]; found?: "cap" | "files" };
 }
 
+/** How many of its hidden values some lines of a text show, at most all of them: a key of many lines is one value, and a text can hold the mask itself. */
+const hiddenIn = (lines: readonly string[], all: number): number => Math.min(all, lines.join("\n").split(MASK).length - 1);
+
+/** One excerpt: its lines, the first one's number (absent: 1), the title's note and what a search says of it. `size`: what it takes, `around`: that without its lines. */
+function excerpt(rel: string, lines: readonly string[], note: string, redactions: number, first?: number, found?: Sent["found"]): { entry: ObjectExcerpt; size: number; around: number } {
+  const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
+  const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""}${found ? "; found by search" : ""})`;
+  const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
+  const entry: ObjectExcerpt = {
+    sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions, ...(found ? { found } : {}) },
+    block,
+  };
+  return { entry, size: bytesOf(block) + 2, around: bytesOf(block) + 2 - bytesOf(body) };
+}
+
+/** What a search found of a file: its lines `from` to `to`. `hidden`: how many values are hidden in all of the file. */
+const piece = (rel: string, all: readonly string[], from: number, to: number, hidden: number, found: NonNullable<Sent["found"]>) => {
+  const lines = all.slice(from - 1, to);
+  return excerpt(rel, lines, `lines ${from}-${to} of ${all.length}`, hiddenIn(lines, hidden), from, found);
+};
+
+/** The lines an excerpt shows, first and last. */
+export const linesOf = ({ first = 1, lines }: Pick<Sent, "first" | "lines">): [number, number] => [first, first + lines - 1];
+
+/** The runs of lines that are in `ranges` and in none of `sent`. */
+export function notIn(ranges: readonly [number, number][], sent: readonly [number, number][]): [number, number][] {
+  const runs = [...sent].sort((a, b) => a[0] - b[0]);
+  return ranges.flatMap(([from, to]) => {
+    const out: [number, number][] = [];
+    let next = from;
+    for (const [a, b] of runs) {
+      if (b < next || a > to) continue;
+      if (a > next) out.push([next, a - 1]);
+      next = b + 1;
+    }
+    if (next <= to) out.push([next, to]);
+    return out;
+  });
+}
+
+/** A found piece without the lines that `sent` shows already: what is left of it, none or several. */
+export function pieceWithout(e: ObjectExcerpt, sent: readonly [number, number][]): ObjectExcerpt[] {
+  const [first, last] = linesOf(e.sent);
+  const left = notIn([[first, last]], sent);
+  if (left.length === 1 && left[0]![0] === first && left[0]![1] === last) return [e];
+  const [title = "", , ...rest] = e.block.split("\n");
+  const total = / of (\d+)(?:; [^()]*)?\)$/.exec(title)?.[1] ?? "";
+  const lines = rest.slice(0, -1).map((l) => l.slice(l.indexOf(": ") + 2));
+  return left.map(([from, to]) => {
+    const mine = lines.slice(from - first, to - first + 1);
+    return excerpt(e.sent.path, mine, `lines ${from}-${to} of ${total}`, hiddenIn(mine, e.sent.redactions), from, e.sent.found).entry;
+  });
+}
+
 export interface ObjectExcerpts {
   /** The excerpts that fit, in rank order (the last ones are dropped first when the prompt is too large). */
   entries: ObjectExcerpt[];
@@ -456,21 +513,8 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   const entries: ObjectExcerpt[] = [];
   const leftOut: LeftOut[] = [];
   let used = 0;
-  /** How many hidden values the first lines of a file show: those behind the cut are not in them. */
-  const hiddenIn = (lines: readonly string[], cut: boolean, all: number): number => (cut ? Math.min(all, lines.join("\n").split(MASK).length - 1) : all);
   const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
   let files = 0;
-  /** One excerpt: its lines, the first one's number (absent: 1), the title's note and what a search says of it. `size`: what it takes, `around`: that without its lines. */
-  const excerpt = (rel: string, lines: readonly string[], note: string, redactions: number, first?: number, found?: Sent["found"]) => {
-    const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
-    const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""}${found ? "; found by search" : ""})`;
-    const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
-    const entry: ObjectExcerpt = {
-      sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions, ...(found ? { found } : {}) },
-      block,
-    };
-    return { entry, size: bytesOf(block) + 2, around: bytesOf(block) + 2 - bytesOf(body) };
-  };
   /** One excerpt into `entries` when it fits (or must go in). */
   const add = (rel: string, lines: string[], note: string, redactions: number, first?: number, forced = false): boolean => {
     const { entry, size } = excerpt(rel, lines, note, redactions, first);
@@ -487,7 +531,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     }
     const { lines, total } = cutLines(r.text, MUST_FILE_BYTES);
     const cut = lines.length < total;
-    add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, hiddenIn(lines, cut, r.redactions), undefined, true);
+    add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, cut ? hiddenIn(lines, r.redactions) : r.redactions, undefined, true);
     if (cut) entries[entries.length - 1]!.unsent = { after: lines.length, ranges: gapsOf([[1, lines.length]], total) };
   }
 
@@ -495,10 +539,6 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
 
   // What a search found, in its order.
   const slots: { rel: string; from: number; to: number; total: number; entry: ObjectExcerpt; size: number }[] = [];
-  const piece = (rel: string, all: readonly string[], from: number, to: number, found: NonNullable<Sent["found"]>) => {
-    const lines = all.slice(from - 1, to);
-    return excerpt(rel, lines, `lines ${from}-${to} of ${all.length}`, lines.join("\n").split(MASK).length - 1, from, found);
-  };
   let foundRoom = Math.max(0, Math.floor((opts.found?.tokens ?? 0) * 4));
   for (const [n, p] of (opts.found?.pieces ?? []).entries()) {
     if (must.includes(p.path) || skip(p.path)) continue;
@@ -509,13 +549,13 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     if (from < 1 || from > to) continue;
     const found = { rank: n + 1, words: p.words };
     const room = Math.min(foundRoom, budgetBytes - used);
-    let made = piece(p.path, all, from, to, found);
+    let made = piece(p.path, all, from, to, r.redactions, found);
     if (made.size > room) {
       // In a small context window the best piece is cut to what there is room for; the others are not worth a few lines each.
       const lines = slots.length ? null : around(all, from, to, Math.min(Math.max(p.line, from), to), room - made.around);
       if (!lines) continue;
       [from, to] = lines;
-      made = piece(p.path, all, from, to, found);
+      made = piece(p.path, all, from, to, r.redactions, found);
       if (made.size > room) continue;
     }
     slots.push({ rel: p.path, from, to, total: all.length, entry: made.entry, size: made.size });
@@ -547,7 +587,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     const cut = lines.length < total;
     const windows = cut && opts.keep ? windowsOf(opts.keep(rel, r.text), lines.length, total) : [];
     const note = windows.length ? `lines 1-${lines.length} of ${total}` : cut ? `first ${lines.length} of ${total} lines` : `${total} lines`;
-    const redactions = hiddenIn(lines, cut, r.redactions);
+    const redactions = cut ? hiddenIn(lines, r.redactions) : r.redactions;
     const mine = foundIn(rel);
     if (mine.length) {
       // From its start the file shows some of what was found of it: those lines are not sent twice, and their room is the file's.
@@ -556,7 +596,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
       const left = mine.map((x) => {
         if (x.to <= lines.length) return null;
         if (x.from > lines.length) return x;
-        const rest = piece(rel, all, lines.length + 1, x.to, x.entry.sent.found!);
+        const rest = piece(rel, all, lines.length + 1, x.to, r.redactions, x.entry.sent.found!);
         return { ...x, from: lines.length + 1, entry: rest.entry, size: rest.size };
       });
       const kept = left.filter((x) => x !== null);
@@ -585,7 +625,7 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
       const all = cutLines(r.text, Infinity).lines;
       for (const [from, to] of windows) {
         const part = all.slice(from - 1, to);
-        if (add(rel, part, `lines ${from}-${to} of ${total}`, part.join("\n").split(MASK).length - 1, from)) sent.push([from, to]);
+        if (add(rel, part, `lines ${from}-${to} of ${total}`, hiddenIn(part, r.redactions), from)) sent.push([from, to]);
       }
     }
     const first = entries[before];

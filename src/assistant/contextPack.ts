@@ -453,6 +453,13 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const isMd = (p: string): boolean => /\.md$/i.test(p);
 
+export interface DocItems {
+  items: PackItem[];
+  leftOut: LeftOut[];
+  /** The notes in `leftOut` on sections that were cut: the lines behind the cut, first and last. */
+  cuts: { note: LeftOut; path: string; label: string; lines: [number, number] }[];
+}
+
 /**
  * Sections of the Markdown files (`*.md`) under the code root, read through the file gate (the deny-list,
  * must-not-open, the ignore list, hidden paths) and redacted by it: ranked by how many of `terms` they mention,
@@ -462,9 +469,10 @@ const isMd = (p: string): boolean => /\.md$/i.test(p);
  * holding `workspace.json` and `designperspectives.json`), nor the folders in `skip` (the project's own model folder and
  * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation.
  */
-export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): { items: PackItem[]; leftOut: LeftOut[] } {
+export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): DocItems {
   const leftOut: LeftOut[] = [];
-  if (!code.hasRoot) return { items: [], leftOut };
+  const cuts: DocItems["cuts"] = [];
+  if (!code.hasRoot) return { items: [], leftOut, cuts };
   const maxEntries = opts.maxEntries ?? 200;
   const maxBytes = opts.maxSectionBytes ?? 6000;
   const maxSections = opts.maxSections ?? 30;
@@ -537,7 +545,11 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
     const label = `${c.path} § ${heading}`;
     const body = kept.map((l, i) => `${first + i}: ${l}`).join("\n");
     const text = `### ${label} (lines ${first}-${sentLast})\n\`\`\`\n${body}\n\`\`\``;
-    if (sentLast < last) leftOut.push({ what: `${label}, lines ${sentLast + 1}-${last}`, reason: `budget: cut after line ${sentLast}`, block: "docs", cut: true });
+    if (sentLast < last) {
+      const note: LeftOut = { what: `${label}, lines ${sentLast + 1}-${last}`, reason: `budget: cut after line ${sentLast}`, block: "docs", cut: true };
+      leftOut.push(note);
+      cuts.push({ note, path: c.path, label, lines: [sentLast + 1, last] });
+    }
     const content = kept.join("\n");
     items.push({
       key: `doc:${c.path}:${first}`,
@@ -551,7 +563,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
   }
   if (cands.length > maxSections)
     leftOut.push({ what: `${cands.length - maxSections} more doc sections that mention the subject`, reason: `budget: only the best ${maxSections} are considered`, block: "docs" });
-  return { items, leftOut };
+  return { items, leftOut, cuts };
 }
 
 // ------------------------------------------------------------------ building a pack

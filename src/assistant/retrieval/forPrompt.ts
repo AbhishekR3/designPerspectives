@@ -20,10 +20,10 @@ import { cleanRel } from "../../core/codeFiles.js";
 import { pathsOf } from "../../core/codeSearch.js";
 import { gitIgnored } from "../../core/gitIgnored.js";
 import { logError } from "../../core/logContext.js";
-import { withRealpathMemo } from "../../core/util.js";
+import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
 import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
-import type { FoundPiece } from "../codeExcerpts.js";
+import { FOUND_PIECES_MAX, type FoundPiece } from "../codeExcerpts.js";
 import { searchGate } from "../fileGate.js";
 import { readFound } from "../handoffBackend.js";
 import { planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
@@ -35,7 +35,7 @@ import { bringUpToDate, enoughFor, rank, using, type Ranked } from "./search.js"
 import { storeOf } from "./store.js";
 
 /** How many pieces one prompt gets at most, and how many of one file. */
-export const PIECES = 12;
+export const PIECES = FOUND_PIECES_MAX;
 const PER_FILE = 3;
 /**
  * Of three pieces two are code and one is from the docs, as long as there are both. The words of a question stand in the docs more often than in
@@ -73,10 +73,13 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOpti
 
 /**
  * What a search finds for a question that is to be split into turns: only for one that names no object, whose pieces go with its first part. The
- * parts of any other question are searched for one by one, when they are previewed.
+ * parts of any other question are searched for one by one, when they are previewed. That the whole question is too large says nothing of its parts.
  */
 export async function foundForSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow): Promise<Found | undefined> {
-  return sel.task === "ask" && !sel.refs?.length ? (await planWithSearch(env, sel, opts, how)).found : undefined;
+  if (sel.task !== "ask" || sel.refs?.length) return undefined;
+  const { look } = planTask(env, sel, opts);
+  const got = look && (await search(env, look, how));
+  return got?.pieces.length ? { pieces: got.pieces } : undefined;
 }
 
 /** The plan with pieces that were found before, or null when the prompt has room for none of them: the plan without them is then the one. */
@@ -111,7 +114,8 @@ const failed = (why: string): Search => ({ ...notSearched(why), failed: true });
 async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Search | null> {
   const { code, ref } = env.view;
   if (!code.hasRoot) return null;
-  const queries = look.texts.map(queryWords).filter((q) => q.length);
+  // Words that could never be enough for a piece (`enoughFor`) are not worth making the index for.
+  const queries = look.texts.map(queryWords).filter((q) => q.some((w) => w.kind === "word" || w.kind === "whole"));
   if (!queries.length) return notSearched("the request has no word to search for.");
   // A code path "." gives an object no code of its own (`extrasFor`), so nothing is searched for it either.
   const under = look.in?.filter((p) => cleanRel(p) !== "");
@@ -125,11 +129,11 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
     const listed = withRealpathMemo(() => pathsOf(code, under ? { id: "", paths: under } : null));
     const paths = look.skip ? listed.paths.filter((p) => !look.skip!(p)) : listed.paths;
     const now = await bringUpToDate(store, code, gate, paths, { ...o, more: listed.cut }, work);
+    // Half an index would find other pieces the next time.
+    if (now.cuts.has("room")) return failed("other searches are using the memory for it. Try again in a moment.");
     if (save) store.save(new Set(now.docs.map((d) => d.key)));
-    // From here on nothing waits: what git ignores and what is closed are asked in one breath with the reading.
-    const again = searchGate(env);
-    if ("problem" in again) return failed(again.problem);
-    let docs = look.noDocs ? now.docs.filter((d) => d.cls !== "docs" && !isMarkdown(d.id)) : now.docs;
+    // A name of several lines would write lines of its own around the excerpt.
+    let docs = now.docs.filter((d) => !ONE_LINE_BAD.test(d.id) && !(look.noDocs && (d.cls === "docs" || isMarkdown(d.id))));
     // What a version in git holds, git does not ignore.
     const { codeRoot } = env.project;
     if (codeRoot !== null && !ref.startsWith("ref:")) {
@@ -147,7 +151,14 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
       }
     }
     const best = (q: QueryWord[], classes: readonly FileClass[]) => rank(store, docs, q, { limit: PIECES, perFile: PER_FILE, enough: enoughFor(q), classes: new Set(classes) });
-    const lists = queries.map((q) => mixed(best(q, ["code", "late", "data"]), best(q, ["docs"])).map((r) => ({ r, q })));
+    const lists: { r: Ranked; q: QueryWord[] }[][] = [];
+    for (const q of queries) {
+      lists.push(mixed(best(q, ["code", "late", "data"]), best(q, ["docs"])).map((r) => ({ r, q })));
+      await work.breathe();
+    }
+    // From here on nothing waits: what is closed is asked in one breath with the reading.
+    const again = searchGate(env);
+    if ("problem" in again) return failed(again.problem);
     const pieces = takeTurns(lists).flatMap(({ r, q }) =>
       readPieces(store, code, again, [r], q).map(({ piece }): FoundPiece => ({ path: r.doc.id, first: piece.first, last: piece.last, line: piece.line, words: piece.words })),
     );
@@ -163,17 +174,15 @@ function mixed(code: readonly Ranked[], docs: readonly Ranked[]): Ranked[] {
   return Array.from({ length: turns }, (_, n) => [...code.slice(n * CODE_PER_DOC, (n + 1) * CODE_PER_DOC), ...docs.slice(n, n + 1)]).flat();
 }
 
-/** The best of each list, then the second best of each, and so on, each piece once. */
+/** The best of each list, then the second best of each, and so on, each piece once and at most `PER_FILE` of one file. */
 function takeTurns(lists: { r: Ranked; q: QueryWord[] }[][]): { r: Ranked; q: QueryWord[] }[] {
   const out: { r: Ranked; q: QueryWord[] }[] = [];
-  const seen = new Set<string>();
   for (let n = 0; n < PIECES && out.length < PIECES; n++)
     for (const list of lists) {
       const x = list[n];
-      const at = x && `${x.r.doc.id}\u0000${x.r.chunk}`;
-      if (!at || seen.has(at) || out.length >= PIECES) continue;
-      seen.add(at);
-      out.push(x);
+      if (!x || out.length >= PIECES) continue;
+      const ofFile = out.filter((o) => o.r.doc.id === x.r.doc.id);
+      if (ofFile.length < PER_FILE && !ofFile.some((o) => o.r.chunk === x.r.chunk)) out.push(x);
     }
   return out;
 }

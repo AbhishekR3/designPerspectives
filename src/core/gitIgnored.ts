@@ -51,21 +51,27 @@ export function gitIgnored(root: string, paths: readonly string[]): ReadonlySet<
   return out;
 }
 
-/** This command refuses literal paths. It takes one that starts with "./" as it is written: no other sign in it means anything. */
+const namesIn = (said: Buffer): string[] => said.toString("utf-8").split("\0").filter(Boolean);
+
+/** This command refuses literal paths. One that starts with "./" is not read as an option or as a special kind of path. */
 const HERE = "./";
 
 function ignoredIn(repo: string, files: readonly string[]): string[] {
+  // Which files are in the index is compared here: `check-ignore` would take a name for a pattern there, so that `[id].ts` is not ignored
+  // because of an `i.ts`, and would go through the whole index for each file.
+  const tracked = new Set(namesIn(gitBytes(repo, ["ls-files", "-z"])));
+  const rest = files.filter((f) => !tracked.has(f));
+  if (!rest.length) return [];
+  // A name can have its accents apart on the disk, and joined in the pattern that is meant for it.
+  const asked = new Set(rest.flatMap((f) => [f, f.normalize("NFC")]));
   let said: Buffer;
   try {
-    said = gitBytes(repo, ["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"], { input: files.map((f) => `${HERE}${f}\0`).join("") });
+    said = gitBytes(repo, ["--no-literal-pathspecs", "check-ignore", "--no-index", "-z", "--stdin"], { input: [...asked].map((f) => `${HERE}${f}\0`).join("") });
   } catch (e) {
     // 1: it ignores none of them.
     if (e instanceof Error && "status" in e && e.status === 1) return [];
     throw e;
   }
-  return said
-    .toString("utf-8")
-    .split("\0")
-    .filter(Boolean)
-    .map((f) => f.slice(HERE.length));
+  const ignored = new Set(namesIn(said).map((f) => f.slice(HERE.length)));
+  return rest.filter((f) => ignored.has(f) || ignored.has(f.normalize("NFC")));
 }

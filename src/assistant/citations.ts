@@ -201,12 +201,12 @@ export function parseFileRef(ref: string): { path: string; heading?: string; lin
 const lastLine = (f: CiteFile): number => f.first + Math.max(f.lines.length, 1) - 1;
 const fileTarget = (path: string, from: number, to: number): BmoCiteTarget => ({ to: "file", path, from, to_: to });
 
-/** Excerpts of one file that follow each other without a gap, as one text: parts of a file are sent one by one, and lines are cited across them. */
+/** Excerpts of one file without a gap between them, as one text: parts of a file are sent one by one, and lines are cited across them. */
 function joined(excerpts: readonly CiteFile[]): CiteFile[] {
   const out: CiteFile[] = [];
   for (const f of [...excerpts].sort((a, b) => a.first - b.first)) {
     const before = out.at(-1);
-    if (before && lastLine(before) + 1 === f.first) out[out.length - 1] = { ...before, lines: [...before.lines, ...f.lines] };
+    if (before && f.first <= lastLine(before) + 1) out[out.length - 1] = { ...before, lines: [...before.lines, ...f.lines.slice(lastLine(before) + 1 - f.first)] };
     else out.push(f);
   }
   return out;
