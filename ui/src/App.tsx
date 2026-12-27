@@ -636,11 +636,11 @@ export default function App({
   /** Another note of the reference page. After a save the page goes there by itself: its form is done, so nothing is asked. */
   const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : followTo(notePage(at)));
   /** Open the findings page (the selection goes). */
-  const openFindings = () =>
-    move({ page: "findings", selection: null }, () => {
-      setSelection(null);
-      setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
-    });
+  const showFindings = () => {
+    setSelection(null);
+    setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+  };
+  const openFindings = () => move({ page: "findings", selection: null }, showFindings);
   /** Open the design reviews (the selection goes). */
   const openReviews = () =>
     void move({ page: reviewPage(), selection: null }, () => {
@@ -1203,11 +1203,17 @@ export default function App({
       case "checklist":
         openChecklist();
         break;
-      case "finding":
-        void openFindings().then((ok) => {
-          if (ok) setFindingFocus({ id: t.id, seq: ++focusSeq.current });
+      case "finding": {
+        // The bell tells of the main model: a draft or an older version may not have this finding.
+        const here = version.model === "main";
+        void move({ page: "findings", selection: null, ...(here ? {} : { version: versionKey("main", null) }) }, () => {
+          void (here ? Promise.resolve() : switchVersion("main", null)).then(() => {
+            showFindings();
+            setFindingFocus({ id: t.id, seq: ++focusSeq.current });
+          });
         });
         break;
+      }
       default: {
         const unknown: never = t;
         return unknown;

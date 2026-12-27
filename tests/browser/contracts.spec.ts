@@ -131,6 +131,47 @@ test.describe("contracts", () => {
     expect(await rules(server)).not.toContain("contract/breaking");
   });
 
+  test("the focus stays with the consumer that was marked, though two use the same operation", async ({ page }) => {
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    await panel.getByTestId(`contract-mark-${APP}`).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toContainText("As checked");
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toBeFocused();
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("Not checked yet");
+  });
+
+  test("a mark that was made is not called refused when the findings after it cannot be read", async ({ page, server }) => {
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    let failed = 0;
+    await page.route("**/api/findings", async (route) => {
+      if (failed || (await stateOf(server, WEB))[0] !== "same") return route.continue();
+      failed++;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The findings are not there." }) });
+    });
+    await panel.getByTestId(`contract-mark-${WEB}`).click();
+    await expect(panel.getByTestId("contract-said")).toHaveText("Marked as checked.");
+    expect(failed).toBe(1);
+    await expect(page.getByText("The findings are not there.")).toHaveCount(0);
+    expect(await stateOf(server, WEB)).toEqual(["same"]);
+  });
+
+  test("a relationship with more to check than it can hold says so in place of Mark all", async ({ page, server }) => {
+    const operation = { responses: { 200: { description: "ok", content: { "application/json": { schema: { type: "object", properties: { id: { type: "string" } } } } } } } };
+    const paths = Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`/api/payments/p${i}`, { post: operation }]));
+    fs.writeFileSync(path.join(server.root, "api", "payments.json"), JSON.stringify({ openapi: "3.0.0", info: { title: "Payments", version: "1" }, paths }));
+    new Project(server.root).edit((ws) => {
+      for (const id of [WEB, APP]) setProp(buildIndex(ws).rel(id), ENDPOINTS_KEY, JSON.stringify([{ method: "POST", path: "/api/payments/*" }]));
+    });
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    await expect(panel.getByText("dp keeps at most 60 checks for one relationship, and there are 61 here").first()).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^Mark all as checked/ })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Mark as checked: POST /api/payments/p7 for Web" })).toBeVisible();
+  });
+
   test("a lens without the contract section shows no badge", async ({ page, server }) => {
     await openDiagram(page, DIAGRAM);
     await expect(async () => expect(await stateOf(server, WEB)).toEqual(["unchecked"])).toPass();
@@ -202,6 +243,23 @@ test.describe("contracts", () => {
     await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeFocused();
     await page.waitForTimeout(300);
     await expect(page.getByRole("heading", { name: "Findings", level: 1 })).toBeFocused();
+  });
+
+  test("a notice opens its finding on main, also from a draft in which there is none", async ({ page, server }) => {
+    await markAllByApi(server);
+    const headers = { "Content-Type": "application/json" };
+    const draft = (await (await fetch(server.url + "api/drafts", { method: "POST", headers, body: JSON.stringify({ title: "Without the contract" }) })).json()) as { id: string };
+    await fetch(server.url + `api/relationships/${WEB}`, { method: "PATCH", headers: { ...headers, "X-DP-Model": `draft:${draft.id}` }, body: JSON.stringify({ contract: [] }) });
+    answer(server.root, BROKEN);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`draft-${draft.id}`).click();
+    await expect(page.getByTestId("consumers-to-tell")).toBeVisible();
+    await page.getByTestId("notifications").click();
+    await page.getByTestId("notifications-panel").locator('[data-testid^="notice-contract:"]').first().click();
+    await expect(page.locator('li[data-testid^="finding-contract/breaking:"]:focus')).toHaveCount(1);
+    await expect(page).toHaveURL(/p=findings/);
+    expect(page.url()).not.toContain(draft.id);
   });
 
   test("the apply dialog and the change list name the consumers to tell, and a name goes to the line", async ({ page, server }) => {

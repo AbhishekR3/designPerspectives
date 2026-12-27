@@ -16,6 +16,7 @@ import type { ContractsApi } from "../hooks/useContracts";
 import {
   CONTRACT_DIRECTIONS,
   CONTRACT_KINDS,
+  CONTRACT_MARKS_MAX,
   CONTRACT_POINTER_MAX,
   CONTRACTS_MAX,
   type AppState,
@@ -26,6 +27,9 @@ import {
   type Relationship,
 } from "../types";
 import { CodePicker } from "./CodePickers";
+
+/** The row of one thing for one consumer: an operation has the same ID for everybody who uses it. */
+const rowId = (item: ContractItem): string => `${item.consumer.relationshipId} ${item.id}`;
 
 /** What the panels need to show and mark contracts. */
 export interface ContractsPanel {
@@ -240,7 +244,7 @@ export function ContractSection({
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const [done, setDone] = useState<{ item: string; n: number } | null>(null);
+  const [done, setDone] = useState<{ row: string; n: number } | null>(null);
   const root = useRef<HTMLElement>(null);
   const head = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -254,7 +258,7 @@ export function ContractSection({
   // The button that was pressed goes with the mark: the focus goes to the row it was on.
   useEffect(() => {
     if (!done) return;
-    root.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(done.item)}"]`)?.focus();
+    root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(done.row)}"]`)?.focus();
     setSaid(done.n === 1 ? "Marked as checked." : `${done.n} marked as checked.`);
   }, [done]);
 
@@ -262,7 +266,7 @@ export function ContractSection({
     async (items: ContractItem[]) => {
       if (!items.length) return;
       setSaid("");
-      if (await panel.mark(items[0]!.consumer.relationshipId, toSend(items))) setDone({ item: items[0]!.id, n: items.length });
+      if (await panel.mark(items[0]!.consumer.relationshipId, toSend(items))) setDone({ row: rowId(items[0]!), n: items.length });
     },
     [panel],
   );
@@ -295,7 +299,7 @@ export function ContractSection({
     );
 
   const itemRow = (item: ContractItem, who: ReactNode) => (
-    <li key={item.id} className="contract-item" data-item={item.id} tabIndex={-1} data-testid={`contract-item-${item.consumer.relationshipId}`}>
+    <li key={item.id} className="contract-item" data-row={rowId(item)} tabIndex={-1} data-testid={`contract-item-${item.consumer.relationshipId}`}>
       <div className="contract-item-head">
         <StateBadge state={item.state} />
         <span className="contract-what">{item.what}</span>
@@ -324,11 +328,16 @@ export function ContractSection({
 
   const markAll = (consumer: string, items: ContractItem[], name: string) =>
     canMark &&
-    items.length > 1 && (
+    items.length > 1 &&
+    (items.length > CONTRACT_MARKS_MAX ? (
+      <p className="muted small">
+        dp keeps at most {CONTRACT_MARKS_MAX} checks for one relationship, and there are {items.length} here: mark those you looked at, or point the contract at fewer operations.
+      </p>
+    ) : (
       <button type="button" className="small" onClick={() => void mark(items)} aria-label={`Mark all as checked: ${items.length} for ${name}`} data-testid={`contract-mark-all-${consumer}`}>
         Mark all as checked
       </button>
-    );
+    ));
 
   const consumers = (row: ContractRow) => {
     const items = consumersInOrder(row);
