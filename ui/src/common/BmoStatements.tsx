@@ -72,7 +72,11 @@ const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} 
  * `statement` draws one statement of the answer as a list item; `dialog` belongs beside it (the viewer of an attached file).
  * `scope` and `part`: a part of a split question, whose statements the combined answer's chips can find.
  */
-export function useBmoStatements(answer: BmoCitedAnswer, handlers: ChipHandlers, { scope, part }: { scope?: string; part?: number } = {}) {
+export function useBmoStatements(
+  answer: BmoCitedAnswer,
+  handlers: ChipHandlers,
+  { scope, part, after }: { scope?: string; part?: number; /** Said or offered at the end of a statement. */ after?(s: BmoStatement): ReactNode } = {},
+) {
   const { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment } = handlers;
   const opener = useAttachmentOpener();
   const openAttachment = onOpenAttachment ?? ((a: { hash: string; name: string }) => void opener.open(a));
@@ -156,6 +160,7 @@ export function useBmoStatements(answer: BmoCitedAnswer, handlers: ChipHandlers,
       {s.status === "partly-cited" && <span className="bmo-mark muted small"> partly cited</span>}
       {s.status === "general" && <span className="bmo-mark muted small"> general</span>}
       {s.cites.length > 0 && cites(s)}
+      {after?.(s)}
     </li>
   );
 

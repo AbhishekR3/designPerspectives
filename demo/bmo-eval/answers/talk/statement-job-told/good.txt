@@ -1,0 +1,141 @@
+{
+  "statements": [
+    {
+      "text": "The Statement Job is one chain of ten steps, from the file that the mainframe leaves on the SFTP server to the encrypted statement in the store.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "statement-job"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/fetch_batch.ts",
+          "lines": "1"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/upload.ts",
+          "lines": "1"
+        }
+      ]
+    },
+    {
+      "text": "The code works by month: the name of the file it fetches is made of the month and the number 31, and a record with a date outside that month is rejected.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/fetch_batch.ts",
+          "lines": "16-18",
+          "quote": "31.dat"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/validate.ts",
+          "lines": "23",
+          "quote": "dated outside the statement period"
+        }
+      ]
+    },
+    {
+      "text": "Records that are rejected are put aside, but an account without details stops the whole run.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/validate.ts",
+          "lines": "14",
+          "quote": "out.rejected.push({ tx, reason })"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/enrich.ts",
+          "lines": "13",
+          "quote": "throw new Error"
+        }
+      ]
+    },
+    {
+      "text": "The Currency Converter rounds each amount before the balance is added up. Its key code says that a missing cent in the closing balance starts there.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "currency-converter",
+          "quote": "where the closing balance's missing cent starts"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/statements/convert_currency.ts",
+          "lines": "10-11"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "You said that the job runs every night, but the file it fetches is named after the month and always ends in 31. Which file does the nightly run read?",
+      "kind": "choice",
+      "options": [
+        "The same file, which grows during the month",
+        "A file for each day: the code shown is old",
+        "Nothing new until the end of the month"
+      ],
+      "why": {
+        "text": "The code has one file name for each month.",
+        "cites": [
+          {
+            "kind": "file",
+            "ref": "sample_code/statements/fetch_batch.ts",
+            "lines": "16-18",
+            "quote": "31.dat"
+          }
+        ]
+      },
+      "about": "batch-fetcher"
+    },
+    {
+      "text": "Records that are rejected are put in a list with the reason, and nothing shown here reads that list. Who looks at them?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The list is made and given back, and no other step takes it.",
+        "cites": [
+          {
+            "kind": "file",
+            "ref": "sample_code/statements/validate.ts",
+            "lines": "5-8"
+          },
+          {
+            "kind": "file",
+            "ref": "sample_code/statements/validate.ts",
+            "lines": "14"
+          }
+        ]
+      },
+      "about": "record-validator"
+    },
+    {
+      "text": "The key code of the Currency Converter speaks of a missing cent in the closing balance. How does that stand today?",
+      "kind": "choice",
+      "options": [
+        "It is known, and it is accepted",
+        "It is known, and it will be fixed",
+        "It was fixed in another place"
+      ],
+      "why": {
+        "text": "Somebody wrote the note, and the rounding is still there.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "currency-converter",
+            "quote": "where the closing balance's missing cent starts"
+          },
+          {
+            "kind": "file",
+            "ref": "sample_code/statements/convert_currency.ts",
+            "lines": "11"
+          }
+        ]
+      },
+      "about": "currency-converter"
+    }
+  ]
+}

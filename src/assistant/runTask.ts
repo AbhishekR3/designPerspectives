@@ -34,6 +34,9 @@
  * (`planReview`). Their plan holds what was asked and what dp's own checks say about it, from one run of the checks, so the rows made
  * from the answer (`reviewRows.ts`) and the prompt are about the same version of the model.
  *
+ * A round of a talk (Wave 20, `talk`) is about one part of the main model (`planTalkRound`). What was said so far comes in the stored
+ * selector (`TalkSelector`), fixed when the round was opened, and is told apart as the person's words and BMO's (`talkBlocks.ts`).
+ *
  * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
  * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
  */
@@ -68,19 +71,22 @@ import { rolesFor } from "../core/roles.js";
 import { readRules } from "../core/rules/settings.js";
 import type { Relationship } from "../core/workspace.js";
 import { readIntake } from "../import/intake.js";
-import type { InterviewForPrompt } from "../import/interviewPrompt.js";
+import { interviewForPrompt, type InterviewForPrompt } from "../import/interviewPrompt.js";
+import { readInterview } from "../import/interviewState.js";
 import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
 import { readEvidence, type Fact } from "../import/scan.js";
 import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { contractListText } from "../shared/contractText.js";
 import { NO_DIGEST_TO_READ, NO_SUMMARY_AS_IS, SUMMARY_OF_MAIN, WHICH_PART } from "../shared/digestWords.js";
 import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
+import { TALK_ONLY_MAIN } from "../shared/talkWords.js";
 import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
   BMO_CONVERSATION_LIMITS,
   BMO_REVIEW_LIMITS,
+  BMO_TALK_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
   type BmoCitedAnswer,
@@ -97,6 +103,7 @@ import {
   type BmoSendAsIs,
   type BmoSplitHint,
   type BmoSummaryMade,
+  type BmoTalkKind,
   type CommentThread,
   type Decision,
   type Diagram,
@@ -164,7 +171,12 @@ import {
 } from "./reviewBlocks.js";
 import type { AskedEntry } from "./reviewRows.js";
 import { codeSeenIn, draftWords, needWhole, shownKey, viewIn, visibilityOf } from "./sight.js";
-import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
+import { STORED_KEYS, STORED_PART, STORED_SAID, STORED_TALK, TALK_SAID_MAX, TALK_TEXT_MAX } from "./storedSelectors.js";
+import { closesNow } from "../import/digests.js";
+import { closedNow } from "./openNow.js";
+import { personContext } from "./personContext.js";
+import { roundItem, saidBlocks } from "./talkBlocks.js";
+import { capOf, talkFacts } from "./talkPlan.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
   getTask,
@@ -186,6 +198,7 @@ import {
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
+  type TalkInput,
   type ProposeKeyCodeInput,
   type HelpInput,
   type ImportLevelInput,
@@ -218,6 +231,47 @@ export interface PartSelector {
   /** From 1. */
   index: number;
   of: number;
+}
+
+/** What the person said to one question of BMO's in an earlier round of a talk (Wave 20). Only `typed` is their own words: the rest is BMO's, or a word of dp's. */
+export interface TalkSaid {
+  /** The name of the part the round was about. */
+  round: string;
+  question: string;
+  /** One of BMO's options, which they chose. */
+  picked?: string;
+  typed?: string;
+  /** They said "I don't know". */
+  unknown?: true;
+}
+
+/** What one run of a round is told besides the material (Wave 20): fixed when the round is opened, so that an answer given meanwhile changes no prompt. */
+export interface TalkSelector {
+  /** How many questions BMO may ask. */
+  cap: number;
+  /** "More questions": another run about the same part. */
+  more?: true;
+  /** Oldest first, as `kept` and `asked`. */
+  told: TalkSaid[];
+  /** Statements of BMO's that the person kept. */
+  kept: { round: string; text: string }[];
+  /** The questions BMO asked before, word for word: not to be asked again. */
+  asked: string[];
+  /**
+   * The files that BMO gave as the reason of one of its texts above. No prompt holds them: a text that was made from a file that is
+   * closed now is not sent, also where it does not name the file (`saidBlocks`).
+   */
+  cited?: TalkCited[];
+}
+export interface TalkCited {
+  /** The question or the statement, word for word. */
+  text: string;
+  files: string[];
+  /**
+   * It cites a line of a digest, which does not say from which files it was made: what the project closed when BMO got that digest
+   * (`closesNow`). Since something was closed or opened after that, dp cannot tell whether the text is about code that is closed now.
+   */
+  closes?: string;
 }
 
 /** What a client may say about a task. Everything else (the prompt, the endpoint, the model, the files) is the server's. */
@@ -282,9 +336,11 @@ export interface Selectors {
   combine?: CombineInput;
   /** Wave 33, server only, a part of an import: the answers of the parts before it. Never taken from a request, never stored with it. */
   earlier?: EarlierPart[];
+  /** Wave 20, server only, talk: what was said so far, as it was when the round was opened. Never taken from a request. */
+  talk?: TalkSelector;
 }
 
-/** What a request may send. `part`, `combine` and `earlier` are not here: only the server makes them. */
+/** What a request may send. `part`, `combine`, `earlier` and `talk` are not here: only the server makes them. */
 const SELECTOR_KEYS = [
   "task",
   "level",
@@ -437,16 +493,77 @@ function parsePart(v: unknown, task: TaskId): PartSelector {
   return out;
 }
 
+/** What a stored round was told (Wave 20). */
+function parseTalk(v: unknown): TalkSelector {
+  const bad = (what: string) => new ModelError(`The stored "talk" is not valid: ${what}.`);
+  const only = (o: Record<string, unknown>, keys: { must: readonly string[]; may: readonly string[] }, at: string): void => {
+    for (const k of Object.keys(o)) if (![...keys.must, ...keys.may].includes(k)) throw bad(`${at} has an unknown field "${k.slice(0, 80)}"`);
+  };
+  const text = (x: unknown, max: number, at: string): string => {
+    if (typeof x !== "string" || !x.trim() || x.length > max) throw bad(`${at} must be text (up to ${max} characters)`);
+    return x;
+  };
+  const list = (x: unknown, at: string, max = TALK_SAID_MAX): unknown[] => {
+    if (x === undefined) return [];
+    if (!Array.isArray(x) || x.length > max) throw bad(`"${at}" must be a list of at most ${max} items`);
+    return x;
+  };
+  if (!isObject(v)) throw bad("it must be an object");
+  only(v, STORED_TALK, "it");
+  const { cap, more } = v;
+  if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > BMO_TALK_LIMITS.questionsMost) throw bad(`"cap" must be a whole number from 1 to ${BMO_TALK_LIMITS.questionsMost}`);
+  if (more !== undefined && more !== true) throw bad('"more" can only be true');
+  const told = list(v.told, "told").map((x, i): TalkSaid => {
+    const at = `"told" ${i + 1}`;
+    if (!isObject(x)) throw bad(`${at} must be an object`);
+    only(x, STORED_SAID, at);
+    if (x.unknown !== undefined && (x.unknown !== true || x.picked !== undefined || x.typed !== undefined)) throw bad(`${at}: "unknown" can only be true, and stands alone`);
+    if (x.unknown === undefined && x.picked === undefined && x.typed === undefined) throw bad(`${at} says nothing`);
+    return {
+      round: text(x.round, TALK_TEXT_MAX.round, `${at}: "round"`),
+      question: text(x.question, TALK_TEXT_MAX.question, `${at}: "question"`),
+      ...(x.picked === undefined ? {} : { picked: text(x.picked, TALK_TEXT_MAX.picked, `${at}: "picked"`) }),
+      ...(x.typed === undefined ? {} : { typed: text(x.typed, BMO_TALK_LIMITS.answerChars, `${at}: "typed"`) }),
+      ...(x.unknown ? { unknown: true as const } : {}),
+    };
+  });
+  const kept = list(v.kept, "kept").map((x, i) => {
+    const at = `"kept" ${i + 1}`;
+    if (!isObject(x)) throw bad(`${at} must be an object`);
+    only(x, { must: ["round", "text"], may: [] }, at);
+    return { round: text(x.round, TALK_TEXT_MAX.round, `${at}: "round"`), text: text(x.text, TALK_TEXT_MAX.kept, `${at}: "text"`) };
+  });
+  const asked = list(v.asked, "asked").map((x, i) => text(x, TALK_TEXT_MAX.question, `"asked" ${i + 1}`));
+  // One for a question, whether it was answered or not, and one for a kept statement.
+  const cited = list(v.cited, "cited", 2 * TALK_SAID_MAX).map((x, i): TalkCited => {
+    const at = `"cited" ${i + 1}`;
+    if (!isObject(x)) throw bad(`${at} must be an object`);
+    only(x, { must: ["text", "files"], may: ["closes"] }, at);
+    return {
+      text: text(x.text, TALK_TEXT_MAX.kept, `${at}: "text"`),
+      files: list(x.files, `${at}: "files"`).map((f) => text(f, TALK_TEXT_MAX.file, `${at}: a file`)),
+      ...(x.closes === undefined ? {} : { closes: text(x.closes, 128, `${at}: "closes"`) }),
+    };
+  });
+  return { cap, ...(more ? { more: true as const } : {}), told, kept, asked, ...(cited.length ? { cited } : {}) };
+}
+
 /**
  * The selectors of a stored turn (Wave 33), checked as strictly as a request: only what a conversation keeps, plus the `part`
- * the server made. A picked local file, a "send as it is" choice, earlier turns, a conversation ID and `combine` are refused:
+ * or the `talk` (Wave 20) the server made. A picked local file, a "send as it is" choice, earlier turns, a conversation ID and `combine` are refused:
  * they are given anew for every run.
  */
 export function parseStoredSelectors(v: unknown): Selectors {
   if (!isObject(v)) throw new ModelError("Stored selectors must be a JSON object.");
   for (const k of Object.keys(v)) if (!(STORED_KEYS as readonly string[]).includes(k)) throw new ModelError(`Stored selectors have an unknown field "${k.slice(0, 80)}".`);
-  const { part, ...rest } = v;
+  const { part, talk, ...rest } = v;
   const out = parseSelectors(rest);
+  if (talk !== undefined) {
+    if (out.task !== "talk") throw new ModelError('"talk" is only for the task "talk".');
+    if (out.element === undefined) throw new ModelError('A stored round needs its "element".');
+    if (part !== undefined) throw new ModelError('"part" is not for the task "talk".');
+    return { ...out, talk: parseTalk(talk) };
+  }
   if (part === undefined) return out;
   if (!PARTS_BY[out.task]) throw new ModelError(`"part" is only for the tasks ${Object.keys(PARTS_BY).join(", ")}.`);
   return { ...out, part: parsePart(part, out.task) };
@@ -541,6 +658,8 @@ export const EFFECT: Record<TaskId, Effect> = {
   "propose-ratings": "none",
   // Kept beside the digest as a proposal (`RunDeps.onSummary`), for a person who may keep one: the model stays as it is.
   "digest-summary": "none",
+  // Kept in the person's own talk (`conversations.ts`), or shown only. Nothing of it is in the model or in the project's files.
+  talk: "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -1720,6 +1839,10 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       const base = sel.changes ? draftSides(env, draftOf(env)).base : undefined;
       return done({ task, context: { ...viewContext(base), narrow }, effect, scope: { diagram, lens: null }, ...review });
     }
+    case "talk": {
+      const { narrow, ...round } = planTalkRound(env, sel, { codeRoom, codeShare, found }, digestExtras);
+      return done({ task, context: { ...viewContext(), narrow }, effect, scope: noScope, ...round, ...(sel.conversation ? { conversation: sel.conversation } : {}) });
+    }
     case "ask":
       return planAsk(env, sel, {
         ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }),
@@ -1801,6 +1924,7 @@ export function digestLookOf(env: BmoEnv, sel: Selectors, split = false): Digest
 
 function digestLookIn(env: BmoEnv, sel: Selectors, split: boolean): DigestLook | null {
   if (sel.task === "digest-summary") return sel.element === undefined ? null : { own: [sel.element], near: buildIndex(env.view.src.workspace).childrenOf(sel.element), map: false, whole: true };
+  if (sel.task === "talk") return sel.element === undefined ? null : { own: [sel.element], near: partsBeside(buildIndex(env.view.src.workspace), [sel.element]), map: false };
   if (sel.task === "explain" ? sel.element === undefined : sel.task !== "ask" || sel.combine) return null;
   const { src } = env.view;
   // They tell of the code, so they follow the lens as the code itself does.
@@ -1831,7 +1955,7 @@ function digestsIn(
   variant: Variant,
   sizes: Sizes,
 ): { template: Template<never>; digests?: KeptDigests; digestExtras: Pick<PackExtras, "digests" | "digestsHead"> } {
-  const plain = templateFor(sel.task, sel);
+  const plain = templateFor(sel.task, sel.task === "talk" ? { kind: talkKindOf(env, sel) } : sel);
   const look = read ? digestLookOf(env, sel) : null;
   if (!read || !look || !stillOpen(env, read)) return { template: plain, digestExtras: {} };
   const template = withDigests(plain);
@@ -1923,6 +2047,12 @@ function reviewElement(idx: Index, id: string): string {
   return id;
 }
 
+/** The text of an element that has no owner of its own, with whose it counts as: without that line nothing tells "nobody" from "not told". */
+function withOwner(idx: Index, id: string, text: string): string {
+  const owner = elementSummary(idx, id).owner.trim() ? "" : ownerWords(idx, id);
+  return owner ? `${text.trimEnd()}\nOwner: ${owner}\n` : text;
+}
+
 /** The part of the design a review is about, from its selectors: exactly one. */
 function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): ReviewPart {
   const src = env.view.src;
@@ -1931,11 +2061,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
   const given = [sel.element, sel.diagram, sel.refs, sel.changes].filter((x) => x !== undefined).length;
   if (given !== 1) throw new ModelError(`${given ? "Choose one part of the design" : "Say which part of the design to look at"}: ${ONE_PART}. ${PART_BY_PART}`);
 
-  /** The text of an element that has no owner of its own, with whose it counts as: without that line nothing tells "nobody" from "not told". */
-  const owned = (id: string, text: string): string => {
-    const owner = elementSummary(idx, id).owner.trim() ? "" : ownerWords(idx, id);
-    return owner ? `${text.trimEnd()}\nOwner: ${owner}\n` : text;
-  };
+  const owned = (id: string, text: string): string => withOwner(idx, id, text);
   const whole = (id: string): PackItem => modelItem(`object:${id}`, `the details of ${id}`, owned(id, objectText(ws, sc, id, SECTIONS)), [id]);
   const details = (id: string): PackItem[] => {
     const text = objectText(ws, sc, id, SECTIONS, "details");
@@ -2212,6 +2338,146 @@ function planReview(
     narrow: narrowReview(src, sel, asked.length),
     diagram: part.diagram ?? null,
   };
+}
+
+// ------------------------------------------------------------------ a round of a talk (Wave 20)
+
+const TALK_WHICH = 'Say which part to talk about ("element": the ID of a software system, a container or a component).';
+export const NO_TALK_AS_IS = '"sendAsIs": "all" is not taken for a round of a talk: what BMO answers is stored, so dp has to know which values it was sent.';
+const TALK_NOT_READ: LeftOut = { what: "attached files and Markdown documents", reason: "not carried yet: a talk does not read them" };
+
+/** What kind of part a round is about; a system when there is none to tell, which its plan then refuses. */
+function talkKindOf(env: BmoEnv, sel: Selectors): BmoTalkKind {
+  const idx = buildIndex(env.view.src.workspace);
+  const kind = sel.element !== undefined && idx.elements.has(sel.element) ? idx.kindOf(sel.element) : null;
+  return kind === "container" || kind === "component" ? kind : "system";
+}
+
+/**
+ * The part a round is about. A system with containers is told as its container diagram, with the fields of the system itself: what is inside a
+ * container has a round of its own. Any other part is told as a review tells it, with all that is in it.
+ */
+function talkPart(env: BmoEnv, idx: Index, id: string): ReviewPart & { code: Pick<ReviewScope, "elements" | "lines"> } {
+  const inside = insideOf(env.view.src, id);
+  if (inside !== "container") {
+    const part = reviewPart(env, { task: "talk", element: id }, SECTIONS);
+    const { elements, lines } = part.scope;
+    // What sticks to the diagram of its components is about them too.
+    const people = { noteIds: [...elements, ...lines], stickyOn: [...elements, ...lines], threadIds: [...elements, ...lines], ...(inside ? { diagram: `components-${id}` } : {}) };
+    return { ...part, people, code: part.scope };
+  }
+  const part = reviewPart(env, { task: "talk", diagram: `containers-${id}` }, SECTIONS);
+  const { workspace, sidecar } = env.view.src;
+  const own = modelItem("subject:self", "the fields of the system", withOwner(idx, id, objectText(workspace, sidecar, id, SECTIONS, "fields")), [id]);
+  const { scope } = part;
+  const people = part.people!;
+  return {
+    ...part,
+    scope: { ...scope, elements: [...new Set([id, ...scope.elements])] },
+    subject: [own, ...part.subject],
+    people: { ...people, noteIds: [id, ...people.noteIds], stickyOn: [id, ...people.stickyOn], threadIds: [id, ...people.threadIds] },
+    // The code of what is outside is not this system's.
+    code: { elements: [id, ...idx.childrenOf(id)], lines: scope.lines },
+  };
+}
+
+/** What was built from an answer is in the model by now. What made nothing there, such as a remark beside it, is in the guided import alone, and a round does not read it yet. */
+const ANSWERS_NOT_READ: LeftOut = {
+  what: "the answers to the questions of the guided import",
+  reason: "not carried yet: what was built from them is in the model",
+  block: "person-context",
+};
+
+/**
+ * What people wrote in general in the guided import (Wave 15), and the files they named with it: of the project and the people and systems for
+ * a system, of the containers too for a container, and of what is inside its container for a component. Data of the project, which everyone who
+ * sees all of it can read, so a person with a "Cannot see" list gets none of it. `rules`: the file gate; without one dp cannot tell which files
+ * are closed, and nothing of it is sent. `code`: the excerpts of this prompt, since a file that is among them whole is not sent again.
+ */
+function importContext(env: BmoEnv, idx: Index, id: string, rules: ReturnType<typeof fileGate>, code: readonly PackItem[]): { items: PackItem[]; leftOut: LeftOut[] } {
+  const none = (reason: string) => ({ items: [], leftOut: [{ what: "what people wrote in the guided import", reason, block: "person-context" as const }] });
+  if (env.sight) return { items: [], leftOut: [] };
+  const { file, problem } = readInterview(env.project.root);
+  if (problem) return none("not opened: dp could not read it");
+  const kind = idx.kindOf(id);
+  const section = kind === "component" ? `c3:${idx.parentOf(id)}` : kind === "container" ? "c2" : "c1";
+  // The general texts and their files need no plan of the questions, so no scan is read.
+  const said = interviewForPrompt({ problem: null, file, inputs: null, plan: null }, section);
+  const answers = Object.keys(file.answers).length ? [ANSWERS_NOT_READ] : [];
+  if (!said.contexts.length && !said.files.length && !said.local.length) return { items: [], leftOut: answers };
+  if ("problem" in rules) return none("not opened: dp cannot tell which files are closed");
+  const whole = new Set(code.flatMap((it) => (it.path && it.sent && it.text.startsWith(`### ${it.path} (${it.sent.lines} line`) ? [it.path] : [])));
+  const made = personContext({ contexts: said.contexts, files: said.files.map((f) => f.code), local: said.local, gate: rules.gate, inDigest: whole });
+  return { items: made.items, leftOut: [...made.leftOut, ...answers] };
+}
+
+/**
+ * One round of a talk: BMO says what it sees in one part of the main model and asks the person about it. `sel.talk` is what the round is told,
+ * fixed when it was opened; without it (`dp bmo run talk`) nothing was said before, and the plan's facts say how many questions there may be.
+ */
+function planTalkRound(
+  env: BmoEnv,
+  sel: Selectors,
+  room: { codeRoom: number | undefined; codeShare: number | undefined; found: Found | undefined },
+  digestExtras: Pick<PackExtras, "digests" | "digestsHead">,
+): Pick<Planned, "inputs"> & { narrow: string } {
+  for (const k of Object.keys(sel) as (keyof Selectors)[])
+    if (!["task", "element", "talk", "sendAsIs", "conversation"].includes(k) && sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "talk": say which part with "element".`);
+  if (env.view.ref !== "main") throw new ModelError(TALK_ONLY_MAIN);
+  if (sel.element === undefined) throw new ModelError(TALK_WHICH);
+  if (sel.talk && sel.sendAsIs === "all") throw new ModelError(NO_TALK_AS_IS);
+  const src = env.view.src;
+  const idx = buildIndex(src.workspace);
+  const id = reviewElement(idx, sel.element);
+  if (idx.isExternal(id)) throw new ModelError(`"${idx.el(id).name}" is outside your system: BMO goes through the systems you own.`);
+  const talk = sel.talk ?? { cap: capOf(talkFacts(env).parts.find((p) => p.id === id)!), told: [], kept: [], asked: [] };
+
+  const part = talkPart(env, idx, id);
+  const { scope } = part;
+  const own = readRules(src.sidecar);
+  const run = modelRun(src, { rules: reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on")]) });
+  const objects = [...scope.elements, ...scope.lines];
+  const extras = extrasFor(env, {
+    ids: [...new Set([...objects, ...scope.elements.flatMap((x) => idx.ancestors(x))])],
+    fieldsOf: [id],
+    ...codeOf(idx, part.code),
+    ...room,
+    terms: [],
+    sections: SECTIONS,
+    lensName: null,
+    code: true,
+    facts: false,
+    docs: false,
+  });
+  const people = peopleExtras(env, part.people!);
+  const unheard: LeftOut[] = people.pickable.length
+    ? [
+        {
+          what: `${plural(people.pickable.length, "comment thread")} by people who may not edit the model`,
+          reason: "left out on purpose: a talk takes the comments of people who may change the model",
+        },
+      ]
+    : [];
+  // BMO's stored words can name a path that was closed since, or be made from such a file; when dp cannot tell what is closed, none of them is sent.
+  const rules = fileGate(env);
+  const said = saidBlocks(talk, "problem" in rules ? "all" : { ...closedNow(env.view.code, rules), closes: closesNow(env.project, env.view.code) });
+  const wrote = importContext(env, idx, id, rules, extras.code ?? []);
+  const inputs: TalkInput = {
+    subject: part.subject,
+    objects: part.objects,
+    findings: findingItems(run, scope),
+    coupling: couplingItems(idx, measureModel(idx), scope),
+    extras: { ...withExtra(extras, [...(part.leftOut ?? []), ...unheard, TALK_NOT_READ, ...wrote.leftOut, ...said.leftOut]), ...people.extras, ...digestExtras },
+    kind: talkKindOf(env, sel),
+    wrote: wrote.items,
+    told: said.told,
+    earlier: said.earlier,
+    round: roundItem({ kind: talkKindOf(env, sel), name: idx.el(id).name, id }, talk),
+    cap: talk.cap,
+    before: [...talk.asked, ...talk.told.map((t) => t.question)],
+  };
+  const inside = insideOf(src, id);
+  return { inputs, narrow: inside ? `Talk about one ${inside} of it instead: it can have a round of its own.` : "What the model says of this part always goes in whole: shorten its description." };
 }
 
 /** The preview's words for what a question's pack left out (the wording the chat has shown since before the packs). */

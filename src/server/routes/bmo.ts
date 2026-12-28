@@ -19,6 +19,8 @@
  *                            answer is stored there; the result's `conversation` says where, or why not (Wave 33,
  *                            bmoConversations.ts, which has the routes under /api/bmo/conversations: list, open, plan the
  *                            turns of a question or the parts of an import, plan the rest again, make the draft of the parts, delete)
+ *                            A round of the person's talk (Wave 20, bmoTalk.ts, which has GET and PATCH /api/bmo/talk) is asked in the
+ *                            same way, by `conversation` and `turn`; the task "talk" with an `element` alone asks one round and stores nothing
  *   preview, run, handoff and handoff/result also take `into: "cards"` (Wave 15b, bmoCards.ts), for import-level and suggest-labels
  *                            and for a stored part of one: the answer goes onto the cards of the guided import, and no draft is
  *                            made. A direct run then answers with the output "import-cards"; a part is kept in its conversation
@@ -72,7 +74,8 @@
  *   to a conversation. That needs `import` too, as the Import page's does. Writing the folder is refused on a read-only server,
  *   as the import handoff is; reading an answer back is not (it writes only the run log, like /run).
  * - A stored conversation (Wave 33) is its owner's alone: no permission opens another person's. Storing one is not a change of the
- *   project, so a read-only server does it too.
+ *   project, so a read-only server does it too. The same holds for a talk (Wave 20), which is about the main model alone: with another
+ *   version shown, a round is refused (409).
  * - A person whose role has a "Cannot see" list (Wave 19) gets a prompt of the version as they see it, and the preview says so (`builtFor`).
  *   Refused to them: the settings (they say where everybody's prompts go), the import tasks, the command backend (its program can read the
  *   whole project folder), a file on this computer (it can be one of the project's own), and an answer from `result.json`, which anybody's
@@ -103,6 +106,8 @@ import {
   clearBmoHandoff,
   handoffBackendAt,
   handoffPrompt,
+  holdsAnswer,
+  noteRefused,
   openBmoHandoffDir,
   testHandoffRoute,
   pastedBackendAt,
@@ -166,6 +171,7 @@ import { NotFound } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
 import { sightOf, type Sight } from "../../core/visibleModel.js";
 import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
+import { TALK_ONLY_MAIN } from "../../shared/talkWords.js";
 import { asTag } from "../../shared/text.js";
 import type {
   BmoDestination,
@@ -189,7 +195,8 @@ import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/pac
 import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
 import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
-import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
+import { chatsOf, registerBmoConversations, turnRef, type Asked, type Planning } from "./bmoConversations.js";
+import { registerBmoTalk } from "./bmoTalk.js";
 import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
@@ -581,6 +588,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
+    if (selectors.task === "talk" && sel().ref !== "main") throw new HttpError(409, TALK_ONLY_MAIN);
     if (cards) needCardsTask(selectors.task);
     if (sel().sight && ((HANDOFF_TASKS as readonly string[]).includes(selectors.task) || selectors.task === "digest-summary")) throw new HttpError(403, NEEDS_WHOLE);
     if (selectors.localFile !== undefined) {
@@ -786,7 +794,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const how = { template: built.template, builtFor: plan.builtFor, found: plan.found, digests: plan.digests, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
+      const how = {
+        template: built.template,
+        builtFor: plan.builtFor,
+        found: plan.found,
+        digests: plan.digests,
+        ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner), ...(asked.chat.id !== null ? { conversation: asked.chat.id } : {}) } : {}),
+        // Whoever comes back to a turn writes the same prompt again to read the answer that the agent wrote meanwhile.
+        ...(asked.chat?.turn ? { keepResult: true } : {}),
+      };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
@@ -811,6 +827,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES)
       return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.`, suggestedWindow: null } satisfies BmoTooLongFailure, 413);
     let release = () => {};
+    /** An answer in the folder that cannot be used: noted there, so that "Write the files again" makes room for another. */
+    let unusable = () => {};
     try {
       release = chats.reserve(c, b);
       const { asked, s, plan } = await prepare(c, b, ["reply"], { write: false });
@@ -827,6 +845,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (reply === undefined && !file) {
         throw new BmoError("off", `There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json, or paste its reply.`);
       }
+      if (file && !ctx.readOnly)
+        unusable = () => {
+          try {
+            noteRefused(dir, file.raw);
+          } catch (e) {
+            logError("designPerspectives: the answer of a BMO handoff could not be marked as read:", e);
+          }
+        };
       // A pasted reply is checked for one JSON answer first (cut off, no JSON, invalid JSON ...), in words the person can paste back.
       let json: string | undefined;
       let notes: string[] = [];
@@ -851,7 +877,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const w = who(c);
       const tagged = tag === undefined ? ({ tag: "none", text: "" } as const) : takeTag(json ?? file!.raw, tag);
       const from = json === undefined ? "The answer in result.json" : "This reply";
-      if (tagged.tag === "wrong")
+      if (tagged.tag === "wrong") {
+        unusable();
         return c.json(
           {
             detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`,
@@ -860,11 +887,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
           } satisfies BmoStaleFailure,
           409,
         );
-      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined)
+      }
+      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined) {
+        // One that lacks the tag alone is a whole answer: the person can add it, so it stays when the prompt is written again.
+        if (!holdsAnswer(file!.raw)) unusable();
         throw new HttpError(
           409,
           `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tag}" at the top level of its answer, or paste its reply.`,
         );
+      }
       if (tagged.tag === "right") json = tagged.text;
       const backend = json === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, json);
       const dest = destinationOf(s, backend);
@@ -884,6 +915,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (asked.chat && !wanted) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
+      if (e instanceof BmoInvalid) unusable();
       return fail(c, e);
     } finally {
       release();
@@ -949,5 +981,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (why) throw new HttpError(403, why);
   };
 
-  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, rightsAgain, routeOf, fail });
+  const planning: Planning = { ready, mayUse, env, rightsAgain, routeOf, fail };
+  registerBmoConversations(app, ctx, chats, planning);
+  registerBmoTalk(app, ctx, chats, planning);
 }

@@ -1,0 +1,104 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service takes each payment through four steps: it validates it, asks for a fraud score, submits it to the Mainframe Banking System and publishes the outcome.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "11-20"
+        },
+        {
+          "kind": "model",
+          "ref": "payments-service"
+        }
+      ]
+    },
+    {
+      "text": "When the fraud check does not answer in 300 ms, the payment goes on: it then counts with a score of 0.5, which is under the 0.8 from which a payment is held.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "5-6",
+          "quote": "const FALLBACK_SCORE = 0.5;"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "9",
+          "quote": "const HOLD_THRESHOLD = 0.8;"
+        }
+      ]
+    },
+    {
+      "text": "The note promises that a retried request is not paid twice. The code that was shown uses the key only as the ID of the payment and looks for no earlier one.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "payments-service",
+          "quote": "a retried request returns the first outcome instead of paying twice"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "12",
+          "quote": "const paymentId = payment.idempotencyKey;"
+        }
+      ]
+    },
+    {
+      "text": "The service is small: 8 code files in all.",
+      "cites": [
+        {
+          "kind": "fact",
+          "ref": "digest:payments-service:1"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "A retried payment must not be paid twice, but the code shown sends every request on, without looking for an earlier one with the same key. Where is that checked?",
+      "kind": "choice",
+      "options": [
+        "In the Mainframe Banking System",
+        "In front of the Payments Service",
+        "Nowhere yet"
+      ],
+      "why": {
+        "text": "The note and the code do not agree.",
+        "cites": [
+          {
+            "kind": "note",
+            "ref": "payments-service",
+            "quote": "a retried request returns the first outcome instead of paying twice"
+          },
+          {
+            "kind": "file",
+            "ref": "sample_code/payments/orchestrator.ts",
+            "lines": "11-13"
+          }
+        ]
+      },
+      "about": "payment-orchestrator"
+    },
+    {
+      "text": "A payment with a high fraud score is published as held for review, and nothing shown here takes it up again. How does a payment that is released get paid?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The function ends when a payment is held.",
+        "cites": [
+          {
+            "kind": "file",
+            "ref": "sample_code/payments/orchestrator.ts",
+            "lines": "17",
+            "quote": "status: \"held-for-review\""
+          }
+        ]
+      },
+      "about": "payment-orchestrator"
+    }
+  ]
+}

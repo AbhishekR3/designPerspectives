@@ -699,6 +699,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Built (Wave 19): what a role cannot see is left out on the server, on every read, change, export and BMO prompt. The owner's answers: a line to a hidden element is gone and the box says "connects to parts you cannot see" (the entry said such lines show as "hidden"); what needs the whole project is closed to a role with a list; the person is told that parts are left out, and totals say "visible parts only". Settled in the wave: a role with a list does not get `import`, `import.final`, `testing`, `commit`, `push` and `people.manage`; a tag that a list names cannot be renamed or removed; what main hides now is hidden in older versions and drafts too; changing BMO's settings is closed to a person with a list in any project of the hub; `--as ROLE` on four commands; `GET /api/roles` gives a person with a list only their own. |
 | 2026-12-27 | Changed (Wave 13): a contract is left out whole when its line, its file, its producer or what holds its data is hidden (MOD-21), and a person with a "Cannot see" list cannot acknowledge a finding about a contract. |
 | 2026-12-27 | Changed (Wave 22): the digests of the code are closed to a role with a "Cannot see" list; `dp context --write` takes `--as ROLE`, and its file for a role that sees more than another role must lie outside the project. Fixed: a person whose account or access was taken away while BMO answered still got the answer. |
+| 2026-12-27 | Changed (Wave 20): "Talk it through" (COD-13) is open to a role with a "Cannot see" list, made from what that role sees. Nobody can read another person's talk in dp, whatever they may do. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -779,6 +780,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: writers stated as the edit permission; the Overview-lens remark removed.                                                                            |
 | 2026-12-15 | Changed: BMO reads comments whose author may edit the model; other threads only when a person picks them.                                                 |
 | 2026-12-26 | Built (Wave 19): what a role cannot see is kept out of its prompts with the version they are built from: a sticky note on a hidden object is gone, the words of the others stay. |
+| 2026-12-27 | Changed (Wave 20): `POST /api/notes` adds a text under the note of an element or a relationship, so that nobody's note is written over by a copy that a page read earlier. |
 
 ## REC-04 - Decision records: one Markdown file per decision, part of the model
 
@@ -809,6 +811,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Built (Wave 31): design review by hand. A review is checklist items with fields added, four verdicts, dp's own result beside each row, comments and follow-ups made from rows, and its own page. The owner's answers: the 12 rows are worded as the problem to look for, the number on the Checklist button leaves rows out, and there is no new top-bar button. Changed from the brief: the list is not a starter list; a "Can't tell" row can be turned into a comment or followed up too; a follow-up is a task of its own. |
 | 2026-12-24 | Changed (Wave 11): accepted decisions can be rows of a design review; "Ask BMO about these rows" stands beside them. The owner's answers of this day: "Use this answer" fills one row, which is the person's own once saved, and that BMO proposed it is not stored; BMO also answers dp's list of 12, while rows from findings and rules stay dp's; for the whole model a person picks each part, and the whole model at once is refused. New: a task with BMO's words (`source: "bmo"`), which is no question from BMO and no evidence. |
 | 2026-12-26 | Changed (Wave 19): items and rows about something a person's role cannot see, and what the code import asked, are not there for them and in no count. |
+| 2026-12-27 | Changed (Wave 20): the starter list "Importing a codebase" has a new last item, "Talk through the system with BMO until you're satisfied.", which only a person ticks. A question of a talk (COD-13) that nobody could answer can become an open task with BMO's words (`source: "bmo"`). |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -938,6 +941,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: a file with Windows line ends is masked like any other (most rules for whole lines did not run on one); a value on the lines under a key with nothing behind it is masked in more forms (under a nested key, in quotes over several lines, after a `\`, in a list); the next variable and the "#" or "-" under an empty `API_KEY=` are no value of it. |
 | 2026-12-24 | Changed (Wave 31): nothing of a design review is evidence for an import or goes into an import prompt. |
 | 2026-12-27 | Changed (Wave 22): when a summary of a digest is kept, and that nobody can cite one (COD-13). Fixed: facts of the stored scan about a path that was closed after the scan could still go into a prompt; each is now held against what is closed at that moment. |
+| 2026-12-27 | Changed (Wave 20): what is said in "Talk it through" (COD-13) and evidence. Only the words a person typed go into a description, never an option of BMO's that they picked; nothing that BMO says there is evidence; a typed answer that looks like a secret is refused and not stored. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -1002,6 +1006,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are asked in one request each, are refused when too large, and need `bmo.run` only. |
 | 2026-12-26 | Changed (Wave 19): a prompt is built for the person's role. For a role with a "Cannot see" list the command backend, an answer read from the hand-off folder, a file of this computer and the facts of the code scan are closed. The preview says who can read each block (SEC-08). |
 | 2026-12-27 | Changed (Wave 22): a 15th task, `digest-summary` (COD-13). An answer is not shown to a person whose account or access to the project was taken away while BMO answered. |
+| 2026-12-27 | Changed (Wave 20): a 16th task, `talk` (COD-13). "Send as it is" for every value at once is not taken for a round of a stored talk. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1022,6 +1027,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 19): a stored turn keeps a hash of what the person's role saw; for a role with a "Cannot see" list, a turn made when they saw something else is neither shown nor sent on. |
 | 2026-12-26 | Changed (Wave 14b): a question that names no object also gets code, found by its words; where the code of the named objects does not all go in, the pieces that fit the question are added (COD-19). |
 | 2026-12-27 | Changed (Wave 22): a question also gets the digests of the code around it, where dp has built some (COD-13). A written prompt keeps which digests it holds (`digests.json`), so its reply is still read when code around the question changed meanwhile. |
+| 2026-12-27 | Changed (Wave 20): a person's "Talk it through" is stored as a conversation of its own, outside the 50 and outside the list. A written prompt names the conversation it belongs to, so deleting the conversation empties the hand-off folder of it. Writing the same prompt of a stored turn again keeps an answer that lies beside it. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -1043,6 +1049,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): the templates `antipattern-review@1`, `check-decisions@1` and `propose-ratings@1` are new; the other templates and `PROMPT_VERSION` are as they were. The evaluation has seven cases for them and does not score verdicts or stars. |
 | 2026-12-26 | Changed (Wave 14b): an evaluation case is built with the search for code, or without it (`"search": false`), can take the files of another case (`filesOf`), and can expect a line of a file. A cite may span excerpts of one file that follow each other without a gap. |
 | 2026-12-27 | Changed (Wave 22): the templates `digest-summary@1`, `explain-object-digests@1`, `ask-digests@1` and `ask-part-digests@1` are new; a prompt without digests keeps its template, its bytes and its hash. A line of a digest can be cited as a fact only where this computer read it in the code (COD-13). An evaluation case has digests only with `"digests": true`. |
+| 2026-12-27 | Added (Wave 20), decided by the owner on this day: the user guide names three Claude models and which did best for which BMO task. Before, the review files said only "a hosted model". |
+| 2026-12-27 | Changed (Wave 20): the templates `talk-system@1`, `talk-container@1` and `talk-component@1` are new; the others and `PROMPT_VERSION` are as they were. The reason of a question is checked like a statement, and a question whose reason has cites and none that holds is held back. The evaluation has four cases of the talk, which can bring what was said in earlier rounds. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1058,6 +1066,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews carry the open findings, the coupling figures and what is asked, in blocks of their own; reference notes can reach BMO this way. The other packs still name the coupling figures as left out. |
 | 2026-12-26 | Built (Wave 19): a pack is made from the version as the person's role sees it; the visibility rule of the pack builder is a second look at the text. |
 | 2026-12-26 | Changed (Wave 14b): the pack of `antipattern-review` can hold pieces of code found by the words of the problems, never of a document (COD-19). |
+| 2026-12-27 | Changed (Wave 20): the packs of a talk carry the open findings and the coupling figures too. What a person said in a talk goes only into the later rounds of that talk. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1220,6 +1229,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15a): a candidate rejected in the guided import is no unit of a part any more. |
 | 2026-12-23 | Changed (Wave 15b): the answers of an import in parts can also go beside the questions of the guided import, instead of into one draft. |
 | 2026-12-27 | Built (Wave 22): the digests of the code and the map, the summaries that BMO writes of them, and digests in BMO's prompts. Changed, settled by the owner: digests go into a prompt beside the code and not instead of it (the code around a part was never sent, so nothing is saved); there is one record per part and no index file; candidates of a scan get none, and the demo ships none; import prompts get none; a role with a "Cannot see" list gets none; an accepted summary has one mark, "accepted", and does not become a description by way of a draft. Proposed summaries are kept in `.dp/`, sealed, not in a git-ignored file of `architecture/`. |
+| 2026-12-27 | Built (Wave 20): the rounds, as "Talk it through". Changed, decided by the owner on this day: a talk is private to the person who has it and is stored like the other conversations with BMO, outside the model and git (the entry had said that the state of the rounds lives in `architecture/import/`, in one file for the whole team). What the team should have, a person puts into the project with one of four actions. Settled in the wave: the number of questions is computed (3 to 8, more on request, at most 16 in a round); only typed words count as the person's; a round is one turn and is not split; "More questions" uses the same templates, with no template of its own; dp does not tick the item of the checklist by itself. Changed in words only: a prompt of an explanation or a question with digests has a template of its own, a round has not. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1244,6 +1254,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | The People and permissions page of Wave 26 shows the symbol from Wave 19 on; it is not built with the page. |
 | 2026-12-26 | Built (Wave 19): the symbol stands on the panel of an element or a line that some role does not see, on comment threads, on the blocks of BMO's preview and at the lists of the Roles tab, with sign-in on only. Changed: "Only you" is shown in BMO's preview, not beside preferences, the bell log or unsaved text; an element that everyone sees has no symbol; the tooltip names roles, never people; a person whose own role has a list is not told that a thing is hidden from others. |
 | 2026-12-26 | Changed (Wave 14b): a block of BMO's preview says "Anyone" when a person with any role may read the same text. Code that a search found (COD-19) is compared with the same pieces for each role, read through that role's own gate, and not with what a search of that role would find. |
+| 2026-12-27 | Changed (Wave 20): "Only you" also stands at the head of "Talk it through", and on what was said in a talk in BMO's preview. |
 
 ## REC-07 - Images and files attached to the model live in a store beside it
 

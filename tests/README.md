@@ -159,5 +159,15 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the file for coding agents: `context-file.test.ts` (`dp context --write`: what the file holds and never holds, a text of the model stays a text, what a role sees, whose file dp writes over).
 
   Browser tests: `browser/digests.spec.ts` (building, what is out of date, reading a text, who may build, by keyboard and in a narrow window) and `browser/digest-summaries.spec.ts` (asking for, keeping, accepting and discarding a summary on the Import page, one part after another with Next), `browser/digest-meanwhile.spec.ts` (what happens while something else does: a double click, a build that ends, a look that is slow or fails) and `browser/bmo-preview-wait.spec.ts` (why a preview takes long).
+- **Talk it through (Wave 20).** Unit tests, in `unit/`:
+  - the plan: `talk-plan.test.ts` (which parts of the main model get a round, in which order and with how many questions, what makes a part tangled, what a person adds, and what somebody gets who cannot see a part);
+  - what a round is told: `talk-prompt.test.ts` (whose words are whose, that every text is masked and none names closed code, what comes from the guided import, the stored selectors) and `open-now.test.ts` (which words of a text are a path that is closed now, and which only look like one);
+  - the answer: `talk-answer.test.ts` (what dp takes, which questions a person gets, what is left out or held back, the Markdown of `dp bmo run talk`);
+  - what is kept: `talk-store.test.ts` (what one change does, what a round is told when it is opened, the talk as its owner gets it, its file beside the other conversations);
+  - the routes and the promises: `talk-api.test.ts` (from opening a round to the next prompt, whose talk it is, sending and the hand-off, a "Cannot see" list, a closed path, a read-only server, a hub) and `talk-promises.test.ts` (tried from outside: BMO's words never become the person's or evidence, files closed later, what is on disk, that the prompts of the other tasks stay the same);
+  - what a person does with an answer: `talk-actions.test.ts` (adding to a note, `POST /api/notes`, and the text a note starts with);
+  - the page's pure rules: `talk-text.test.ts`.
+
+  Fixture: `talkFixture.ts`. `demo-bmo-example.test.ts` walks through the two rounds of `demo/bmo-example/` as its README says, `bmo-eval.test.ts` covers the evaluation cases that hold what was said before, and `scale.test.ts` has budgets for the plan of a large model with a scan and for a change of a long talk. Browser test: `browser/talk.spec.ts` (the rounds, a run that is previewed and sent, answers by choice, in words and by keyboard, more questions, going deeper, what is done with an answer, and what is there after a reload). BMO's answers are written by hand: no test calls a model.
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.

@@ -44,9 +44,9 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | REC - Collaboration and records         | Attachments                        | A34, A36                       |
 | HUB - Hub, home and catalog             | Projects                           | A3, A14                        |
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
-| COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31               |
+| COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31, A46          |
 | COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30, A41             |
-| COD - Code import, code reading and BMO | Import                             | A20, A37                       |
+| COD - Code import, code reading and BMO | Import                             | A20, A37, A45                  |
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
 | RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32, A40                  |
 | DRF - Drafts, compare and history       | Code files                         | A35                            |
@@ -76,7 +76,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Asking: a quiet home-page line "BMO has no LLM yet: Connect" and a "Connect an LLM" card (`ui/src/common/ConnectLlm.tsx`); both show until a route is chosen on this machine. "Not now" and the choice "my own agent or chat app" are kept in this browser (`dp.bmoConnect`, `ui/src/common/bmoConnect.ts`); saving a ready route, "Ask again" in the BMO settings or "Use it instead" beside a connected LLM ends that choice, and "Use my own agent or chat app" makes it again.
   - Handoff for every task that is not an import, the chat included: the folder is `architecture/import/handoff/bmo/` (git-ignored); the routes are `POST /api/bmo/preview` with `route: "handoff"`, `POST /api/bmo/handoff` and `POST /api/bmo/handoff/result` (optional `reply`), all `bmo.run` (`src/server/routes/bmo.ts`, `src/assistant/handoffBackend.ts`; the steps are `ui/src/common/BmoHandoff.tsx`). The answer is checked as a direct one is. The CLI: `dp bmo run` with the handoff backend, `--yes-send`, `--read-result`, `--question`. The text templates are `@4`, `help@2` and `decision-from-draft@2`.
   - Masked values: the preview lists them and the person may send them as they are; the "not a secret" list is `.dp/bmo-not-secret.json` (COD-03). Test per route: `POST /api/bmo/test`.
-  - Demo: `demo/bmo-example/` holds one prompt and a reply to try (`scripts/make-demo-bmo.ts`).
+  - Demo: `demo/bmo-example/` holds prompts with replies to try: an explanation, a review and a talk in two rounds (`scripts/make-demo-bmo.ts`).
   - The setting is labelled "Use an LLM" (COD-10).
   - Built in Wave 25b: the backend `command` (`src/assistant/commandBackend.ts`, settings `command: {argv, timeoutSeconds}` in `src/assistant/settings.ts`) and the paste box (`src/assistant/pasteCheck.ts`, `ui/src/common/PasteBox.tsx`); see A4 and COD-08. No new route: the existing BMO routes take the command route (`POST /api/bmo/test` accepts `route: "command"`).
 - Proposal: [interpretation]
@@ -805,3 +805,40 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: MOD-21, STK-02.
   - Open: which parser; whether dp shows the line in the YAML file where a field is.
 - Non-Technical Notes: Until then: most tools for OpenAPI can write JSON in one command, which fits in the CI job that runs `dp contracts`.
+
+---
+
+# A45 - Code in the prompt of the label suggestions
+
+## A45 - 01
+
+- Status: Proposed, no release version
+- Feature Information: When BMO suggests labels for the lines that say only "Uses", it gets a little of the code that shows each connection, and names where it read the label.
+- Feature Value to this tool: A label is the text that people read first on a diagram. Today a suggested one is a guess from two names, and the review of the draft says so: a person has to open the code for each line, or trust the guess.
+- Current Implementation: The task `suggest-labels` sends a list: for each line its ID, both ends with their names, technologies and code paths, and its own technology (`labelText` in `src/assistant/modelText.ts`). No code and no fact of the scan goes in, although the template has a place for them (the block `evidence-digest`, never filled for this task). So a direct run and a chat app can cite nothing that dp could look up, and the review level of such a label (COD-03, `src/import/review.ts`) stays "unverified". Two exceptions: between two components with mapped code dp itself looks for an import, and one that it finds makes the item "verified", which proves that there is a connection and not that the label fits; and a coding agent that opens the files itself can cite one, which gives "partly verified".
+- Proposal: [interpretation] For each line, send the few places that show the connection: the import lines from the code of one end to the code of the other (`ImportReader`), the lines of a config file where the scan found the host or the topic, and the code under the line's own code paths. All of it goes through the file gate and the masking, and through the split into parts that the label list has already. Ask for the file and the lines as evidence, so that the existing checks apply. Validate with the label cases of the evaluation, before and after, and with one project whose right labels a person wrote first.
+- Technical Notes:
+  - Size: M.
+  - Trade-off: the prompt grows with every line, so a long list needs more parts, each with its own preview and cost. Without a scan and without code paths there is nothing to add, and the task stays as it is.
+  - Links: COD-02, COD-03, COD-06, COD-13.
+  - Open: whether a label with a line of code beside it may count as more than "partly verified". A line of code shows that two parts are connected, not that the words for it are right.
+- Non-Technical Notes: Until then, press **Accept** only on labels you know to be right, or suggest them with your own coding agent, which can read the files.
+
+---
+
+# A46 - Name a line that a diagram only summarises
+
+## A46 - 01
+
+- Status: Proposed, no release version
+- Feature Information: BMO can point to a line that a diagram draws for lines further down (a system that uses another one because one of its containers does), and dp takes that as a reference to the lines behind it.
+- Feature Value to this tool: What two systems have to do with each other is often what an answer is about. Today a true statement about such a line can be held back, because dp accepts no reference to it.
+- Current Implementation: A diagram computes these lines from relationships of lower levels (MOD-08), and stores none of them, so they have no ID. The text of a diagram in a prompt marks such a line with "summarises lower-level relationships" and lists up to 8 IDs of them (`diagramText` in `src/assistant/modelText.ts`). Those IDs are not among the objects of the prompt that can be cited (`diagramIds` and `lineDetails` in `src/assistant/runTask.ts` leave such lines out), because the prompt says nothing else of them. When BMO names one, or makes up an ID for the line, the citation check answers "not in the material sent" (`src/assistant/citations.ts`). In runs of the evaluation and of "Talk it through" models tried it.
+- Proposal: [interpretation] Two steps that can be built apart. First, accept a cite of one of the listed IDs as a cite of the line on this diagram, checked against what the prompt says of it: the two ends and the label, and nothing more. The chip then opens the line on the diagram. Second, look at the wording of the prompt, so that a model does not invent an ID where none is given. Validate with a case whose right answer needs such a line, and with a forged ID, which has to stay refused.
+- Technical Notes:
+  - Size: S to M.
+  - Trade-off: a cite of a summary proves less than one of a relationship, because the text behind it is only the two names and a label. The chip should say so. Naming more IDs makes the prompt of a large diagram longer.
+  - A change of the text of diagrams changes the prompts and hashes of every task that holds one.
+  - Links: COD-10, COD-13, MOD-08.
+  - Open: whether the question of a talk may also be about such a line ("about" takes an element or a relationship of the material).
+- Non-Technical Notes: Until then a statement that is held back for this reason stands under the claims without a valid citation, with the reason, and a person can still read it.

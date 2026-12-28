@@ -20,7 +20,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
 | `roles-example.json`                        | An example role file: the three presets and a role that does not see what is planned (stop 34)                        |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
-| `bmo-example/`                              | Two example prompts with their replies for BMO by handoff, to try BMO without a key                                   |
+| `bmo-example/`                              | Example prompts with replies to try BMO without a key: an explanation, a review and a talk in two rounds (stop 37)    |
 | `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests (GitHub Actions and GitLab CI)             |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
@@ -245,7 +245,7 @@ The tab **Use your own coding agent** writes a prompt and files to `architecture
 
 BMO is the assistant. It is on by default. Handoff works without an LLM: BMO writes the prompt and you run it yourself. To have dp send the prompt directly, an architect connects an LLM in the **BMO** section of **Credentials** (_direct_: dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
 
-- **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft. **Review this diagram…** is stop 30, and **Ask BMO…** opens the chat.
+- **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft. **Review this diagram…** is stop 30, and **Ask BMO…** opens the chat. A longer talk, in which BMO asks the questions, is stop 37.
 - **A question that names no object.** In the chat, ask "Where is the fraud score checked, and what happens when it is too high?". dp searches the sample code for the words of the question, with no LLM. The preview lists the few files that fit, such as `sample_code/payments/fraud-client.ts`, each marked "found by search" with the words that found it.
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
@@ -533,6 +533,24 @@ A digest is a short text on what the code of one part holds: its files, the name
 In a terminal, `dp digest status` says the same as the page, and `dp digest build` builds. The digests are text files in `architecture/import/digests/`. In a project of your own, commit them with the model.
 
 `dp context --write` makes another file from the model, `architecture/CONTEXT.md`: what the system is made of, where the code of each part is, and which decisions hold. Give it to a coding agent or to a new colleague before they open the code.
+
+### 37. Talk it through: BMO asks, you answer
+
+BMO can go through a system with you, one part at a time. In each round it says what it sees in one part, and asks what the model and the code do not say. You need no LLM for this stop: `bmo-example/` holds replies that were written by hand.
+
+1. In the main model, open **Import code** and press **Talk it through**. dp planned the rounds from the model, with no LLM: one for each part worth a talk, nine here. Press a few in the list. Each says why it is there: **Internet Banking System** holds 11 containers and is in a loop with 3 other parts, and **Channel Router** has 5 lines to other parts.
+2. Go back to **Internet Banking System** and press **Ask BMO about this part**. Choose **Use my own agent or chat app** (dp asks only while no other way is chosen). The sheet shows what would be sent. Press **Write the files**, open **or paste the answer here**, paste the whole of `bmo-example/talk-1-reply.json` and press **Read the answer**.
+3. Read what BMO sees; the chips lead to what it cites. Below are four questions, each with the reason why BMO asks. How many it may ask depends on the part: more for a large one, and more for one that is in a loop. Here it is five at most. Beside the reason of question 4 stands "no evidence given", because BMO gave no cite. And **1 question held back** has a reason that names a part the model does not have, so it takes no answer.
+4. Type an answer to the first question, choose one for the second, and press **I don't know** on the third. BMO is told your answers in the rounds after this one. **Keep** beside a statement does the same with BMO's own words.
+5. Use an answer. Under the first question press **Use this answer**: **Save as a note…** puts your words in the notes of the Payments Service, and **Propose a decision…** makes a proposed decision of them. Under the third, **Add to the checklist** makes a task to find it out. Each shows what it will write and waits for you to confirm. **Turn into model changes…** takes what you typed to the box **Describe the system** on the Import page. To make a draft of it there you need an LLM or your own coding agent.
+6. Go on, or stop. **More questions** asks BMO about the same part again. **Go deeper: Session Cache** adds a round for a part that has none. **That is enough for now** keeps everything for another day. **Start again** deletes your talk; what you saved from it stays.
+7. Press **Import code** and then **Diagram** to leave the page. Right-click a system, a container or a component and choose **Talk about this part…**: its round opens, and dp adds one when there is none.
+
+The second round, in which BMO goes on from what you typed in the first, is in [bmo-example/README.md](bmo-example/README.md), step by step, with the text to type.
+
+A talk is always about the main model. It is kept on this computer and is no part of the model. With sign-in on, only you see it, and each action needs its own permission: asking and answering `bmo.run`, a note `edit`, a proposed decision `decision.propose` (or `edit`), a task `checklist`, and a draft from your words `import` and `draft.create`.
+
+In a terminal, in the demo folder, `dp bmo run talk` lists the parts that have a round, and `dp bmo run talk --element payments-service` shows what a round about one of them would send. It keeps no answers: for a talk that goes on, use the page.
 
 ### Start your own
 

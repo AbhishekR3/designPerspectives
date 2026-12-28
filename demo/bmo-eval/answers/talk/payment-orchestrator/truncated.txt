@@ -1,0 +1,82 @@
+{
+  "statements": [
+    {
+      "text": "The Payment Orchestrator is the one place where it is decided what becomes of a payment: rejected, held for review or completed.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "13-20"
+        }
+      ]
+    },
+    {
+      "text": "The line to the Fraud Check Client has a switch with which payments under £30 go without the check. The code of the Payment Orchestrator has no such switch: it asks for a score each time.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--fraud-check-client",
+          "quote": "always on for payments of £30 or more"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "16",
+          "quote": "const score = await fraudScore(payment);"
+        }
+      ]
+    },
+    {
+      "text": "A payment is held from a score of 0.8. The number stands in the code, and no decision shown says why.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "9",
+          "quote": "const HOLD_THRESHOLD = 0.8;"
+        }
+      ]
+    },
+    {
+      "text": "The payment is submitted first and its outcome is published after that, with nothing that catches an error between the two.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "19-20"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "The model says that payments under £30 can go without the fraud check, but the code always asks for a score. Is that switch in use?",
+      "kind": "choice",
+      "options": [
+        "Yes, another part looks at it",
+        "Not yet, it is planned",
+        "No, the idea was dropped"
+      ],
+      "why": {
+        "text": "The line has a condition that the code does not have.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "payment-orchestrator--fraud-check-client",
+            "quote": "instant-low-value = off"
+          },
+          {
+            "kind": "file",
+            "ref": "sample_code/payments/orchestrator.ts",
+            "lines": "16"
+          }
+        ]
+      },
+      "about": "payment-orchestrator--fraud-check-client"
+    },
+    {
+      "text": "A payment goes to the Mainframe Banking 

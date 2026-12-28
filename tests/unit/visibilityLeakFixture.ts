@@ -546,6 +546,7 @@ export const READS: Record<string, (n: Names) => Ask[]> = {
   "GET /api/bmo/conversations": plain("/api/bmo/conversations"),
   "GET /api/bmo/conversations/:id": (n) => n.conversation.map((id) => get(`/api/bmo/conversations/${id}`)),
   "GET /api/bmo/not-secret": plain("/api/bmo/not-secret"),
+  "GET /api/bmo/talk": plain("/api/bmo/talk"),
   "GET /api/catalog": plain("/api/catalog"),
   "GET /api/catalog/usage": plain("/api/catalog/usage"),
   "GET /api/changes": plain("/api/changes"),

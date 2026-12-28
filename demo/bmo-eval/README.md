@@ -13,9 +13,9 @@ answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns t
 answers/<task>/<id>/<reply>.json  the fixed reply of one part, for a case with a `turn`
 ```
 
-Every one of the fifteen tasks has at least two cases (`help` and `check-decisions` have three, `antipattern-review` has four, `import-level` has six, `explain` has eight, `ask` has nine; 51 cases in all): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code`, `resolve-imports`, `antipattern-review`, `check-decisions`, `propose-ratings` and `digest-summary`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the sixteen tasks has at least two cases (`help` and `check-decisions` have three, `antipattern-review` and `talk` have four, `import-level` has six, `explain` has eight, `ask` has nine; 55 cases in all): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code`, `resolve-imports`, `antipattern-review`, `check-decisions`, `propose-ratings`, `digest-summary` and `talk`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
-Four cases use the digests of the sample code (Wave 22; see the field `digests` below): `explain/orchestrator-digests` (an object, with the digests of its parts beside it), `ask/shared-code-digests` (a question that names no object, answered from the map and the digests of the boxes on the diagram, with no search for code), and the two cases of `digest-summary`, `channel-router` and `payments-service`. A `digest-summary` case takes only `element`: the part to summarise.
+Six cases use the digests of the sample code (Wave 22; see the field `digests` below): `explain/orchestrator-digests` (an object, with the digests of its parts beside it), `ask/shared-code-digests` (a question that names no object, answered from the map and the digests of the boxes on the diagram, with no search for code), the two cases of `digest-summary`, `channel-router` and `payments-service`, and two of `talk`. A `digest-summary` case takes only `element`: the part to summarise.
 
 The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
@@ -28,6 +28,15 @@ The cases of BMO's reviews look at different parts of the design:
 - `propose-ratings`: `database` and `payments-service`.
 
 The scorer looks at the cites, the facts and the unknowns of these answers, as for any text answer. It does not score the verdicts or the stars.
+
+The cases of `talk` (Wave 20) are one round each of "Talk it through": BMO says what it sees in one part of the main model and asks a person about it. In each, the demo goes against itself somewhere, and a good answer asks which side is true:
+
+- `internet-banking-system`: a whole system. A decision about a database that no line shows, a note about a gateway that is not in the model, and a job that runs every night or once a month.
+- `payments-service`: a container and its code. A retried payment must not be paid twice, and no code shown looks for the first one.
+- `payment-orchestrator`: a component and its code. The model has a switch for the fraud check that the code does not have.
+- `statement-job-told`: a round after two others, with what was said in them. See "What was said in earlier rounds" below.
+
+The reason of a question counts like a statement: its cites are scored, and a fact that only a reason cites is found. An expected unknown counts as listed when the text, an option or the reason of a question names it. A question that dp holds back, because no cite of its reason holds, counts for neither. Whether a question is worth asking is not scored: read them.
 
 Eight cases are about the search for code (Wave 14b). They come in pairs: one is built as in a run, and its twin, `<id>-no-search`, without the search. All of them read the same long file, `fraud-client.ts`, whose answer is near its end, after the place where one excerpt stops:
 
@@ -48,14 +57,14 @@ The case `import-level/c2-last-part` is the last part of C2 asked in two; see "T
 
 ## A case file
 
-These fields (all required but `files`, `filesOf`, `search`, `digests`, `labels`, `turn` and `interview`; anything else is refused; `id` must match the file name and `task` the folder):
+These fields (all required but `files`, `filesOf`, `search`, `digests`, `labels`, `turn`, `interview` and `talk`; anything else is refused; `id` must match the file name and `task` the folder):
 
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the fifteen task names.                                                                                                                                                 |
+| `task`      | One of the sixteen task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
-| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`, `entries`, `decisions`, `changes`. `help` takes only `text` (the question), `digest-summary` only `element`. The reviews need one part of the design: `element`, `diagram`, `refs` or (with a `draft`) `changes`.                       |
+| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`, `entries`, `decisions`, `changes`. `help` takes only `text` (the question), `digest-summary` and `talk` only `element`. The reviews need one part of the design: `element`, `diagram`, `refs` or (with a `draft`) `changes`.                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
@@ -66,8 +75,9 @@ These fields (all required but `files`, `filesOf`, `search`, `digests`, `labels`
 | `labels`    | Optional, `suggest-labels` only: an object of relationship ID to text, laid over the demo's model for this case only. Every line of the demo has a real label, so both cases bring the "Uses" lines they ask about. At most 50. Part of the combined hash. |
 | `turn`      | Optional, `ask` and `import-level` only: the case is one turn of a split request. See below.                                                                                                                                                                                        |
 | `interview` | Optional, `import-level` only: what a person answered and wrote in the guided import before they asked. See below.                                                                                                                                                                 |
+| `talk`      | Optional, `talk` only: what was said in earlier rounds, and how many questions BMO may ask. Without it nothing was said, and the number is the one dp's plan gives. See below. |
 
-An expected unknown counts as listed when any of its `terms` appears, as a whole term with letter case ignored, in one of the answer's unknowns (an import file's `questions`). This is approximate by design. `decision-from-draft` has no unknowns (its answer has no place for them).
+An expected unknown counts as listed when any of its `terms` appears, as a whole term with letter case ignored, in one of the answer's unknowns (an import file's `questions`; for `talk`, a question's text, options and reason). This is approximate by design. `decision-from-draft` has no unknowns (its answer has no place for them).
 
 ### A turn of a split question
 
@@ -121,13 +131,32 @@ Nothing is saved: the answers are kept in memory, and the demo project is the sa
 
 What the person typed in an answer or its note counts as typed text: evidence of kind `user` that quotes it holds. The text about the project does not count, since the prompt says not to quote it; a quote of it is forged.
 
+### What was said in earlier rounds
+
+A round is told what the person said before, and BMO's own earlier words. A case can bring both:
+
+```json
+"talk": {
+  "cap": 4,
+  "told": [
+    { "round": "Internet Banking System", "question": "How often does the Statement Job run today?", "typed": "Every night since June." },
+    { "round": "Internet Banking System", "question": "Who looks after it?", "unknown": true },
+    { "round": "Payments Service", "question": "Does it still use the main database?", "picked": "Yes, it does" }
+  ],
+  "kept": [{ "round": "Payments Service", "text": "The service is small." }],
+  "asked": ["How often does the Statement Job run today?", "Who looks after it?", "Does it still use the main database?"]
+}
+```
+
+`cap` is the number of questions BMO may ask (1 to 8). `told` holds the answers, the oldest first: `round` is the name of the part that round was about, `typed` the person's own words, `picked` an option of BMO's that they chose, `unknown` that they do not know. `kept` holds statements of BMO's that they kept, `asked` every question so far. `"more": true` is a second run about the same part. The prompt keeps the person's words apart from BMO's, and neither can be cited: the `forged-cite` answer of `statement-job-told` cites them and must fail. dp leaves out a question that stands in `asked`. `talk` is part of the combined hash.
+
 ### Refs
 
 A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note), `comment:ID` (a comment thread; text answers only) or `attachment:NAME` (an attached file, by its name as the attached-files block lists it or by its sha256; text answers only). A fact of a text task can also name a line, `file:PATH:LINE`: it counts when an accepted cite is of lines that hold it. A line of a digest is the fact `digest:PART:N` (N is its number in the digest), so `expect` names it as `fact:digest:PART:N`, as the cases `explain/orchestrator-digests` and `digest-summary/channel-router` do. How each is checked depends on the output:
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Text (explain, ask, challenge, draft-summary, help, propose-key-code, resolve-imports and the three reviews) | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
+| Text (explain, ask, challenge, draft-summary, help, propose-key-code, resolve-imports, talk and the three reviews) | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
 | Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dp's own checks; `file:` is also a key code file that dp finds | the file proposes that ID, cites that path or scan fact, or names that path as key code |
 | Decision (decision-from-draft)                        | `model:` is an ID in `affects`                                                                                                          | an `affects` entry has that ID                                        |
 

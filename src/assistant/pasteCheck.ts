@@ -10,7 +10,7 @@
  */
 
 import { errorAt, lineOf } from "../core/jsonText.js";
-import { MAX_ANSWER_BYTES } from "./tasks.js";
+import { MAX_ANSWER_BYTES, type Task } from "./tasks.js";
 
 export type PasteProblem = "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
 
@@ -20,9 +20,10 @@ export type PasteCheck = { ok: true; json: string; notes: string[] } | { ok: fal
  * `parts`: what the answer was asked for can be asked for in parts too (Wave 33), which is worth saying when a reply is cut off.
  * `list`: what a text answer is a list of, when that is not statements (`Task.answers`, Wave 11).
  */
-export type PasteExpected = { output: "text" | "import-file" | "decision"; parts?: "level" | "labels"; list?: "results" | "ratings" };
+export type PasteExpected = { output: "text" | "import-file" | "decision"; parts?: "level" | "labels"; list?: AnswerList };
+type AnswerList = NonNullable<Task<unknown>["answers"]>["list"];
 /** What a reply to a task must hold. */
-export const pasteExpectedOf = (task: { output: PasteExpected["output"]; answers?: { list: "results" | "ratings" } }): PasteExpected => ({
+export const pasteExpectedOf = (task: { output: PasteExpected["output"]; answers?: { list: AnswerList } }): PasteExpected => ({
   output: task.output,
   ...(task.answers ? { list: task.answers.list } : {}),
 });
@@ -35,7 +36,7 @@ const WHAT: Record<PasteExpected["output"], string> = {
   "import-file": "the answer",
   decision: "the decision",
 };
-const whatOf = ({ output, list }: PasteExpected): string => (list ? `the ${list} and unknowns` : WHAT[output]);
+const whatOf = ({ output, list }: PasteExpected): string => (list === "questions" ? "the statements and questions" : list ? `the ${list} and unknowns` : WHAT[output]);
 
 const LINE_CAP = 120;
 const shown = (line: string): string => {

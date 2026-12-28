@@ -259,6 +259,22 @@ describe("every source reads and lists what its rule covers", () => {
     ["with an added folder", dotRule([".circleci/"]), [...Object.keys(OPEN_FILES), ".circleci/config.yml"]],
   ];
 
+  it("says of a name with a dot at the root only whether it is there, also of one the rule closes, and of no other name", () => {
+    const dir = folder({ ...DOT_FILES, ...ORDINARY });
+    const sha = hasGit ? commit(dir) : null;
+    for (const [kind, s] of sources(dir, NO_DOTS, sha).filter(([kind]) => kind !== "walked")) {
+      expect(
+        [".circleci", ".github"].map((n) => s.dotName!(n)),
+        kind,
+      ).toEqual([true, true]);
+      expect(
+        [".circle", ".NET", ".", "..", "src", ".circleci/config.yml", "../x"].filter((n) => s.dotName!(n)),
+        kind,
+      ).toEqual([]);
+    }
+    expect(hideFolders(new DiskCode(dir), (rel) => rel === ".circleci").dotName!(".circleci")).toBe(false);
+  });
+
   it("files, kinds, texts and sizes are the same on disk, in a draft, in a commit and behind hideFolders", () => {
     const dir = folder({ ...DOT_FILES, ...ORDINARY });
     const sha = hasGit ? commit(dir) : null;

@@ -46,6 +46,9 @@ export const BLOCK_WORDS: Record<string, string> = {
   characteristics: "Characteristics",
   "to-check": "What it is asked to check",
   question: "Your question",
+  told: "Your answers so far",
+  "bmo-earlier": "What BMO said and asked before",
+  round: "Which part this round is about",
 };
 
 export interface BlockRow {

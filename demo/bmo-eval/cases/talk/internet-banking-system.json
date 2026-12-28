@@ -1,0 +1,47 @@
+{
+  "id": "internet-banking-system",
+  "task": "talk",
+  "about": "The round about a whole system, with the digests of what is in it. The material goes against itself in three places: a decision about a database that no line shows, a note about a gateway that is not in the model, and a job that runs every night or once a month. A good answer sees them and asks which is true.",
+  "selectors": {
+    "element": "internet-banking-system"
+  },
+  "draft": null,
+  "digests": true,
+  "expect": {
+    "facts": [
+      "decision:0005",
+      "note:api-application",
+      "model:statement-job"
+    ],
+    "unknowns": [
+      {
+        "id": "payments-tables",
+        "terms": [
+          "main database",
+          "main schema",
+          "own database",
+          "own tables"
+        ]
+      },
+      {
+        "id": "how-often-statements",
+        "terms": [
+          "every night",
+          "nightly",
+          "once a month"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

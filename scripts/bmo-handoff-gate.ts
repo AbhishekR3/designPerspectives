@@ -16,9 +16,11 @@
  * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
- * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows, and for the reviews the
- * row of each thing asked about, with dp's own word. The answer to a digest-summary (Wave 22; the digest has to be built first) is kept as
- * a proposal, as a run keeps it. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows, for the reviews the
+ * row of each thing asked about, with dp's own word, and for a round of a talk (Wave 20: `talk --element ID`, asked as
+ * `dp bmo run talk` asks it, with nothing said before) each question with its options, its reason and where the cites of that lead,
+ * the ones dp held back, and how many it left out. The answer to a digest-summary (Wave 22; the digest has to be built first) is
+ * kept as a proposal, as a run keeps it. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  *
  * The import tasks (Wave 15b) go the way of the Import page's own prompt and its check (server/routes/import.ts):
@@ -46,6 +48,7 @@ import { checkPaste } from "../src/assistant/pasteCheck.js";
 import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
 import { planWithSearch, planWritten } from "../src/assistant/retrieval/forPrompt.js";
 import { readSettings, requireLlmOn } from "../src/assistant/settings.js";
+import { talkLeftOut } from "../src/assistant/talkAnswer.js";
 import { preview, sizeRefusal } from "../src/assistant/tasks.js";
 import { diskCodeOf, type DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
@@ -58,7 +61,7 @@ import { loadInterview } from "../src/import/importStatus.js";
 import { bmoVerdictLabel, entryKey } from "../src/shared/bmoReview.js";
 import { searchText } from "../src/shared/foundWords.js";
 import { SUMMARY_KEPT } from "../src/shared/digestWords.js";
-import type { BmoCheckedCite, BmoStatement, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
+import type { BmoCheckedCite, BmoStatement, BmoTalkQuestion, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
 
 const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH] [--entries KEY,...] [--decisions NUMBER,...]
        npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task import-level --level c1|c2|c3 [--container ID] [--chat]
@@ -123,6 +126,13 @@ function printStatement(s: BmoStatement): void {
   console.log(`- [${s.status}] ${s.text}`);
   for (const c of s.cites) console.log(`    ${c.ok ? "ok " : "bad"} ${where(c)}`);
   if (s.refersTo.length) console.log(`    refers to: ${s.refersTo.join(", ")}`);
+}
+
+function printQuestion(q: BmoTalkQuestion): void {
+  console.log(terminalLine(`${q.n}. [${q.kind}, evidence: ${q.evidence}] ${q.text}${q.about ? ` (about ${q.about.name})` : ""}`));
+  for (const o of q.options ?? []) console.log(terminalLine(`    ( ) ${o}`));
+  console.log(terminalLine(`    why: ${q.why ? `[${q.why.status}] ${q.why.text}` : "BMO does not say."}`));
+  for (const c of q.why?.cites ?? []) console.log(terminalLine(`    ${c.ok ? "ok " : "bad"} ${where(c)}`));
 }
 
 // ------------------------------------------------------------------ the import tasks
@@ -283,6 +293,16 @@ async function main(): Promise<void> {
   }
   for (const r of result.ratings?.rows ?? []) console.log(terminalLine(`- ${r.name} · current ${r.current ?? "none"}, needed ${r.needed ?? "none"}${r.problem ? ` (${r.problem})` : ""}`));
   for (const x of (result.review ?? result.ratings)?.ignored ?? []) console.log(terminalLine(`Left out: ${x}`));
+  // A round of a talk: BMO's questions to the person, as the page numbers them (nothing is saved, and none can be answered here).
+  if (result.asked) {
+    const { questions, heldBack } = result.asked;
+    console.log("");
+    console.log(`Questions: ${questions.length}`);
+    for (const q of questions) printQuestion(q);
+    if (heldBack.length) console.log("Held back:");
+    for (const q of heldBack) printQuestion(q);
+    for (const line of talkLeftOut(result.asked)) console.log(line);
+  }
   // resolve-imports: the rows dp checked (shown only; nothing is saved and no line is drawn).
   if (result.imports) {
     const row = (r: ImportChoice) => `- ${r.file}:${r.line} imports "${r.spec}"${r.target ? ` -> ${r.target}` : ""} · ${r.why.slice(0, 120)}${r.problem ? ` · ${r.problem}` : ""}`;

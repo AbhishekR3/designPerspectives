@@ -1,0 +1,47 @@
+{
+  "id": "payment-orchestrator",
+  "task": "talk",
+  "about": "The round about one component and its code. The line to the fraud check has a switch for small payments, and the code always asks for a score. A good answer asks about the switch, about the limit that stands in the code alone, and about a payment that is paid and never announced.",
+  "selectors": {
+    "element": "payment-orchestrator"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:payment-orchestrator--fraud-check-client",
+      "file:sample_code/payments/orchestrator.ts:9"
+    ],
+    "unknowns": [
+      {
+        "id": "the-switch",
+        "terms": [
+          "switch",
+          "switched",
+          "under £30",
+          "below £30"
+        ]
+      },
+      {
+        "id": "outcome-not-published",
+        "terms": [
+          "publishing fails",
+          "publish fails",
+          "cannot be published",
+          "not published",
+          "is lost"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/fraud-client.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

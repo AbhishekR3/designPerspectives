@@ -170,7 +170,7 @@ export interface PartsScope {
 export type CheckScope = ObjectTarget | PartsScope;
 
 /** `inScope` for many targets: the scope is looked up once. */
-function scopeTest(ws: Workspace, idx: Index, scope: CheckScope): (target: ObjectTarget, involved: readonly string[]) => boolean {
+export function scopeTest(ws: Workspace, idx: Index, scope: CheckScope): (target: ObjectTarget, involved: readonly string[]) => boolean {
   if (scope.type === "project") return () => true;
   if (scope.type !== "parts") return (target, involved) => [...elementsOfTarget(ws, idx, target), ...involved].some((id) => idx.ancestors(id).includes(scope.id));
   const [within, elements, lines] = [new Set(scope.within), new Set(scope.elements), new Set(scope.relationships)];

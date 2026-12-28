@@ -149,6 +149,7 @@ describe("prompts", () => {
       "propose-ratings",
       "resolve-imports",
       "suggest-labels",
+      "talk",
     ]);
   });
 });
@@ -542,6 +543,9 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "ask-digests@1": "b62ada5d0b4f2b369c302b603722da33ed28b76b",
   "ask-part-digests@1": "e492abedcdbf47c22a778f23d654a0f50e6fbb2f",
   "digest-summary@1": "b8c7fb5c132abbd05df96555347e383109dc099f",
+  "talk-system@1": "0431bf8e56c7c1956d06947405f95a4613968e55",
+  "talk-container@1": "6ab4fd6dad5a8c54ce416eea13ef03a262c97a0c",
+  "talk-component@1": "da6145857273137e2cbbc8d5a44891b77fdd21ad",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
@@ -552,7 +556,7 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the twenty-three templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the twenty-six templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "antipattern-review",
       "ask",
@@ -577,6 +581,9 @@ describe("the template registry", () => {
       "propose-ratings",
       "resolve-imports",
       "suggest-labels",
+      "talk-component",
+      "talk-container",
+      "talk-system",
     ]);
     for (const id of TEMPLATE_IDS) {
       const t = TEMPLATES[id];
@@ -593,6 +600,7 @@ describe("the template registry", () => {
     expect(templateFor("ask", { combine: {} }).id).toBe("ask-combine");
     expect(templateFor("import-level").id).toBe("import-level");
     expect(templateFor("import-level", { part: {} }).id).toBe("import-level-part");
+    for (const kind of ["system", "container", "component"] as const) expect(templateFor("talk", { kind }).id).toBe(`talk-${kind}`);
   });
 
   it("the system text of a template changes only with its version (the table is the version guard)", () => {
@@ -621,6 +629,9 @@ describe("the template registry", () => {
       "ask-digests",
       "ask-part-digests",
       "digest-summary",
+      "talk-system",
+      "talk-container",
+      "talk-component",
     ] as const) {
       const t = TEMPLATES[id];
       expect(t.output).toBe("text");

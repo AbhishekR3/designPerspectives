@@ -197,6 +197,12 @@ export function clearBmoHandoff(projectDir: string, hash: string, tag?: string):
   for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
 }
 
+/** Remove them when the prompt there is a turn of this stored conversation: it holds what the person said, and the conversation is deleted. */
+export function clearBmoHandoffOf(projectDir: string, conversation: string): void {
+  const manifest = readBmoManifest(projectDir);
+  if (manifest?.conversation === conversation) clearBmoHandoff(projectDir, manifest.hash, manifest.tag);
+}
+
 /**
  * The tag of a prompt in a person's conversation: enough of a hash to tell it from every other one in a project. It covers whose
  * conversation it is (`ownerOf`, conversations.ts), so two people who ask the very same question do not take each other's answer.
@@ -220,6 +226,15 @@ export function takeTag(raw: string, wanted: string): { text: string; tag: "righ
   if (!isObj(v) || !Object.hasOwn(v, TAG_FIELD)) return { text: raw, tag: "none" };
   const { [TAG_FIELD]: tag, ...answer } = v;
   return { text: JSON.stringify(answer), tag: tag === wanted ? "right" : "wrong" };
+}
+
+/** Whether a text is an answer at all: a JSON object, which can lack its tag and nothing else. */
+export function holdsAnswer(raw: string): boolean {
+  try {
+    return isObj(JSON.parse(extractJson(raw)));
+  } catch {
+    return false;
+  }
 }
 
 /** What prompt.md asks for besides the answer itself when the prompt is tagged. */
@@ -253,6 +268,8 @@ export interface HandoffOptions {
   folder?: string;
   /** Ask for this tag (`tagOf`) in the answer: a turn of a stored conversation. */
   tag?: string;
+  /** The stored conversation this prompt is a turn of: kept in `handoff.json` (`clearBmoHandoffOf`). */
+  conversation?: string;
   /** The prompt is for a chat app that opens and writes no file (Wave 15b): the text is the prompt alone. Built with the variant "direct". */
   chat?: true;
   /** The role this prompt was built for (Wave 19, `BmoPreview.builtFor`): one line above everything, for the person. It is no part of the prompt's hash. */
@@ -261,7 +278,7 @@ export interface HandoffOptions {
   found?: Found | undefined;
   /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
   digests?: KeptDigests | undefined;
-  /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
+  /** Keep `result.json` when the folder was written for the same prompt before (same hash), unless dp could not use it (`noteRefused`): the evaluation's preview or the turn of a conversation, written again. */
   keepResult?: boolean;
 }
 
@@ -331,14 +348,51 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     output: task.output,
     hash,
     ...(opts.tag ? { tag: opts.tag } : {}),
+    ...(opts.conversation ? { conversation: opts.conversation } : {}),
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
-  const keep = opts.keepResult === true && readManifestAt(dir)?.hash === manifest.hash;
+  const there = opts.keepResult === true ? readManifestAt(dir) : null;
+  const keep = there?.hash === manifest.hash && there.tag === manifest.tag && !isRefused(dir, there);
   files.set(MANIFEST_FILE, stableJson(manifest));
+  // The answer that stays is for this prompt, so the manifest stays older than it.
+  const time = keep ? timeOf(path.join(dir, MANIFEST_FILE)) : null;
   fs.mkdirSync(dir, { recursive: true });
   for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
   for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text, HANDOFF_FILE_MODE);
+  if (time) fs.utimesSync(path.join(dir, MANIFEST_FILE), time, time);
   return manifest;
+}
+
+/** When a file was written last, or null. */
+function timeOf(file: string): Date | null {
+  try {
+    return fs.statSync(file).mtime;
+  } catch {
+    return null;
+  }
+}
+
+const resultHash = (raw: string): string => createHash("sha256").update(raw, "utf-8").digest("hex");
+
+/** Whether the answer in the folder is one that dp read and could not use, or cannot even read. */
+function isRefused(dir: string, manifest: HandoffManifest): boolean {
+  try {
+    const there = readHandoffResultAt(dir);
+    return there !== null && resultHash(there.raw) === manifest.refused;
+  } catch {
+    return true;
+  }
+}
+
+/** Note that dp could not use this answer: it stays for the person to look at or to correct, and goes when the prompt is written again. */
+export function noteRefused(dir: string, raw: string): void {
+  const manifest = readManifestAt(dir);
+  if (!manifest) return;
+  const file = path.join(dir, MANIFEST_FILE);
+  // When the prompt was written stays, because the Test goes by it.
+  const time = timeOf(file);
+  atomicWrite(file, stableJson({ ...manifest, refused: resultHash(raw) }), HANDOFF_FILE_MODE);
+  if (time) fs.utimesSync(file, time, time);
 }
 
 /** The manifest of the handoff folder, or null when there is none (or it is not one dp wrote, or the folder is not a plain one). */
@@ -376,6 +430,8 @@ export function readManifestAt(dir: string): HandoffManifest | null {
       output: v.output,
       hash: v.hash,
       ...(typeof v.tag === "string" ? { tag: v.tag } : {}),
+      ...(typeof v.conversation === "string" ? { conversation: v.conversation } : {}),
+      ...(typeof v.refused === "string" ? { refused: v.refused } : {}),
       files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [],
     };
   } catch {
@@ -513,5 +569,7 @@ export function testHandoffRoute(projectDir: string): { result: "works" | "refus
     return { result: "unreachable", reason: `dp cannot read the files in ${BMO_HANDOFF_FOLDER}/: ${code ?? (e as Error).message}` };
   }
   if (older) return { result: "refused", reason: "The answer in result.json was written for another prompt: it is older than the prompt in the folder. Give the new prompt to your agent." };
+  if (manifest.refused !== undefined && resultHash(result.raw) === manifest.refused)
+    return { result: "refused", reason: `dp read the answer in ${RESULT_FILE} and could not use it. Ask your agent to correct it, or write the prompt again.` };
   return { result: "works", reason: `${RESULT_FILE} is there for the prompt in ${BMO_HANDOFF_FOLDER}/; read it back from BMO to check it.` };
 }

@@ -1041,7 +1041,16 @@ export function buildPack(i: PackInput): ContextPack {
 // ------------------------------------------------------------------ who can read what a block holds
 
 /** What only the person has: what they typed for this run, and what they and BMO said before in their own conversation. */
-const OWN_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["question", "description", "earlier-conversation", "earlier answers from BMO, not verified", "open-questions", "other-parts"]);
+const OWN_BLOCKS: ReadonlySet<string> = new Set<BlockName>([
+  "question",
+  "description",
+  "earlier-conversation",
+  "earlier answers from BMO, not verified",
+  "open-questions",
+  "other-parts",
+  "told",
+  "bmo-earlier",
+]);
 /** What dp wrote itself, which says nothing of the project. */
 const DP_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["manifest", "lens", "help"]);
 /**

@@ -37,10 +37,25 @@ export function openNow(code: CodeSource, g: Gate): OpenNow {
 
 /** What stands around a path in a text: quotes, a list, a line number, a setting, the marks of Markdown. */
 const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
+/** What can stand around a path, and in the name of a file or folder too: brackets and the long dashes. */
+const IN_NAMES = [/[()[\]]+/, /[–—]+/, /[()[\]–—]+/];
+
+/** What is closed now, for a text and for the path of a file. */
+export interface ClosedNow {
+  text: (text: string) => boolean;
+  file: (rel: string) => boolean;
+}
+
+export function closedNow(code: CodeSource, g: Gate): ClosedNow {
+  const open = openNow(code, g);
+  return { text: namesClosed(code, g, open), file: (rel) => !open.file(rel) };
+}
 
 /**
  * Whether a text names a path that is closed now. A word with a slash is a path when it starts in a folder of the code, and one with a
  * dot when it is a file at the top; both are when a glob of the intake or of the ignore list closes them. So "and/or" and "Node.js" are none.
+ * A dot path that is closed (one that was taken back, say) is not there for a code source, so the source is asked for the name alone: that
+ * tells `.circleci/config.yml` from "a .NET service" and "the .parquet files".
  */
 export function namesClosed(code: CodeSource, g: Gate, open: OpenNow = openNow(code, g)): (text: string) => boolean {
   const { mustNotOpen, scope } = g.intake;
@@ -52,14 +67,14 @@ export function namesClosed(code: CodeSource, g: Gate, open: OpenNow = openNow(c
     const rel = cleanRel(written.slice(from, to));
     if (!rel || !/[/\\.]/.test(written.slice(0, to))) return false;
     if (!globs.folder(rel)) return true;
-    const top = rel.split("/")[0]!;
+    const parts = rel.split("/");
+    const top = parts[0]!;
+    if (top.startsWith(".") ? code.dotName?.(top) : isHidden(rel) && code.kind(top) === "dir") return !open.file(rel) && !open.folder(rel);
     if (code.kind(top) !== "dir") return rel === top && code.kind(rel) === "file" && !open.file(rel);
-    if (isHidden(rel)) return !open.file(rel);
     // Where nothing has this name it can be an address ("api/credentials"): the folder it would be in says whether it is closed.
     let at = rel;
     while (at !== top && code.kind(at) === null) at = at.slice(0, at.lastIndexOf("/"));
     return code.kind(at) === "file" ? !open.file(at) : !open.folder(at);
   };
-  // A folder can have brackets in its name, and a path can stand in brackets.
-  return (text) => text.split(AROUND).some((word) => [word, ...word.split(/[()[\]]+/)].some(closed));
+  return (text) => text.split(AROUND).some((word) => [word, ...IN_NAMES.flatMap((cut) => word.split(cut))].some(closed));
 }

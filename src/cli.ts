@@ -76,6 +76,7 @@ import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
 import { isoDay } from "./shared/decisionAlerts.js";
 import * as digestWords from "./shared/digestWords.js";
+import { talkKind } from "./shared/talkWords.js";
 import { buildDigests, digestStates } from "./import/digests.js";
 import { acceptedFile } from "./import/digestSummaries.js";
 import { digestBuildText, digestStatusText, summaryText } from "./import/digestText.js";
@@ -158,6 +159,8 @@ import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
 import { ratingsMarkdown, reviewMarkdown } from "./assistant/reviewRows.js";
+import { talkLeftOut, talkMarkdown } from "./assistant/talkAnswer.js";
+import { planTalk, talkFacts } from "./assistant/talkPlan.js";
 import { preview as buildPreview, sizeRefusal, TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
@@ -1647,6 +1650,20 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       );
     if (task === "propose-ratings" && (parts !== 1 || o.element === undefined))
       die("Stars are proposed for one element at a time: say which with --element ID (a software system, a container or a component).");
+    if (task === "talk") {
+      if (o.draft) die("Talk it through is about the main model: leave --draft out.");
+      if (o.element === undefined) {
+        const { rounds } = planTalk(talkFacts(env));
+        die(
+          rounds.length
+            ? [
+                "Say which part to talk about with --element ID. dp plans a round about each of these:",
+                ...rounds.map((x) => terminalLine(`  ${x.id}: ${x.name} (${talkKind(x.kind)}). ${x.why}`)),
+              ].join("\n")
+            : "There is nothing to talk about yet: the model has no software system of your own.",
+        );
+      }
+    }
     const listed = (v: string): string[] =>
       v
         .split(",")
@@ -1821,13 +1838,18 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
         return `${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`;
       };
-      // A review is printed row by row, with dp's own word in it; every other answer statement by statement.
-      const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : null;
+      // A review is printed row by row, with dp's own word in it, and a round of a talk with its questions; every other answer statement by statement.
+      const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : result.asked ? talkMarkdown(result.asked, a, mark) : null;
       if (rows === null) for (const st of a.shown) process.stdout.write(`${terminalLine(`- ${st.text}${mark(st)}`)}\n`);
       else if (rows) process.stdout.write(`${rows.split("\n").map(terminalLine).join("\n")}\n`);
       for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${reviewRowTitle(row)}: ${row.problem}`));
       for (const row of result.ratings?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${row.name}: ${row.problem}`));
       for (const line of (result.review ?? result.ratings)?.ignored ?? []) err(terminalLine(`! ${line}`));
+      if (result.asked) {
+        for (const line of talkLeftOut(result.asked)) err(`! ${line}`);
+        for (const q of result.asked.heldBack) err(terminalLine(`  ${q.text}`));
+        err("Nothing of this is stored. To answer the questions, open Talk it through in the app (dp serve).");
+      }
       if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
       if (a.heldBack.length) {
         err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
@@ -2214,17 +2236,17 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A talk is one round about one part of the main model (--element; without it dp lists the parts it plans a round for): what BMO sees in it, and what it asks you. A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .addOption(new Option("--level <level>", "import-level: the level.").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "import-level at c3: the container's ID.")
     .option("--diagram <key>", "explain, challenge, antipattern-review, check-decisions: the diagram key (for example context-internet-banking-system).")
-    .option("--element <id>", "explain, propose-key-code, resolve-imports, digest-summary, antipattern-review, check-decisions, propose-ratings: an element ID.")
+    .option("--element <id>", "explain, propose-key-code, resolve-imports, digest-summary, antipattern-review, check-decisions, propose-ratings, talk: an element ID.")
     .option("--relationship <id>", "explain, antipattern-review, check-decisions: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
-    .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task, its model is read instead of the main model.")
+    .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task but talk, its model is read instead of the main model.")
     .option(
       "--entries <list>",
       "antipattern-review: what to look for, comma separated: list:<key> (dp's own list) and note:<slug> (a reference note of the project). Left out: the notes marked \"Pre-selected for review\", or dp's own list when there is none.",

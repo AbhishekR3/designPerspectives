@@ -75,6 +75,12 @@ export interface RatingPatch {
  *  stored view: landscape, context, container, component diagrams and flows (not connector or code diagrams). */
 export type ObjectTarget = CommentTarget | { type: "project" };
 
+/** Whose notes `POST /api/notes` `{target, text}` adds a text to. */
+export interface NoteTarget {
+  type: "element" | "relationship";
+  id: string;
+}
+
 /** What a person with a rule is told of a target that is not in what they can see: hidden, deleted and draft-only read alike (SEC-04, REC-01). */
 export interface HiddenTarget {
   type: "hidden";
@@ -3620,7 +3626,8 @@ export type BmoTaskId =
   | "antipattern-review"
   | "check-decisions"
   | "propose-ratings"
-  | "digest-summary";
+  | "digest-summary"
+  | "talk";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */
@@ -3634,6 +3641,10 @@ export interface HandoffManifest {
   hash: string;
   /** Wave 33, a turn of a stored conversation: what the answer's field `dp` must say, so an answer to another prompt is told apart. */
   tag?: string;
+  /** Wave 20, a turn of a stored conversation: its ID, so that the prompt goes when the conversation is deleted. */
+  conversation?: string;
+  /** Wave 20: the hash of the `result.json` that dp read and could not use, so that writing the same prompt again does not keep it. */
+  refused?: string;
   files: string[];
 }
 
@@ -4759,8 +4770,11 @@ export interface BmoSplitHint {
   reason: string;
 }
 
-/** ask: a question of its own. part: one part of a split request. combine: the turn that makes one answer of the parts' answers. */
-export type BmoTurnKind = "ask" | "part" | "combine";
+/**
+ * ask: a question of its own. part: one part of a split request. combine: the turn that makes one answer of the parts' answers.
+ * round (Wave 20): one run of a round of the person's talk; `GET /api/bmo/talk` gives those, never `GET /api/bmo/conversations/:id`.
+ */
+export type BmoTurnKind = "ask" | "part" | "combine" | "round";
 
 /** Which stored turn a preview or a run is about. */
 export interface BmoTurnRef {
@@ -4895,6 +4909,145 @@ export interface BmoConversationList {
   /** Why nothing can be stored or read here (dp's key file or the folder cannot be used), in words; null: it can. */
   problem: string | null;
 }
+
+// ------------------------------------------------------------------ Talk it through (Wave 20)
+
+/** The limits of a talk: BMO goes through the system with one person in rounds and asks what the code cannot say (COD-13). */
+export const BMO_TALK_LIMITS = {
+  /** Rounds dp plans by itself; what is over is listed, and a person can add it. */
+  rounds: 40,
+  /** Rounds planned for the components of one container. */
+  components: 3,
+  /** Rounds a person can add. */
+  added: 40,
+  /** Questions in a round: the least, the most dp gives by itself, what "More questions" adds, and the most of all runs of a round. */
+  questionsLeast: 3,
+  questionsMost: 8,
+  questionsMore: 4,
+  questionsRound: 16,
+  /** Characters of one typed answer. */
+  answerChars: 4000,
+  /** What the answers and kept statements of earlier rounds may take in one prompt, in characters; the oldest are left out whole. */
+  toldChars: 40_000,
+} as const;
+
+export type BmoTalkKind = "system" | "container" | "component";
+
+/** Why a part is tangled, which gives its round one more question each. */
+export type BmoTalkTangle = "cycle" | "unmapped-code" | "unlabelled-lines" | "no-key-code";
+
+/** What the person said to a question. `choice`: one of BMO's options, word for word; `text`: what they typed (with or without a choice). */
+export type BmoTalkReply = { choice?: string; text?: string } | { skip: true } | { unknown: true };
+
+/** A question that BMO asked in a round, after the check. */
+export interface BmoTalkQuestion {
+  /** From 1, in its turn: dp gives it. */
+  n: number;
+  text: string;
+  kind: "choice" | "text";
+  /** BMO's options; the person can always type something else. */
+  options?: string[];
+  /** What prompted it, as BMO says, checked like a statement. */
+  why?: BmoStatement;
+  /** "cited": a cite of `why` holds. "none": it has none ("no evidence given"). */
+  evidence: "cited" | "none";
+  /** The element or relationship it is about, when BMO named one that is in the material. */
+  about?: { id: string; name: string };
+  /** Files of the material that the question or an option names, also by their base name alone. They say later whether it is about code that is closed. */
+  names?: string[];
+}
+
+/** The questions of a round's answer (`talk`), besides its statements. */
+export interface BmoTalkAsked {
+  questions: BmoTalkQuestion[];
+  /** Questions whose reason cites something that is not there: shown apart, never to be answered. */
+  heldBack: BmoTalkQuestion[];
+  /** What dp left out: over the number of questions asked for, or asked before in this talk. */
+  leftOut: { over: number; repeated: number };
+}
+
+/** One run of a round, as its owner gets it. */
+export interface BmoTalkTurn {
+  /** Its number in the conversation: permanent. */
+  n: number;
+  state: "waiting" | "answered";
+  /** "More questions": another run about the same part. */
+  more?: true;
+  /** How many questions BMO may ask in it. */
+  cap: number;
+  answer?: BmoCitedAnswer;
+  asked?: BmoTalkAsked;
+  /** By question number. */
+  replies?: Record<string, BmoTalkReply & { at: string }>;
+  /** Statements (their `index`) that the person keeps for the next rounds. */
+  kept?: number[];
+  at?: string;
+  model?: string | null;
+  provider?: string | null;
+  template?: string;
+  leftOut?: BmoLeftOut[];
+  problem?: BmoTurnProblem;
+  /** The person's role sees other parts of the project than when this was asked: nothing else of the turn is there. */
+  notShown?: true;
+}
+
+export interface BmoTalkRound {
+  /** The element's ID: a round is about one part of the main model. */
+  id: string;
+  name: string;
+  kind: BmoTalkKind;
+  /** The part it is inside of. */
+  parent?: { id: string; name: string };
+  /** Why there is a round for it, in one sentence. */
+  why: string;
+  by: "plan" | "person";
+  /** open: not asked yet. waiting: asked for, no answer yet. asked: BMO asked, and questions wait for the person. done: nothing waits (each question has a reply, or the person said enough). */
+  state: "open" | "waiting" | "asked" | "done" | "skipped";
+  /** The part is not in the main model any more (or the person does not see it now): what was said stays. */
+  gone?: true;
+  /** What the plan went by. Null: not counted (no scan, or the person does not see all of the project). */
+  counts: { children: number; lines: number; files: number | null };
+  tangles: BmoTalkTangle[];
+  /** Questions in its next run; 0 when the round has had the most there can be. */
+  cap: number;
+  turns: BmoTalkTurn[];
+  /** Parts inside it that have no round of their own yet. */
+  deeper: { id: string; name: string; kind: BmoTalkKind }[];
+}
+
+/** `GET /api/bmo/talk`, and the answer to each `PATCH`: the plan, worked out from the main model at each look, with what the caller's own talk holds. */
+export interface BmoTalk {
+  /** The stored conversation; null: nothing was said yet. `DELETE /api/bmo/conversations/:id` starts again. */
+  conversation: string | null;
+  /** Goes up with each change; a `PATCH` names the one it was made on (0: no conversation yet). */
+  rev: number;
+  rounds: BmoTalkRound[];
+  /** Parts with no round because the plan has the most it makes. */
+  listed: { id: string; name: string; kind: BmoTalkKind }[];
+  /** Rounds that are done or skipped. */
+  finished: number;
+  /** The person said it is enough for now. */
+  enough: boolean;
+  /** Folders of the code that no part of the model has, so that no round reads them (at most 20); null: not known. */
+  unread: string[] | null;
+  /** Whether a scan of the code was used. "not-shown": the person does not see all of the project, so nothing of the scan is used. */
+  scan: "used" | "none" | "not-shown";
+  /** Why nothing can be stored here, in words; null: it can. */
+  problem: string | null;
+  /** There is the file of a talk that dp cannot read, so this one starts from nothing. The file stays where it is. */
+  notRead?: true;
+}
+
+/** `PATCH /api/bmo/talk`: one change to the caller's own talk. The first one makes it. */
+export type BmoTalkChange = { rev: number } & (
+  | { do: "open"; round: string; more?: true } // gives the round a waiting turn with all that was said so far; the turn is then previewed and run
+  | { do: "reply"; turn: number; question: number; reply: BmoTalkReply | null } // null: takes the reply back
+  | { do: "keep"; turn: number; statement: number; keep: boolean }
+  | { do: "add"; round: string }
+  | { do: "skip"; round: string; skip: boolean }
+  | { do: "done"; round: string; done: boolean }
+  | { do: "enough"; enough: boolean }
+);
 
 /** What storing the answer of a run did. `stored: false` with the reason: the answer is shown all the same. */
 export type BmoStoredTurn = { stored: true; conversation: string; turn: number } | { stored: false; reason: string };
@@ -5043,6 +5196,8 @@ export type BmoRunResult = BmoRunInfo &
         ratings?: BmoRatings;
         /** digest-summary (Wave 22): what became of the summary. */
         summary?: BmoSummaryMade;
+        /** talk (Wave 20): BMO's questions to the person. */
+        asked?: BmoTalkAsked;
       }
     | ({ output: "import-file" } & ImportDraftResult)
     | { output: "import-part"; proposal: BmoPartProposal }

@@ -1,0 +1,106 @@
+{
+  "statements": [
+    {
+      "text": "The API Application and the Payments Service share the work between them: the second takes the payments since it was split out in 2025, and the web and the mobile client call both.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "api-application"
+        },
+        {
+          "kind": "note",
+          "ref": "payments-service",
+          "quote": "Split out of the API Application in 2025"
+        },
+        {
+          "kind": "model",
+          "ref": "single-page-application--payments-controller"
+        }
+      ]
+    },
+    {
+      "text": "Decision 0005 lets the Payments Service read and write its own tables in the main schema, but no line goes from it to the Database.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0005",
+          "quote": "The Payments Service reads and writes its own tables in the main schema"
+        },
+        {
+          "kind": "model",
+          "ref": "database"
+        }
+      ]
+    },
+    {
+      "text": "The note on the API Application says that all customer traffic goes through it, while the web and the mobile client also call the Payments Service directly.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "api-application",
+          "quote": "All customer traffic goes through this container."
+        },
+        {
+          "kind": "model",
+          "ref": "mobile-app--payments-controller"
+        }
+      ]
+    },
+    {
+      "text": "Sign-in hangs on the Session Cache: when it is lost, every customer is signed out.",
+      "cites": [
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "The Session Cache is now needed for sign-in"
+        },
+        {
+          "kind": "note",
+          "ref": "session-cache",
+          "quote": "Losing the cache signs every customer out"
+        }
+      ]
+    },
+    {
+      "text": "The Statement Job has no owner of its own and no line to anything, although a decision says that it reads transactions and fills the Statement Store.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "statement-job",
+          "quote": "owner: none of its own"
+        },
+        {
+          "kind": "decision",
+          "ref": "0003",
+          "quote": "stores them as files (Statement Store)"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "A decision lets the Payments Service use tables in the main database until it has its own, but the model has no line between the two. Does it still use them?",
+      "kind": "choice",
+      "options": [
+        "Yes, it still uses the main database",
+        "No, it has its own database now",
+        "It is being moved at the moment"
+      ],
+      "why": {
+        "text": "The decision and the diagram do not agree.",
+        "cites": [
+          {
+            "kind": "decision",
+            "ref": "0005",
+            "quote": "Let the Payments Service use the main database until it has its own"
+          },
+          {
+            "kind": "model",
+            "ref": "database"
+          }
+        ]
+      },
+      "about": "payments-service"
+    },
+    {
+      "text": "The note on the API Application says tha

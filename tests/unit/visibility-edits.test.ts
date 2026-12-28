@@ -166,6 +166,17 @@ const WRITES: Record<string, (g: Give) => Ask> = {
   "POST /api/attachments": (g) => ({ method: "UPLOAD", url: `${g.word}.txt`, body: g.some(["ZQXfiletext", "What is open", g.word]) }),
   "DELETE /api/attachments/:hash": (g) => ask("DELETE", `/api/attachments/${g.one("hash")}`),
   "POST /api/attachments/remove-unused": () => ask("POST", "/api/attachments/remove-unused", {}),
+  // `rev` 0: the change that makes her talk; once there is one, every other is refused as made on an older one.
+  "PATCH /api/bmo/talk": (g) => {
+    const round = g.one("element");
+    const change = g.some([
+      { do: "open", round },
+      { do: "add", round },
+      { do: "skip", round, skip: true },
+      { do: "done", round, done: true },
+    ]);
+    return ask("PATCH", "/api/bmo/talk", { rev: 0, ...change });
+  },
   "POST /api/bmo/run": (g) => ask("POST", "/api/bmo/run", { task: "ask", text: "What is it?", refs: [g.one("element")], hash: "0".repeat(40) }),
   "POST /api/bmo/handoff": (g) => ask("POST", "/api/bmo/handoff", { task: "ask", text: "What is it?", refs: [g.one("element")], hash: "0".repeat(40) }),
   "POST /api/bmo/handoff/result": (g) => ask("POST", "/api/bmo/handoff/result", { task: "ask", text: "What is it?", refs: [g.one("element")], hash: "0".repeat(40) }),
@@ -177,6 +188,7 @@ const WRITES: Record<string, (g: Give) => Ask> = {
   "POST /api/checklist/:id/comment": (g) => ask("POST", `/api/checklist/${g.one("item")}/comment`, { kind: "note", text: g.word, target: target(g) }),
   "POST /api/checklist/:id/follow-up": (g) => ask("POST", `/api/checklist/${g.one("item")}/follow-up`, { text: g.word }),
   "POST /api/checklist/clear": (g) => ask("POST", "/api/checklist/clear", { status: g.some(["done", "skipped"]) }),
+  "POST /api/notes": (g) => ask("POST", "/api/notes", { target: target(g), text: g.word }),
   "POST /api/checklist/starters/:id": (g) => ask("POST", `/api/checklist/starters/${g.some(["start", "import"])}`, {}),
   "POST /api/code/file": (g) => ask("POST", "/api/code/file", { path: g.one("file"), content: g.word, ...(g.n(2) ? { mapTo: g.some([g.one("element"), g.one("line")]) } : {}) }),
   "PUT /api/code/file": (g) => ask("PUT", "/api/code/file", { path: g.one("file"), content: g.word }),
@@ -456,6 +468,9 @@ describe("random requests", () => {
       text
         .replace(/\bfred\b/g, "arch")
         .replace(/\b(c|k|r|st)-[0-9a-f]{10}\b/g, "$1-id")
+        .replace(/\btalk-[0-9a-z-]+/g, "talk-id")
+        // A talk's first `rev` is the time it was made.
+        .replace(/"rev":\d+/g, '"rev":0')
         .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|"mtime":[\d.]+/g, "time");
     const filesOf = (dir: string): [string, string][] =>
       ["architecture", ...fs.readdirSync(path.join(dir, "architecture", "drafts")).map((d) => `architecture/drafts/${d}`)].flatMap((d) =>

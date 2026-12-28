@@ -32,6 +32,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
   A decision can name a rule of dp, and dp then says when it finds something against it. No LLM.
+- **[Talk it through](#talk-it-through).** BMO goes through your system with you, one part at a time, and asks what the code cannot say. Only you see the talk. You decide which answers become a note, a decision or a draft. It needs an LLM, or your own agent or chat app.
 - **[Design review by hand](#design-review-by-hand)**: a list of problems to look for, answered one by one, with what dp's own checks
   found beside each. No LLM. [BMO can look at the same problems](#ask-bmo-to-review-a-part) as a second opinion.
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
@@ -117,6 +118,8 @@ told what you answered so far. Its suggestions then stand beside dp's ("BMO sugg
 BMO found comes as questions of its own, and what BMO wants to know comes last. BMO can be wrong: nothing of it is taken until you answer.
 Everyone who can open the project sees the suggestions, except people whose role [cannot see everything](#what-a-role-cannot-see). They stay on the computer dp runs on and do not go into git; your answers do.
 
+**After the import** BMO can ask you about what the code does not say: [Talk it through](#talk-it-through).
+
 **More control.** The Import code page has the rest under **Advanced**: the scan report, a readiness table (per
 level what is decided and what is left), and other ways to bring in a level: give it to your own coding agent (dp
 writes the prompt and the files), paste an import file, or ask BMO. These end in a draft too.
@@ -136,12 +139,12 @@ and `dp import --schema`, which prints the JSON Schema of the import file.
 ## BMO, the optional assistant
 
 BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
-With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. It works in one of two ways:
+With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. These are the ways:
 
 - **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
   `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
   your own agent or chat app and bring the result back; dp checks it as it checks a direct answer. dp calls no
-  model, needs no key and makes no network call. `demo/bmo-example/` has two prompts, each with a reply to try.
+  model, needs no key and makes no network call. `demo/bmo-example/` has four prompts, each with a reply to try.
 - **Paste box.** For a chat app that cannot read files, paste its reply into dp. dp checks it and says what is wrong (cut off, wrapped in prose, not valid JSON, several blocks, too large, or written for another prompt) in a message you can paste back to the chat app. The chat app limit you type is kept in this browser.
 - **Command.** dp runs your own agent program from a list of arguments you set (`dp bmo set --backend command --command-arg ARG --command-timeout SECONDS`, or the BMO settings): no shell, a cleaned environment, the prompt on standard input, output and time capped. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.
 - **Direct.** dp calls the Claude API, the OpenAI API, Ollama, or another server that speaks the OpenAI chat API
@@ -152,7 +155,7 @@ BMO can import a level of the model from the code, make a draft from a descripti
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
 summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
 file is meant when an import matches several. It can also [review a part of the design](#ask-bmo-to-review-a-part): look for known
-problems, say whether accepted decisions are followed, and propose stars for characteristics, and [summarise the code](#a-summary-written-by-bmo) of a container or component. The chat
+problems, say whether accepted decisions are followed, and propose stars for characteristics, and [summarise the code](#a-summary-written-by-bmo) of a container or component. In [Talk it through](#talk-it-through) it asks and you answer. The chat
 (**Ask BMO...**) answers questions about named objects, up to 50 in one question, about the open diagram or about the whole model; each message is previewed too.
 
 **Which code goes with a question.** Name an object (type `[` in the chat) and BMO gets that object with its files, as far as they fit. When the question names no object, dp searches the whole code folder for the words of the question and adds the parts of files that fit best, at most 12. dp also searches when the files of a named object do not go in whole, and then only in those files. **Explain** on an element or a line, and a [review](#ask-bmo-to-review-a-part) that looks for problems, get code in the same way. An object without code paths gets no code, and neither does a request with a lens that shows no code. When you built [digests](#digests-of-the-code), BMO also gets a few lines on the code of the parts around it.
@@ -171,14 +174,14 @@ What `find` shows under **In files** is ranked by the words you typed, with thei
 
 Before anything is sent, a sheet shows where it goes, which files or parts of files and how many bytes, how many values were
 hidden, the size of the request against the model's context window (or "limit not set"), and the full prompt. Each hidden value is listed by file, line and key name (never the value); you can send one as it is, or add a key name to a "not a secret" list (a value from a hidden file is always hidden). You send it or cancel. Code excerpts leave the machine only in direct mode, and
-only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored, except a chat answer, which stays in your past conversations, as the answered parts of an import do; an import file or a
+only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored, except a chat answer, which stays in your past conversations, as the answered parts of an import do, and what BMO says and asks in your talk; an import file or a
 decision goes into a draft that you review and apply, what BMO suggests in the guided import waits there for your answer, and a summary of a digest waits until you accept or discard it.
 
 `dp bmo eval` measures BMO on fixed cases in `demo/bmo-eval/` over a temporary copy of the demo model: `--canned` scores the shipped answers with no network, `--preview` writes every prompt and one combined hash, and `--yes-send HASH` sends them; a case over the model's context window is not sent. Answers are scored on citations and expected facts, never on wording; reports go to `.dp/bmo/eval/`. Four cases about the search for code have a twin without it (`--case ask/long-file` and `--case ask/long-file-no-search`), so you can see what the search is worth with your model. The fields of a case file are in [demo/bmo-eval/README.md](../demo/bmo-eval/README.md).
 
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
 permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
-presets hold it by default. Text tasks (explain, challenge, the summary, the reviews) work for every role that holds it,
+presets hold it by default. Text tasks (explain, challenge, the summary, the reviews, the talk) work for every role that holds it,
 viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
 BMO is sent only what the person who asks can see ([What a role cannot see](#what-a-role-cannot-see)).
 A `.dp/bmo.json` from 0.6.0 that limited the roles is moved into the roles once, when a server that may
@@ -211,6 +214,55 @@ on this computer needs no key. One on another computer needs `--allow-custom-end
 (`--context-window N`, or the BMO settings), else what Ollama reports, else a table of known Claude API and OpenAI
 models, else it says "limit not set". Your own agent or chat app has a window of its own, `--handoff-window N`. It keeps part of the window for the reply and 10% as a margin, and refuses a
 prompt that does not fit before sending it. The size is an estimate that can be about 30% low.
+
+### Choosing a model
+
+dp works with every model it can reach, and it checks each answer in the same way: a made-up file or part is refused, whoever made it up. What differs is how
+many statements hold, how much a model sees at once (its context window), how long it takes and what it costs. To see how a model does before you rely on it, run
+`dp bmo eval` with it. The cases are about the demo, so read the result as a comparison between models, not as a promise for your own system.
+
+**Which model for which BMO task**, for the three Claude models of December 2026. In short:
+
+- **Sonnet 5.6 for most tasks.** It got as many answers fully right as Opus 5.6 and costs about 40 to 50% less.
+- **Opus 5.6 where a wrong verdict costs you:** BMO's reviews. It judged right a little more often (28 of 36 verdicts; Sonnet 27, Haiku 24), and the two readers mostly liked its reasons best.
+- **Haiku 5.5 where dp or you check every row anyway,** such as an import that could mean several files. It costs about a fifteenth of Sonnet. It misses more, says more that is not quite right, and asks things the code or you already answered.
+
+| BMO's task | Start with | Fully right (Haiku / Sonnet / Opus) | Two readers: is it right, 1 to 5 (Haiku / Sonnet / Opus) |
+| ---------- | ---------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| Ask a question | Sonnet | 14 / 21 / 22 of 27 | 4.0 / 5.0 / 4.8 |
+| Explain a part | Sonnet | 9 / 12 / 11 of 24 | 3.2 / 4.9 / 4.8 |
+| Import a level (C1 to C3) | Sonnet | 5 / 9 / 8 of 18 | 2.8 / 4.4 / 4.0 |
+| Draft a decision from a draft | Sonnet | 5 / 6 / 6 of 6 | 3.2 / 5.0 / 4.5 |
+| Propose key code | Sonnet | 0 / 2 / 0 of 6 | 3.0 / 4.5 / 4.8 |
+| Talk it through | Sonnet or Opus | 0 / 7 / 10 of 12 (*) | 2.9 / 4.5 / 4.6 |
+| Review a part for problems | Opus | 5 / 7 / 6 of 12 | 3.0 / 4.8 / 4.9 |
+| Check decisions | Opus | 6 / 7 / 9 of 9 | 4.2 / 4.8 / 4.5 |
+| Propose stars | Opus | 4 / 4 / 4 of 6 | 2.5 / 3.5 / 4.0 |
+| Say which file an import means | Haiku | 6 / 3 / 3 of 6 | 4.0 / 4.5 / 5.0 |
+| Describe the system in your words | Sonnet; no clear difference | 4 / 3 / 3 of 6 | 4.2 / 5.0 / 5.0 |
+| Sum up a draft | Sonnet; no clear difference | 3 / 0 / 2 of 6 | 4.0 / 4.8 / 4.5 |
+| Challenge a design | Sonnet; the cases do not tell | 2 / 0 / 0 of 6 | 2.0 / 4.8 / 5.0 |
+| Sum up a digest | Sonnet; the cases do not tell | 0 / 0 / 0 of 6 | 4.0 / 5.0 / 5.0 |
+| Suggest labels | Sonnet; the cases do not tell | 0 / 0 / 0 of 6 | 2.8 / 4.0 / 4.5 |
+| Help with dp | Sonnet; the cases do not tell | 0 / 0 / 0 of 9 | 3.3 / 5.0 / 4.5 |
+
+| All 51 cases, three times each | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
+| ------------------------------ | --------- | ---------- | -------- |
+| Fully right, of 153, form of the answer enforced (as when dp calls the API) | 63 | 74 | 74 |
+| Fully right, of 153, form not enforced (as by hand-off, paste or command) | 48 | 69 | 73 |
+| Answers dp could not read, enforced / not enforced | 3 / 16 | 0 / 1 | 0 / 0 |
+| Held back or not verified (statements, and proposed parts and lines), form enforced | 82 of 1,064 | 46 of 967 | 56 of 1,076 |
+| Median time for one answer, form enforced | 11 seconds | 11 seconds | 10 seconds |
+| List price of one answer, form enforced | $0.003 | $0.047 | $0.076 |
+| A talk of nine rounds, on the demo / on dp's own code | $0.04 / $0.08 | $0.51 / $1.62 | $0.95 / $2.89 |
+
+**How to read this.** Measured on December 27 and 28, 2026, at the effort "medium", with the prompts of `dp bmo eval` and dp's own checks, through a coding agent's command line and not through the API. "Fully right" is strict: every expected source cited, every
+expected gap named, nothing made up. An answer can miss it for one word and still be useful, and whether a verdict of a review is right is counted apart. With 6 answers for each model a difference of one or two means nothing. "Start with" is a judgement from both columns and the price. (*) Four cases of their own, form not enforced; the other rows have it enforced. In nine
+whole talks on the demo and nine on dp's own code, the readers saw Sonnet and Opus level and Haiku well behind. The two readers were an Opus and a Sonnet that did not know whose answer they read; they come from the same maker as what they
+judged. The prices are list prices of that month, and a subscription counts in its own way. Models change: run `dp bmo eval` for yours.
+
+When dp calls the Claude API itself, the API makes the model keep to the form of the answer. By hand-off, in a chat app or with a command nothing does, and one answer of Haiku in ten could not be read. A higher effort made Haiku
+a little better (68 of 153) and made it invent more sources.
 
 ## Digests of the code
 
@@ -281,7 +333,7 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
 | `dp bmo status [PATH]`                | Show the BMO settings, the context window dp knows and whether a run is possible. Never prints a key. | `--runtime` (also ask Ollama for the window and the share on the GPU); `--json` |
 | `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama\|openai-compatible`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--context-window N`; `--clear-context-window`; `--handoff-window N`; `--clear-handoff-window`; `--keep-alive SECONDS`; `--clear-keep-alive`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`; `--accept-command` (alone: accept, on this computer, the command that a cloned or copied folder brought; until then dp does not run it)                                               |
-| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` or `help` (both with `--question TEXT`), `propose-key-code` or `resolve-imports` (these two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`, or `digest-summary` (with `--element ID`: a [summary](#a-summary-written-by-bmo) of the digest of one container or component, which then waits for `dp digest accept`). Shows what would be sent, each file with its lines and the words that found it where dp searched, and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task: read that draft's model); `--as ROLE` ([below](#for-one-role)); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--question TEXT` (`ask`, `help`; with `ask`, `--element` and `--relationship` name the objects); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
+| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` or `help` (both with `--question TEXT`), `propose-key-code` or `resolve-imports` (these two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`, or `digest-summary` (with `--element ID`: a [summary](#a-summary-written-by-bmo) of the digest of one container or component, which then waits for `dp digest accept`), or `talk` (with `--element ID`: one round of [Talk it through](#talk-it-through); it prints BMO's questions and stores nothing). Shows what would be sent, each file with its lines and the words that found it where dp searched, and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task but `talk`: read that draft's model); `--as ROLE` ([below](#for-one-role)); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--question TEXT` (`ask`, `help`; with `ask`, `--element` and `--relationship` name the objects); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
 | `dp find WORDS... [--path PATH]`      | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs, then the files of the code folder and the attached files by the words in them. Computed, no LLM. Exit 1 when nothing matches. `--json` prints `{query, hits, files}`. It keeps an index of the files in `.dp/index/`. The folder goes behind `--path`, because every word after `find` is searched for. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
 | `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
 | `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. It does not search the code, so a run can hold parts of files that are not here. `--for explain\|review\|code` says which pack: `code` adds code excerpts and the [digests](#digests-of-the-code). `--as ROLE` prints what that role would get ([below](#for-one-role)). |
@@ -804,7 +856,7 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
   The author, the date and the visible changes stay. An older version also leaves out what is hidden in the model today.
 - **BMO.** The prompt is made from what the person sees, and the preview says "Built for Partner: parts you cannot see are left out." (with the
   name of the role). dp does not start an agent program for them and reads no file on their computer. With their own agent or chat app they paste
-  the answer. A chat turn from when their role saw something else is not shown any more; they can delete the conversation.
+  the answer. A chat turn from when their role saw something else is not shown any more; they can delete the conversation. The same holds for a round of [Talk it through](#talk-it-through), which is otherwise open to them.
 - **Home page.** In a hub, each project's card, the history and the data page show what the person sees in that project. They cannot start a new
   project from a copy of one that they see in part.
 
@@ -851,7 +903,7 @@ would show again without anyone having decided it. Change the list first.
 | `~/.config/dp/git-programs-accepted.json` | The OK for the hooks and settings of a repository, one per repository, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |
 | `.dp/bmo.json`                         | BMO settings (on or off, backend, provider, model, endpoint, the credential to use, typed context windows, the keep-alive). Not in git; mode 0600; changed only with the `bmo.settings` permission.                                                                                                                                                                                                                                                                  |
 | `.dp/bmo/runs/`                        | A record of each direct BMO run. Not in git; it holds code excerpts.                                                                                                                                                                                                                                                                                                                                                                  |
-| `.dp/bmo/conversations/`               | Past BMO chats and imports in parts, one folder per person, the newest 50 each. Not in git; only their owner can open them in dp. Their key is outside the project, so chats copied to another computer cannot be read there.                                                                                                                                                                                                                               |
+| `.dp/bmo/conversations/`               | Past BMO chats and imports in parts, one folder per person, the newest 50 each, and each person's [talk](#talk-it-through). Not in git and not encrypted; only their owner can open them in dp. Their key is outside the project, so chats copied to another computer cannot be read there.                                                                                                                                                                                                                               |
 | `.dp/index/`                           | The index of the words in the code folder, masked, so that `dp find` and questions to BMO are quick. Not in git; mode 0600; sealed for this computer. You can delete it: dp makes it again. |
 | `.dp/digests/`                         | `built.json` (which digests this computer built) and `proposed/` (the summaries that BMO wrote and nobody accepted yet). Not in git; mode 0600; sealed for this computer. |
 | `architecture/CONTEXT.md`              | The model as one Markdown file for coding agents, written by `dp context --write` when you ask. Its first line holds a hash of the rest, so that dp never writes over your changes. |
@@ -1549,6 +1601,65 @@ dp bmo run propose-ratings --element payments-service
 - `--draft ID` reads the model of a draft. Nothing is sent without `--yes-send`. The answer has one row for each thing asked, with dp's own word, and is
   not stored.
 
+### Talk it through
+
+Much of what matters about a system stands in no file: why a part is there, what happens when it fails, who has to be told. In **Talk it
+through** BMO goes through your system with you, one part at a time. It says what it sees in the model and the code, and asks what they do not say.
+Your answers go into its later questions. It needs an LLM, or your own agent or chat app ([BMO](#bmo-the-optional-assistant)). Stop 37 of [the demo tour](../demo/README.md) tries it without either.
+
+**Start.** Open **Import code** and press **Talk it through**. Or right-click a software system, a container or a component and choose
+**Talk about this part…**. You need a model first; whether you imported it or drew it makes no difference.
+
+**The rounds.** The list on the left has one round for each part worth a talk: your systems, their containers, and the components that have many
+lines, much code or a loop. dp plans it from the model and the last scan, without an LLM. Each round says why it is there. You can add a
+round for any other part of your system: under **Go deeper** in the round of the part it is in, under **Parts without a round**, or with a right-click on its box. You need not keep to the order. **Skip this part** leaves one out.
+
+**A round.**
+
+1. Press **Ask BMO about this part**. The usual window shows what will be sent. Send it, or give it to your own agent.
+2. Read what BMO sees. A chip leads to what it cites. **Keep** beside a statement tells it to BMO again in later rounds.
+3. Answer the questions. Beside each stands why BMO asks. Pick an answer or use your own words, or press **Skip** or **I don't know**. You can change an answer later. An answer is saved
+   when you press **Save answer** (or Ctrl/Cmd+S). dp asks before **Skip** or **I don't know** drops what you typed.
+4. Go on with **Next part**, or press **More questions** to ask about the same part again.
+
+BMO may ask 3 to 8 questions in a round, more about a large or tangled part. **More questions** gives up to 4 at a time, at most 16 for one part.
+"no evidence given" means that BMO named nothing that made it ask. A question under **held back** points to something that dp did not send, so you cannot answer it.
+
+**Stop and come back.** Everything is kept. **That is enough for now** only notes that you stopped. **Start again** deletes the talk: BMO's questions and your answers.
+What you made of them stays. When dp cannot read a talk that you had, for example because its file came from another computer, the page says so and a new one starts.
+
+**Use your answers.** Nothing goes into the project by itself. Each of these shows what it will write, and waits for you:
+
+| Press | What happens | Permission |
+| ----- | ------------ | ---------- |
+| **Use this answer**, then **Save as a note…** | Your answer is added to the notes of the part, or of the element or line the question is about. A note that is there stays. | `edit` (`draft.edit` in a draft) |
+| **Use this answer**, then **Propose a decision…** | A [decision](#drafts-and-review) with the status "proposed" and your answer as its context | `decision.propose` or `edit` |
+| **Turn into model changes…** | Everything you typed in this round goes into the box **Describe the system** on the Import page. Read it over there and ask for a draft, which you review like any import. | `import` and `draft.create` |
+| **Add to the checklist**, under a question without an answer | An open task, "Find out: …" | `checklist` |
+
+In a note or a decision BMO's question goes along, marked "not checked". The answers you picked are BMO's sentences, so **Turn into model changes…** leaves them out and says how many. A note or
+a decision goes into the version you are looking at, the main model or a draft.
+
+**Who sees it.** With sign-in on, only you see your talk; nobody can open it in dp, whatever their role. It is one file on the computer dp runs on, in `.dp/bmo/conversations/`, outside git. It is not
+encrypted, so a person who can read that folder can read it. What you put into the project with one of the four actions, everyone who can open the project can read.
+
+**What BMO is told.** The part with what is in it, its lines, open findings, decisions, notes and comments, what people wrote in general in the [guided import](#bring-in-an-existing-codebase),
+[digests](#digests-of-the-code) and parts of the code. Then what you said in earlier rounds, and apart from it what BMO said and asked itself. The newest goes first when there is too much, and the window says what was left out. If you close a file for BMO later,
+BMO's own sentences that name it, or that come from it, are not told again.
+
+**Good to know.**
+
+- The talk is always about the main model, also while you look at a draft.
+- An answer that looks like a password or a key is refused, and nothing of it is saved.
+- While a prompt waits for your own agent you can go on answering. The answers go into the next prompt; **Prepare it again with what was said since** makes a new one.
+- When a part is removed from the model, its round stays with what was said, and cannot be asked again.
+- The checklist **Importing a codebase** has the item "Talk through the system with BMO until you're satisfied." You tick it yourself; at the end of a talk its page offers that.
+- On a read-only server you can talk with an LLM that dp calls directly. Writing a prompt for your own agent and the four actions need a server that may write.
+- A role that [cannot see everything](#what-a-role-cannot-see) talks about the parts it sees.
+
+**In a terminal.** `dp bmo run talk` lists the parts that have a round (and ends with exit code 1, because it asked nothing). `dp bmo run talk --element payments-service` shows what a round would send, and
+with `--yes-send` it sends it and prints what BMO sees and asks. By hand-off it writes the prompt for your own agent instead, and `--read-result` prints the answer. It stores no talk: to answer, open the page.
+
 ### Using the app
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
@@ -1574,7 +1685,7 @@ dp bmo run propose-ratings --element payments-service
   nothing. Put the file right in a text editor or with git, and reload.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
   with the error shown.
-- **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations are still stored under `.dp/` and can be deleted.
+- **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations, your talk among them, are still stored under `.dp/` and can be deleted.
 - **Request log**: `dp serve --log-requests` writes one JSON line per request to standard error (time, person,
   project, method, route, status, milliseconds). It holds no value from the path, query string, headers or body.
 - **Catalog links**: in a hub, a linked copy's panel has **Open in catalog**, and the Catalog page names the

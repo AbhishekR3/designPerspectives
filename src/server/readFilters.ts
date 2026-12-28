@@ -104,6 +104,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   // ---- changes of the model
   "PATCH /api/workspace": "model",
   "POST /api/elements": "model",
+  "POST /api/notes": "model",
   "PATCH /api/elements/:id": "model",
   "DELETE /api/elements/:id": "model",
   "POST /api/elements/:id/move": "model",
@@ -229,6 +230,10 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/bmo/conversations/:id": { own: "routes/bmoConversations.ts mayRead: without the turns from when their role saw something else" },
   "DELETE /api/bmo/conversations/:id": "none",
   "POST /api/bmo/conversations/:id/plan": { own: "as the preview; not for turns that the person may not read" },
+  "GET /api/bmo/talk": {
+    own: "routes/bmoTalk.ts: the plan of main as the person sees it (talkPlan.ts), with nothing of the scan; of their own talk only the turns from when their role saw what it sees now",
+  },
+  "PATCH /api/bmo/talk": { own: "as the GET; a part that the person does not see is answered as one that is not there" },
   // What comes of an import of the code.
   "POST /api/bmo/conversations/:id/cards": "whole",
   "POST /api/bmo/conversations/:id/draft": "whole",

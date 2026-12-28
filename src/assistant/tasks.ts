@@ -11,7 +11,8 @@
  * - "decision": a strict JSON object checked by the import schema's decision rules;
  * - "text": the citation contract (`CITED_TEXT_SCHEMA`): statements with cites, checked against the context pack
  *   that was sent (`citations.ts`). The reviews (Wave 11) have their statements under a verdict or under stars, and give rows beside
- *   the checked statements (`reviewAnswer.ts`, `reviewRows.ts`). Shown; a chat turn is kept in the person's own conversation (`conversations.ts`, Wave 33).
+ *   the checked statements (`reviewAnswer.ts`, `reviewRows.ts`); a round of a talk (Wave 20) has questions for the person beside them
+ *   (`talkAnswer.ts`). Shown; a chat turn, and a round of a person's own talk, is kept in the person's own conversation (`conversations.ts`, Wave 33).
  * Every prompt is built from a template of the registry (`prompts.ts`, `templateFor`) and a context pack
  * (`contextPack.ts`): the template gives the system text, the block order and the budget shares; the pack the blocks.
  * Problems come back as `{ok: false, errors, pasteBack}`: the text a person copies back to BMO. Nothing is
@@ -37,6 +38,8 @@ import type {
   BmoReviewScope,
   BmoRunLimits,
   BmoStatementStatus,
+  BmoTalkAsked,
+  BmoTalkKind,
   ChangeSet,
   FieldError,
   ImportChoice,
@@ -67,6 +70,7 @@ import {
   PROMPT_VERSION,
   REVIEW_CITE_KINDS,
   suggestLabelsSystem,
+  talkSchema,
   TEMPLATES,
   templateRef,
   userText,
@@ -79,6 +83,8 @@ import { buildWithRedaction, redactValue, secretIn, type RedactionScope } from "
 import { readRatings, readReview } from "./reviewAnswer.js";
 import { COUPLING_HEAD, FINDINGS_HEAD } from "./reviewBlocks.js";
 import { ratingRows, ratingsMarkdown, reviewMarkdown, reviewRows, type AskedEntry } from "./reviewRows.js";
+import { askedOf, readTalk, talkMarkdown } from "./talkAnswer.js";
+import { EARLIER_HEAD, TOLD_HEAD, WROTE_HEAD } from "./talkBlocks.js";
 
 export type { Sent };
 
@@ -163,6 +169,8 @@ export interface TextResult {
   /** antipattern-review and check-decisions, propose-ratings (Wave 11). */
   review?: BmoReview;
   ratings?: BmoRatings;
+  /** talk (Wave 20): the questions for the person. */
+  asked?: BmoTalkAsked;
 }
 
 export type TaskResult =
@@ -177,8 +185,8 @@ export interface Task<I> {
   title: string;
   promptVersion: string;
   output: TaskOutput;
-  /** A text answer whose statements stand in a list of other things (Wave 11): that list, and the whole object in short, as the hand-off and an error show it. */
-  answers?: { list: "results" | "ratings"; shape: string };
+  /** A text answer that is more than statements and unknowns: the list that makes it so (Wave 11, Wave 20), and the whole object in short, as the hand-off and an error show it. */
+  answers?: { list: "results" | "ratings" | "questions"; shape: string };
   maxOutputTokens: number;
   build(inputs: I, ctx: TaskContext): BuiltPrompt;
   /** The template `build` uses for these inputs. */
@@ -411,6 +419,21 @@ export interface RatingsInput extends ReviewMaterial {
   names: string[];
 }
 
+/** talk (Wave 20): one part of the main model, and what was said about the system so far. */
+export interface TalkInput extends ReviewMaterial {
+  kind: BmoTalkKind;
+  /** What people wrote in general in the guided import, and the files they named (`personContext`). */
+  wrote: PackItem[];
+  /** What the person said (`talkBlocks.ts`), and BMO's own earlier words. */
+  told: PackItem[];
+  earlier: PackItem[];
+  /** dp's own block: which part, and how many questions at most. */
+  round: PackItem;
+  cap: number;
+  /** Every question of the talk so far, word for word, also those the prompt does not show: none of them is asked again. */
+  before: string[];
+}
+
 /** One help section as the help task sends it (`help.ts`). */
 export interface HelpSectionInput {
   id: string;
@@ -443,6 +466,7 @@ export interface TaskInputs {
   "check-decisions": ReviewInput;
   "propose-ratings": RatingsInput;
   "digest-summary": DigestSummaryInput;
+  talk: TalkInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -624,6 +648,12 @@ function textJson(taskId: TaskId, raw: string, shape: string): { json: unknown }
   }
 }
 
+/** Whether an ID is one of the version the prompt was built from. */
+function inVersion(ctx: TaskContext): (id: string) => boolean {
+  const m = buildIndex(ctx.model.workspace);
+  return (id) => m.elements.has(id) || m.relationships.has(id);
+}
+
 /** The statements of an answer whose shape is right: every cite is checked against the pack that was sent (`verifyAnswer`). `at`: where they are in the answer. */
 function checkStatements(taskId: TaskId, o: { statements: AnswerStatement[]; unknowns: string[] }, at: string, ctx: TaskContext, b: BuiltPrompt): (TaskResult & { ok: false }) | TextResult {
   const chars = o.statements
@@ -631,8 +661,7 @@ function checkStatements(taskId: TaskId, o: { statements: AnswerStatement[]; unk
     .filter(Boolean)
     .join("\n").length;
   if (chars > MAX_TEXT_ANSWER) return fail(taskId, "text", [{ pointer: at, message: `The statements have ${chars} characters together; at most ${MAX_TEXT_ANSWER} are read. Answer more briefly.` }]);
-  const m = buildIndex(ctx.model.workspace);
-  const answer = verifyAnswer({ statements: o.statements, unknowns: o.unknowns }, b.pack.index, { template: b.template, inVersion: (id) => m.elements.has(id) || m.relationships.has(id) });
+  const answer = verifyAnswer({ statements: o.statements, unknowns: o.unknowns }, b.pack.index, { template: b.template, inVersion: inVersion(ctx) });
   return { ok: true, output: "text", text: answerMarkdown(answer), answer };
 }
 
@@ -1165,14 +1194,15 @@ const resolveImports: Task<ResolveImportsInput> = {
 
 // ---- the reviews (Wave 11)
 
-/** The blocks of a review: the part it is about, what dp computed, and what is asked. */
-const reviewBlocks = (i: ReviewMaterial, asked: PackBlockInput): PackBlockInput[] => [
+/** The part of the design a review or a round of a talk is about, and what dp computed of it. */
+const partBlocks = (i: ReviewMaterial): PackBlockInput[] => [
   { name: "subject", items: i.subject },
   ...(i.objects.length ? [{ name: "objects" as const, items: i.objects }] : []),
   ...(i.findings.length ? [{ name: "findings" as const, items: i.findings, head: FINDINGS_HEAD }] : []),
   ...(i.coupling.length ? [{ name: "coupling" as const, items: i.coupling, head: COUPLING_HEAD }] : []),
-  asked,
 ];
+/** The blocks of a review: its part, and what is asked. */
+const reviewBlocks = (i: ReviewMaterial, asked: PackBlockInput): PackBlockInput[] => [...partBlocks(i), asked];
 
 const STATEMENTS_SHAPE = '"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}]';
 /** Room for reasons about BMO_REVIEW_LIMITS.asked entries. */
@@ -1266,6 +1296,44 @@ const digestSummary: Task<DigestSummaryInput> = {
   validate: (raw, ctx, i, b) => textValidate(digestSummary)(raw, ctx, i, b),
 };
 
+/**
+ * talk (Wave 20, COD-13): one round of a talk about one part of the main model. BMO says what it sees, as cited statements, and asks the person
+ * what the material cannot tell; `asked` holds the questions, each with its reason checked. Nothing is saved here: a round of a person's own
+ * talk is kept by `conversations.ts`.
+ */
+const talk: Task<TalkInput> = {
+  id: "talk",
+  title: "Talk it through",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  answers: { list: "questions", shape: `{${STATEMENTS_SHAPE}, "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}` },
+  maxOutputTokens: REVIEW_REPLY_TOKENS,
+  templateOf: (i) => TEMPLATES[`talk-${i.kind}`],
+  build(i, ctx) {
+    const t = talk.templateOf(i);
+    const blocks: PackBlockInput[] = [
+      ...partBlocks(i),
+      ...(i.wrote.length ? [{ name: "person-context" as const, items: i.wrote, head: WROTE_HEAD, joiner: "\n\n" }] : []),
+      ...(i.told.length ? [{ name: "told" as const, items: i.told, head: TOLD_HEAD, rankFrom: "end" as const }] : []),
+      ...(i.earlier.length ? [{ name: "bmo-earlier" as const, items: i.earlier, head: EARLIER_HEAD, rankFrom: "end" as const, joiner: "" }] : []),
+      one("round", i.round),
+    ];
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, { ...(i.extras ? { extras: i.extras } : {}), schema: talkSchema(i.cap) });
+  },
+  validate(raw, ctx, i, b) {
+    const j = textJson("talk", raw, answerWith(talk));
+    if ("failed" in j) return j.failed;
+    const a = readTalk(j.json);
+    if (a.errors.length) return fail("talk", "text", a.errors.slice(0, 50));
+    if (!a.questions.length && !a.statements.length) return fail("talk", "text", [{ pointer: "", message: "The answer is empty." }]);
+    const sent = sentFor(talk, ctx, i, b);
+    const r = checkStatements("talk", { statements: a.statements, unknowns: [] }, "/statements", ctx, sent);
+    if (!r.ok) return r;
+    const asked = askedOf(a.questions, sent.pack.index, { cap: i.cap, before: i.before, template: sent.template, inVersion: inVersion(ctx) });
+    return { ...r, text: talkMarkdown(asked, r.answer), asked };
+  },
+};
+
 /** The summary in an answer: its statements that may be shown, as one paragraph; "" when none may. */
 export const summaryOf = (a: Pick<BmoCitedAnswer, "shown">): string => squashSpace(a.shown.map((s) => s.text).join(" "));
 
@@ -1286,6 +1354,7 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "check-decisions": checkDecisions,
   "propose-ratings": proposeRatings,
   "digest-summary": digestSummary,
+  talk,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 
@@ -1322,6 +1391,7 @@ const NARROW: Record<TaskId, string> = {
   "check-decisions": "Choose fewer decisions, or check a smaller part, such as one container.",
   "propose-ratings": "Choose a smaller element, such as one container or one component of it.",
   "digest-summary": "Choose a smaller element, such as one component of it.",
+  talk: "Talk about a smaller part, such as one container or one component: it can have a round of its own.",
 };
 /**
  * The same for a level of an import; only C3 has a container to choose. `window`: it is known, so the digest is cut to what fits
