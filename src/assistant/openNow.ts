@@ -36,7 +36,9 @@ export function openNow(code: CodeSource, g: Gate): OpenNow {
 }
 
 /** What stands around a path in a text: quotes, a list, a line number, a setting, the marks of Markdown. */
-const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*–—]+/;
+const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
+/** What can stand around a path, and in the name of a file or folder too: brackets and the long dashes. */
+const IN_NAMES = [/[()[\]]+/, /[–—]+/, /[()[\]–—]+/];
 
 /** What is closed now, for a text and for the path of a file. */
 export interface ClosedNow {
@@ -74,6 +76,5 @@ export function namesClosed(code: CodeSource, g: Gate, open: OpenNow = openNow(c
     while (at !== top && code.kind(at) === null) at = at.slice(0, at.lastIndexOf("/"));
     return code.kind(at) === "file" ? !open.file(at) : !open.folder(at);
   };
-  // A folder can have brackets in its name, and a path can stand in brackets.
-  return (text) => text.split(AROUND).some((word) => [word, ...word.split(/[()[\]]+/)].some(closed));
+  return (text) => text.split(AROUND).some((word) => [word, ...IN_NAMES.flatMap((cut) => word.split(cut))].some(closed));
 }

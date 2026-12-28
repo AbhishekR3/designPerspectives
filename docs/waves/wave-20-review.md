@@ -17,7 +17,7 @@ Much of what matters about a system stands in no file. In **Talk it through** BM
 
 `src/assistant/talkPlan.ts` (pure, no LLM), `src/shared/talkWords.ts`.
 
-1. **dp plans the rounds** from the model and the last scan: one for each system of the project's own, each container with components or code, and up to 3 components of a container that are in a loop, have 5 lines or more, or 40 files or more. At most 40; the rest is listed and can be added. Each round says why it is there. The demo has 9.
+1. **dp plans the rounds** from the model and the last scan: one for each system of the project's own that has containers (for every system when none has any), each container with components, code or a loop, and up to 3 components of a container that are in a loop, have 5 lines or more, or 40 files or more. At most 40; the rest is listed and can be added. Each round says why it is there. The demo has 9.
 2. **How many questions a round may ask** is computed: 3, one more at 6 parts inside or 50 files, another at 15 or 200, and one for each thing that does not explain itself (a loop, code that no part has, lines that say nothing, code without key code), at most 8. **More questions** gives up to 4 at a time, at most 16 for one part.
 3. **The person can** add a round for any part of the system, skip one, take the rounds in any order, and stop.
 
@@ -25,7 +25,7 @@ Much of what matters about a system stands in no file. In **Talk it through** BM
 
 `src/assistant/talkBlocks.ts`, `talkAnswer.ts`, `prompts.ts` (`talk-system@1`, `talk-container@1`, `talk-component@1`), `runTask.ts`. `talk` is the 16th task of BMO's.
 
-4. **Whose words are whose.** Only what a person typed, and "I don't know", goes into later rounds as what they said. An option they picked and a statement they kept are BMO's sentences, so they stand in another block that says nobody checked them. Neither can be cited.
+4. **Whose words are whose.** Only what a person typed, and "I don't know", goes into later rounds as what they said. An option they picked and a statement they kept are BMO's sentences, so they stand in another block that says nobody checked them. (An option that they picked and wrote something about stands with their words, marked as BMO's offer.) None of it can be cited.
 5. **Statements are checked like every text answer. So is the reason of a question.** A question whose reason points only to things that were not sent is held back and takes no answer.
 6. **A text of BMO's that names or was made from a file which is closed by now is not told again.** It is counted and not named.
 7. **Each round is previewed and confirmed,** as every request (COD-03, COD-08), and goes by every route: an LLM that dp calls, a command, your own agent, or copy and paste.
@@ -77,20 +77,20 @@ Stop 37 of the tour does two rounds with replies that come with the demo (`demo/
 - **The stored conversation file** has new optional fields: a turn of the kind `round`, with `about`, `asked`, `replies`, `kept` and `closes`, and the record `talk`. The stored selectors have `element` and `talk`. Conversations from before open as they are.
 - No new permission, no new `dp.*` key, no change of `workspace.json` or `designperspectives.json`.
 
-**README:** a short paragraph under "Ask about a system" says that BMO can ask you too. Other sentences are shorter, so that the page stays within its limit of 1,500 words. No picture shows a screen that changed.
+**README:** a short paragraph under "Ask a question" says that BMO can ask you too. Other sentences are shorter, so that the page stays within its limit of 1,500 words. No picture shows a screen that changed.
 
 ## How it was checked
 
 CI_PLACEHOLDER
 
-- **Tests.** TESTS_PLACEHOLDER New: nine unit test files (`tests/unit/talk-*.test.ts`, eight of them, and `open-now.test.ts`) and one in the browser (`tests/browser/talk.spec.ts`). One of them, `talk-promises.test.ts`, was written from this wave's promises by an agent that had not written the code.
+- **Tests.** 179 more than before the wave (127 unit, 30 API, 22 in the browser), 10,027 in all. New: nine unit test files (`tests/unit/talk-*.test.ts`, eight of them, and `open-now.test.ts`) and one in the browser (`tests/browser/talk.spec.ts`). One of them, `talk-promises.test.ts`, was written from this wave's promises by an agent that had not written the code.
 - **The other tasks' prompts are the same as before:** the hash over the prompts of the 51 older evaluation cases did not change (`talk-promises.test.ts`).
 - **Speed,** on a generated model with 5,000 parts and 50,000 files: the plan takes about 0.14 seconds, and 26 seconds before a fix when all parts named the same code folder. A look at a talk with 40 answered rounds takes about 0.2 seconds, saving an answer the same.
 - **By hand,** on scratch copies: two rounds on a real server with the local model; two through a command; the demo's two rounds by hand-off and paste, as in stop 37; one on the command line; and a hub with sign-in, where two architects and a viewer each had their own talk.
 
 ### BMO with the local model
 
-`gemma3:1b` is a check that nothing breaks, not that answers are good. It ran all 51 older cases and the four new ones without a crash. Of the older ones it got none fully right, and dp held back 836 of its 914 statements. In the talk it made up no source, and missed most of what it should have found.
+`gemma3:1b` is a check that nothing breaks, not that answers are good. It ran all 51 older cases and the four new ones without a crash. Of the older ones it got none fully right, and dp held back or could not verify 836 of its 914 statements, parts and lines. In the talk it made up no source, and missed most of what it should have found.
 
 ### Which model for which task
 
@@ -98,7 +98,7 @@ CI_PLACEHOLDER
 - **How it was judged.** By dp's own scorer. The expected sources and the right verdicts were written down before the first run. Then blind by two readers, an Opus and a Sonnet, who saw three answers in a mixed order and gave marks.
 - **Checked by hand:** eight of the readers' remarks, drawn by chance from the low marks. Seven are right by the prompt and the answer. The eighth is a matter of opinion.
 
-| 153 answers in each row | Fully right | Not readable | Held back | Verdicts right, of 36 | List price of one |
+| 153 answers in each row | Fully right | Not readable | Held back or not verified | Verdicts right, of 36 | List price of one |
 | ----------------------- | ----------- | ------------ | --------- | --------------------- | ----------------- |
 | Haiku, by hand-off | 48 | 16 | 86 of 982 | 24 | $0.003 |
 | Haiku, form enforced | 63 | 3 | 82 of 1,064 | 24 | $0.003 |
@@ -109,7 +109,7 @@ CI_PLACEHOLDER
 | Opus, form enforced | 74 | 0 | 56 of 1,076 | 28 | $0.076 |
 
 - **The rule for a recommendation** was fixed before the runs: the cheapest model whose rate of fully right answers is within 10 points of the best (or one answer, where there are few), with no more wrong verdicts and made-up sources than the best.
-- **What the rule gives.** Sonnet for asking, importing a level and drafting a decision; Opus for checking decisions and for the four cases of the talk; Haiku for `resolve-imports` and `propose-ratings`. For five tasks the two ways of asking give different models: `antipattern-review`, `explain`, `describe-to-model`, `draft-summary` and `propose-key-code`. In `challenge` two answers were fully right, both Haiku's. For `digest-summary`, `help` and `suggest-labels` no answer was, so the rule says nothing there.
+- **What the rule gives.** Sonnet for asking, importing a level and drafting a decision; Opus for checking decisions and for the four cases of the talk; Haiku for `resolve-imports` and `propose-ratings`. For five tasks the two ways of asking give different models: `antipattern-review`, `explain`, `describe-to-model`, `draft-summary` and `propose-key-code`. "Held back or not verified" counts statements, and for imports also the proposed parts and lines whose evidence dp could not verify, which are most of it. In `challenge` two answers were fully right at the effort "medium", both Haiku's. For `digest-summary`, `help` and `suggest-labels` no answer was, so the rule says nothing there.
 - **Where the table in the user guide departs from the rule.** The two readers gave Haiku the lowest marks in 96 of 102 comparisons ("is it right": 3.4 of 5, Sonnet 4.7, Opus 4.6). So the table names Sonnet, not Haiku, where the cases do not tell the models apart, and Opus for proposed stars. It names "Sonnet or Opus" for a talk, because in whole talks the readers saw the two level, at about half the price for Sonnet. These choices were made after the figures were known.
 - **What the comparison found in dp.** `suggest-labels` sends no code, so no model can give a good reason (A45). A round that only sums up the lines of a system gives them no IDs, and Sonnet then made some up (A46).
 
@@ -125,6 +125,7 @@ CI_PLACEHOLDER
 8. **Last code review** (`/code-review`, high): three important findings, all fixed, with tests. A sentence made from a digest was told again after code had been closed; an answer that dp had refused stood in the way of a new one; and **Skip** dropped a typed answer without asking.
 9. **Last security review** (`security-auditor`, on the whole branch): no high or medium finding, one low one, fixed. A file that BMO had named by its base name alone was still named in later rounds after it was closed.
 10. **A look at the fixes of the last code review** (`code-reviewer`): three smaller findings, all fixed, with tests. With sign-in on, a whole answer that only lacked its tag was thrown away with the unusable ones; after a refused answer **Test** gave a wrong reason; and a question without a cite could still come from a digest.
+11. **A check of this file and of those fixes** (`code-reviewer`): five sentences here and in the user guide were not exact, and two rare gaps in the last fixes, all corrected, the gaps with tests. A closed file with a long dash in its name was no longer recognised in a text, and a file whose path dp had masked was still named by its base name.
 
 ## Differences from the wave file
 
@@ -139,14 +140,15 @@ CI_PLACEHOLDER
 9. **A file from this computer cannot be added to a round.**
 10. **`POST /api/notes` is new.** Changing a note replaced all of it, so two people who saved an answer at the same time would have lost one.
 11. **The comparison of three models** was not in the wave file. The owner asked for it. Naming the models departs from earlier review files, by the owner's answer below.
-12. **Stop and ask if:** none fired.
+12. **A question that the last scan already answers is not left out.** dp leaves out repeats and the questions over the cap. The prompt tells BMO to ask only what a person can know.
+13. **Stop and ask if:** none fired.
 
 ## Limits and not verified
 
 ### The talk
 
 1. **A secret written as a plain word is not recognised.** A typed answer that looks like a key or a password is refused, as everywhere in dp.
-2. **The file is sealed, not encrypted.** Whoever can read the project's files as the account dp runs under can read it. The page and the docs say so.
+2. **The file is sealed, not encrypted.** Whoever can read the project's files as the account dp runs under can read it. The docs say so; the page says only that it is kept on this computer.
 3. **While a prompt waits for your own agent,** what was said lies in BMO's hand-off folder. With `keepPrompts` on, the prompts, with the answers in them, are also in `.dp/bmo/runs/`.
 4. **A note made from an answer can quote BMO's question.** It says "BMO asked (not checked)", and from then on it is a note like any other, which BMO can cite.
 5. **A round about a container** has the system around it in its prompt, not the text of its components' code beyond what fits.

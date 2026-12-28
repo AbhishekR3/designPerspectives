@@ -248,16 +248,16 @@ many statements hold, how much a model sees at once (its context window), how lo
 
 | All 51 cases, three times each | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
 | ------------------------------ | --------- | ---------- | -------- |
-| Fully right, of 153, when dp calls the API | 63 | 74 | 74 |
-| Fully right, of 153, by hand-off, paste or command | 48 | 69 | 73 |
-| Answers dp could not read, API / hand-off | 3 / 16 | 0 / 1 | 0 / 0 |
-| Statements held back, API | 82 of 1,064 | 46 of 967 | 56 of 1,076 |
-| Median time for one answer | 11 seconds | 11 seconds | 10 seconds |
-| List price of one answer | $0.003 | $0.047 | $0.076 |
+| Fully right, of 153, form of the answer enforced (as when dp calls the API) | 63 | 74 | 74 |
+| Fully right, of 153, form not enforced (as by hand-off, paste or command) | 48 | 69 | 73 |
+| Answers dp could not read, enforced / not enforced | 3 / 16 | 0 / 1 | 0 / 0 |
+| Held back or not verified (statements, and proposed parts and lines), form enforced | 82 of 1,064 | 46 of 967 | 56 of 1,076 |
+| Median time for one answer, form enforced | 11 seconds | 11 seconds | 10 seconds |
+| List price of one answer, form enforced | $0.003 | $0.047 | $0.076 |
 | A talk of nine rounds, on the demo / on dp's own code | $0.04 / $0.08 | $0.51 / $1.62 | $0.95 / $2.89 |
 
-**How to read this.** Measured on December 27 and 28, 2026, at the effort "medium", with the prompts of `dp bmo eval` and dp's own checks. "Fully right" is strict: every expected source cited, every
-expected gap named, nothing made up. An answer can miss it for one word and still be useful, and whether a verdict of a review is right is counted apart. With 6 answers for each model a difference of one or two means nothing. "Start with" is a judgement from both columns and the price. (*) Four cases of their own, by hand-off. In nine
+**How to read this.** Measured on December 27 and 28, 2026, at the effort "medium", with the prompts of `dp bmo eval` and dp's own checks, through a coding agent's command line and not through the API. "Fully right" is strict: every expected source cited, every
+expected gap named, nothing made up. An answer can miss it for one word and still be useful, and whether a verdict of a review is right is counted apart. With 6 answers for each model a difference of one or two means nothing. "Start with" is a judgement from both columns and the price. (*) Four cases of their own, form not enforced; the other rows have it enforced. In nine
 whole talks on the demo and nine on dp's own code, the readers saw Sonnet and Opus level and Haiku well behind. The two readers were an Opus and a Sonnet that did not know whose answer they read; they come from the same maker as what they
 judged. The prices are list prices of that month, and a subscription counts in its own way. Models change: run `dp bmo eval` for yours.
 
@@ -1637,7 +1637,7 @@ What you made of them stays. When dp cannot read a talk that you had, for exampl
 | **Turn into model changes…** | Everything you typed in this round goes into the box **Describe the system** on the Import page. Read it over there and ask for a draft, which you review like any import. | `import` and `draft.create` |
 | **Add to the checklist**, under a question without an answer | An open task, "Find out: …" | `checklist` |
 
-BMO's question goes along, marked "not checked". The answers you picked are BMO's sentences, so **Turn into model changes…** leaves them out and says how many. A note or
+In a note or a decision BMO's question goes along, marked "not checked". The answers you picked are BMO's sentences, so **Turn into model changes…** leaves them out and says how many. A note or
 a decision goes into the version you are looking at, the main model or a draft.
 
 **Who sees it.** With sign-in on, only you see your talk; nobody can open it in dp, whatever their role. It is one file on the computer dp runs on, in `.dp/bmo/conversations/`, outside git. It is not
@@ -1658,7 +1658,7 @@ BMO's own sentences that name it, or that come from it, are not told again.
 - A role that [cannot see everything](#what-a-role-cannot-see) talks about the parts it sees.
 
 **In a terminal.** `dp bmo run talk` lists the parts that have a round (and ends with exit code 1, because it asked nothing). `dp bmo run talk --element payments-service` shows what a round would send, and
-with `--yes-send` it prints what BMO sees and asks. It stores nothing: to answer, open the page.
+with `--yes-send` it sends it and prints what BMO sees and asks. By hand-off it writes the prompt for your own agent instead, and `--read-result` prints the answer. It stores no talk: to answer, open the page.
 
 ### Using the app
 

@@ -17,6 +17,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { isObj, type Obj } from "../core/util.js";
 import { BMO_TALK_LIMITS, type BmoStatement, type BmoTalk, type BmoTalkChange, type BmoTalkReply, type BmoTalkRound, type BmoTalkTurn } from "../shared/types.js";
+import { MASK } from "../shared/secretFields.js";
 import { BmoError } from "./backend.js";
 import { textToStore, type MayRead, type StoredReply, type StoredTalk, type StoredTurn } from "./conversations.js";
 import { DIGEST_REF } from "./contextPack.js";
@@ -242,7 +243,7 @@ const nameToStore = (name: string): string => {
   return clean.length > NAME_MAX ? `${clean.slice(0, NAME_MAX - 1)}…` : clean;
 };
 
-/** What was closed when BMO got a digest is not known: no hash is this, so the text is not sent again. */
+/** What was closed when BMO got a digest, or which file a text is about, is not known: no hash is this, so the text is not sent again. */
 const UNKNOWN = "unknown";
 
 /**
@@ -258,7 +259,11 @@ export function saidSoFar(turns: readonly StoredTurn[], mayRead: MayRead, nameNo
     const all = why?.cites ?? [];
     const files = all.flatMap((c) => [...(c.kind === "file" ? [c.ref] : []), ...(c.target?.to === "file" ? [c.target.path] : [])]);
     // A name alone ("PaymentClient.java") says nothing to `namesClosed`: which file it was is known from then.
-    for (const f of [...files, ...names, ...filesNamed(why?.refersTo ?? [])]) if (f.trim() && f.length <= TALK_TEXT_MAX.file) at.files.add(f);
+    const named = [...files, ...names, ...filesNamed(why?.refersTo ?? [])].filter((f) => f.trim());
+    // With a value masked in its path, or cut, nobody can tell which file it was.
+    const whole = named.filter((f) => f.length <= TALK_TEXT_MAX.file && !f.includes(MASK));
+    for (const f of whole) at.files.add(f);
+    if (whole.length < named.length) at.closes = UNKNOWN;
     // One that says nothing of where it comes from can come from a digest too, when the prompt had any.
     const digest = all.some((c) => c.kind === "fact" && c.ref.startsWith(DIGEST_REF)) || (!all.length && t.closes !== undefined);
     if (digest) at.closes = at.closes === undefined || at.closes === t.closes ? (t.closes ?? UNKNOWN) : UNKNOWN;

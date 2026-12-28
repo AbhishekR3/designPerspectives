@@ -10,6 +10,7 @@ import { NO_ROUND, NOT_SHOWN_ROUND, parseTalkChange, shownTalk, TALK_CHANGED, ty
 import { TASK_IDS } from "../../src/assistant/tasks.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { NotFound } from "../../src/core/project.js";
+import { MASK } from "../../src/shared/secretFields.js";
 import { BMO_CONVERSATION_LIMITS, BMO_TALK_LIMITS, type BmoTalk, type BmoTalkQuestion } from "../../src/shared/types.js";
 import { answerOf, askedOf, cited, facts, Talk } from "./talkFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -170,6 +171,10 @@ describe("a talk that is changed", () => {
     t.held!.turns.find((x) => x.n === n)!.closes = "ab12";
     t.do({ do: "open", round: "api" });
     expect(of("Who pays for it?")).toEqual({ text: "Who pays for it?", files: [], closes: "ab12" });
+    // With a value masked in its path nobody can tell which file it was: the other files are kept, and it is not told again.
+    t.held!.turns.find((x) => x.n === n)!.asked!.questions[0]!.names = ["src/pay/Client.java", `src/${MASK}/Client.java`];
+    t.do({ do: "open", round: "api" });
+    expect(of("Why does Client.java retry?")).toEqual({ text: "Why does Client.java retry?", files: ["src/pay/Client.java"], closes: "unknown" });
     const stored = { task: "talk", element: "web", talk: t.told("api") };
     expect(parseStoredSelectors(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
     expect(() => parseStoredSelectors({ ...stored, talk: { ...told, cited: [{ text: "x", files: [1] }] } })).toThrow(/"cited" 1: a file must be text/);
