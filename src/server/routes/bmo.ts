@@ -8,8 +8,10 @@
  *   POST /api/bmo/run        {task, ...selectors, hash}: sends that prompt if it is still the same and carries out the answer
  *   POST /api/bmo/preview    {task, ...selectors, route: "handoff"}: the prompt BMO's handoff would write (the handoff
  *                            variant, going nowhere: destination provider "handoff"), and its hash (Wave 25a)
- *   POST /api/bmo/handoff    {task, ...selectors, hash}: writes that prompt to architecture/import/handoff/bmo/ if it is
- *                            still the one previewed with route "handoff"; answers a HandoffOffer (the one line included)
+ *   POST /api/bmo/handoff    {task, ...selectors, hash, replace?}: writes that prompt to architecture/import/handoff/bmo/ if it is
+ *                            still the one previewed with route "handoff"; answers a HandoffOffer (the one line included). An answer
+ *                            that lies there for the same prompt stays; one to another prompt that nobody has read is not
+ *                            written over (409, a BmoUnreadAnswer) unless `replace` is true
  *   POST /api/bmo/handoff/result {task, ...selectors, reply?}: rebuilds the prompt, checks the folder's manifest was
  *                            written for it, then checks the answer (result.json, or the pasted `reply`) exactly as /run
  *                            checks a direct one: the same BmoRunResult, or 422 with the problems and the paste-back text
@@ -108,6 +110,7 @@ import {
   handoffPrompt,
   holdsAnswer,
   noteRefused,
+  noteTaken,
   openBmoHandoffDir,
   testHandoffRoute,
   pastedBackendAt,
@@ -117,6 +120,8 @@ import {
   TAG_FIELD,
   tagOf,
   takeTag,
+  UNREAD_ANSWER,
+  unreadAnswer,
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy } from "../../assistant/importTasks.js";
@@ -186,6 +191,7 @@ import type {
   BmoSettingsData,
   BmoStatus,
   BmoTooLongFailure,
+  BmoUnreadAnswer,
   HandoffOffer,
 } from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
@@ -788,7 +794,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task with "route": "handoff" first and send the hash it returned.');
-    const { asked, s, plan } = await prepare(c, b, ["hash"], { write: true });
+    if (b.replace !== undefined && typeof b.replace !== "boolean")
+      throw new HttpError(422, '"replace" must be true or false: whether to write although that deletes an answer to another prompt that nobody has read.');
+    const { asked, s, plan } = await prepare(c, b, ["hash", "replace"], { write: true });
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
       if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
@@ -802,11 +810,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         found: plan.found,
         digests: plan.digests,
         ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner), ...(asked.chat.id !== null ? { conversation: asked.chat.id } : {}) } : {}),
-        // Whoever comes back to a turn writes the same prompt again to read the answer that the agent wrote meanwhile.
-        ...(asked.chat?.turn ? { keepResult: true } : {}),
+        // Whoever comes back to a prompt writes the same one again to read the answer that the agent wrote meanwhile.
+        keepResult: true,
       };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
-      const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
+      const manifest = await withCommandLock(project.root, () => {
+        chats.stillThere(c, asked);
+        return Promise.resolve(b.replace !== true && unreadAnswer(project.root, built, how.tag) ? null : writeBmoHandoff(project.root, plan.task, built, how));
+      });
+      if (!manifest) return c.json({ detail: UNREAD_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
       const offer: HandoffOffer = {
         ...manifest,
         prompt: handoffPrompt(plan.task, built, { ...how, folder: BMO_HANDOFF_FOLDER }),
@@ -829,7 +841,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES)
       return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.`, suggestedWindow: null } satisfies BmoTooLongFailure, 413);
     let release = () => {};
-    /** An answer in the folder that cannot be used: noted there, so that "Write the files again" makes room for another. */
+    /** What became of an answer in the folder: noted there, so that "Write the files again" makes room for another. */
+    let noted = (_as: typeof noteTaken): void => {};
     let unusable = () => {};
     try {
       release = chats.reserve(c, b);
@@ -847,14 +860,17 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (reply === undefined && !file) {
         throw new BmoError("off", `There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json, or paste its reply.`);
       }
-      if (file && !ctx.readOnly)
-        unusable = () => {
+      // A pasted reply that is used can be a copy of the answer in the folder, which is read then too.
+      const raw = file?.raw ?? reply;
+      if (raw !== undefined && !ctx.readOnly)
+        noted = (as) => {
           try {
-            noteRefused(dir, file.raw);
+            as(dir, raw);
           } catch (e) {
             logError("designPerspectives: the answer of a BMO handoff could not be marked as read:", e);
           }
         };
+      if (file) unusable = () => noted(noteRefused);
       // A pasted reply is checked for one JSON answer first (cut off, no JSON, invalid JSON ...), in words the person can paste back.
       let json: string | undefined;
       let notes: string[] = [];
@@ -914,7 +930,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // not kept for a value in it: the prompt holds that value too.
       const { conversation } = result;
       const wanted = result.output === "import-part" && conversation?.stored === false && conversation.reason !== FILE_NOT_STORED && conversation.reason !== NOT_STORED_AS_IS;
-      if (asked.chat && !wanted) clearFolder(built.hash, tag);
+      if (!asked.chat) noted(noteTaken);
+      else if (!wanted) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       if (e instanceof BmoInvalid) unusable();

@@ -15,6 +15,8 @@
  *   chats of a folder moved to another computer cannot be read there.
  * - **Skipped** files (the seal, the strict parser, the size, a link, another name) are counted, never shown, written over or
  *   deleted by the pruning.
+ * - **A prompt that waits** for the person's own agent (`handoffBackend.ts`) goes with its conversation, however that goes: deleted, pruned
+ *   or removed with the account. Not on a read-only server, which changes no file of the project, and not with a file that is skipped.
  * - **Never stored**: a prompt, a cite's quoted text, a picked local file, a "send as it is" choice, a provider's error text.
  *   `answerToStore` takes the values such a choice let through out of the answer; the question and the title are masked on every
  *   write. The parser refuses a cite with a quote, so an answer that did not go through `answerToStore` is not written.
@@ -32,6 +34,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { keyDir as defaultKeyDir } from "../core/credentials.js";
+import { logError } from "../core/logContext.js";
 import { FolderProblem, privateFolder } from "../core/privateFolder.js";
 import { ensureGitignored, type UserEntry } from "../core/users.js";
 import { atomicWrite, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
@@ -65,8 +68,10 @@ import {
 } from "../shared/types.js";
 import { parseImportFile } from "../import/schema.js";
 import { BmoError } from "./backend.js";
+import { clearBmoHandoffOf } from "./handoffBackend.js";
 import { proposalOf } from "./importParts.js";
 import { codeOf, CONVERSATION_KEY_FILE, isMissing, isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem, type KeyWords } from "./localKey.js";
+import { BMO_HANDOFF_FOLDER } from "./prompts.js";
 import { redactText, type SentValues } from "./redact.js";
 import { parseStoredSelectors, type Selectors } from "./runTask.js";
 import { STORED_KEYS, STORED_PART, STORED_SAID, STORED_TALK } from "./storedSelectors.js";
@@ -787,15 +792,30 @@ export class ConversationStore {
     return this.#write({ ...next, id: was.id, created: was.created, updated: this.#now().toISOString() });
   }
 
-  /** Delete one conversation; false when `get` would not give it. */
+  /** Delete one conversation, with a prompt of it that waits for the person's own agent; false when `get` would not give it. */
   delete(id: string): boolean {
     if (!this.get(id)) return false;
     try {
       fs.unlinkSync(path.join(openFolder(this.#root, this.#owner, false)!, `${id}.json`));
-      return true;
     } catch (e) {
       if (isMissing(e)) return false;
       throw new BmoError("refused", `dp could not delete the conversation (${codeOf(e)}).`);
+    }
+    this.#clearPrompt();
+    return true;
+  }
+
+  /**
+   * Take the owner's prompt out of BMO's handoff folder when its conversation has no file here any more: it holds what they said, in a folder
+   * that is not private. It need not be the one that was just deleted: a read-only server leaves the prompt, and so does a folder emptied by hand.
+   */
+  #clearPrompt(): void {
+    if (this.#readOnly) return; // it changes no file of the project
+    try {
+      const dir = openFolder(this.#root, this.#owner, false);
+      if (dir) clearBmoHandoffOf(this.#root, this.#owner, (id) => id !== undefined && !(ID_RE.test(id) && fs.existsSync(path.join(dir, `${id}.json`))));
+    } catch (e) {
+      logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
     }
   }
 
@@ -978,19 +998,29 @@ export function removeConversationsOf(projectRoot: string, owner: string): void 
 }
 
 /**
- * After an account was removed: delete the person's conversations in each of `projects`. Never throws, as the account is gone
- * by then; gives the projects where it did not work, with the reason, for the log or the terminal.
+ * After an account was removed: delete the person's conversations in each of `projects`, and the prompt of theirs that waits there for their
+ * agent, also when nothing is left of the conversations or they cannot be deleted. Never throws, as the account is gone by then; gives what did
+ * not work, a sentence each, for the log or the terminal. `hub`: the projects are those that a hub lists now, and `elsewhere` says what dp
+ * did not look at.
  */
-export function removeConversationsOfPerson(projects: readonly { name: string; root: string }[], user: UserEntry, usersFile: string): { project: string; why: string }[] {
-  const failed: { project: string; why: string }[] = [];
-  for (const p of projects) {
+export function removeConversationsOfPerson(projects: readonly { name: string; root: string }[], user: UserEntry, usersFile: string, hub: boolean): { failed: string[]; elsewhere: string | null } {
+  const owner = ownerOf({ loginRequired: true, user, usersFile })!;
+  const failed: string[] = [];
+  const tried = (what: string, fn: () => void): void => {
     try {
-      removeConversationsOf(p.root, ownerOf({ loginRequired: true, user, usersFile })!);
+      fn();
     } catch (e) {
-      failed.push({ project: p.name, why: (e as Error).message });
+      failed.push(`${what}: ${(e as Error).message}`);
     }
+  };
+  for (const p of projects) {
+    tried(`The BMO conversations of ${user.name} in ${p.name} could not be deleted`, () => removeConversationsOf(p.root, owner));
+    tried(`A prompt of ${user.name} in ${p.name}, written for their own agent, could not be looked for or deleted`, () => clearBmoHandoffOf(p.root, owner, () => true));
   }
-  return failed;
+  const elsewhere = hub
+    ? `dp looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of ${user.name}, in ${REL}/${owner}/, and a prompt written for their agent, in ${BMO_HANDOFF_FOLDER}/. Delete them there if they should go too.`
+    : null;
+  return { failed, elsewhere };
 }
 
 // ------------------------------------------------------------------ masking

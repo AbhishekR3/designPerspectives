@@ -113,7 +113,18 @@ import {
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
 import { removeConversationsOfPerson } from "./assistant/conversations.js";
 import { redactText } from "./assistant/redact.js";
-import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
+import {
+  BMO_HANDOFF_INSTRUCTION,
+  bmoHandoffDir,
+  handoffBackendAt,
+  noteRefused,
+  noteTaken,
+  openBmoHandoffDir,
+  readHandoffResultAt,
+  readManifestAt,
+  unreadAnswer,
+  writeBmoHandoff,
+} from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
 import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, previewOf, runBmo, type BmoEnv, type SummaryAnswer } from "./assistant/runTask.js";
@@ -1755,17 +1766,41 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
-      if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
-      if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
+      const file = readHandoffResultAt(dir!);
+      if (manifest!.hash !== built.hash)
+        die(
+          `The answer was written for another prompt: write the files again (the same command with --yes-send).${file ? ` Before that, read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete ${BMO_HANDOFF_FOLDER}/result.json.` : ""}`,
+        );
+      if (!file) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
       const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
-      result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+      /** What became of the answer, so that it makes room for another. That of a conversation is taken in the app. */
+      const noted = (as: typeof noteTaken): void => {
+        if (manifest!.tag !== undefined) return;
+        try {
+          as(dir!, file!.raw);
+        } catch (e) {
+          err(`dp could not note in ${BMO_HANDOFF_FOLDER}/ that this answer was read: ${(e as Error).message}`);
+        }
+      };
+      try {
+        result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+      } catch (e) {
+        if (e instanceof BmoInvalid) noted(noteRefused);
+        throw e;
+      }
+      noted(noteTaken);
     } else if (handoff) {
       if (!o.yesSend) die(`${run ? "No prompt" : "Nothing"} was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
+      if (unreadAnswer(project.root, built))
+        die(
+          `${BMO_HANDOFF_FOLDER}/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written. Read that answer first, where it was asked for (in the app, or with --read-result), or delete the file. Then run this command again.`,
+        );
       writeBmoHandoff(project.root, plan.task, built, {
         template: built.template,
         found: plan.found,
         digests: plan.digests,
+        keepResult: true,
         ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
       });
       if (plan.builtFor !== undefined) {
@@ -1776,6 +1811,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         return;
       }
       const wrote = `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}.`;
+      if (fs.existsSync(path.join(handoffAt, "result.json"))) err("An answer to this same prompt already lies there and was kept: read it before you ask your agent again.");
       if (run) err(`${wrote} The reply is read with: ${terminalLine(run)} --read-result\nGive your agent or chat app this line:`);
       else err(`${wrote} Give your agent or chat app this line, then run the same command with --read-result:`);
       console.log(BMO_HANDOFF_INSTRUCTION);
@@ -2579,10 +2615,11 @@ function usersCommands(p: Command): void {
         const gone = removeUser(file, name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
         const places = servedProjects(dir).map((p) => ({ name: p.id ?? p.root, root: p.root }));
-        const failed = removeConversationsOfPerson(places, gone, file);
+        const { failed, elsewhere } = removeConversationsOfPerson(places, gone, file, fs.existsSync(path.join(path.resolve(dir), HUB_FILE)));
         // A users file of its own can serve projects this command does not know of.
         if (o.users) console.log(`Their stored BMO conversations were removed in: ${places.map((p) => p.root).join(", ")}. For another project with this users file, give its folder as [path].`);
-        for (const f of failed) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
+        if (elsewhere) console.log(elsewhere);
+        for (const why of failed) console.error(why);
       }),
     );
 

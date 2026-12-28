@@ -36,7 +36,9 @@ export interface TalkHeld {
 }
 
 export const NO_ROUND = "There is no such part in the main model.";
-export const TALK_CHANGED = "Your talk changed meanwhile, in another window or with an answer of BMO's. Open it again.";
+/** The page has read the talk again when it shows this, and keeps what was typed, also when its question is gone. */
+export const TALK_CHANGED =
+  "This was not saved: your talk changed meanwhile, in another window or with an answer of BMO's. You see it as it is now, and what you typed stays in its box. Try once more if what this is about is still there.";
 export const NOT_SHOWN_ROUND = "This is not shown: what you can see in this project is not what it was when BMO was asked. Ask about the part again.";
 
 // ------------------------------------------------------------------ a change, as a request brings it
@@ -119,10 +121,11 @@ function parseReply(v: unknown): BmoTalkReply {
   const typed = text.replace(/\r\n?/g, "\n").trim();
   if (CONTROL.test(typed)) throw shape("Your answer holds a control character. Nothing was saved.");
   const why = typed ? secretIn(typed) : null;
-  if (why) throw shape(`Your answer ${why}, so nothing was saved. Take the value out and save it again.`);
+  if (why) throw shape(`Your answer ${why}, so nothing was saved. Take the value out and save it again. ${NO_VALUE_IN_IT}`);
   if (!typed && choice === undefined) throw shape("Your answer is empty. Write something, choose an answer, or skip the question.");
   return { ...(choice === undefined ? {} : { choice }), ...(typed ? { text: typed } : {}) };
 }
+const NO_VALUE_IN_IT = 'If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.';
 const NO_OPTION = "This is not one of the answers that BMO offered. Choose one of those, or write your own.";
 
 // ------------------------------------------------------------------ what a change does

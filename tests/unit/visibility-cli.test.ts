@@ -420,7 +420,10 @@ describe("dp context --as and dp bmo run --as", { timeout: 60_000 }, () => {
     expect([read.status, read.stdout]).toEqual([1, ""]);
     expect(read.stderr).toContain("This needs someone who can see the whole project.");
     // The other way round: for a role that sees everything both are as they were.
-    const whole = dp("bmo", "run", "explain", root, "--element", "api", "--as", "architect", "--yes-send");
+    const again = () => dp("bmo", "run", "explain", root, "--element", "api", "--as", "architect", "--yes-send");
+    expect(again().stderr).toContain("result.json holds an agent's answer to another prompt");
+    fs.rmSync(path.join(handoff(root), "result.json"));
+    const whole = again();
     expect(whole.stdout).toContain("result.json");
     expect(fs.readFileSync(path.join(handoff(root), "prompt.md"), "utf-8")).toMatch(WORDS);
   });

@@ -11,6 +11,7 @@ import { accessWords } from "../shared/dataAccess.js";
 import { contractListText } from "../shared/contractText.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, elementTags, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { stepsDone } from "../core/connectors.js";
 import { storedContracts } from "../core/contractData.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Relationship, Workspace } from "../core/workspace.js";
@@ -30,7 +31,7 @@ const DEPTH_KINDS: Record<string, Kind[]> = {
 
 /** What part of the model to write: everything (default), one element and what is inside it, and how deep. */
 export interface ModelScope {
-  /** Only this element, its ancestors, everything inside it and the elements it has relationships with. */
+  /** Only this element, its ancestors, everything inside it and the elements it has relationships with, or does a step between (`dp.stages`). */
   root?: string;
   /** The deepest level written: c1 (people and systems), c2 (and containers), c3/c4 (and components). Default c3. */
   depth?: "c1" | "c2" | "c3" | "c4";
@@ -74,12 +75,14 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
   const idx = buildIndex(ws);
   const kinds = new Set(DEPTH_KINDS[scope.depth ?? "c3"]);
   let keep: Set<string> | null = null;
+  const steps = new Map<string, string>();
   if (scope.root && idx.elements.has(scope.root)) {
     keep = new Set([...idx.ancestors(scope.root), ...idx.descendants(scope.root)]);
     const inside = new Set([scope.root, ...idx.descendants(scope.root)]);
     for (const r of idx.relationships.values()) {
-      if (inside.has(r.sourceId)) idx.ancestors(r.destinationId).forEach((a) => keep!.add(a));
-      if (inside.has(r.destinationId)) idx.ancestors(r.sourceId).forEach((a) => keep!.add(a));
+      steps.set(r.id, stepsPhrase(idx, r, scope.root));
+      if (inside.has(r.sourceId) || steps.get(r.id)) idx.ancestors(r.destinationId).forEach((a) => keep!.add(a));
+      if (inside.has(r.destinationId) || steps.get(r.id)) idx.ancestors(r.sourceId).forEach((a) => keep!.add(a));
     }
   }
   const shown = (id: string) => kinds.has(idx.kindOf(id)) && (!keep || keep.has(id));
@@ -111,7 +114,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
   for (const r of idx.relationships.values()) {
     if (!shown(r.sourceId) || !shown(r.destinationId)) continue;
     m++;
-    out.push(`- ${relationshipLine(r, scope.access)}`);
+    out.push(`- ${relationshipLine(r, scope.access)}${steps.get(r.id) ?? ""}`);
   }
   if (!m) out.push("- (none)");
 
@@ -129,6 +132,12 @@ export function relationshipLine(r: Relationship, access = false): string {
   const cond = conditionPhrase(conditionOf(r));
   const data = access ? dataPhrase(r) + contractPhrase(r) : "";
   return `${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}${data}`;
+}
+
+/** The steps of a line that a part does, itself or in what is in it, behind the text of the line: ` (its steps in etl-job: "Parse" by parser)`, or "" for none. */
+export function stepsPhrase(idx: Index, r: Relationship, part: string): string {
+  const steps = stepsDone(idx, r).filter((s) => idx.ancestors(s.by).includes(part));
+  return steps.length ? ` (its steps in ${part}: ${steps.map((s) => q(oneLine(s.name, 200)) + (s.by === part ? "" : ` by ${s.by}`)).join(", ")})` : "";
 }
 
 /** One element on one line, as `modelText` lists it. */

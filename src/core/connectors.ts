@@ -11,13 +11,19 @@
  */
 
 import { drillKey, homeKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
-import { ARCH_KEY, CODE_KEY, elementSummary, getJson, getProps, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
+import { ARCH_KEY, CODE_KEY, elementSummary, getJson, getProps, relationshipSummary, splitTech, STAGES_KEY, type Index } from "./modelEdits.js";
+import { isObj } from "./util.js";
+import type { Relationship } from "./workspace.js";
 import { edgeConditions } from "../shared/conditions.js";
 import type { DiagramNode } from "../shared/types.js";
 
 export function stageNodeId(relId: string, stageId: string): string {
   return `stage:${relId}:${stageId}`;
 }
+
+/** The stages of a relationship that an element of the model does, in their order. A file edited by hand can hold anything here. */
+export const stepsDone = (idx: Index, r: Relationship): { name: string; by: string }[] =>
+  getJson<unknown>(r, STAGES_KEY).flatMap((st) => (isObj(st) && typeof st.elementId === "string" && idx.elements.has(st.elementId) ? [{ name: String(st.name ?? ""), by: st.elementId }] : []));
 
 /** Fields every synthetic box (stage, file) carries, so the UI can treat it like an element. */
 export function blankNode(): Omit<DiagramNode, "id" | "kind" | "name" | "style" | "size"> {

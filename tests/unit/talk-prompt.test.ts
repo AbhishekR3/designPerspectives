@@ -8,6 +8,7 @@ import { NO_TALK_AS_IS, parseStoredSelectors, planTask, previewOf, type BmoEnv, 
 import { defaultSettings } from "../../src/assistant/settings.js";
 import { envSeenBy } from "../../src/assistant/sight.js";
 import { roundItem, saidBlocks } from "../../src/assistant/talkBlocks.js";
+import { createRelationship, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { sightOf } from "../../src/core/visibleModel.js";
 import { defaultIntake, intakePath, writeIntake } from "../../src/import/intake.js";
 import { emptyInterview, interviewPath, writeInterview } from "../../src/import/interviewState.js";
@@ -148,6 +149,51 @@ describe("the prompt of a round", () => {
       expect(`${pv.system}\n${outsideBlocks(pv.user)}`).not.toMatch(/Zebra|Payments Service|Internet Banking/);
       expect(b.subject).toContain(element);
     }
+  });
+
+  it("tells a part that does the steps of a line between others of that line and its two ends, and never that it has no relationship with them", () => {
+    const e = env();
+    const LINE = "mainframe-banking-system--statement-store";
+    const job = round(e, "statement-job").in;
+    const [shownThere, beside] = job.subject!.split("Also in the model, with no relationship with statement-job:");
+    for (const end of ["system mainframe-banking-system", "container statement-store"]) {
+      expect(shownThere).toContain(`- ${end} "`);
+      expect(beside!.split("Relationships (")[0]).not.toContain(`- ${end} "`);
+    }
+    expect(beside).toMatch(
+      new RegExp(`- ${LINE} mainframe-banking-system -> statement-store .*\\(its steps in statement-job: "Fetch batch file" by batch-fetcher, .*"Upload to the store" by store-uploader\\)`),
+    );
+    expect(job.objects).toContain(`Relationship: ${LINE}`);
+    expect(job.notes).toContain(`Note on relationship ${LINE}`);
+
+    // What dp's checks find of the line is told too, and a part without a step of it does not hear of it.
+    const dir = demo();
+    env(dir).project.edit((ws) => updateRelationship(ws, LINE, { description: "Uses" }));
+    const vague = env(dir);
+    const finding = new RegExp(`- .*found by the check .*, about ${LINE}`);
+    for (const part of ["statement-job", "batch-fetcher"]) expect(round(vague, part).in.findings, part).toMatch(finding);
+    expect(round(vague, PAY).in.findings).not.toMatch(finding);
+
+    // A component has no list of the model: the line stands by itself.
+    const fetcher = round(e, "batch-fetcher").in;
+    expect(fetcher.subject).toMatch(new RegExp(`Lines between others, of which it does a step .*:\n- ${LINE} .*\\(its steps in batch-fetcher: "Fetch batch file"\\)`));
+    expect(fetcher.objects).toContain(`Relationship: ${LINE}`);
+    for (const part of ["statement-store", "analytics-platform", PAY]) expect(JSON.stringify(round(e, part).in)).not.toMatch(/its steps in|of which it does a step/);
+  });
+
+  it("tells a system of a line outside it of which one of its parts does a step, and nobody of one with an end that they cannot see", () => {
+    const e = env(
+      shop((ws, sc) => {
+        const id = createRelationship(ws, { sourceId: "customer", destinationId: "bank", description: "Pays into" });
+        updateRelationship(ws, id, { stages: [{ name: "Book", elementId: "payments" }] });
+        updateRelationship(ws, "orders--vault", { stages: [{ name: "Seal", elementId: "page" }] });
+        updateElement(ws, sc, "page", { description: "Shows the shop" });
+      }).root,
+    );
+    expect(round(e, "shop").in.subject).toContain('- customer--bank customer -> bank "Pays into" (its steps in shop: "Book" by payments)');
+    expect(round(e, "page").in.subject).toContain('(its steps in page: "Seal")');
+    const guest = round(envSeenBy(e, sightOf(e.project, SECRET)), "page");
+    expect(JSON.stringify(guest.pv)).not.toMatch(/its steps in|vault|Seal/i);
   });
 
   it("masks what looks like a secret in everything that was said, also when it was stored before", () => {

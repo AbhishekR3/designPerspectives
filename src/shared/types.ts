@@ -3645,6 +3645,8 @@ export interface HandoffManifest {
   conversation?: string;
   /** Wave 20: the hash of the `result.json` that dp read and could not use, so that writing the same prompt again does not keep it. */
   refused?: string;
+  /** The hash of the `result.json` that dp read and used, for a prompt of no conversation (after one of a conversation the folder is emptied). An answer with neither mark is unread. */
+  taken?: string;
   files: string[];
 }
 
@@ -5030,7 +5032,7 @@ export interface BmoTalk {
   finished: number;
   /** The person said it is enough for now. */
   enough: boolean;
-  /** Folders of the code that no part of the model has, so that no round reads them (at most 20); null: not known. */
+  /** Folders of the code that no part of the model has, so that no round reads them, and single files beside those that a part has (at most 20 in all); null: not known. */
   unread: string[] | null;
   /** Whether a scan of the code was used. "not-shown": the person does not see all of the project, so nothing of the scan is used. */
   scan: "used" | "none" | "not-shown";
@@ -5235,6 +5237,20 @@ export interface BmoStaleFailure {
   stale: true;
   /** The answer read back says itself that it is for another prompt (Wave 33): nothing changed since the preview. */
   otherPrompt?: true;
+}
+
+/** The 409 answer of `POST /api/bmo/handoff` when an answer to another prompt, which nobody has read, lies in the folder and would be deleted.
+ *  Nothing was written; the same request with `"replace": true` writes anyway. `detail` says neither whose the answer is nor what it is about. */
+export interface BmoUnreadAnswer {
+  detail: string;
+  unread: true;
+}
+
+/** The answer of `DELETE /api/bmo/conversations/:id`. */
+export interface BmoConversationDeleted {
+  ok: true;
+  /** The folder where a prompt of it, with what the person said, still waits for their agent: a read-only server changes no file of the project, or dp could not remove it. */
+  left?: string;
 }
 
 // ------------------------------------------------------------------ system testing mode (RUN-06)

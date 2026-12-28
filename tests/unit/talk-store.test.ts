@@ -84,6 +84,14 @@ describe("the change a request brings", () => {
     expect(secret).toMatch(/^Your answer looks like it holds a secret value .*, so nothing was saved\./);
     expect(secret + long).not.toContain(SECRET.slice(8));
   });
+
+  it("a sentence that only looks like it holds a secret is refused with the way out: other words, and those are taken", () => {
+    const reply = (text: string) => parse({ do: "reply", turn: 1, question: 1, reply: { text } });
+    const said = refusal(ModelError, () => reply("Password: every customer sets their own, at least 12 characters."));
+    expect(said).toContain('If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.');
+    expect(said).not.toContain("customer");
+    expect(reply("Every customer sets their own password, at least 12 characters.")).toMatchObject({ do: "reply" });
+  });
 });
 
 describe("a talk that is changed", () => {
