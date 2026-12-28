@@ -76,6 +76,22 @@ const clears = (page: Page) => page.locator('[data-testid^="finding-clear-"]');
 const focusInPage = (page: Page) => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('[data-testid="findings-page"]'));
 
 test.describe("the demo", () => {
+  test("a target on the diagram under the page closes it, and Back returns to the page once", async ({ page }) => {
+    await openFindings(page);
+    await page.getByTestId("finding-target-mainframe-banking-system").first().click();
+    await expect(page.getByTestId("findings-page")).toHaveCount(0);
+    await expect(page.getByTestId("field-name")).toHaveValue("Mainframe Banking System");
+    await expect(page).toHaveURL(/#\/d\/landscape$/);
+    await page.goBack();
+    await expect(page.getByTestId("findings")).toBeVisible();
+    // Nothing is selected under the page: the diagram's keys would act on it unseen.
+    await page.goBack();
+    await expect(page.getByTestId("findings-page")).toHaveCount(0);
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByTestId("findings")).toBeVisible();
+  });
+
   test("opens from the toolbar with its three suggestions, the two acknowledged findings, what was not checked, and no number; Clear asks, and Ctrl/Cmd+Z brings it back", async ({ page, server }) => {
     await openDiagram(page, "landscape");
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings");

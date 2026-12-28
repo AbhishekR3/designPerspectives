@@ -2,13 +2,16 @@
  * BMO through the person's own agent or chat app (Wave 25a): the steps after a handoff preview. "Write the files" writes the
  * previewed prompt (the hash must still match), the one line and the prompt can be copied, and "Read the answer" reads
  * result.json (or the pasted answer) and checks it as a direct answer is checked. dp calls no model and sends nothing.
+ * The folder holds one prompt and its answer: before another prompt takes the place of an answer nobody has read, the person is asked.
  */
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
+import { writtenPrompts } from "../preferences";
 import { CopyButton } from "./CopyButton";
+import { confirmDialog } from "./dialogs";
 import { errorMessage } from "./notify";
 import { isTooLarge } from "./RequestSize";
 import { PasteProblem, PromptBlock, useChatApp, type ChatApp } from "./PasteBox";
@@ -35,6 +38,9 @@ const failureOf = (e: unknown): Failure => {
     problem: typeof data?.problem === "string" ? data.problem : null,
   };
 };
+
+/** The refusal of a write that would delete an answer nobody has read (`BmoUnreadAnswer`): the server's sentence, or null. */
+const unreadOf = (e: unknown): string | null => (e instanceof ApiError && e.status === 409 && e.data?.unread === true ? e.message : null);
 
 /** The body of a handoff call: the selectors of the preview, without the preview's `route`. */
 export const handoffBody = (request: BmoRequest): BmoRequest => {
@@ -70,6 +76,8 @@ export function BmoHandoffSteps({
   const earlier = kept?.current.get(preview.hash) ?? "";
   const [offer, setOffer] = useState<HandoffOffer | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  /** Nothing was written, so that the answer in the folder can be read first. */
+  const [keptAnswer, setKeptAnswer] = useState(false);
   const [pasted, setPasted] = useState(earlier);
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
@@ -85,6 +93,7 @@ export function BmoHandoffSteps({
     setOf(preview.hash);
     setOffer(null);
     setFailure(null);
+    setKeptAnswer(false);
     setPasted(earlier);
   }
   useEffect(() => {
@@ -97,8 +106,28 @@ export function BmoHandoffSteps({
     if (busy !== null || tooLarge) return;
     setBusy("write");
     setFailure(null);
+    setKeptAnswer(false);
+    const body = { ...handoffBody(request), hash: preview.hash };
     try {
-      setOffer(await api.bmoHandoff({ ...handoffBody(request), hash: preview.hash }));
+      let made: HandoffOffer;
+      try {
+        made = await api.bmoHandoff(body);
+      } catch (e) {
+        const unread = unreadOf(e);
+        if (unread === null) throw e;
+        const anyway = await confirmDialog({
+          title: "Write over an answer nobody has read?",
+          message: unread,
+          confirmLabel: "Write anyway",
+          cancelLabel: "Keep the answer",
+          danger: true,
+          startOnCancel: true,
+        });
+        if (!anyway) return setKeptAnswer(true);
+        made = await api.bmoHandoff({ ...body, replace: true });
+      }
+      if (request.task === "talk" && request.conversation && request.turn !== undefined) writtenPrompts.add(request.conversation, request.turn);
+      setOffer(made);
     } catch (e) {
       setOffer(null);
       setFailure(failureOf(e));
@@ -146,6 +175,16 @@ export function BmoHandoffSteps({
           {offer || failure?.stale ? "Write the files again" : "Write the files"}
         </button>
       </div>
+      {!offer && app === "agent" && !pasteOnly && (
+        <p className="muted small" data-testid={t("handoff-keeps")}>
+          Did you write the files for this prompt before? An answer that is there already is kept: write them again, then press Read the answer.
+        </p>
+      )}
+      {keptAnswer && (
+        <p className="small" role="status" data-testid={t("handoff-kept")}>
+          Nothing was written, and the answer is still there. To read it, open what you asked for then, press “Write the files” there, which keeps the answer, and then “Read the answer”.
+        </p>
+      )}
       <label className="field small">
         <span className="muted">Where will the prompt go?</span>
         <select value={app} onChange={(e) => setApp(e.target.value as ChatApp)} data-testid={t("chat-app")}>

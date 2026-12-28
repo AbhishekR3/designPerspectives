@@ -5235,6 +5235,20 @@ export interface BmoStaleFailure {
   otherPrompt?: true;
 }
 
+/** The 409 answer of `POST /api/bmo/handoff` when an answer to another prompt, which nobody has read, lies in the folder and would be deleted.
+ *  Nothing was written; the same request with `"replace": true` writes anyway. `detail` says neither whose the answer is nor what it is about. */
+export interface BmoUnreadAnswer {
+  detail: string;
+  unread: true;
+}
+
+/** The answer of `DELETE /api/bmo/conversations/:id`. */
+export interface BmoConversationDeleted {
+  ok: true;
+  /** The folder where a prompt of it, with what the person said, still waits for their agent: a read-only server changes no file of the project, or dp could not remove it. */
+  left?: string;
+}
+
 // ------------------------------------------------------------------ system testing mode (RUN-06)
 
 /**

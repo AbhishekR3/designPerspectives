@@ -260,3 +260,24 @@ export const BMO_CONNECT_KEY = "dp.bmoConnect";
 /** Wave 25b: the chat app limit in tokens (empty = not set) and which kind of chat app the person uses ("agent" or "chat"); this browser only. */
 export const BMO_CHAT_LIMIT_KEY = "dp.bmoChatLimit";
 export const BMO_CHAT_APP_KEY = "dp.bmoChatApp";
+
+/** The prompts of a talk that this browser had written to files for the person's own agent, as `<conversation>/<turn>`: the server does not say it. */
+const WRITTEN_KEY = "dp.bmoWritten";
+const WRITTEN_MAX = 50;
+const readWritten = (): string[] => {
+  try {
+    const list: unknown = JSON.parse(storage.get(WRITTEN_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+export const writtenPrompts = {
+  has: (conversation: string, turn: number): boolean => readWritten().includes(`${conversation}/${turn}`),
+  add: (conversation: string, turn: number): void => {
+    const it = `${conversation}/${turn}`;
+    storage.set(WRITTEN_KEY, JSON.stringify([it, ...readWritten().filter((x) => x !== it)].slice(0, WRITTEN_MAX)));
+  },
+  /** The turn is prepared anew: the prompt in the files is not the one it waits for any more. */
+  forget: (conversation: string, turn: number): void => storage.set(WRITTEN_KEY, JSON.stringify(readWritten().filter((x) => x !== `${conversation}/${turn}`))),
+};

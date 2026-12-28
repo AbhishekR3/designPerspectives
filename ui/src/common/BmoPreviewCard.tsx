@@ -12,6 +12,7 @@ import { BmoLocalFilePick } from "./BmoLocalFile";
 import { BuiltFor, CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
 import { noRepeat } from "./bmoTurnsText";
+import { STORED_ONE_BY_ONE } from "./maskedText";
 import { splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 
@@ -241,7 +242,7 @@ export function PreviewCard({
           ))}
         </ul>
       )}
-      <MaskedValues preview={preview} onChange={onSendAsIs} noAll={storedTurn ? "To store this answer, choose the hidden values one at a time." : undefined} />
+      <MaskedValues preview={preview} onChange={onSendAsIs} noAll={storedTurn ? STORED_ONE_BY_ONE : undefined} />
       <RequestSize preview={preview} canAdmin={canAdmin} handoff={!!handoff} testId="bmo-chat-size" overId={overId}>
         {preview.estCost && ` Estimated cost about ${preview.estCost.total.toFixed(4)} for the input.`}
       </RequestSize>

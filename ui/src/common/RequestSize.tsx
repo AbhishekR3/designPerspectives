@@ -41,7 +41,7 @@ export function RequestSize({ preview, canAdmin = true, handoff, testId, overId,
       <p>
         {limits
           ? `About ${n(estTokens)} of ${n(limits.inputTokens)} tokens · window ${n(limits.window.tokens)} (${WINDOW_SOURCE[limits.window.source]}), ${n(limits.replyTokens)} kept for the reply.`
-          : `About ${n(estTokens)} tokens · limit not set.${maxInputTokens ? ` A run takes at most ${n(maxInputTokens)} (from the budget in the BMO settings).` : ""}`}
+          : `About ${n(estTokens)} tokens · limit not set.${maxInputTokens ? ` A run takes at most ${n(maxInputTokens)} (the budget in the BMO settings plus room for the fixed text and the model).` : ""}`}
         {children}
       </p>
       {!limits && canAdmin && <p className="muted">You can type the context window of {handoff ? "your own agent or chat app" : "the model"} in the BMO settings.</p>}

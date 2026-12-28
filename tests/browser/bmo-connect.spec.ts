@@ -128,6 +128,43 @@ test.describe("the handoff steps", () => {
     await expect(page.getByTestId("bmo-handoff-preview-again")).toBeVisible();
   });
 
+  test("an answer nobody has read is written over only when the person says so", async ({ page }) => {
+    const said = "An answer that nobody has read is in the folder, and writing these files deletes it.";
+    const asked: Record<string, unknown>[] = [];
+    await page.route("**/api/bmo/handoff", async (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      asked.push(body);
+      if (body.replace === true) return route.continue({ postData: JSON.stringify({ ...body, replace: undefined }) });
+      await route.fulfill({ status: 409, json: { detail: said, unread: true } });
+    });
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    // Said before anything is written: the same prompt again keeps what is there.
+    await expect(page.getByTestId("bmo-handoff-keeps")).toContainText("An answer that is there already is kept: write them again, then press Read the answer.");
+    const write = page.getByTestId("bmo-handoff-write");
+    await write.press("Enter");
+    const dialog = page.getByTestId("dialog");
+    await expect(dialog).toContainText(said);
+    await expect(dialog.getByTestId("dialog-cancel")).toBeFocused();
+    await expect(dialog.getByTestId("dialog-cancel")).toHaveText("Keep the answer");
+
+    // Escape closes the question and not the sheet, and nothing was written.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(write).toBeFocused();
+    await expect(page.getByTestId("bmo-handoff-kept")).toContainText("Nothing was written, and the answer is still there.");
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    expect(asked).toHaveLength(1);
+
+    await write.press("Enter");
+    await dialog.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveCount(0);
+    expect(asked).toHaveLength(3);
+    expect(asked[2]!.replace).toBe(true);
+    expect(asked[2]!.hash).toBe(asked[0]!.hash);
+  });
+
   test("the preview names the diagram and the lens, and says none when there is none", async ({ page }) => {
     await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
     await page.reload();

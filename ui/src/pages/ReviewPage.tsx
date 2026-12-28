@@ -19,6 +19,7 @@ import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoReviewsApi } from "../hooks/useBmoReviews";
+import { returnSpot } from "../hooks/useNavigation";
 import { useReview, type ReviewApi } from "../hooks/useReview";
 import { dialogOpen } from "../panels/formParts";
 import type { AppState, DesignReviewRequest, DesignReviewResponse, DesignReviewRow, DesignReviewSummary } from "../types";
@@ -280,7 +281,11 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
   const here = r.where === "here" && !review.stale;
   const can = here && !lock;
   const openNow = rows.filter((x) => rowState(x.item) === "open").map((x) => x.item.id);
-  const [filter, setFilter] = useState<"open" | "all">(can && openNow.length ? "open" : "all");
+  // Back from a link of a row that has its answer: the row is there too.
+  const [filter, setFilter] = useState<"open" | "all">(() => {
+    const back = returnSpot();
+    return can && openNow.length && (!back || openNow.includes(back)) ? "open" : "all";
+  });
   // A row that was open stays in sight until the filter is chosen again: its note is written after the answer. One with something
   // half typed in it stays then too.
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set(openNow));

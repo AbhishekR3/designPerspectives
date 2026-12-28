@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { api, confirmDialog, expect, openDiagram, ROLE_USERS, signIn, test, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, type Server } from "./fixtures.js";
 
 let run = 0;
 /** A new run asks new things: dp leaves a repeated question out. */
@@ -505,7 +505,7 @@ test("a part that is gone and was never answered can be skipped, and is not offe
   await page.getByTestId("talk-ask").click();
   await expect(page.getByTestId("bmo-preview")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("talk-round-state")).toContainText("Prepared, no answer yet");
+  await expect(page.getByTestId("talk-round-state")).toContainText("Not asked yet");
   const gone = await fetch(`${server.url}api/elements/analytics-platform`, { method: "DELETE" });
   expect(gone.ok).toBe(true);
   await page.reload();
@@ -532,6 +532,8 @@ test("the sheet of a round names no diagram and no lens", async ({ page }) => {
   await page.getByTestId("talk-ask").click();
   await expect(page.getByTestId("bmo-template")).toContainText("Template talk");
   await expect(page.getByTestId("bmo-scope")).toHaveCount(0);
+  // dp chose them, not the person.
+  await expect(page.getByTestId("bmo-holds-objects")).toHaveText(/^Parts of the model \(\d+\)/);
 });
 
 test.describe("with a real route", () => {
@@ -546,6 +548,7 @@ test.describe("with a real route", () => {
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import/talk/api-application"));
     await page.getByTestId("talk-add-here").or(page.getByTestId("talk-ask")).first().waitFor();
     await page.getByTestId("talk-ask").click();
+    await expect(page.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dp stores the answer in your conversation, so what goes as it is has to be ticked one by one.");
     const box = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
     await box.click();
     await expect(box).toBeChecked();
@@ -555,5 +558,345 @@ test.describe("with a real route", () => {
     await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("hunter2hunter2");
     // The model's window is asked about (no prompt goes with it); nothing else goes out.
     expect(server.outgoing.filter((c) => !c.endsWith("/api/show"))).toEqual([]);
+  });
+});
+
+const pageHash = (page: Page) => page.evaluate(() => window.location.hash);
+
+test("Back returns from the diagram to the talk, at the question whose chip was pressed, and one more Back leaves it", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  const third = questions(page).nth(2);
+  // The system is on the landscape, which is the diagram under the page.
+  await third.getByTestId("bmo-cite").click();
+  await expect(page.getByTestId("talk-page")).toHaveCount(0);
+  await expect(page.getByTestId("field-name")).toHaveValue("Internet Banking System");
+  expect(await pageHash(page)).not.toContain("p=");
+  await page.goBack();
+  await expect(roundName(page)).toHaveText("Internet Banking System");
+  await expect(third.getByRole("heading")).toBeFocused();
+  await expect(third.getByRole("heading")).toBeInViewport();
+  // The diagram's keys must not act on a box that the page covers.
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByTestId("talk-page")).toHaveCount(0);
+});
+
+test("a typed answer that is too long stays whole, and the page says by how much", async ({ page, server }) => {
+  await openTalk(page);
+  await ask(page);
+  const second = questions(page).nth(1);
+  const box = second.getByTestId("talk-text");
+  const long = `${"word ".repeat(820)}end`;
+  await box.fill(long);
+  await expect(box).toHaveValue(long);
+  await expect(second.getByTestId("talk-too-long")).toHaveText("This answer is 103 characters too long: at most 4,000 can be saved. Shorten it, or keep the rest somewhere else.");
+  await expect(box).toHaveAccessibleDescription(/103 characters too long/);
+  await expect(page.getByTestId("talk-said")).toContainText("103 characters too long");
+  await second.getByTestId("talk-save").click();
+  await expect(second.getByTestId("talk-error")).toContainText("Not saved. This answer is 103 characters too long");
+  await expect(box).toHaveValue(long);
+  expect((await api(server, "/bmo/talk")).rounds.find((r: { id: string }) => r.id === SYSTEM).turns[0].replies ?? {}).toEqual({});
+  await box.fill(long.slice(200));
+  await expect(second.getByTestId("talk-too-long")).toHaveCount(0);
+  await second.getByTestId("talk-save").click();
+  await expect(second.getByTestId("talk-reply")).toContainText("word end");
+});
+
+test("Ctrl+S in a question with nothing typed says that everything is saved", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  await questions(page).nth(1).getByTestId("talk-text").press("Control+s");
+  await expect(page.locator(".toast-layer")).toContainText("Everything is saved; nothing to do");
+});
+
+test("a round that was only looked at takes in what was said since when BMO is asked", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  await page.getByTestId("talk-item-api-application").click();
+  await page.getByTestId("talk-ask").click();
+  await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("MT-SINCE-1");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("talk-round-state")).toContainText("Not asked yet");
+  await expect(page.getByTestId("talk-item-api-application")).toContainText("Not asked yet");
+  await expect(page.getByTestId("talk-ask-again")).toHaveCount(0);
+
+  await page.getByTestId(`talk-item-${SYSTEM}`).click();
+  await questions(page).nth(1).getByTestId("talk-text").fill("MT-SINCE-1");
+  await questions(page).nth(1).getByTestId("talk-save").click();
+  await expect(questions(page).nth(1).getByTestId("talk-reply")).toBeVisible();
+  await page.getByTestId("talk-item-api-application").click();
+  await expect(page.getByTestId("talk-ask")).toHaveText("Ask BMO about this part");
+  await page.getByTestId("talk-ask").click();
+  await expect(page.getByTestId("bmo-prompt-user")).toContainText("MT-SINCE-1");
+});
+
+test("a part that is done stays done when more questions are only looked at", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  await answerAll(page);
+  await expect(page.getByTestId("talk-round-state")).toHaveText(/Done$/);
+  await page.getByTestId("talk-more").click();
+  await expect(page.getByTestId("bmo-send")).toBeVisible();
+  await page.getByTestId("bmo-cancel").click();
+  await expect(page.getByTestId("bmo-cancel")).toHaveCount(0);
+  for (const again of [false, true]) {
+    if (again) await page.reload();
+    await expect(page.getByTestId("talk-round-state")).toHaveText(/Done$/);
+    await expect(page.getByTestId(`talk-item-${SYSTEM}`)).toContainText("Done");
+    await expect(page.getByTestId("talk-progress")).toContainText("1 finished");
+    await expect(page.getByTestId("talk-more")).toBeVisible();
+  }
+});
+
+test("what is said of an answer follows from what is there: after a reload, an undo, in another version and when it was deleted", async ({ page, server }) => {
+  const draft = await post(server, "/drafts", { title: "Later" });
+  await openTalk(page);
+  await ask(page);
+  await answerAll(page);
+  const [first, second, third] = [0, 1, 2].map((i) => questions(page).nth(i)) as [ReturnType<Page["getByTestId"]>, ReturnType<Page["getByTestId"]>, ReturnType<Page["getByTestId"]>];
+  await first.getByTestId("talk-use").click();
+  await first.getByTestId("talk-use-note").click();
+  await page.getByTestId("talk-dialog-ok").click();
+  await expect(first.getByTestId("talk-used-note")).toHaveText("Saved as a note on Internet Banking System.");
+  await second.getByTestId("talk-use").click();
+  await second.getByTestId("talk-use-decision").click();
+  await page.getByTestId("talk-dialog-title").fill("Sign-in changes next year");
+  await page.getByTestId("talk-dialog-ok").click();
+  const decided = second.getByTestId("talk-used-decision");
+  await expect(decided).toContainText(/Proposed as decision \d{4}\./);
+  await third.getByTestId("talk-to-checklist").click();
+  await page.getByTestId("talk-dialog-text").fill("Ask the team why it is split");
+  await page.getByTestId("talk-dialog-ok").click();
+  await expect(third.getByTestId("talk-to-checklist")).toHaveText("On the checklist");
+
+  // "Open it" and Back, then a reload: still said.
+  await second.getByTestId("talk-open-decision").click();
+  await expect(page).toHaveURL(/p=decisions\/\d{4}/);
+  await page.goBack();
+  await expect(decided).toContainText("Proposed as decision");
+  await page.reload();
+  await expect(first.getByTestId("talk-used-note")).toHaveText("Saved as a note on Internet Banking System.");
+  await expect(decided).toContainText("Proposed as decision");
+
+  // A draft made before has neither the note nor the decision.
+  await page.evaluate((id) => (window.location.hash = `#/d/landscape?m=draft:${id}&c=base&p=import/talk/internet-banking-system`), draft.id);
+  await expect(page.getByTestId("talk-about-main")).toBeVisible();
+  await expect(first.getByTestId("talk-reply")).toBeVisible();
+  await expect(decided).toHaveCount(0);
+  await expect(first.getByTestId("talk-used-note")).toHaveCount(0);
+  await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import/talk/internet-banking-system"));
+  await expect(decided).toContainText("Proposed as decision");
+
+  // Undone on main: the decision goes, the note stays; then the note goes too.
+  await post(server, "/undo", {});
+  await page.reload();
+  await expect(first.getByTestId("talk-used-note")).toBeVisible();
+  await expect(decided).toHaveCount(0);
+  await post(server, "/undo", {});
+  await page.reload();
+  await expect(first.getByTestId("talk-reply")).toBeVisible();
+  await expect(first.getByTestId("talk-used-note")).toHaveCount(0);
+});
+
+test("a task that was deleted is not said to be on the checklist", async ({ page, server }) => {
+  await openTalk(page);
+  await ask(page);
+  await answerAll(page);
+  const button = questions(page).nth(2).getByTestId("talk-to-checklist");
+  await button.click();
+  await page.getByTestId("talk-dialog-ok").click();
+  await expect(button).toHaveText("On the checklist");
+  const items = (await api(server, "/checklist")).items as { id: string; text: string }[];
+  const made = items.find((i) => i.text.startsWith("Find out: "))!;
+  expect((await fetch(`${server.url}api/checklist/${made.id}`, { method: "DELETE" })).ok).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(button).toHaveText("Add to the checklist");
+});
+
+test("what is typed is kept to be copied when the talk was started again in another window", async ({ page, server }) => {
+  await openTalk(page);
+  await ask(page);
+  const talk = await api(server, "/bmo/talk");
+  await questions(page).nth(1).getByTestId("talk-text").fill("A long thought of mine.");
+  expect((await fetch(`${server.url}api/bmo/conversations/${talk.conversation}`, { method: "DELETE" })).ok).toBe(true);
+  await questions(page).nth(1).getByTestId("talk-save").click();
+  await expect(questions(page)).toHaveCount(0);
+  await expect(page.getByTestId("talk-lost")).toContainText("What you typed was not saved: copy it");
+  await expect(page.getByTestId("talk-lost")).toContainText("What is planned for it next, run 1?");
+  await expect(page.getByTestId("talk-lost-text")).toHaveValue("A long thought of mine.");
+  // It is asked about on the way out, and can be put away.
+  await page.getByTestId("talk-close").click();
+  await expect(page.getByRole("dialog")).toContainText("What you typed under a question that is gone is not saved.");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("talk-lost-close").click();
+  await expect(page.getByTestId("talk-lost")).toHaveCount(0);
+});
+
+test("files that dp could not delete when the talk starts again are named", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  await page.route("**/api/bmo/conversations/*", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), left: "architecture/import/handoff/bmo/" } });
+  });
+  await page.getByTestId("talk-start-again").click();
+  await confirmDialog(page);
+  await expect(page.getByTestId("talk-files-left")).toContainText("are still in architecture/import/handoff/bmo/");
+});
+
+test("the list of code that no part has speaks of folders and files", async ({ page }) => {
+  await page.route("**/api/bmo/talk", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), unread: ["worker", "scripts/run.ts"] } });
+  });
+  await openTalk(page);
+  await page.getByTestId("talk-unread").locator("summary").click();
+  await expect(page.getByTestId("talk-unread")).toContainText("Code no round reads (2)");
+  await expect(page.getByTestId("talk-unread")).toContainText("No part of the model has these folders and files.");
+});
+
+test("a part that only a draft has is explained once, on the page", async ({ page, server }) => {
+  const draft = await post(server, "/drafts", { title: "New part" });
+  const r = await fetch(`${server.url}api/elements`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-DP-Model": `draft:${draft.id}` },
+    body: JSON.stringify({ kind: "container", name: "Fresh Service", parentId: SYSTEM }),
+  });
+  const { id } = await r.json();
+  await openDiagram(page, "landscape");
+  await page.evaluate((d) => (window.location.hash = `#/d/containers-internet-banking-system?m=draft:${d}&c=base`), draft.id);
+  await node(page, id).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Talk about this part/ }).click();
+  await expect(page.getByTestId("talk-no-round")).toContainText("This part is not in the main model");
+  await expect(page.locator(".toast.error, .toast-layer [role=alert]")).toHaveCount(0);
+});
+
+test.describe("an answer that cites a part which is deleted later", () => {
+  test.use({
+    bmoFake: {
+      answers: {
+        talk: JSON.stringify({
+          statements: [{ text: "The database holds the accounts.", cites: [{ kind: "model", ref: "database" }] }],
+          questions: [{ text: "Who looks after the database?", kind: "text", options: [], why: { text: "It has no owner.", cites: [{ kind: "model", ref: "database" }] }, about: "" }],
+        }),
+      },
+    },
+  });
+  test("its chip says that the part is gone, and does not close the talk", async ({ page, server }) => {
+    await openTalk(page);
+    await ask(page);
+    await expect(page.getByTestId("bmo-cite").first()).toBeVisible();
+    expect((await fetch(`${server.url}api/elements/database`, { method: "DELETE" })).ok).toBe(true);
+    await page.reload();
+    const gone = page.getByTestId("bmo-cite-gone");
+    await expect(gone.first()).toContainText("[model: database] not in this version");
+    await expect(page.getByTestId("bmo-cite")).toHaveCount(0);
+    await gone.first().click();
+    await expect(page.getByTestId("talk-page")).toBeVisible();
+  });
+});
+
+test.describe("a run that only asks", () => {
+  test.use({
+    bmoFake: {
+      answers: {
+        talk: JSON.stringify({
+          statements: [],
+          questions: [{ text: "What is it for?", kind: "text", options: [], why: { text: "Nothing says.", cites: [{ kind: "model", ref: SYSTEM }] }, about: "" }],
+        }),
+      },
+    },
+  });
+  test("is not shown as an answer that failed", async ({ page }) => {
+    await openTalk(page);
+    await ask(page);
+    await expect(questions(page)).toHaveCount(1);
+    await expect(page.getByTestId("talk-only-asks")).toContainText("only questions this time");
+    await expect(page.getByTestId("talk-turn")).not.toContainText("0 of 0");
+    await expect(page.getByTestId("talk-turn")).not.toContainText("No statement with a valid citation");
+  });
+});
+
+test.describe("the way in from the diagram", () => {
+  test.use({ users: { list: ROLE_USERS } });
+  test("is a button of its own for who may ask BMO and not import, and Import code for the others", async ({ page }) => {
+    await signIn(page, "viewer");
+    await expect(page.getByTestId("open-import")).toHaveCount(0);
+    await page.getByTestId("open-talk").click();
+    await expect(page.getByRole("heading", { level: 1, name: "Talk it through" })).toBeVisible();
+    // Back to where they came from: there is no Import page for them.
+    await expect(page.getByTestId("talk-close")).toHaveText("Diagram");
+    await page.getByTestId("talk-close").click();
+    await expect(page.getByTestId("talk-page")).toHaveCount(0);
+    await expect(page.getByTestId("open-talk")).toBeFocused();
+  });
+  test("who can import sees Import code alone", async ({ page }) => {
+    await signIn(page, "architect");
+    await expect(page.getByTestId("open-import")).toBeVisible();
+    await expect(page.getByTestId("open-talk")).toHaveCount(0);
+  });
+});
+
+test.describe("by the person's own agent", () => {
+  test.use({ bmoFake: null });
+  const folder = (server: Server) => path.join(server.root, "architecture", "import", "handoff", "bmo");
+  async function openByAgent(page: Page): Promise<void> {
+    await page.evaluate(() => window.localStorage.setItem("dp.bmoConnect", "handoff"));
+    await openTalk(page);
+  }
+
+  test("a prompt that was written stays as it is, and the page says that newer answers are not in it", async ({ page, server }) => {
+    await openByAgent(page);
+    await page.getByTestId("talk-ask").click();
+    await expect(page.getByTestId("bmo-handoff-keeps")).toContainText("An answer that is there already is kept");
+    // The limit is more than the budget: it is said what comes on top of it.
+    await expect(page.getByTestId("bmo-size")).toContainText(/A run takes at most [\d,]+ \(the budget in the BMO settings plus room for the fixed text and the model\)\./);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    const reply = JSON.stringify({
+      statements: [],
+      questions: [{ text: "What is it for?", kind: "text", options: [], why: { text: "Nothing says.", cites: [] }, about: "" }],
+    });
+    await page.getByTestId("bmo-handoff-offer").locator("details summary").click();
+    await page.getByTestId("bmo-paste").fill(reply);
+    await page.getByTestId("bmo-paste-check").click();
+    await expect(questions(page)).toHaveCount(1);
+
+    await page.getByTestId("talk-item-api-application").click();
+    await page.getByTestId("talk-ask").click();
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("talk-round-state")).toContainText("Prepared, no answer yet");
+    await expect(page.getByTestId("talk-ask")).toHaveText("Show what will be sent");
+    await expect(page.getByTestId("talk-written-before")).toHaveText("The files for your agent are written. What you said after that is not in them.");
+
+    await page.getByTestId(`talk-item-${SYSTEM}`).click();
+    await questions(page).nth(0).getByTestId("talk-text").fill("MT-SINCE-2");
+    await questions(page).nth(0).getByTestId("talk-save").click();
+    await expect(questions(page).nth(0).getByTestId("talk-reply")).toBeVisible();
+    await page.reload();
+    await page.getByTestId("talk-item-api-application").click();
+    await page.getByTestId("talk-ask").click();
+    await expect(page.getByTestId("bmo-prompt-user")).toBeAttached();
+    await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("MT-SINCE-2");
+    await page.keyboard.press("Escape");
+    // Made anew, it holds what was said since, and nothing of it is in files yet.
+    await page.getByTestId("talk-ask-again").click();
+    await expect(page.getByTestId("bmo-prompt-user")).toContainText("MT-SINCE-2");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("talk-ask-again")).toHaveCount(0);
+    expect(fs.existsSync(path.join(folder(server), "prompt.md"))).toBe(true);
+
+    // More questions for a part that is done: it stays done, and the page says that the files are written.
+    await page.getByTestId(`talk-item-${SYSTEM}`).click();
+    await page.getByTestId("talk-more").click();
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("talk-round-state")).toHaveText(/Done · files written$/);
+    await expect(page.getByTestId("talk-ask-again")).toBeVisible();
   });
 });

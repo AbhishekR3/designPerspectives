@@ -101,7 +101,19 @@ function Section({ id, title, badge, intro, children }: { id: string; title: str
 /** The page of an address: the guided import, or the Import page itself. */
 export function ImportPage({ route, onClose, chips, ...rest }: Props) {
   if (route.view === "talk")
-    return <TalkPage state={rest.state} go={rest.go} element={route.element} chips={chips} checklist={rest.checklist} refresh={rest.refresh} describeBox={rest.describeBox} testing={rest.testing} />;
+    return (
+      <TalkPage
+        state={rest.state}
+        go={rest.go}
+        onClose={onClose}
+        element={route.element}
+        chips={chips}
+        checklist={rest.checklist}
+        refresh={rest.refresh}
+        describeBox={rest.describeBox}
+        testing={rest.testing}
+      />
+    );
   return route.view === "interview" ? <ImportInterview {...rest} route={route} /> : <ImportHome {...rest} route={route} onClose={onClose} />;
 }
 

@@ -10,7 +10,8 @@ import { errorMessage } from "../common/notify";
 import type { TalkChange } from "../common/talkText";
 import type { BmoTalk } from "../types";
 
-export type TalkAnswer = { ok: true; talk: BmoTalk } | { ok: false; message: string };
+/** `left`: the talk is deleted, and the files written for the person's agent stay in this folder. */
+export type TalkAnswer = { ok: true; talk: BmoTalk; left?: string } | { ok: false; message: string };
 
 export interface TalkApi {
   data: BmoTalk | null;
@@ -101,14 +102,15 @@ export function useTalk(version: string): TalkApi {
     () =>
       inTurn(async () => {
         const id = latest.current?.conversation;
+        let left: string | undefined;
         try {
-          if (id) await api.bmoDeleteConversation(id);
+          if (id) left = (await api.bmoDeleteConversation(id)).left;
         } catch (e) {
           // 404: another window started again already. What is there now is read.
           if (!(e instanceof ApiError && e.status === 404)) return { ok: false, message: errorMessage(e) };
         }
         const talk = await read();
-        return talk ? { ok: true, talk } : { ok: false, message: "The talk could not be read again." };
+        return talk ? { ok: true, talk, left } : { ok: false, message: "The talk could not be read again." };
       }),
     [inTurn, read],
   );

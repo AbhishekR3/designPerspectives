@@ -83,6 +83,12 @@ export function hashFor(key: string, model: string, compare: string | null, page
   return `#/d/${encodeURIComponent(key)}${qs ? `?${qs}` : ""}`;
 }
 
+/** The spot of the page (`data-return`: a row of a review, a question of a talk) that a link of it took the person from. The history entry of the page holds it. */
+export const returnSpot = (): string | null => (window.history.state as { dpSpot?: string } | null)?.dpSpot ?? null;
+function noteSpot(spot: string | undefined): void {
+  if ((spot ?? null) !== returnSpot()) window.history.replaceState({ ...(window.history.state as object | null), dpSpot: spot }, "");
+}
+
 /** The page over the diagram (null: the diagram itself). Opening one is a new history entry, so Back closes it. */
 export function usePage(keyRef: RefObject<string | null>) {
   // The hash as it is when the app opens (not when this file was first loaded: the home page comes first in a hub,
@@ -106,6 +112,7 @@ export function usePage(keyRef: RefObject<string | null>) {
     /** `withNextEntry`: no history change now; the next entry the app writes (another diagram) is written without it. */
     (p: string | null, opts: { replace?: boolean; withNextEntry?: boolean } = {}) => {
       if (p === currentPage) return;
+      if (currentPage && !opts.replace) noteSpot(document.activeElement?.closest<HTMLElement>(".page [data-return]")?.dataset.return);
       currentPage = p;
       setPageState(p);
       if (opts.withNextEntry) return;
@@ -130,6 +137,7 @@ function underPage(e: Element): boolean {
  * more places to tab through: the focus goes to the page's heading, unless the page put it somewhere itself. When the page closes,
  * what had the focus is gone with it: the focus goes to the page's button in the bar (`data-page`: the pages a button is the way to).
  * A page that is already open when the screen opens (a line of the home page, a typed address) gets it too, once its heading is there.
+ * Back to a page: the focus goes on to the spot a link of it was pressed at (`returnSpot`), once the page has loaded that far.
  */
 export function usePageFocus(page: string | null): void {
   const name = page?.split("/")[0] ?? null;
@@ -177,6 +185,30 @@ export function usePageFocus(page: string | null): void {
     heading.tabIndex = -1;
     heading.focus();
   }, [name]);
+  useEffect(() => {
+    const spot = page && returnSpot();
+    if (!spot) return;
+    const stop = () => {
+      watch.disconnect();
+      document.removeEventListener("pointerdown", stop, true);
+      document.removeEventListener("keydown", stop, true);
+    };
+    const take = () => {
+      const there = document.querySelector<HTMLElement>(`.page [data-return="${CSS.escape(spot)}"]`);
+      if (!there) return;
+      stop();
+      noteSpot(undefined);
+      there.scrollIntoView({ block: "start" });
+      there.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+    };
+    const watch = new MutationObserver(take);
+    watch.observe(document.body, { childList: true, subtree: true });
+    // The person went on by themselves: they stay where they are.
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+    take();
+    return stop;
+  }, [page]);
 }
 
 /**
