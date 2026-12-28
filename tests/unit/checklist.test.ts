@@ -43,7 +43,7 @@ describe("checklist items", () => {
     const empty = await ok(c.get("/api/checklist"));
     expect(empty.items).toEqual([]);
     expect(empty.summary).toEqual({ open: 0, done: 0, skipped: 0, wrong: 0, total: 0, fromBmo: 0 });
-    expect(empty.starters.map((s: any) => s.id)).toEqual(["start", "import"]);
+    expect(empty.starters.map((s: any) => s.id)).toEqual(["start", "import", "clear-diagrams"]);
     expect(fs.existsSync(file(dir))).toBe(false);
 
     const item = await ok(c.post("/api/checklist", { text: "  Ask   ops about the batch job ", kind: "question", target: { type: "element", id: "api-application" } }));
@@ -276,6 +276,19 @@ describe("starter lists and the checks dp makes", () => {
     expect(shared).toBeGreaterThan(0);
     expect(both.items).toHaveLength(n + STARTERS[1]!.items.length - shared);
     expect(both.items.every((i: any) => i.source === "starter")).toBe(true);
+  });
+
+  it("has a list of what dp cannot check of the diagrams: no item has a rule, none is a question for BMO, and each stands beside the other lists' items", async () => {
+    const clear = STARTERS.find((s) => s.id === "clear-diagrams")!;
+    // The keys are in people's files.
+    expect(clear.items.map((i) => i.key)).toEqual(["clear-type", "clear-descriptions", "clear-abbreviations", "clear-labels", "clear-colours", "clear-order"]);
+    const c = client();
+    await ok(c.post("/api/checklist/starters/start", {}));
+    const { items, starters } = await ok(c.post("/api/checklist/starters/clear-diagrams", {}));
+    expect(starters.at(-1)).toMatchObject({ id: "clear-diagrams", added: 6, total: 6 });
+    const added = items.filter((i: any) => clear.items.some((x) => x.text === i.text));
+    expect(added.map((i: any) => [i.section, i.kind, i.status, i.rule, i.dp])).toEqual(clear.items.map(() => ["Clear diagrams", "task", "open", undefined, undefined]));
+    expect(items).toHaveLength(STARTERS[0]!.items.length + 6);
   });
 
   it("ticks a rule item while the model passes, lists what fails, and only lets a person skip it", async () => {

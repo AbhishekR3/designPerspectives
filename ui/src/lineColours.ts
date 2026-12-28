@@ -56,7 +56,7 @@ export function relationshipKinds(rels: { id: string; kind: string; technologies
 export interface AutoLine {
   color: string;
   dash?: string;
-  /** What the legend lists this line under. */
+  /** What the key lists this line under. */
   group: string;
 }
 
@@ -90,32 +90,6 @@ export function autoLine(
   const kind = kindOfLine(e.kind, e.technologies);
   const look = CONNECTION_LOOK[kind];
   return look ? { color: look.color, dash: look.dash, group: kind } : null;
-}
-
-/** What the legend shows for a diagram: each kind of line present, and whether any pipeline has its own colour. */
-export function lineLegend(diagram: Diagram, relKinds?: ReadonlyMap<string, string>): { key: string; label: string; color: string; n: number }[] {
-  const counts = new Map<string, number>();
-  for (const e of diagram.edges) {
-    const a = autoLine(e, diagram, relKinds);
-    if (a) counts.set(a.group, (counts.get(a.group) ?? 0) + 1);
-  }
-  const out: { key: string; label: string; color: string; n: number }[] = [];
-  for (const [id, look] of Object.entries(CONNECTION_LOOK))
-    if (counts.has(id))
-      out.push({
-        key: id,
-        label: look.label,
-        color: look.color,
-        n: counts.get(id)!,
-      });
-  if (counts.has("pipeline"))
-    out.push({
-      key: "pipeline",
-      label: "Pipeline with stages (own colour each)",
-      color: PIPELINE_HUES[0]!,
-      n: counts.get("pipeline")!,
-    });
-  return out;
 }
 
 /** The accent of a kind of box (icon, and the tint of its card). */

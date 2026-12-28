@@ -5,7 +5,7 @@
 | **Status**     | Needed for 1.0.0 (PRO-12). **Not ready to run:** the analysis is open (OQ-PRO-3), and there is no design |
 | **Branch**     | `feat/w36-mcp`, from `main` after Waves 13, 22, 20 and 29 are merged                                     |
 | **Size**       | Not sized until the analysis is done                                                                     |
-| **Release**    | 0.14.0 (with Waves 21b and 29)                                                                           |
+| **Release**    | 0.14.0 (with Waves 37, 21b and 29)                                                                       |
 | **Depends on** | Waves 13, 22 and 20 (what an agent is offered includes them). Waves 26 and 19 (permissions and hiding) are built |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.

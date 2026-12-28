@@ -25,7 +25,7 @@ const RULES_PATH = "/api/rules-settings";
 const scFile = (dir: string): string => path.join(dir, "architecture", "designperspectives.json");
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 
-/** One system with two containers: the three have no description, "Db" has no technology, and the line between them says "Uses" and names none. */
+/** One system with two containers: the three have no description, "Db" has no technology, the line between the two says "Uses" and names none, and the system has no line to anything outside it. */
 function bare(): string {
   const dir = tmpDir();
   initProject(dir, { name: "Bare" });
@@ -55,13 +55,13 @@ const ruleOf = (list: readonly Finding[], rule: string): Finding[] => list.filte
 
 describe("acknowledgements of a rule", () => {
   /** The rules of this model with a finding. */
-  const WITH = ["descriptions", "technology", "labels", "c4/line-technology"] as const;
+  const WITH = ["descriptions", "technology", "labels", "c4/line-technology", "c4/unconnected"] as const;
   /** The shop with every warning acknowledged; what dp says of them, and the model file. */
   function acked(): { dir: string; found: Finding[]; model: string } {
     const dir = bare();
     acknowledge(dir, check(dir).findings);
     const { findings } = check(dir);
-    expect(findings.map((f) => f.rule).sort()).toEqual(["c4/line-technology", "descriptions", "descriptions", "descriptions", "labels", "technology"]);
+    expect(findings.map((f) => f.rule).sort()).toEqual(["c4/line-technology", "c4/unconnected", "descriptions", "descriptions", "descriptions", "labels", "technology"]);
     expect(findings.every((f) => f.acknowledged?.reason === "Known.")).toBe(true);
     return { dir, found: findings, model: fs.readFileSync(wsFile(dir), "utf-8") };
   }
@@ -367,8 +367,9 @@ describe.skipIf(!hasGit)("an older git version", () => {
       ["labels", "error"],
       ["c4/line-technology", "warning"],
       ["technology", "warning"],
+      ["c4/unconnected", "warning"],
     ]);
-    expect([...new Set(now.findings.map((f) => f.rule))].sort()).toEqual(["c4/line-technology", "descriptions", "technology"]);
+    expect([...new Set(now.findings.map((f) => f.rule))].sort()).toEqual(["c4/line-technology", "c4/unconnected", "descriptions", "technology"]);
     expect([old, now].map((r) => r.notChecked.filter((n) => n.reason.includes('"newer/rule"')).length)).toEqual([0, 1]);
 
     const { settings } = (await ok(c.at("main", "ref:HEAD").get("/api/changes"))) as ChangeSet;
@@ -403,13 +404,14 @@ describe("a hub", () => {
     putBlock(scFile(roots.catalog), '{"presets":["c4-basics","from-newer"]}');
 
     const r = checkHubFolder(hub);
-    const bareOnes = (list: string[]) => list.filter((l) => l.includes("Bare One")).map((l) => l.slice(1, l.indexOf("]")));
+    const bareOnes = (list: string[]) => list.filter((l) => l.includes("Bare One") && l.includes("no description")).map((l) => l.slice(1, l.indexOf("]")));
     expect([bareOnes(plain.errors), bareOnes(plain.warnings).sort()]).toEqual([[], ["catalog", "onboarding", "payments"]]);
     expect([bareOnes(r.errors), bareOnes(r.warnings)]).toEqual([["payments"], ["catalog"]]);
     expect(r.infos.filter((i) => i.includes('"from-newer"'))).toEqual([expect.stringMatching(/^\[catalog\] /)]);
     expect(Object.entries(r.notCheckedByProject).flatMap(([id, list]) => (list.some((n) => n.reason.includes('"from-newer"')) ? [id] : []))).toEqual(["catalog"]);
 
-    // The routes and the home page say the same of each project: an empty field counts only where a team made it a problem.
+    // The routes and the home page say the same of each project: an empty field counts only where a team made it a problem. A box with no line
+    // counts where the preset is on, and never in the catalog.
     const { projects } = (await ok(c.get("/api/home"))) as HomeSummary;
     for (const id of Object.keys(roots) as (keyof typeof roots)[]) {
       const { findings } = (await ok(on(id).get("/api/findings"))) as FindingsResponse;
@@ -417,8 +419,8 @@ describe("a hub", () => {
         ruleOf(findings, "descriptions").map((f) => f.severity),
         id,
       ).toEqual({ onboarding: [], payments: ["error"], catalog: ["warning"] }[id]);
-      const empty = ruleOf(findings, "descriptions").filter((f) => f.severity === "error").length;
-      expect(projects.find((p) => p.id === id)!.problems, id).toEqual({ errors: 0, warnings: empty });
+      expect(ruleOf(findings, "c4/unconnected"), id).toHaveLength(id === "payments" ? 1 : 0);
+      expect(projects.find((p) => p.id === id)!.problems, id).toEqual({ errors: 0, warnings: id === "payments" ? 2 : 0 });
     }
   });
 });
@@ -435,6 +437,7 @@ describe("an export", () => {
     // The label was acknowledged, and is open because its rule is a problem here.
     expect(findings.map((f) => `${f.rule}: ${f.severity}${f.acknowledged ? ", acknowledged" : ""}`).sort()).toEqual([
       "c4/line-technology: warning",
+      "c4/unconnected: warning",
       ...Array<string>(3).fill("descriptions: warning"),
       "labels: error",
     ]);

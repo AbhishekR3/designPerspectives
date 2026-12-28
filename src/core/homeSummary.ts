@@ -45,8 +45,8 @@ export interface HomeProject {
   root: string;
   /** The person's role there has a rule: why a project cannot be read is then not said, since the reason can name any part of it. */
   inPart?: boolean;
-  /** `seen`: with `inPart`, what they see of it. `contracts`: the code and the gate its contract files are read through, asked for when the checks run; left out: they are not looked at. */
-  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null; contracts?: () => NonNullable<FindingsInput["contracts"]> };
+  /** `seen`: with `inPart`, what they see of it. `contracts`: the code and the gate its contract files are read through, asked for when the checks run; left out: they are not looked at. `noLinesExpected`: as in `FindingsInput`. */
+  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null; contracts?: () => NonNullable<FindingsInput["contracts"]>; noLinesExpected?: string };
 }
 
 /** What a person with a rule sees of a project, as its server knows it. */
@@ -158,7 +158,14 @@ type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked"> & { i
  * `checkProject` for a person with a rule: the problems of main and of each draft as they see them, and the findings of the whole main model
  * without those that tell of something hidden.
  */
-function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSources }: SeenAtHome, drafts: Drafts, draftList: readonly DraftInfo[], contracts: FindingsInput["contracts"]): Checks {
+function checksSeen(
+  project: Project,
+  places: SeenPlaces,
+  { sight, person, refSources }: SeenAtHome,
+  drafts: Drafts,
+  draftList: readonly DraftInfo[],
+  given: Pick<FindingsInput, "contracts" | "noLinesExpected">,
+): Checks {
   const modelErrors = [...places.main.loadErrors];
   for (const { id, title } of draftList) {
     const draft = places.draft(drafts.named(id, sight, person));
@@ -180,7 +187,7 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
     characteristics: sidecar.characteristics,
     hidden: places.main.hidden,
     code: { source, own: ownFolderTest(project, source) },
-    contracts,
+    ...given,
     scan: { root },
     attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: refSources(), refs: (src) => versionRefs(project, src) },
     checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
@@ -210,8 +217,9 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   let drafts: Drafts;
   let seen: SeenAtHome | null | undefined;
   let contracts: ReturnType<HomeProject["load"]>["contracts"];
+  let noLinesExpected: string | undefined;
   try {
-    ({ project, drafts, seen, contracts } = p.load());
+    ({ project, drafts, seen, contracts, noLinesExpected } = p.load());
     project.reloadIfChanged();
   } catch (e) {
     const { message } = e as Error;
@@ -245,7 +253,8 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, contracts?.()) : checkProject(project, { contracts: contracts?.() });
+  const given = { contracts: contracts?.(), noLinesExpected };
+  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, given) : checkProject(project, given);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.

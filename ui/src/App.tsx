@@ -6,13 +6,14 @@ import { appearsInIndex } from "../../src/shared/appearsIn";
 import { METRIC_OVERLAY } from "../../src/shared/metricFigures";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
+import { COLOUR_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
-import { inSnapshot, isExport } from "./exportMode";
+import { exportMeta, inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
@@ -47,6 +48,7 @@ import { findingMarks, openFindings as openOf, toLookAt } from "./common/finding
 import { FindingsPage } from "./pages/FindingsPage";
 import { useContracts } from "./hooks/useContracts";
 import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
+import { diagramKey, drawnParts, localDay, pictureHeading } from "./common/diagramKey";
 import type { ContractsPanel } from "./panels/ContractSection";
 import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
@@ -65,9 +67,9 @@ import { useCharacteristics } from "./hooks/useCharacteristics";
 import { rateOne } from "./common/rateOne";
 import { metricMarks as marksOfMetrics } from "./common/metricsText";
 import { useNotices } from "./hooks/useNotices";
-import { ContextMenu, type MenuItem } from "./canvas/ContextMenu";
+import { ContextMenu, MenuCheck, type MenuItem } from "./canvas/ContextMenu";
 import { Dock } from "./canvas/OverlayDock";
-import { ColourLegend } from "./canvas/ColourLegend";
+import { DiagramKey } from "./canvas/DiagramKey";
 import { relationshipKinds } from "./lineColours";
 import { CharacteristicsEditor, CostSettingsEditor, LensEditor, TagGroupEditor } from "./panels/SettingsDialogs";
 import { FlowCard } from "./canvas/FlowPlayer";
@@ -79,7 +81,7 @@ import { UserChip } from "./common/UserChip";
 import { VisibleOnly } from "./common/Visibility";
 import { peopleLink } from "./pages/PeoplePage";
 import type { LineShape } from "./canvas/lineShapes";
-import { canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
+import { PICTURE_KEY_LABEL, canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
 import { canMove, MoveDialog } from "./common/MoveDialog";
 import { Backtrack } from "./inspect/Backtrack";
 import type { BacktrackQuery } from "./api";
@@ -342,7 +344,13 @@ export default function App({
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
-  const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
+  const exportButton = useRef<HTMLButtonElement>(null);
+  /** The row that has the focus goes with the menu: the button takes it. */
+  const leaveExport = () => {
+    setExportOpen(false);
+    exportButton.current?.focus();
+  };
+  const exportRef = useDismiss<HTMLSpanElement>(exportOpen, (why) => (why === "escape" ? leaveExport() : setExportOpen(false)));
   const bmoMenuRef = useDismiss<HTMLSpanElement>(bmoMenuOpen, () => setBmoMenuOpen(false));
   const [bmoSheet, setBmoSheet] = useState<BmoOpen | null>(null);
   // BMO's reviews (Wave 11): its answers about started reviews, what the way into the review form chose, and what was selected
@@ -425,6 +433,12 @@ export default function App({
   const setColourful = (v: boolean) => {
     storage.set(COLOUR_KEY, v ? "on" : "off");
     setColourfulState(v);
+  };
+  const [pictureKey, setPictureKeyState] = useState(() => storage.get(PICTURE_KEY) !== "off");
+  const setPictureKey = (v: boolean) => {
+    if (v) storage.remove(PICTURE_KEY);
+    else storage.set(PICTURE_KEY, "off");
+    setPictureKeyState(v);
   };
   const relKinds = useMemo(() => relationshipKinds(state?.relationships ?? []), [state?.relationships]);
   const cw = !wrapSize ? "md" : canvasClass(wrapSize.w, limits);
@@ -782,6 +796,19 @@ export default function App({
     const parent = new Map(state.elements.map((e) => [e.id, e.parentId]));
     return diagramContractMarks(contracts.data, diagram.edges, new Set(diagram.nodes.map((n) => n.id)), (id) => parent.get(id));
   }, [contractsInLens, contracts.data, diagram, state]);
+  // The key (MOD-15): what the canvas draws, with the same inputs. Neither depends on the selection or on where a box is, so a click or a drag does not work them out again.
+  // Left out on purpose: in System Testing a paused call and the lines of a trace have colours of their own, which the key does not explain. Those marks belong to the app, and are not in a downloaded picture either.
+  const drawn = useMemo(() => (diagram ? drawnParts(diagram, decorate, lineFilter) : null), [diagram, decorate, lineFilter]);
+  const shownContracts = testingOn ? null : contractMarks;
+  const keyRows = useMemo(
+    () => (diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : []),
+    [diagram, drawn, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
+  );
+  /** What stands around a downloaded picture. Worked out at the download: it says the day. */
+  const pictureFrame = () =>
+    pictureKey && diagram && drawn && state
+      ? { heading: pictureHeading({ diagram, drawn, state, filters, lineFilter, flowStep, day: localDay(new Date()), snapshot: exportMeta() }), rows: keyRows }
+      : null;
   /** Mark as checked: an edit of the model, after which the findings and the list are read again. */
   const markContracts = async (relationshipId: string, items: { id: string; hash: string | null }[]) => {
     const ok = await findings.after(async () => contracts.put(await api.contractsChecked(relationshipId, items)));
@@ -1275,6 +1302,8 @@ export default function App({
         addItem,
         doHistory,
         canvasRef,
+        pictureKey,
+        setPictureKey,
         comment: (target, selectAs) => showComments(target, selectAs, true),
         canComment: comments.can,
         ...(checklist.can
@@ -1582,8 +1611,9 @@ export default function App({
           )}
         </span>
       )}
-      <span className="export-wrap" ref={exportRef} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setExportOpen(false)}>
+      <span className="export-wrap" ref={exportRef} onKeyDown={menuArrows} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setExportOpen(false)}>
         <button
+          ref={exportButton}
           className="ghost icon"
           onClick={() => setExportOpen(!exportOpen)}
           aria-haspopup="menu"
@@ -1595,25 +1625,30 @@ export default function App({
           <Icon name="download" />
         </button>
         {exportOpen && (
-          <div className="pop-menu right" role="menu">
+          <div className="pop-menu right download-menu" role="menu">
             {(["png", "svg"] as const).map((f) => (
               <button
                 key={f}
                 role="menuitem"
                 data-testid={`export-${f}`}
                 onClick={() => {
-                  setExportOpen(false);
+                  leaveExport();
                   canvasRef.current?.exportImage(f);
                 }}
               >
                 {f.toUpperCase()}
               </button>
             ))}
+            <button role="menuitemcheckbox" aria-checked={pictureKey} data-testid="picture-key" onClick={() => setPictureKey(!pictureKey)}>
+              <MenuCheck on={pictureKey} />
+              {PICTURE_KEY_LABEL}
+            </button>
+            <div className="ctx-sep" role="separator" />
             <button
               role="menuitem"
               data-testid="export-csv"
               onClick={() => {
-                setExportOpen(false);
+                leaveExport();
                 downloadElementsCsv();
               }}
             >
@@ -1779,7 +1814,7 @@ export default function App({
                     handleRef={canvasRef}
                     commentCounts={comments.counts}
                     testing={decor}
-                    contracts={testingOn ? null : contractMarks}
+                    contracts={shownContracts}
                     onContract={openContract}
                     onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
                     readOnly={state.readOnly || testingOn}
@@ -1791,6 +1826,7 @@ export default function App({
                     conditionTexts={conditionTexts}
                     onlyHereSteps={onlyHereSteps}
                     partial={state.partial}
+                    pictureFrame={pictureFrame}
                   >
                     <CanvasStickies diagram={diagram} />
                     <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
@@ -2079,7 +2115,7 @@ export default function App({
                     metrics={metrics.shown ? { marks: figureMarks, data: metrics.data, error: metrics.error, onOpen: () => openMetrics(), onTab: setCouplingTab } : undefined}
                   />
                 )}
-                {diagram && diagram.level !== "code" && diagram.level !== "flow" && <ColourLegend diagram={diagram} relKinds={relKinds} on={colourful} setOn={setColourful} />}
+                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} />}
               </div>
 
               {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}

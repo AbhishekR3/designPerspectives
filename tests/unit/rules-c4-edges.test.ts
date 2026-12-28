@@ -1,9 +1,9 @@
-/** The edges of the preset "C4 basics" (Wave 8, MOD-16): small models at random from a seed, held against a second, simple calculation of the five rules written here; hidden elements, shared IDs, missing ends, odd flows, copies from the shared catalog and fields that are not text. */
+/** The edges of the preset "C4 basics" (Wave 8, MOD-16): small models at random from a seed, held against a second, simple calculation of the six rules written here; hidden elements, shared IDs, missing ends, odd flows, copies from the shared catalog and fields that are not text. */
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
-import { checkLines, finish, SHARED_ID, statesOf, type FindingsRun } from "../../src/core/findings.js";
+import { checkLines, finish, hidesIn, SHARED_ID, statesOf, type FindingsRun } from "../../src/core/findings.js";
 import { buildIndex, CATALOG_KEY, createElement, createRelationship, type Index } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
@@ -27,11 +27,12 @@ function run(ws: Workspace, hidden?: ReadonlySet<string>): FindingsRun {
   } catch {
     /* two objects share an ID */
   }
-  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) }));
+  const hides = hidden ? hidesIn(ws, index, hidden) : null;
+  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES), hides }));
   return finish(results, { workspace: ws, index, hidden });
 }
 const findingsOf = (r: FindingsRun): Finding[] => r.items.map((i) => i.finding);
-/** What each of the five rules found, by the ID of its target. */
+/** What each of the six rules found, by the ID of its target. */
 function found(list: readonly Finding[]): Record<C4Rule, string[]> {
   const of = (rule: C4Rule): string[] =>
     list
@@ -64,6 +65,8 @@ function boxesIn(model: Json): Box[] {
   return out;
 }
 
+const linesIn = (file: Json): Json[] => boxesIn(file.model as Json).flatMap((b) => b.raw.relationships as Json[]);
+
 /** A text of the file without the white space around it, "" for one that is not there. */
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -75,7 +78,7 @@ function blank(label: unknown): boolean {
 }
 
 /**
- * The five rules as they were settled, from the file alone and with none of dp's own code. `hidden`: without what is about, or
+ * The six rules as they were settled, from the file alone and with none of dp's own code. `hidden`: without what is about, or
  * names, a hidden box or anything in it.
  */
 function expected(file: Json, hidden: readonly string[] = []): Record<C4Rule, string[]> {
@@ -83,7 +86,7 @@ function expected(file: Json, hidden: readonly string[] = []): Record<C4Rule, st
   const chainOf = new Map(boxes.map((b) => [b.chain.at(-1)!, b.chain]));
   const people = new Set(boxes.filter((b) => b.person).map((b) => b.chain[0]!));
   const seen = (id: string): boolean => !(chainOf.get(id) ?? []).some((x) => hidden.includes(x));
-  const lines = boxes.flatMap((b) => b.raw.relationships as Json[]);
+  const lines = linesIn(file);
   const ends = (l: Json): [string, string] => [l.sourceId as string, l.destinationId as string];
   const shownLines = lines.filter((l) => ends(l).every(seen));
 
@@ -95,6 +98,13 @@ function expected(file: Json, hidden: readonly string[] = []): Record<C4Rule, st
   };
   const container = (id: string): string | undefined => (people.has(id) ? undefined : chainOf.get(id)?.[1]);
   const id = (o: Json): string => o.id as string;
+
+  // A box has a line when one end of a line is in the box and the other is not, and neither end holds the other; or when something in it does a step.
+  const within = (x: string, box: string): boolean => (chainOf.get(x) ?? []).includes(box);
+  const steps = lines.map((l) => (l.properties as Json | undefined)?.["dp.stages"] as string | undefined);
+  const doers = steps.filter((s) => s !== undefined && s !== BROKEN_STAGES).flatMap((s) => (JSON.parse(s!) as Json[]).map((st) => String(st.elementId)));
+  const joined = (box: string): boolean => lines.map(ends).some(([from, to]) => within(from, box) !== within(to, box) && !within(from, to) && !within(to, from)) || doers.some((by) => within(by, box));
+  const looked = lines.length > 0 && !steps.includes(BROKEN_STAGES);
   return {
     descriptions: boxes.filter((b) => text(b.raw.description) === "" && seen(id(b.raw))).map((b) => id(b.raw)),
     technology: boxes.filter((b) => b.chain.length > 1 && text(b.raw.technology) === "" && seen(id(b.raw))).map((b) => id(b.raw)),
@@ -105,6 +115,8 @@ function expected(file: Json, hidden: readonly string[] = []): Record<C4Rule, st
         return text(l.technology) === "" && from !== undefined && to !== undefined && from !== to;
       })
       .map(id),
+    // dp does not say it to a person from whom something can be hidden: that nothing is said would tell of what is hidden.
+    "c4/unconnected": hidden.length ? [] : boxes.map((b) => id(b.raw)).filter((x) => looked && !joined(x)),
     "c4/mixed-levels": ((file.views as Json).dynamicViews as Json[]).filter(mixed).map((f) => f.key as string),
   };
 }
@@ -149,10 +161,12 @@ const LABELS = [
   "Reads",
   "2",
 ];
+/** Stages that are no list: what they say of the boxes is not known. */
+const BROKEN_STAGES = '{"elementId":"e1"}';
 /** IDs that a plain object has something under already, among the usual ones. */
 const ODD_IDS = ["constructor", "__proto__", "toString", "hasOwnProperty", "1", "10"];
 
-/** A model file: up to 3 people and 4 systems with containers and components, up to 24 lines (some to nowhere) and 5 flows (some over lines that are gone). */
+/** A model file: up to 3 people and 4 systems with containers and components, up to 24 lines (some to nowhere, some with steps that a box does) and 5 flows (some over lines that are gone). */
 function randomModel(seed: number): Json {
   const roll = dice(seed);
   const one = <T>(list: readonly T[]): T => list[roll(list.length)]!;
@@ -169,11 +183,14 @@ function randomModel(seed: number): Json {
   const model = { people, softwareSystems };
   const boxes = boxesIn(model);
   const lines: string[] = [];
+  // A step is done by a box, by one that is gone, or by nothing dp knows of.
+  const stage = (): Json => ({ id: "st", name: "Step", ...(roll(4) ? { elementId: roll(6) ? one(boxes).raw.id : "gone" } : {}) });
+  const stages = (): Json => (roll(5) ? {} : { properties: { "dp.stages": roll(30) ? JSON.stringify(some(2, stage)) : BROKEN_STAGES } });
   if (boxes.length) {
     for (let i = roll(25); i > 0; i--) {
       const { raw } = one(boxes);
       const destinationId = roll(8) ? (one(boxes).raw.id as string) : "nowhere";
-      const line = { id: `l${i}`, sourceId: raw.id, destinationId, description: one(LABELS), technology: one(TEXTS) };
+      const line = { id: `l${i}`, sourceId: raw.id, destinationId, description: one(LABELS), technology: one(TEXTS), ...stages() };
       (raw.relationships as Json[]).push(line);
       lines.push(line.id);
     }
@@ -190,17 +207,22 @@ const SEEDS = Array.from({ length: 1500 }, (_, i) => i + 1);
 describe("random models", () => {
   it("each rule finds what a second, simpler calculation finds, and dp check counts the same", () => {
     const total: Record<string, number> = {};
+    let [withoutLines, unread] = [0, 0];
     for (const seed of SEEDS) {
       const file = randomModel(seed);
       const r = run(read(file));
       const want = expected(file);
       expect(found(findingsOf(r)), `seed ${seed}`).toEqual(sorted(want));
-      expect(r.notChecked, `seed ${seed}`).toEqual([]);
+      // Without a line nothing is said of the boxes that have none, but why; stages that cannot be read have their reason from findingChecks.ts.
+      const [boxes, all] = [boxesIn(file.model as Json), linesIn(file)];
+      expect(r.notChecked, `seed ${seed}`).toEqual(boxes.length && !all.length ? [{ rules: ["c4/unconnected"], reason: "The model has no line yet, so no box was checked for one." }] : []);
+      if (boxes.length && !all.length) withoutLines++;
+      if (JSON.stringify(all).includes(JSON.stringify(BROKEN_STAGES))) unread++;
       for (const rule of RULES) total[rule] = (total[rule] ?? 0) + want[rule].length;
 
-      // The four rules about empty fields have one line each, which starts with how many there are; a flow has its own line.
+      // The rules about empty fields and boxes with no line have one line each, which starts with how many there are; a flow has its own line.
       const lines = checkLines(r.items, "warning");
-      const counts = [want.descriptions, want.technology, want.labels, want["c4/line-technology"]].map((x) => x.length).filter((x) => x > 0);
+      const counts = [want.descriptions, want.technology, want.labels, want["c4/line-technology"], want["c4/unconnected"]].map((x) => x.length).filter((x) => x > 0);
       expect(
         lines.slice(0, counts.length).map((l) => Number.parseInt(l, 10)),
         `seed ${seed}`,
@@ -213,6 +235,8 @@ describe("random models", () => {
     }
     // The models are not empty ones: every rule had something to find, many times over.
     for (const rule of RULES) expect(total[rule], rule).toBeGreaterThan(300);
+    expect(withoutLines).toBeGreaterThan(30);
+    expect(unread).toBeGreaterThan(30);
   });
 
   it("the checklist's items with the same rule fail for as many", () => {
@@ -248,7 +272,8 @@ describe("random models", () => {
       const file = randomModel(seed);
       const linked = new Set(boxesIn(file.model as Json).flatMap((b) => (b.raw.properties ? [b.raw.id] : [])));
       for (const f of findingsOf(run(read(file)))) {
-        if (f.target.type !== "element") continue;
+        // A box with no line has no empty field to write in.
+        if (f.target.type !== "element" || f.rule === "c4/unconnected") continue;
         expect(f.detail.includes("shared catalog"), `seed ${seed}, ${f.target.id}`).toBe(linked.has(f.target.id));
         expect(f.detail.includes('"TBD" counts as filled in'), `seed ${seed}, ${f.target.id}`).toBe(!linked.has(f.target.id));
       }
@@ -302,7 +327,7 @@ describe("odd flows", () => {
   });
 });
 
-/** A project with one system, two containers and a line that says "Uses" and names no technology: each empty field once, but for the descriptions of all three. */
+/** A project with one system, two containers and a line between them that says "Uses" and names no technology: each empty field once, but for the descriptions of all three, and a system with no line. */
 function bareProject(): string {
   const dir = tmpDir();
   initProject(dir, { name: "Bare" });
@@ -327,7 +352,7 @@ describe("a model whose objects share an ID", () => {
     ["two elements", (_, containers) => (containers[1]!.id = "api")],
     ["two relationships", (_, containers) => (containers[1]!.relationships = [...(containers[0]!.relationships as Json[])])],
   ];
-  it.each(cases)("%s: the five rules say why they did not look, nothing is found, and no acknowledgement is called stale", (_, change) => {
+  it.each(cases)("%s: the six rules say why they did not look, nothing is found, and no acknowledgement is called stale", (_, change) => {
     const dir = bareProject();
     acknowledge(
       dir,

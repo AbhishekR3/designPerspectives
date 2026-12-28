@@ -221,6 +221,9 @@ export const PALETTE_KEY = "dp.paletteOpen";
 /** Whether the diagram has its own colours (lines by connection kind, pipeline hues, a tint per kind of box): "off" turns them off. Not set: on. */
 export const COLOUR_KEY = "dp.colour";
 
+/** Whether a downloaded picture has its title and its key: "off" leaves both out. Not set: on. */
+export const PICTURE_KEY = "dp.pictureKey";
+
 /** How the home page lists projects: "grid" (cards) or "list". */
 export const HOME_VIEW_KEY = "dp.homeView";
 

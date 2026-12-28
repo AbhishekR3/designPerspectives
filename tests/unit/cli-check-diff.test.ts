@@ -12,7 +12,8 @@ import type { CommentThread } from "../../src/shared/types.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
-const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", ...args], { encoding: "utf-8" });
+/** Room for a long result: past `maxBuffer` (1 MB when not set) Node stops the program. */
+const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", ...args], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 });
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 function git(dir: string, ...args: string[]): void {

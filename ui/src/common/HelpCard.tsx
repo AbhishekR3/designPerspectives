@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { othersOpen } from "./useDismiss";
 import { api } from "../api";
 import { exportData, inSnapshot, isExport } from "../exportMode";
 import type { ChecklistResponse, HelpSearchHit, HelpSearchResponse } from "../types";
@@ -141,6 +142,7 @@ export function HelpCard({
   /** The hub project shown (for the link to People and permissions). */ project?: string | null;
   /** Search this when the card opens (a BMO help chip opens the card on its section). */ query?: string;
 }) {
+  const card = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState(initial);
   const [found, setFound] = useState<HelpSearchResponse | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -166,8 +168,11 @@ export function HelpCard({
   }, [q]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector('[aria-modal="true"]')) return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // A page or a dialog covers the card, and a menu beside it was opened after it. In the card itself the key is for the card.
+      if (!card.current?.contains(document.activeElement) && othersOpen()) return;
       e.stopPropagation();
+      e.preventDefault(); // one Escape closes one thing (`useDismiss`)
       onClose();
     };
     window.addEventListener("keydown", onKey, true);
@@ -176,7 +181,7 @@ export function HelpCard({
   const testingKeys = hintsFor(TESTING_SHORTCUT_HINTS, pageHas);
   const hints = hintsFor(HELP_HINTS, pageHas);
   return (
-    <div className="float help-card small" data-testid="help-card" role="region" aria-label="Help">
+    <div ref={card} className="float help-card small" data-testid="help-card" role="region" aria-label="Help">
       <div className="help-search">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dp's help" aria-label="Search dp's help" data-testid="help-search" />
         {problem && (

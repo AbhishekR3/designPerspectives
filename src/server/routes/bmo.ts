@@ -555,6 +555,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       comments: ctx.comments.list(),
       authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root),
       notes: () => mergedList(ctx.reference, ctx.hubReference),
+      noLinesExpected: ctx.noLinesExpected,
       // A file on this computer is read for one run only where that is allowed (and only the one the person picked).
       ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
     };

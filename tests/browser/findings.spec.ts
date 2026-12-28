@@ -305,11 +305,16 @@ test.describe("acknowledging", () => {
 });
 
 test.describe("many findings of one rule", () => {
-  /** Containers with a technology and no description. */
+  /** Containers with a technology and no description. Each has a line to the one before it: a box with no line would be a finding of its own. */
   const addParts = (root: string, names: string[]): void =>
     edit(root, (_el, ws) => {
       const sys = ws.model.softwareSystems.find((s: any) => s.id === "internet-banking-system");
-      for (const name of names) sys.containers.push({ id: name.toLowerCase().replace(" ", "-"), name, technology: "Go", tags: "Element,Container", properties: {}, relationships: [] });
+      const ids = names.map((name) => name.toLowerCase().replace(" ", "-"));
+      names.forEach((name, i) => {
+        const id = ids[i];
+        const line = { id: `${id}-calls`, sourceId: id, destinationId: ids[i - 1], description: "Asks for the next page", technology: "HTTPS", tags: "Relationship", properties: {} };
+        sys.containers.push({ id, name, technology: "Go", tags: "Element,Container", properties: {}, relationships: i ? [line] : [] });
+      });
     });
   const part = (i: number) => `Part ${String(i).padStart(3, "0")}`;
 

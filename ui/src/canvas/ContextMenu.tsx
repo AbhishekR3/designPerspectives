@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../common/icons";
 
 /** One row of a right-click menu: an action, a submenu, or a separator. */
@@ -14,6 +14,8 @@ export type MenuItem =
       danger?: boolean;
       /** Shows a tick: the current value in a choice submenu. */
       checked?: boolean;
+      /** A setting that is on or off: the row changes it and the menu stays open. */
+      toggle?: boolean;
       testId?: string;
       onSelect?: () => void;
       submenu?: MenuItem[];
@@ -35,6 +37,9 @@ export function tidy(items: (MenuItem | false | "" | null | undefined)[]): MenuI
   return out;
 }
 
+/** The box of a setting in a menu, with a tick when it is on. The row says it to a screen reader (`aria-checked`). */
+export const MenuCheck = ({ on }: { on: boolean }) => <span className="menu-check">{on && <Icon name="check" size={12} />}</span>;
+
 const MARGIN = 8;
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 /** "Mod+D" → "⌘D" on a Mac, "Ctrl+D" elsewhere. */
@@ -42,8 +47,9 @@ export const keys = (s: string) => (isMac ? s.replace(/Mod\+/g, "⌘").replace(/
 
 /**
  * A right-click menu at a screen point, kept inside the window. Arrow keys move, Right/Enter open a
- * submenu, Left closes it, Enter runs an item, Escape closes. Clicking elsewhere, scrolling or
- * resizing closes it. With `keyboard` the first row starts highlighted, so Enter takes it.
+ * submenu, Left closes it, Enter runs an item, Escape closes and gives the focus back to what had it.
+ * Clicking elsewhere, scrolling or resizing closes it. With `keyboard` the first row starts highlighted,
+ * so Enter takes it.
  */
 export function ContextMenu({ x, y, items, onClose, keyboard = false }: { x: number; y: number; items: MenuItem[]; onClose(): void; keyboard?: boolean }) {
   useEffect(() => {
@@ -67,7 +73,14 @@ export function ContextMenu({ x, y, items, onClose, keyboard = false }: { x: num
     };
   }, [onClose]);
   const anchor = useMemo(() => ({ left: x, right: x, top: y }), [x, y]);
-  return <MenuList items={items} anchor={anchor} onDone={onClose} keyboard={keyboard} testId="context-menu" />;
+  const before = useRef(document.activeElement);
+  const leave = () => {
+    onClose();
+    // A line of the diagram is an SVG element. What is gone by now cannot take the focus: the diagram does.
+    const to = before.current?.isConnected ? before.current : document.querySelector(".canvas");
+    if (to instanceof HTMLElement || to instanceof SVGElement) to.focus({ preventScroll: true });
+  };
+  return <MenuList items={items} anchor={anchor} onDone={onClose} onLeave={leave} keyboard={keyboard} testId="context-menu" />;
 }
 
 interface Anchor {
@@ -80,22 +93,31 @@ function MenuList({
   items,
   anchor,
   onDone,
+  onLeave,
   onBack,
   keyboard = false,
+  label,
   testId,
 }: {
   items: MenuItem[];
   anchor: Anchor;
   onDone(): void;
+  /** Closed with a key, without a choice. */
+  onLeave(): void;
   /** Set for a submenu: go back to the parent menu. */
   onBack?: () => void;
   /** Opened from the keyboard: highlight the first row. */
   keyboard?: boolean;
+  /** The name of a submenu: the row that opened it. */
+  label?: string;
   testId?: string;
 }) {
+  const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [cur, setCur] = useState(keyboard ? items.findIndex(usable) : -1);
+  /** The row was reached with a key: it gets a frame. */
+  const [byKey, setByKey] = useState(keyboard);
   const nested = !!onBack;
   const [sub, setSub] = useState<{ index: number; anchor: Anchor; viaKey: boolean } | null>(null);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
@@ -125,11 +147,12 @@ function MenuList({
     const m = items[i];
     if (!m || !usable(m)) return;
     if (m.submenu) return openSub(i, viaKey);
-    onDone();
+    if (m.toggle === undefined) onDone();
     m.onSelect?.();
   };
   const step = (dir: 1 | -1) => {
     const n = items.length;
+    setByKey(true);
     for (let k = 1; k <= n; k++) {
       const i = ((((cur < 0 ? (dir > 0 ? -1 : 0) : cur) + dir * k) % n) + n) % n;
       if (usable(items[i])) return setCur(i);
@@ -143,6 +166,9 @@ function MenuList({
         ref={ref}
         className="ctx-menu"
         role="menu"
+        aria-label={label}
+        // The focus stays on the menu, so this names the row the arrows are on: a screen reader says it, and a tick that changes.
+        aria-activedescendant={cur >= 0 ? `${id}-${cur}` : undefined}
         tabIndex={-1}
         data-testid={testId}
         style={{ left: pos?.x ?? anchor.right, top: pos?.y ?? anchor.top, visibility: pos ? "visible" : "hidden" }}
@@ -153,11 +179,13 @@ function MenuList({
           if (sub) return; // the submenu has focus
           if (e.key === "ArrowDown") step(1);
           else if (e.key === "ArrowUp") step(-1);
-          else if (e.key === "Enter" || e.key === " ") run(cur, true);
-          else if (e.key === "ArrowRight" && cur >= 0 && isAction(items[cur]) && (items[cur] as Action).submenu) openSub(cur, true);
+          else if (e.key === "Enter" || e.key === " ") {
+            // Once for each press: a key held down would switch a setting to and fro.
+            if (!e.repeat) run(cur, true);
+          } else if (e.key === "ArrowRight" && cur >= 0 && isAction(items[cur]) && (items[cur] as Action).submenu) openSub(cur, true);
           else if (e.key === "ArrowLeft" && onBack) onBack();
-          else if (e.key === "Escape") (onBack ?? onDone)();
-          else if (e.key === "Tab") onDone();
+          else if (e.key === "Escape") (onBack ?? onLeave)();
+          else if (e.key === "Tab") onLeave();
           else return;
           e.preventDefault();
         }}
@@ -168,28 +196,32 @@ function MenuList({
           ) : (
             <button
               key={`${m.label}-${i}`}
+              id={`${id}-${i}`}
               ref={(b) => {
                 rows.current[i] = b;
               }}
-              role={m.checked === undefined ? "menuitem" : "menuitemradio"}
-              aria-checked={m.checked}
+              role={m.toggle !== undefined ? "menuitemcheckbox" : m.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={m.toggle ?? m.checked}
               aria-haspopup={m.submenu ? "menu" : undefined}
               aria-expanded={m.submenu ? sub?.index === i : undefined}
-              className={`ctx-item${i === cur ? " on" : ""}${m.danger ? " danger" : ""}`}
+              className={`ctx-item${i === cur ? (byKey ? " on key" : " on") : ""}${m.danger ? " danger" : ""}`}
               disabled={m.disabled}
               tabIndex={-1}
               data-testid={m.testId}
               onMouseEnter={() => {
                 setCur(i);
+                setByKey(false);
                 if (m.submenu && !m.disabled) openSub(i, false);
                 else if (sub) {
                   setSub(null);
                   ref.current?.focus();
                 }
               }}
+              // The menu keeps the keyboard: with it on the row, one press of Space would change a setting twice in some browsers.
+              onMouseDown={m.toggle === undefined ? undefined : (e) => e.preventDefault()}
               onClick={() => run(i)}
             >
-              <span className="ctx-icon">{m.checked ? <Icon name="check" size={14} /> : m.icon ? <Icon name={m.icon} size={14} /> : null}</span>
+              <span className="ctx-icon">{m.toggle !== undefined ? <MenuCheck on={m.toggle} /> : m.checked ? <Icon name="check" size={14} /> : m.icon ? <Icon name={m.icon} size={14} /> : null}</span>
               <span className="ctx-label">{m.label}</span>
               {m.shortcut && <span className="ctx-key">{m.shortcut}</span>}
               {m.submenu && <Icon name="chevron" size={12} className="ctx-more" />}
@@ -203,7 +235,9 @@ function MenuList({
           items={subItem.submenu}
           anchor={sub.anchor}
           keyboard={sub.viaKey}
+          label={subItem.label}
           onDone={onDone}
+          onLeave={onLeave}
           onBack={() => {
             setSub(null);
             ref.current?.focus();

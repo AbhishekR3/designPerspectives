@@ -5,8 +5,6 @@ import {
   MarkerType,
   ReactFlow,
   applyNodeChanges,
-  getNodesBounds,
-  getViewportForBounds,
   useReactFlow,
   useStore,
   useStoreApi,
@@ -17,39 +15,29 @@ import {
   type NodeSelectionChange,
 } from "@xyflow/react";
 import type { DiagramContractMarks } from "../common/contractsText";
-import { toPng, toSvg } from "html-to-image";
-import { isExport } from "../exportMode";
 import { canvasInsets } from "./coveredEdges";
 import { viewToShow } from "./viewToShow";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import {
-  CUSTOM_HEADS,
-  FLOW_CURRENT,
-  MarkerDefs,
-  edgeColor,
-  edgeTypes,
-  layoutPoints,
-  lineShape,
-  nodeTypes,
-  pointAlong,
-  type C4EdgeData,
-  type C4NodeData,
-  type NodeActions,
-  type OverlayInfo,
-  type Rect4,
-} from "./BoxesAndLines";
+import { flushSync } from "react-dom";
+import { inPicture, pictureLines, pictureNodes } from "./asPicture";
+import { joinBounds, saveBlob } from "./picture";
+import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
+import { CUSTOM_HEADS, FLOW_CURRENT, edgeColor } from "./looks";
+import { MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
+import type { KeyRow, PictureHeading } from "../common/keyTypes";
+import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
 import { CHANGE_COLORS } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
 import { estimateLabelSize } from "./labelSize";
-import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions";
+import { conditionChipText, type LineFilter } from "../../../src/shared/conditions";
 import { plural } from "../common/plural";
 import { edgeBadgeTexts } from "../testing/TestingBadges";
-import type { TestingDecor } from "../testing/testingDecor";
+import type { EdgeMark, TestingDecor } from "../testing/testingDecor";
 import { crowdedPairs, movePoints, selectionInput, spreadLayout, spreadSelected } from "./makeRoom";
 import { carryLines, layoutLines, reusable, updateLines, type LineInput, type LinePrevious } from "./lineLayout";
 import type { Box } from "./routing";
@@ -61,6 +49,7 @@ export interface CanvasHandle {
   /** The free spot nearest to a box of this size centred on `center` (diagram coordinates): its top-left. */
   spotAt(center: Pt, size: Size): Pt;
   relayout(): Promise<void>;
+  /** Download a picture of the diagram, without what belongs to the app (the selection, comments, the testing mode). */
   exportImage(format: "svg" | "png"): Promise<void>;
   /** Move boxes by a step; several boxes are saved in one request. The new place is said to a screen reader. */
   nudge(ids: string[], dx: number, dy: number): void;
@@ -152,6 +141,8 @@ interface Props {
   onContract(edgeId: string): void;
   /** The person's role does not show everything: which boxes connect to a part they cannot see (`AppState.partial`). */
   partial?: PartialView;
+  /** The title and the key of a downloaded picture of what is shown now, asked for when it is taken; null: the picture has neither. */
+  pictureFrame(): { heading: PictureHeading; rows: readonly KeyRow[] } | null;
   /** Extra layers drawn inside the canvas (the comment notes, which pan and zoom with the diagram). */
   children?: ReactNode;
 }
@@ -175,6 +166,16 @@ function fitOptions(canvas: HTMLElement | null, duration: number) {
   const px = (v: number): `${number}px` => `${Math.max(FIT_PAD, v + FIT_PAD)}px`;
   return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, maxZoom: FIT_MAX_ZOOM, duration: motion(duration) };
 }
+
+/** What dp last said of a download and still stands there. Not of one canvas: another diagram has a canvas of its own. */
+let toldOfPicture: string | null = null;
+
+/** Two frames: what was changed is laid out and painted then. A page in the background paints no frames, and a picture is taken there all the same. */
+const painted = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    window.setTimeout(resolve, 500);
+  });
 
 /** Kinds of box that can be part of a selection of several. */
 const MULTI_KINDS = new Set(["person", "softwareSystem", "container", "component"]);
@@ -235,6 +236,7 @@ export function Canvas({
   onlyHereSteps,
   conditionTexts,
   partial,
+  pictureFrame,
   children,
 }: Props) {
   const rf = useReactFlow();
@@ -469,7 +471,7 @@ export function Canvas({
       const p = positions[n.id];
       if (!p) continue;
       const dec = decorate(n);
-      if (dec.hidden) continue;
+      if (!boxDrawn(dec)) continue;
       const sz = sizeOf(n.id);
       const stageAt = n.kind === "stage" && diagram.connector ? stageNodes.indexOf(n.id) : -1;
       const data: C4NodeData = {
@@ -585,8 +587,7 @@ export function Canvas({
   /** How many lines the line filter leaves out (lines between boxes that are shown). */
   const hiddenByFilter = useMemo(() => {
     if (lineFilter === "all") return 0;
-    const ids = new Set(nodes.map((n) => n.id));
-    return diagramEdges.filter((e) => ids.has(e.source) && ids.has(e.target) && !lineFilterKeeps(lineFilter, e.conditions)).length;
+    return linesDrawn(diagramEdges, new Set(nodes.map((n) => n.id)), lineFilter).filtered;
   }, [nodes, diagramEdges, lineFilter]);
 
   const edges: Edge[] = useMemo(() => {
@@ -595,7 +596,7 @@ export function Canvas({
       const k = [e.source, e.target].sort().join("|");
       groups.set(k, [...(groups.get(k) ?? []), e.id]);
     }
-    const pastSteps = new Set(flow && flowStep !== null ? flow.steps.slice(0, flowStep).map((s) => s.relationshipId) : []);
+    const pastSteps = stepsPlayed(flow, flowStep);
     const shown = new Set(nodes.map((n) => n.id));
     const unfocused = new Set(diagram.nodes.filter((n) => decorate(n).outOfFocus).map((n) => n.id));
     // A change of the line filter plans every line again: the lines that stay take the room the hidden ones leave.
@@ -616,7 +617,7 @@ export function Canvas({
     }
     // Technology on lines is a setting of the diagram (CAN-06): off, the labels have no technology, in size or in drawing.
     const lineTech = (e: { technologies: string[] }) => (diagram.lineTechnology === false ? [] : e.technologies);
-    const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target) && lineFilterKeeps(lineFilter, e.conditions));
+    const visible = linesDrawn(diagramEdges, shown, lineFilter).lines;
     // Right-angle lines are planned together so lines that meet one side of a box get separate slots. The boxes are
     // the same rectangles React Flow measures for the nodes (position and the size set on them above).
     const boxes: Record<string, Box> = {};
@@ -731,15 +732,9 @@ export function Canvas({
       }
       lineGeometry.current = { routes: routes2, labels };
     }
-    const built = visible.map((e): Edge => {
-      if (reuse) {
-        const old = reuse.edges.get(e.id);
-        const routedBefore = reuse.prev.layout.routes[e.id];
-        if (old && (routedBefore ? routes[e.id] === routedBefore : !routes[e.id])) return old;
-      }
+    /** A line as it is drawn. A call paused on it looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played. */
+    const lineAs = (e: (typeof visible)[number], mark: EdgeMark | null): Edge => {
       const offset = offsetOf(e);
-      // A call paused on this line looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played.
-      const mark = testing?.edges[e.id] ?? null;
       const current = stepRel === e.id || !!mark?.paused;
       const label = labelOf(e);
       const auto = colourful ? autoLine(e, diagram, relKinds) : null;
@@ -802,6 +797,16 @@ export function Canvas({
         markerStart: reverse || mode === "start" || mode === "both" ? arrow : undefined,
         selected: selection?.type === "edge" && selection.id === e.id,
       };
+    };
+    const built = visible.map((e): Edge => {
+      if (reuse) {
+        const old = reuse.edges.get(e.id);
+        const routedBefore = reuse.prev.layout.routes[e.id];
+        if (old && (routedBefore ? routes[e.id] === routedBefore : !routes[e.id])) return old;
+      }
+      const mark = testing?.edges[e.id] ?? null;
+      const line = lineAs(e, mark);
+      return mark ? { ...line, data: { ...line.data, untested: lineAs(e, null) } } : line;
     });
     if (!layout.partial) lineCache.current = { deps: edgeDeps, version, prev: { boxes, lines: routed, layout }, edges: new Map(built.map((e) => [e.id, e])) };
     return built;
@@ -833,6 +838,15 @@ export function Canvas({
     contracts,
     onContract,
   ]);
+
+  /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
+  const [capturing, setCapturing] = useState(false);
+  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges) } : null), [capturing, nodes, edges]);
+  /** What is drawn now, for a picture that waited until it was. */
+  const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame });
+  drawnNow.current = { diagram, version, nodes, pictured, pictureFrame };
+  /** The last picture asked for: the next one waits for it. */
+  const lastPicture = useRef<Promise<void>>(Promise.resolve());
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
@@ -984,34 +998,53 @@ export function Canvas({
         const client = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
         return { target: { type: "pane", at: rf.screenToFlowPosition(client) }, client };
       },
-      async exportImage(format) {
-        await run(async () => {
-          const viewport = wrapper.current?.querySelector<HTMLElement>(".react-flow__viewport");
-          if (!viewport) return;
-          const bounds = getNodesBounds(nodes);
-          const pad = 40;
-          const width = Math.ceil(bounds.width + pad * 2);
-          const height = Math.ceil(bounds.height + pad * 2);
-          const vp = getViewportForBounds(bounds, width, height, 1, 1, 0);
-          const opts = {
-            backgroundColor: "#121417",
-            width,
-            height,
-            style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(1)` },
-            // The app has no web fonts; in a static export reading the stylesheet back is blocked by the page policy, so skip it.
-            ...(isExport() ? { skipFonts: true } : {}),
-            filter: (el: HTMLElement) =>
-              !el.classList?.contains("react-flow__handle") && !el.classList?.contains("edge-grip") && !el.classList?.contains("canvas-notes") && !el.classList?.contains("canvas-stickies"),
-          };
-          const url = format === "svg" ? await toSvg(viewport, opts) : await toPng(viewport, { ...opts, pixelRatio: 2 });
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `${diagram.key}.${format}`;
-          a.click();
-        });
+      exportImage(format) {
+        // It stays until it is dismissed, or until the next download, whose result it is not.
+        const tell = (message: string) => {
+          toldOfPicture = message;
+          notify.report(message);
+        };
+        const take = async () => {
+          if (toldOfPicture) notify.clearReport(toldOfPicture);
+          if (!nodes.length) return tell("There is nothing to download: the diagram shows no boxes.");
+          let picture;
+          flushSync(() => setCapturing(true));
+          try {
+            await painted();
+            const viewport = wrapper.current?.querySelector<HTMLElement>(".react-flow__viewport");
+            const now = drawnNow.current;
+            // Another diagram or version came in between: not the picture that was asked for. Another diagram has a canvas of its own, and this one is gone then.
+            if (!viewport || !now.pictured || now.diagram.key !== diagram.key || now.version !== version)
+              return tell("No picture was made: another diagram or version was opened before it was ready. Download it again.");
+            const frame = now.pictureFrame();
+            const boxes = now.nodes.map((n) => ({ ...n.position, w: n.width ?? NODE_W, h: n.height ?? NODE_H }));
+            const { routes, labels } = lineGeometry.current;
+            picture = await takePicture({
+              viewport,
+              bounds: joinBounds([...boxes, ...labels], routes),
+              heading: frame?.heading ?? null,
+              rows: frame?.rows ?? [],
+              heads: now.pictured.heads,
+              fallbackTitle: now.diagram.title,
+              keep: inPicture,
+            });
+          } finally {
+            setCapturing(false);
+          }
+          const file = await pictureFile(picture, format);
+          if (!file) return notify.error("This browser could not draw the diagram as a PNG: it is too large. Download it as SVG instead.");
+          saveBlob(file.blob, `${diagram.key}.${format}`);
+          if (format === "png" && file.ratio < 2) tell("The diagram is too large for a PNG in full sharpness, so this one is less sharp. An SVG is sharp at any size.");
+        };
+        const said = (e: unknown) => {
+          throw new Error(`The picture could not be made: ${errorMessage(e)}`);
+        };
+        const taken = lastPicture.current.then(() => run(() => take().catch(said))).then(() => undefined);
+        lastPicture.current = taken;
+        return taken;
       },
     }),
-    [rf, store, diagram, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
+    [rf, store, diagram, version, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
   );
 
   return (
@@ -1023,6 +1056,7 @@ export function Canvas({
       role="group"
       aria-label="Diagram"
       data-testid="canvas"
+      data-picture={capturing || undefined}
       onPointerDownCapture={(e) => {
         addDown.current = addsToSelection(e);
         pressedWith.current = [pressedWith.current[1], selRef.current];
@@ -1038,8 +1072,8 @@ export function Canvas({
       }}
     >
       <ReactFlow
-        nodes={nodes}
-        edges={edges}
+        nodes={pictured?.nodes ?? nodes}
+        edges={pictured?.edges ?? edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
@@ -1155,6 +1189,11 @@ export function Canvas({
         proOptions={{ hideAttribution: true }}
       >
         <MarkerDefs />
+        {pictured && (
+          <svg className="marker-defs" aria-hidden="true">
+            <PictureHeads heads={pictured.heads} />
+          </svg>
+        )}
         <ZoomVar />
         <Background gap={22} size={1.2} color="#262a30" />
         <Controls

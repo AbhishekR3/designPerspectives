@@ -11,6 +11,7 @@ import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { readAnswers } from "../../src/export/exportReport.js";
 import type { Diagram } from "../../src/shared/types.js";
 import { sizeTo } from "./fixtures.js";
+import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 interface Site {
   /** The `file:` address of index.html. */
@@ -129,6 +130,39 @@ test.describe("an exported page", () => {
     await expect(page.getByTestId("snapshot-banner")).toBeVisible();
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
     expect(w.bad).toEqual([]);
+  });
+
+  test("a downloaded picture has the title, the key and that it comes from a snapshot, as SVG and as PNG, and the page policy stops nothing", async ({ page, site }) => {
+    const w = watch(page);
+    const stopped: string[] = [];
+    page.on("console", (m) => (m.type() === "error" || /security policy/i.test(m.text())) && stopped.push(m.text()));
+    await page.goto(`${site.url}#/d/containers-internet-banking-system`);
+    await page.getByTestId("node-api-application").waitFor();
+    const svg = await readSvg(page, await take(page, "svg"));
+    expect(svg.title).toBe("Container diagram of Internet Banking System");
+    expect(svg.about).toEqual([expect.stringMatching(/^C4 level 2, containers · Downloaded on \d{4}-\d\d-\d\d$/), "From a read-only snapshot · 2026-12-01"]);
+    expect(svg.key!.rows.length).toBeGreaterThan(20);
+    expect(svg.key).toEqual(await keyOnScreen(page));
+    expect(svg.looks).toEqual(await looksOf(page));
+    const parts = [svg.titleArea!, svg.keyArea!, svg.boxes["api-application"]!];
+    const png = await readPng(page, await take(page, "png"), parts);
+    expect([png.w, png.h]).toEqual([svg.w * 2, svg.h * 2]);
+    expect(png.corners).toEqual(Array(4).fill("#121417ff"));
+    for (const colours of png.colours) expect(colours).toBeGreaterThan(20);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+
+    // A box with no room for its kind and its marks: their sizes are held while a picture is taken, and let go after it.
+    const inside = page.getByTestId("node-api-application").locator(".c4-content");
+    await inside.evaluate((e) => (e.style.bottom = "65%"));
+    expect(await inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom))).toBe(true);
+    const before = await inside.evaluate((e) => e.outerHTML);
+    const cut = await readSvg(page, await take(page, "svg"));
+    expect(cut.boxes["api-application"]!.text).not.toMatch(/Container|Sensitive/);
+    await expect(page.locator("[data-picture]")).toHaveCount(0);
+    expect(await inside.evaluate((e) => e.outerHTML)).toBe(before);
+    expect(stopped).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
   });
 
   test("shows no control for writing", async ({ page, site }) => {

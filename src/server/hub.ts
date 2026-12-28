@@ -62,6 +62,7 @@ import { ModelError, withoutProperties, withoutRaters } from "../core/modelEdits
 import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, usersPath, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
+import { CATALOG_NO_LINES } from "../core/rules/c4.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
@@ -590,6 +591,7 @@ export class Hub {
       hubReferenceDir: this.referenceOff() ? null : hubReferencePath(this.dir),
       // Each project has its own testing session (its own `.dp/testing.json`). The catalog describes shared parts, not a running system.
       testingOff: id === CATALOG_ID ? "The shared catalog has no running system to test. Open a project." : null,
+      noLinesExpected: id === CATALOG_ID ? CATALOG_NO_LINES : undefined,
       usersFile: null,
       auth: this.auth,
       hub: true,
@@ -1368,6 +1370,8 @@ const listedAbove = (root: string): { dir: string; id: string } | null =>
   });
 
 export const idInHub = (root: string): string | null => listedAbove(root)?.id ?? null;
+/** For a command on one project: why no box is expected to have a line, when the project in `root` is the shared catalog of a hub above it. */
+export const noLinesIn = (root: string): string | undefined => (idInHub(root) === CATALOG_ID ? CATALOG_NO_LINES : undefined);
 /** The folder of that hub, which has the saved credentials of its projects. */
 export const hubFolderOf = (root: string): string | null => listedAbove(root)?.dir ?? null;
 
@@ -1439,7 +1443,7 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
   for (const [id, root] of roots) {
     try {
       const project = new Project(root, codeGiven(codeAnswer(hub, id)));
-      const r = checkProject(project, { ...opts, saysNoCode: true, keyCode: projectCodeGate(project) });
+      const r = checkProject(project, { ...opts, saysNoCode: true, keyCode: projectCodeGate(project), noLinesExpected: id === CATALOG_ID ? CATALOG_NO_LINES : undefined });
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));

@@ -271,7 +271,8 @@ function mend(dir: string): void {
   put(dir, "api--cards", CODE_KEY, null);
   put(dir, "api--cards", ACCESS_KEY, [{ asset: "audit log", mode: "write", ops: "C" }]);
   put(dir, "api--cards", EXAMPLE_KEY, null);
-  put(dir, "api--cards", STAGES_KEY, null);
+  // The step stays: it is all that connects the cart to anything.
+  put(dir, "api--cards", STAGES_KEY, [{ id: "st-1", name: "Mask", elementId: "cart" }]);
   byHand(dir, (ws) => {
     const flow = ws.views.dynamicViews[0]!;
     flow.properties = Object.fromEntries(Object.entries(flow.properties!).map(([k, v]) => [k, v.replace(`${LONG}yyy`, "short")]));

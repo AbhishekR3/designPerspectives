@@ -340,6 +340,31 @@
   stroke-width: 9;
   vector-effect: non-scaling-stroke;
 }
+/* While a picture of the diagram is taken: what the keyboard and the pointer are on is not part of it. */
+.canvas[data-picture] .react-flow__node-c4:focus-visible::after {
+  content: none;
+}
+.canvas[data-picture] .react-flow__viewport :focus-visible {
+  outline: none;
+}
+/* And no shadows: Safari draws them beside the box in a PNG, and what they are on without sharp edges. A ring that says something is an outline there. */
+.canvas[data-picture] .card-bg,
+.canvas[data-picture] .edge-label {
+  box-shadow: none;
+}
+.canvas[data-picture] .c4-node:is(.flow-active, .focused) .card-bg {
+  outline: 1px solid var(--accent);
+}
+.canvas[data-picture] .c4-node:not(.flow-active) .shape-svg {
+  filter: none;
+}
+.canvas[data-picture] .badge.contract-badge:hover {
+  background: #2a2e34;
+  border-color: var(--amber);
+}
+.canvas[data-picture] .badge.contract-badge.breaking:hover {
+  border-color: var(--danger);
+}
 .react-flow__edge-path.c4-edge {
   stroke: #6b727c;
   stroke-width: 1.6;

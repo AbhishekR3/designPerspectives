@@ -48,12 +48,14 @@ const boxes = (over: Record<string, Obj> = {}): Obj[] => {
     e("mail", { location: "External" }),
   ];
 };
+/** Lines that reach each of those boxes, so that none is on its own (rules-c4-unconnected.test.ts has that rule). */
+const JOINED = [line("cart", "gate"), line("price", "rows"), line("rows", "mail")];
 const EMPTY = { description: "", technology: "" };
 
 describe("empty fields of a box", () => {
   it("nothing is found where every field says something, TBD too", () => {
     const all = Object.fromEntries(["shop", "api", "cart", "price", "db", "rows", "bank", "gate", "mail"].map((id) => [id, { description: "TBD", technology: "tbd" }]));
-    const r = run(model(boxes(all), [line("api", "db")], { people: [el("ana", { technology: undefined })] }));
+    const r = run(model(boxes(all), [...JOINED, line("ana", "api")], { people: [el("ana", { technology: undefined })] }));
     expect(r).toEqual({ items: [], stale: [], notChecked: [], skipped: [] });
   });
 
@@ -123,7 +125,7 @@ describe("the technology of a line", () => {
 });
 
 describe("a flow on two levels", () => {
-  const LINES = [line("ana", "api"), line("cart", "rows"), line("api", "db"), line("ana", "shop")];
+  const LINES = [line("ana", "api"), line("cart", "rows"), line("api", "db"), line("ana", "shop"), ...JOINED];
   const people = [el("ana")];
 
   it("shows a box and something inside it", () => {
@@ -160,18 +162,19 @@ describe("in dp check", () => {
       `4 containers and components have no technology: API, CART, PRICE and 1 more. ${rest}`,
       '1 line has no label or only "Uses": API → DB.',
       "1 line between containers has no technology: API → DB.",
+      `7 boxes have no line: SHOP, CART, PRICE and 4 more. ${rest}`,
     ]);
   });
 
   it("one is counted in the words for one, and several in those for several", () => {
-    expect(linesOf(run(model(boxes({ api: EMPTY }))))).toEqual(["1 element has no description: API.", "1 container or component has no technology: API."]);
-    const two = run(model(boxes(), [line("api", "db", EMPTY), line("api", "gate", EMPTY)]));
+    expect(linesOf(run(model(boxes({ api: EMPTY }), JOINED)))).toEqual(["1 element has no description: API.", "1 container or component has no technology: API."]);
+    const two = run(model(boxes(), [line("api", "db", EMPTY), line("api", "gate", EMPTY), ...JOINED]));
     expect(linesOf(two)).toEqual(['2 lines have no label or only "Uses": API → DB, API → GATE.', "2 lines between containers have no technology: API → DB, API → GATE."]);
   });
 
   it("no finding is left that shows a name the reader may not see", () => {
     const flows = [flow("flow-buy", "Buy", "ana--api", "cart--db")];
-    const ws = model(boxes({ api: EMPTY, cart: EMPTY }), [line("ana", "api", EMPTY), line("cart", "db", EMPTY)], { people: [el("ana")], flows });
+    const ws = model(boxes({ api: EMPTY, cart: EMPTY }), [line("ana", "api", EMPTY), line("cart", "db", EMPTY), ...JOINED], { people: [el("ana")], flows });
     // Two boxes without two fields each, two labels, one technology of a line, and the flow.
     expect(run(ws).items).toHaveLength(8);
     expect(run(ws, new Set(["api"])).items).toEqual([]);

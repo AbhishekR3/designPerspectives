@@ -594,6 +594,17 @@ export function getJson<T = Obj>(el: HasProps | undefined | null, key: string): 
   }
 }
 
+/** Whether a stored list cannot be read: `getJson` takes it for an empty one, so what it was to say is not known. */
+export function isUnreadList(o: HasProps | undefined | null, key: string): boolean {
+  const raw = o?.properties?.[key];
+  if (!raw) return false;
+  try {
+    return !Array.isArray(JSON.parse(raw));
+  } catch {
+    return true;
+  }
+}
+
 /** An element's or relationship's stored code paths (`dp.code.paths`) that are text: a hand-edited entry of another kind is left out, so no reader fails on it. */
 export const storedCodePaths = (o: HasProps | undefined | null): string[] => getJson<unknown>(o, CODE_KEY).filter((p): p is string => typeof p === "string");
 

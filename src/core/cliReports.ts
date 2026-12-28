@@ -95,6 +95,8 @@ export interface CheckOptions {
   keyCode?: FindingsInput["keyCode"];
   /** Read contract files through this gate; left out: through the one for key code, which is the same. */
   contracts?: FindingsInput["contracts"];
+  /** Why no box is expected to have a line: for a hub's shared catalog (`CATALOG_NO_LINES` in src/core/rules/c4.ts). */
+  noLinesExpected?: string;
   /** Presets to run besides those the project has on, for this check only. A rule the team switched off stays off. */
   presets?: readonly PresetId[];
   /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
@@ -187,6 +189,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : (main.codeRoot ?? undefined) },
     keyCode: opts.keyCode,
     contracts: opts.contracts ?? opts.keyCode,
+    noLinesExpected: opts.noLinesExpected,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },

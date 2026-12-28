@@ -109,7 +109,7 @@ export interface Starter {
   items: StarterItem[];
 }
 
-/** Items shared by both lists keep one key, so adding both lists does not repeat them. */
+/** An item that two lists share has one key, so adding both lists does not repeat it. */
 const SHARED: Record<string, StarterItem> = {
   people: { key: "people", section: "Scope and people", text: "Add the people who use the system, admins and support staff included.", rule: "people" },
   external: {
@@ -123,6 +123,8 @@ const SHARED: Record<string, StarterItem> = {
   labels: { key: "labels", section: "Detail", text: 'Label every line with what flows ("Sends payment requests"), not "Uses".', rule: "labels" },
   modelErrors: { key: "model-errors", section: "Before you share it", text: "Fix the problems dp reports in the model.", rule: "model-errors" },
 };
+
+const CLEAR_SECTION = "Clear diagrams";
 
 export const STARTERS: Starter[] = [
   {
@@ -172,6 +174,20 @@ export const STARTERS: Starter[] = [
       SHARED.descriptions!,
       SHARED.labels!,
       SHARED.modelErrors!,
+    ],
+  },
+  {
+    // What dp cannot check has no rule: a person says whether it holds. Most of it is what a reader who is new to the system would ask.
+    id: "clear-diagrams",
+    title: "Clear diagrams",
+    description: "What dp cannot check for you: whether someone who is new to the system can read the diagrams.",
+    items: [
+      { key: "clear-type", section: CLEAR_SECTION, text: "Check that a newcomer can tell what kind of diagram each one is, and what it is about." },
+      { key: "clear-descriptions", section: CLEAR_SECTION, text: 'Check that each description says what the thing does, in the words of the business, and not "business logic".' },
+      { key: "clear-abbreviations", section: CLEAR_SECTION, text: "Explain every abbreviation, or make sure that everyone who reads the diagrams knows it." },
+      { key: "clear-labels", section: CLEAR_SECTION, text: "Check that the label of each line fits the direction of its arrow." },
+      { key: "clear-colours", section: CLEAR_SECTION, text: "Where a colour, a border or a size was set by hand, write down what it means, or make it a tag." },
+      { key: "clear-order", section: CLEAR_SECTION, text: "Check that the diagrams can be read in order, from the system context down to the components." },
     ],
   },
 ];

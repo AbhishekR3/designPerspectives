@@ -365,6 +365,8 @@ export interface AppOptions {
   hubReferenceDir?: string | null;
   /** Set: the testing mode is off for this app, and this says why (a project of a hub). */
   testingOff?: string | null;
+  /** Set: no box of this project is expected to have a line, and this says why (a hub's shared catalog): the rule about boxes with no line then does not look (`FindingsInput.noLinesExpected`). */
+  noLinesExpected?: string;
   /** Sign-in shared with other projects (a hub); default: this project's own. */
   auth?: Auth;
   /** This project's ID in a hub: requests act with the user's role in it (HUB-07). */
@@ -507,6 +509,8 @@ export interface Ctx {
   ruleInHub: ((person: string | undefined) => boolean) | null;
   /** AppOptions.noCode: this app is a static export's, which reads no code and checks no store beside the model. */
   noCode: boolean;
+  /** AppOptions.noLinesExpected; absent: the boxes are looked at. */
+  noLinesExpected?: string;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
   now: () => number;
   /** git's `user.name` in the project's folder, or null; read once, on first use. */
@@ -795,6 +799,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     inRepository: opts.inRepository ?? null,
     ruleInHub: opts.ruleInHub ?? null,
     noCode: !!opts.noCode,
+    noLinesExpected: opts.noLinesExpected,
     now,
     gitName,
     noticeScope: noticeScope(project.root),

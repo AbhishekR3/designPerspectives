@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19 and MOD-21 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21 and PRO-25 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -439,6 +439,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-16 | Decided as DEC-083: A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box. |
 | 2026-11-21 | Renumbered from DEC-083 to MOD-15 (commit 3038bbe).                                                                        |
 | 2026-12-14 | Kept; history removed from Why.                                                                                            |
+| 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): a key of everything a diagram draws, and a title and that key on downloaded pictures, with a switch and the day of the download; marks of the app stay out of them. |
+| 2026-12-28 | Built (Wave 37): the legend "Colour" is the **Key**, on every diagram, with rows for the boxes, symbols, overlay values, lines, flow, changes and marks that the diagram draws; the switch is named "Colour by kind". What a downloaded picture shows is an entry of its own, PRO-25. The row under "Decided, not built" is gone. |
 
 ## CAN-01 - In-app dialogs replace browser prompt and confirm
 
@@ -812,6 +814,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): accepted decisions can be rows of a design review; "Ask BMO about these rows" stands beside them. The owner's answers of this day: "Use this answer" fills one row, which is the person's own once saved, and that BMO proposed it is not stored; BMO also answers dp's list of 12, while rows from findings and rules stay dp's; for the whole model a person picks each part, and the whole model at once is refused. New: a task with BMO's words (`source: "bmo"`), which is no question from BMO and no evidence. |
 | 2026-12-26 | Changed (Wave 19): items and rows about something a person's role cannot see, and what the code import asked, are not there for them and in no count. |
 | 2026-12-27 | Changed (Wave 20): the starter list "Importing a codebase" has a new last item, "Talk through the system with BMO until you're satisfied.", which only a person ticks. A question of a talk (COD-13) that nobody could answer can become an open task with BMO's words (`source: "bmo"`). |
+| 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): a third starter list, "Clear diagrams", with six items and no rule. |
+| 2026-12-28 | Built (Wave 37): the starter list "Clear diagrams". The row under "Decided, not built" is gone. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -1243,6 +1247,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 8): adding an object needs only its structure; fields missing for its C4 level are warnings in `dp check` and checklist rules, never refusals, and "TBD" counts as present. |
 | 2026-12-24 | Built (Wave 8a) as the preset "C4 basics", on by default (MOD-20). The owner's answers of this day: an empty field is a warning in `dp check` and on the Findings page, so `--strict` fails on it after the upgrade, but it is not in the number of findings to look at; a line between two components of the same container needs no technology (the entry said "between containers or components"); "Uses 2", "Uses 3" and so on count as no label, as "Uses" does, also on the checklist. |
+| 2026-12-28 | Changed (Wave 37): a box with no line is a warning of "C4 basics" too (`c4/unconnected`, MOD-20). It is not an empty field, so it is in the number of findings to look at. |
 
 ## CAN-12 - Every edit is saved at once
 
@@ -1357,6 +1362,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 9): two more rules of dp's own, `structure/many-driving` and `decision/impact-unknown`. The table has 61 rules, 30 of them on in a new project. |
 | 2026-12-24 | Changed (Wave 11): a decision can name a rule by its ID in its Compliance section. BMO's reviews and the question whether a decision is followed run the rules they need also where they are not on, never one a person switched off. |
 | 2026-12-27 | Changed (Wave 13): five rules of dp's own about contracts (MOD-21), so 66 rules, 35 of them on in a new project. |
+| 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): the rule `c4/unconnected` in "C4 basics", on by default. A step of a pipeline counts as a line; a catalog and a model without lines are left alone. |
+| 2026-12-28 | Built (Wave 37): `c4/unconnected`, the sixth rule of C4 basics. The table has 67 rules, 36 of them on in a new project. An existing project can get new warnings from it. The row under "Decided, not built" is gone. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
@@ -1389,6 +1396,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-20 | Decided with the plan of Wave 13, not built. The owner's answers to Q13.1 to Q13.5 (word for word in the [review of Wave 13](waves/wave-13-review.md)): JSON only; the output of a service is its answers, its messages and the data it writes; the line of the one who uses it keeps what was checked; no e-mail or webhooks; four kinds of breaking change, and anything else is "impact unknown". |
 | 2026-12-27 | Built (Wave 13), as a new entry. The owner's answer of this day: a mark keeps a fingerprint and a list of field names and types, so that dp can say what changed without reading git, and never a value. Different from the wave's plan: `dp.contract` is a list, because one relationship often carries several operations or messages; a mark is a merge unit of its own; marking also takes an acknowledgement away; `--fail-on breaking` also fails when a contract that was checked cannot be read. |
 | 2026-12-27 | Changed and built, from the owner's answer to OQ-MOD-5, the recommendation (word for word in the [review of Wave 13](waves/wave-13-review.md)): a type that changed is breaking by direction, and no longer always. For what is received it breaks when a type can come that could not before, for what is sent when a type is not taken any more. Trade-off: fewer false alarms in CI, for a rule that is harder to explain than "the type changed". |
+
+## PRO-25 - A downloaded picture of a diagram has a title and a key
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-28 | Added as a new entry and built (Wave 37); no entry held the picture downloads before. The owner's answers of 2026-12-27 (word for word in the wave's review file): the title and the key can be left off, with a switch that is on by default; the title has the day of the download; marks of the app (comment counts, "N inside" and "open", the frame of a selected box, System Testing) stay out of the picture. Until then a picture was the bare diagram, with those marks in it. |
 
 ## Answered questions and where they went
 
