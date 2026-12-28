@@ -26,6 +26,7 @@ import {
   NO_QUESTIONS_LEFT,
   NOT_SHOWN_TURN,
   nextRound,
+  onlyAsksText,
   openQuestions,
   roundState,
   TANGLE_WORDS,
@@ -33,9 +34,11 @@ import {
   typedAnswers,
   waitingCount,
   waitingTurn,
+  WRITTEN_BEFORE,
   type TalkChange,
 } from "../common/talkText";
-import { LLM_OFF, NEEDS_LLM, type AppState, type BmoStatement, type BmoTalk, type BmoTalkReply, type BmoTalkRound, type BmoTalkTurn } from "../types";
+import { writtenPrompts } from "../preferences";
+import { LLM_OFF, NEEDS_LLM, type AppState, type BmoStatement, type BmoTalk, type BmoTalkQuestion, type BmoTalkReply, type BmoTalkRound, type BmoTalkTurn } from "../types";
 import { TalkQuestion } from "./TalkQuestion";
 import { TalkUse, type TalkUses } from "./TalkUse";
 
@@ -47,6 +50,8 @@ interface Props {
   chips: ChipHandlers;
   /** Put into the live region. */
   say(text: string): void;
+  /** What is typed under a question and not saved; null: nothing. */
+  typing(turn: number, q: BmoTalkQuestion, text: string | null): void;
   /** Go to the round of a part. */
   show(id: string): void;
   uses: TalkUses;
@@ -59,7 +64,7 @@ interface Props {
 /** What a press of an Ask button becomes: a turn that is there already, or a new one (`more`: more questions). */
 type Ask = { turn: number } | { more: boolean };
 
-export function TalkRound({ talk, round, api, state, chips, say, show, uses, describeOff, describe }: Props) {
+export function TalkRound({ talk, round, api, state, chips, say, typing, show, uses, describeOff, describe }: Props) {
   const { status, error: statusError, reload: checkAgain } = useBmoStatus();
   const mayRun = state.permissions.includes("bmo.run");
   const [sheet, setSheet] = useState<{ conversation: string; turn: number } | null>(null);
@@ -73,6 +78,8 @@ export function TalkRound({ talk, round, api, state, chips, say, show, uses, des
   const mode = status ? llmMode(status) : null;
   const off = mode === "off" || mode === "blocked" ? status!.canRun.reason || status!.routeReady.reason || "BMO is not available." : null;
   const waiting = waitingTurn(round);
+  // Its prompt is in files for the person's agent, whose answer can come later. One that was only looked at is made anew when BMO is asked.
+  const written = !!waiting && !!talk.conversation && writtenPrompts.has(talk.conversation, waiting.n);
   const answered = hasAnswer(round);
   const after = nextRound(talk.rounds, round.id);
   const typed = typedAnswers(round);
@@ -95,7 +102,9 @@ export function TalkRound({ talk, round, api, state, chips, say, show, uses, des
     const now = await change({ do: "open", round: round.id, ...(ask.more ? { more: true as const } : {}) });
     const made = now?.rounds.find((r) => r.id === round.id);
     const turn = made && waitingTurn(made);
-    if (now?.conversation && turn) setSheet({ conversation: now.conversation, turn: turn.n });
+    if (!now?.conversation || !turn) return;
+    writtenPrompts.forget(now.conversation, turn.n);
+    setSheet({ conversation: now.conversation, turn: turn.n });
   };
   const ask = (a: Ask) => {
     if (off || !mode || api.busy) return;
@@ -155,7 +164,7 @@ export function TalkRound({ talk, round, api, state, chips, say, show, uses, des
     </button>
   );
 
-  const how = roundState(round);
+  const how = roundState(round, written);
   // The sentence above says the first one already (of a component: the loop).
   const tangles = round.tangles.filter((t, i) => !(round.by === "plan" && i === 0 && (round.kind !== "component" || t === "cycle")));
   return (
@@ -207,6 +216,7 @@ export function TalkRound({ talk, round, api, state, chips, say, show, uses, des
           keep={(statement, keep) => void change({ do: "keep", turn: t.n, statement, keep }).then((done) => done && say(keep ? "Kept for the next rounds." : "Not kept any more."))}
           moveOn={moveOn}
           say={say}
+          typing={(q, text) => typing(t.n, q, text)}
           round={round}
           uses={uses}
         />
@@ -266,22 +276,27 @@ export function TalkRound({ talk, round, api, state, chips, say, show, uses, des
         {mayRun && !round.gone && (
           <>
             <div className="row wrap">
-              {waiting ? (
+              {written ? (
                 <>
-                  {askButton({ turn: waiting.n }, "Show what will be sent", "talk-ask")}
-                  {askButton({ more: !!waiting.more }, "Prepare it again with what was said since", "talk-ask-again", false)}
+                  {askButton({ turn: waiting!.n }, "Show what will be sent", "talk-ask")}
+                  {askButton({ more: !!waiting!.more }, "Prepare it again with what was said since", "talk-ask-again", false)}
                 </>
               ) : !answered ? (
                 askButton({ more: false }, "Ask BMO about this part", "talk-ask")
               ) : (
-                round.cap > 0 && askButton({ more: true }, "More questions", "talk-more", false)
+                (waiting || round.cap > 0) && askButton({ more: true }, "More questions", "talk-more", false)
               )}
               {after && (
-                <button type="button" className={answered && !waiting ? "primary" : undefined} onClick={() => show(after.id)} data-testid="talk-next-round">
+                <button type="button" className={answered && !written ? "primary" : undefined} onClick={() => show(after.id)} data-testid="talk-next-round">
                   Next part: {after.name}
                 </button>
               )}
             </div>
+            {written && (
+              <p className="muted small" data-testid="talk-written-before">
+                {WRITTEN_BEFORE}
+              </p>
+            )}
             {answered && !waiting && round.cap === 0 && (
               <p className="muted small" data-testid="talk-no-more">
                 {NO_QUESTIONS_LEFT}
@@ -369,6 +384,7 @@ function Turn({
   keep,
   moveOn,
   say,
+  typing,
   round,
   uses,
 }: {
@@ -382,6 +398,7 @@ function Turn({
   keep(statement: number, keep: boolean): void;
   moveOn(card: HTMLElement, moveFocus: boolean): void;
   say(text: string): void;
+  typing(q: BmoTalkQuestion, text: string | null): void;
 }) {
   if (turn.notShown)
     return (
@@ -390,7 +407,7 @@ function Turn({
       </p>
     );
   if (turn.state !== "answered" || !turn.answer) return null;
-  return <Answered turn={turn} answer={turn.answer} title={title} chips={chips} readOnly={readOnly} reply={reply} keep={keep} moveOn={moveOn} say={say} round={round} uses={uses} />;
+  return <Answered turn={turn} answer={turn.answer} title={title} chips={chips} readOnly={readOnly} reply={reply} keep={keep} moveOn={moveOn} say={say} typing={typing} round={round} uses={uses} />;
 }
 
 /** A statement's chips without its text: the reason of a question is shown by the card. */
@@ -414,6 +431,7 @@ function Answered({
   keep,
   moveOn,
   say,
+  typing,
   round,
   uses,
 }: {
@@ -428,6 +446,7 @@ function Answered({
   keep(statement: number, keep: boolean): void;
   moveOn(card: HTMLElement, moveFocus: boolean): void;
   say(text: string): void;
+  typing(q: BmoTalkQuestion, text: string | null): void;
 }) {
   const kept = new Set(turn.kept ?? []);
   const asked = turn.asked;
@@ -451,6 +470,8 @@ function Answered({
     );
   const { statement, dialog } = useBmoStatements(answer, chips, { after: keepButton });
   const waiting = readOnly ? 0 : openQuestions(turn).length;
+  // A run may ask and say nothing: that is an answer, and no count of statements is about it.
+  const onlyAsks = answer.shown.length + answer.heldBack.length + answer.unknowns.length === 0 && !!asked?.questions.length;
   const section = useRef<HTMLElement>(null);
   const uid = useId();
   const toQuestion = () => {
@@ -459,7 +480,7 @@ function Answered({
     first?.focus({ preventScroll: true });
   };
   return (
-    <section ref={section} className="talk-turn" data-turn={turn.n} data-testid="talk-turn">
+    <section ref={section} className="talk-turn" data-turn={turn.n} data-return={`turn-${turn.n}`} data-testid="talk-turn">
       <h3 tabIndex={-1}>{title}</h3>
       {waiting > 0 && (
         <p>
@@ -469,19 +490,27 @@ function Answered({
         </p>
       )}
       {dialog}
-      <BmoAnswer
-        answer={answer}
-        model={turn.model}
-        provider={turn.provider}
-        {...chips}
-        body={answer.shown.length > 0 ? <ul className="bmo-statements">{answer.shown.map((s) => statement(s))}</ul> : <p className="muted small">No statement with a valid citation.</p>}
-      />
+      {onlyAsks ? (
+        <p className="muted small" data-testid="talk-only-asks">
+          {onlyAsksText(turn)}
+        </p>
+      ) : (
+        <BmoAnswer
+          answer={answer}
+          model={turn.model}
+          provider={turn.provider}
+          {...chips}
+          body={answer.shown.length > 0 ? <ul className="bmo-statements">{answer.shown.map((s) => statement(s))}</ul> : <p className="muted small">No statement with a valid citation.</p>}
+        />
+      )}
       {asked && asked.questions.length > 0 ? (
         <ol className="talk-questions" aria-label="BMO's questions">
           {asked.questions.map((q) => (
             <TalkQuestion
-              key={q.n}
+              // Another question under the same number, after a new start, is another card: what was typed is not an answer to it.
+              key={`${q.n} ${q.text}`}
               q={q}
+              at={`${turn.n}.${q.n}`}
               of={asked.questions.length}
               reply={turn.replies?.[q.n]}
               readOnly={readOnly}
@@ -491,6 +520,7 @@ function Answered({
               save={(value) => reply(q.n, value)}
               saved={moveOn}
               say={say}
+              typing={(text) => typing(q, text)}
             />
           ))}
         </ol>

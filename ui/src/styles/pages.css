@@ -3821,6 +3821,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 .talk-head p {
   margin: 0;
 }
+.talk-head .talk-lost {
+  display: grid;
+  gap: 6px;
+}
 .talk-note {
   padding: 0 16px;
 }

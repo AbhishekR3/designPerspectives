@@ -27,6 +27,7 @@ import {
   sendsParts,
   type PartsOf,
 } from "../common/importPartsText";
+import { filesLeft } from "../common/bmoTurnsText";
 import { errorMessage, notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { useBmoConversations } from "../hooks/useBmo";
@@ -178,7 +179,8 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     if (!yes) return;
     const at = latest.current;
     try {
-      await api.bmoDeleteConversation(c.id);
+      const { left } = await api.bmoDeleteConversation(c.id);
+      if (left) notify.report(filesLeft(left));
       setConv((was) => (was?.id === c.id ? null : was));
       // Something else was opened or planned while it was deleted: that keeps the page and the keyboard.
       if (at !== latest.current) return void conversations.reload();

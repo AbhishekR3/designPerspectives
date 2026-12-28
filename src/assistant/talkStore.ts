@@ -166,7 +166,8 @@ export function changeTalk(was: TalkHeld | null, change: BmoTalkChange, now: Tal
   };
   switch (change.do) {
     case "open":
-      return next({ skipped: without(talk.skipped, change.round), done: without(talk.done, change.round) }, opened(was, turns, change, now));
+      // A part that is done stays done until BMO's answer is there (`talkAnswered`): what is prepared may only be looked at.
+      return next({ skipped: without(talk.skipped, change.round) }, opened(was, turns, change, now));
     case "reply":
       return next(
         {},
@@ -369,13 +370,13 @@ function shownTurn(t: StoredTurn, mayRead: MayRead): BmoTalkTurn {
   };
 }
 
-/** Where a round stands, from the turns of it that the person may read. */
+/** Where a round stands, from the turns of it that the person may read. One with an answer goes by its questions: more that were prepared and have no answer change nothing yet. */
 function stateOf(id: string, talk: StoredTalk | undefined, read: readonly StoredTurn[]): BmoTalkRound["state"] {
   if (talk?.skipped.includes(id)) return "skipped";
   if (talk?.done.includes(id)) return "done";
-  if (read.some((t) => !isAnswered(t))) return "waiting";
-  if (!read.length) return "open";
-  return read.some((t) => t.asked!.questions.some((q) => !t.replies?.[q.n])) ? "asked" : "done";
+  const answered = read.filter(isAnswered);
+  if (!answered.length) return read.length ? "waiting" : "open";
+  return answered.some((t) => t.asked!.questions.some((q) => !t.replies?.[q.n])) ? "asked" : "done";
 }
 
 const GONE = "It is not in the main model any more.";

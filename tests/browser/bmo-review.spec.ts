@@ -331,3 +331,72 @@ test("an answer belongs to the version it was asked in, also when another one is
   await page.evaluate((to) => (window.location.hash = to), inDraft);
   await expect(page.getByTestId(`review-row-${id}`).getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
 });
+
+test.describe("Back from what an answer cites", () => {
+  let decision = "";
+  const answer = (): string =>
+    reviewAnswer([
+      {
+        entry: "list:chatty-pair",
+        verdict: "present",
+        statements: [
+          { text: "The API Application calls the Database for every request.", cites: cite(APP) },
+          { text: "It was decided so.", cites: [{ kind: "decision", ref: decision }] },
+          { text: "The Database keeps everything.", cites: cite("database") },
+        ],
+      },
+    ]);
+  test.use({ bmoFake: { answers: { "antipattern-review": answer } } });
+
+  test("leads to that row of the review again, whether the chip opened a decision or a box of the diagram", async ({ page, server }) => {
+    const headers = { "Content-Type": "application/json" };
+    const body = { title: "One store for all", context: "Why not.", decision: "Yes.", status: "accepted", affects: [APP] };
+    decision = ((await (await fetch(`${server.url}api/decisions`, { method: "POST", headers, body: JSON.stringify(body) })).json()) as { id: string }).id;
+    const review = await start(server, { type: "element", id: APP });
+    const id = rowId(review, "chatty-pair");
+    await openDiagram(page, `containers-${BANKING}`);
+    await page.evaluate((to) => (window.location.hash = to), `#/d/containers-${BANKING}?p=review/${review.review.id}`);
+    await page.getByTestId("review-ask-bmo").click();
+    await page.getByTestId("review-bmo-send").click();
+    await send(page);
+    await page.getByTestId("bmo-close").click();
+    const row = page.getByTestId(`review-row-${id}`);
+    const isBack = async () => {
+      await expect(page).toHaveURL(new RegExp(`p=review/${review.review.id}`));
+      await expect(row.getByRole("heading").first()).toBeFocused();
+      await expect(row.getByRole("heading").first()).toBeInViewport();
+    };
+
+    await row
+      .getByTestId("bmo-cite")
+      .filter({ hasText: `[decision ${decision}]` })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`p=decisions/${decision}`));
+    await page.goBack();
+    await isBack();
+
+    // The API Application is on the diagram under the page. The row has an answer by then, and other rows are open.
+    await row.getByTestId(`review-verdict-${id}-present`).click();
+    await expect(page.getByTestId("review-said")).toContainText("Saved");
+    await row
+      .getByTestId("bmo-cite")
+      .filter({ hasText: `[model: ${APP}]` })
+      .click();
+    await expect(page.getByTestId("review-page")).toHaveCount(0);
+    await expect(page.getByTestId("field-name")).toHaveValue("API Application");
+    await page.goBack();
+    await isBack();
+
+    // A part that is gone meanwhile is said to be, and the review stays.
+    expect((await fetch(`${server.url}api/elements/database`, { method: "DELETE" })).ok).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByTestId("node-database")).toHaveCount(0);
+    await row.getByText("1 more reason").click();
+    await row.getByTestId("bmo-cite").filter({ hasText: "[model: database]" }).click();
+    await expect(page.locator(".toast-layer")).toContainText("This part is not in the version you are looking at.");
+    await expect(page).toHaveURL(new RegExp(`p=review/${review.review.id}`));
+    // One entry for the page, not two.
+    await page.goBack();
+    await expect(page.getByTestId("review-page")).toHaveCount(0);
+  });
+});

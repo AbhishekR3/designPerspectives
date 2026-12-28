@@ -13,6 +13,8 @@ import {
   leftOutText,
   nextRound,
   hasAnswer,
+  holdsAnswer,
+  onlyAsksText,
   openQuestions,
   pickedSum,
   progressText,
@@ -21,10 +23,13 @@ import {
   roundState,
   sameForm,
   shownRound,
+  tooLongText,
   waitingCount,
   waitingTurn,
 } from "../../ui/src/common/talkText.js";
 import { TEXT_MAX } from "../../src/core/checklist.js";
+import { noteOf } from "../../src/shared/talkWords.js";
+import { BMO_TALK_LIMITS } from "../../src/shared/types.js";
 import { importPagePath, importPlace, importRoute, talkPath } from "../../ui/src/pages/importRoute.js";
 
 const q = (n: number, options?: string[]): BmoTalkQuestion => ({ n, text: `Question ${n}?`, kind: options ? "choice" : "text", ...(options ? { options } : {}), evidence: "none" });
@@ -80,6 +85,21 @@ describe("the rounds", () => {
     expect(roundState(round("x", "open")).words).toBe("Not asked yet");
   });
 
+  it("calls a round prepared only when its prompt was written or could not be answered, not when it was only looked at", () => {
+    const looked = round("x", "waiting", [turn({ state: "waiting", asked: undefined })]);
+    expect(roundState(looked).words).toBe("Not asked yet");
+    expect(roundState(looked, true).words).toBe("Prepared, no answer yet");
+    expect(roundState(round("x", "waiting", [turn({ state: "waiting", asked: undefined, problem: { kind: "invalid", at: "" } })])).words).toBe("Prepared, no answer yet");
+  });
+
+  it("leaves a round with an answer where its questions stand when more were prepared, and says when the files for them are written", () => {
+    const more = turn({ n: 2, state: "waiting", asked: undefined });
+    expect(roundState(round("x", "asked", [turn(), more]))).toMatchObject({ words: "2 questions to answer", short: "2 to answer" });
+    expect(roundState(round("x", "asked", [turn(), more]), true)).toMatchObject({ words: "2 questions to answer · files written", short: "2 to answer · files written" });
+    expect(roundState(round("x", "done", [turn(), more])).words).toBe("Done");
+    expect(roundState(round("x", "done", [turn(), more]), true).words).toBe("Done · files written");
+  });
+
   it("finds the turn that waits for BMO", () => {
     expect(waitingTurn(round("x", "waiting", [turn(), turn({ n: 2, state: "waiting" })]))?.n).toBe(2);
     expect(waitingTurn(round("x", "asked", [turn()]))).toBeUndefined();
@@ -99,6 +119,34 @@ describe("an answer", () => {
     expect(replyOf(q(1, ["A", "B"]), { pick: 1, text: "" })).toEqual({ reply: { choice: "B" } });
     expect(replyOf(q(1, ["A"]), { pick: 0, text: " but " })).toEqual({ reply: { choice: "A", text: "but" } });
     expect(replyOf(q(1, ["A"]), { pick: "else", text: "C" })).toEqual({ reply: { text: "C" } });
+  });
+
+  it("that is too long is said to be, by how much, and is not saved", () => {
+    const long = "x".repeat(BMO_TALK_LIMITS.answerChars);
+    expect(tooLongText(`${long}\n `)).toBeNull();
+    expect(replyOf(q(1), { pick: null, text: long })).toEqual({ reply: { text: long } });
+    expect(tooLongText(`${long}x`)).toBe("This answer is 1 character too long: at most 4,000 can be saved. Shorten it, or keep the rest somewhere else.");
+    expect(tooLongText(`${long}${"x".repeat(1200)}`)).toContain("1,200 characters too long");
+    expect(replyOf(q(1), { pick: null, text: `${long}xx` })).toEqual({ missing: `Not saved. ${tooLongText(`${long}xx`)}` });
+  });
+
+  it("is known again in a note or a decision, whole or by the question alone", () => {
+    const said = { choice: "A", text: "mostly\nat night" };
+    const note = noteOf(q(1), said);
+    expect(holdsAnswer("", q(1), said)).toBeNull();
+    expect(holdsAnswer(`Before.\n\n${note}\n\nAfter.`, q(1), said)).toBe("all");
+    expect(holdsAnswer(note.replaceAll("\n", "\r\n"), q(1), said)).toBe("all");
+    // The text was changed before it was saved, or the answer after that.
+    expect(holdsAnswer(note.replace("mostly", "always"), q(1), said)).toBe("asked");
+    expect(holdsAnswer(note, q(1), { text: "Something else." })).toBe("asked");
+    expect(holdsAnswer(note, q(2), said)).toBeNull();
+    expect(holdsAnswer("Question 1?", q(1), said)).toBeNull();
+    expect(holdsAnswer(note, q(1), { skip: true })).toBeNull();
+  });
+
+  it("with questions and no statement is said to be that", () => {
+    expect(onlyAsksText({ provider: "ollama", model: "m" })).toBe("BMO · ollama/m · only questions this time · not checked by a person");
+    expect(onlyAsksText({ provider: "handoff", model: null })).toBe("BMO · only questions this time · not checked by a person");
   });
 
   it("is read back into the form", () => {
@@ -132,8 +180,8 @@ describe("what goes into the description box", () => {
     },
   });
 
-  it("holds only what was typed, named by dp, and counts the picks that are left out", () => {
-    expect(typedAnswers(round("api", "done", [asked, turn({ n: 2, notShown: true })]))).toEqual({ lines: ["About api: two lines", "About Database: and more"], picked: 1 });
+  it("holds only what was typed, named by dp, and counts the picks that are left out, also beside something typed", () => {
+    expect(typedAnswers(round("api", "done", [asked, turn({ n: 2, notShown: true })]))).toEqual({ lines: ["About api: two lines", "About Database: and more"], picked: 2 });
     expect(pickedNotIn(0)).toBeNull();
     expect(pickedNotIn(1)).toMatch(/^1 answer you picked/);
     expect(pickedNotIn(2)).toMatch(/^2 answers you picked/);
@@ -166,10 +214,6 @@ describe("a part that is gone, and was never answered", () => {
 });
 
 describe("words", () => {
-  it("are true for a round that was opened and never sent", () => {
-    expect(roundState(round("x", "waiting")).words).toBe("Prepared, no answer yet");
-  });
-
   it("do not count an answer that is not shown", () => {
     expect(hasAnswer(round("x", "asked", [turn({ notShown: true })]))).toBe(false);
     expect(hasAnswer(round("x", "asked", [turn()]))).toBe(true);

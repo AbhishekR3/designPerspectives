@@ -10,24 +10,32 @@ import { noteOf } from "../../../src/shared/talkWords";
 import { api } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { needsText } from "./importPermissions";
-import { findOutText, USE_OFF_REF, USE_OFF_SERVER, USE_OFF_TESTING } from "../common/talkText";
+import { findOutText, holdsAnswer, USE_OFF_REF, USE_OFF_SERVER, USE_OFF_TESTING } from "../common/talkText";
 import { useDismiss } from "../common/useDismiss";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { objectName } from "../common/objectName";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { Modal } from "../panels/formParts";
-import type { AppState, BmoTalkQuestion, BmoTalkReply, BmoTalkRound } from "../types";
+import type { AppState, BmoTalkQuestion, BmoTalkReply, BmoTalkRound, ChecklistResponse, Decision } from "../types";
 import type { Permission } from "../../../src/shared/permissions.js";
 
-/** What was done with an answer on this visit; it is not stored in the conversation. */
+/**
+ * What was written from an answer on this visit; it is not stored in the conversation. What the page says goes by what the version
+ * shown holds (`usedNow`): this only knows a text again that was changed before it was saved, and bridges the moment until the
+ * write is read back. `at`: the version it was written in, as it was before.
+ */
 export interface Used {
-  note?: string;
-  decision?: string;
-  checklist?: true;
+  note?: { id: string; text: string; of: string; at: string };
+  decision?: { id: string; title: string; of: string; at: string };
+  checklist?: { id: string; before: ChecklistResponse | null };
 }
 
 export interface TalkUses {
   state: AppState;
+  /** The version shown, as it is now: another text after each change of it. */
+  at: string;
+  /** The decisions of the version shown, with what they say. */
+  decisions: readonly Decision[];
   checklist: ChecklistApi;
   testing: boolean;
   /** The stored conversation: what was done with an answer belongs to it, and goes with it. */
@@ -69,6 +77,34 @@ function targetsOf(state: AppState, q: BmoTalkQuestion, round: BmoTalkRound): Ta
   });
 }
 
+/** What is there now of an answer, in the version shown. `whole`: with its text; else something is about the same question. */
+interface UsedNow {
+  note: { name: string; whole: boolean } | null;
+  decision: { id: string; whole: boolean } | null;
+}
+
+function usedNow(uses: TalkUses, key: string, q: BmoTalkQuestion, reply: BmoTalkReply, round: BmoTalkRound): UsedNow {
+  const { state } = uses;
+  const kept = uses.used.get(key);
+  const of = noteOf(q, reply);
+  const targets = targetsOf(state, q, round);
+  const notesOf = ({ type, id }: Target): string => (type === "element" ? state.elements : state.relationships).find((x) => x.id === id)?.notes ?? "";
+  const mine = kept?.note?.of === of ? kept.note : undefined;
+  const notes = targets.flatMap((t) => {
+    const saved = mine?.id === t.id && (mine.at === uses.at || notesOf(t).includes(mine.text));
+    const holds = saved ? "all" : holdsAnswer(notesOf(t), q, reply);
+    return holds ? [{ name: t.name, whole: holds === "all" }] : [];
+  });
+  const made = kept?.decision?.of === of ? kept.decision : undefined;
+  if (made && (made.at === uses.at || state.decisions.some((d) => d.id === made.id && d.title === made.title))) return { note: best(notes), decision: { id: made.id, whole: true } };
+  const decisions = uses.decisions.flatMap((d) => {
+    const holds = holdsAnswer(d.context, q, reply);
+    return holds ? [{ id: d.id, whole: holds === "all" }] : [];
+  });
+  return { note: best(notes), decision: best(decisions) };
+}
+const best = <T extends { whole: boolean }>(all: T[]): T | null => all.find((x) => x.whole) ?? all[0] ?? null;
+
 const NOT_HERE = "This part is not in the version you are looking at.";
 
 interface Props {
@@ -84,16 +120,16 @@ interface Props {
 
 export function TalkUse({ q, reply, round, at, qid, uses }: Props) {
   const key = `${uses.conversation}/${round.id}/${at}`;
-  const used = uses.used.get(key) ?? {};
   const answered = !!reply && !("skip" in reply) && !("unknown" in reply);
+  const used = answered ? usedNow(uses, key, q, reply, round) : null;
   return (
     <div className="talk-use small">
       {answered ? <UseAnswer q={q} reply={reply} round={round} at={key} qid={qid} uses={uses} /> : <AddToChecklist q={q} round={round} at={key} qid={qid} uses={uses} />}
-      {used.note && <span data-testid="talk-used-note">Saved as a note on {used.note}.</span>}
-      {used.decision && (
+      {used?.note && <span data-testid="talk-used-note">{used.note.whole ? `Saved as a note on ${used.note.name}.` : `There is a note about this question on ${used.note.name}.`}</span>}
+      {used?.decision && (
         <span className="row" data-testid="talk-used-decision">
-          Proposed as decision {used.decision}.
-          <button type="button" className="tiny" onClick={() => uses.openDecision(used.decision!)} data-testid="talk-open-decision">
+          {used.decision.whole ? `Proposed as decision ${used.decision.id}.` : `Decision ${used.decision.id} is about this question.`}
+          <button type="button" className="tiny" onClick={() => uses.openDecision(used.decision!.id)} data-testid="talk-open-decision">
             Open it
           </button>
         </span>
@@ -278,7 +314,7 @@ function NoteDialog({ q, reply, round, at, uses, onClose }: DialogProps) {
       onClose={onClose}
       onWrite={async () => {
         await api.addNote({ type: target!.type, id: target!.id }, text);
-        uses.mark(at, { note: target!.name });
+        uses.mark(at, { note: { id: target!.id, text: text.trim(), of: noteOf(q, reply), at: uses.at } });
         readBack(uses.refresh);
         uses.say(`Saved as a note on ${target!.name}.`);
       }}
@@ -311,7 +347,7 @@ function DecisionDialog({ q, reply, round, at, uses, onClose }: DialogProps) {
       onClose={onClose}
       onWrite={async () => {
         const made = await api.createDecision({ title, context, decision, status: "proposed", affects: [target!.id] });
-        uses.mark(at, { decision: made.id });
+        uses.mark(at, { decision: { id: made.id, title: title.trim(), of: noteOf(q, reply), at: uses.at } });
         readBack(uses.refresh);
         uses.say(`Proposed as decision ${made.id}.`);
       }}
@@ -338,7 +374,8 @@ function AddToChecklist({ q, round, at, qid, uses }: Omit<Props, "reply">) {
   const [dialog, setDialog] = useState(false);
   const id = useId();
   const task = findOutText(q.text);
-  const there = !!uses.used.get(at)?.checklist || !!checklist.data?.items.some((i) => i.text === task);
+  const made = uses.used.get(at)?.checklist;
+  const there = (!!made && made.before === checklist.data) || !!checklist.data?.items.some((i) => i.text === task || i.id === made?.id);
   const why = off(state, checklist.can, "checklist", "change the checklist");
   const target = targetsOf(state, q, round).find((t) => t.type === "element");
   return (
@@ -365,8 +402,8 @@ function AddToChecklist({ q, round, at, qid, uses }: Omit<Props, "reply">) {
           onClose={() => setDialog(false)}
           who={state.me ? "Everyone on the project sees the checklist." : "It goes on the project's checklist."}
           onAdd={async (text) => {
-            await api.checklistAdd({ kind: "task", source: "bmo", text, ...(target ? { target: { type: "element" as const, id: target.id } } : {}) });
-            uses.mark(at, { checklist: true });
+            const { id: item } = await api.checklistAdd({ kind: "task", source: "bmo", text, ...(target ? { target: { type: "element" as const, id: target.id } } : {}) });
+            uses.mark(at, { checklist: { id: item, before: checklist.data } });
             readBack(checklist.reload);
             uses.say("Added to the checklist.");
           }}

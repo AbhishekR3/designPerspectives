@@ -38,7 +38,7 @@ import { BmoAnswer } from "./BmoAnswer";
 import { Explainer, type AskAgainWith } from "./BmoSheet";
 import { CommandResult, PreviewCard } from "./BmoPreviewCard";
 import { ChatMessage, ConversationMenu, RefChips, TurnLog } from "./BmoTurns";
-import { blocksOf, canPlanRest, noRepeat, tooManyRefs, turnTitle } from "./bmoTurnsText";
+import { blocksOf, canPlanRest, filesLeft, noRepeat, tooManyRefs, turnTitle } from "./bmoTurnsText";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
 import { errorMessage, notify } from "./notify";
@@ -702,7 +702,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   };
   const remove = async (id: string) => {
     try {
-      await api.bmoDeleteConversation(id);
+      const { left } = await api.bmoDeleteConversation(id);
+      if (left) notify.report(filesLeft(left));
       if (id === log.id) {
         log.clear();
         settle();

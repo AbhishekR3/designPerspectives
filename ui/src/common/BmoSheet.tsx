@@ -38,7 +38,7 @@ import { importByAgent, inParts, lostText, splitReason } from "./importPartsText
 import { onPage } from "./digestsText";
 import { PreviewWait } from "./PreviewWait";
 import { isTooLarge, RequestSize } from "./RequestSize";
-import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maskedText";
+import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText, STORED_ONE_BY_ONE } from "./maskedText";
 import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
@@ -351,7 +351,7 @@ export function BmoSheet({
               request.into
                 ? "You can leave them hidden. dp keeps BMO's answer in the project, so what goes as it is has to be ticked one by one."
                 : request.turn !== undefined
-                  ? "To store this answer, choose the hidden values one at a time."
+                  ? STORED_ONE_BY_ONE
                   : undefined
             }
             noChoice={request.task === "digest-summary" ? NO_SUMMARY_AS_IS : undefined}

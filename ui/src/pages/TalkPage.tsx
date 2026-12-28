@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChipHandlers } from "../common/BmoAnswer";
 import { api as apiClient } from "../api";
+import { filesLeft } from "../common/bmoTurnsText";
+import { CopyButton } from "../common/CopyButton";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Visibility } from "../common/Visibility";
@@ -15,6 +17,7 @@ import {
   addedTo,
   depthOf,
   KIND_WORDS,
+  LOST_ANSWER,
   NOT_IN_MAIN,
   NOT_READ,
   progressText,
@@ -25,13 +28,15 @@ import {
   TALK_PRIVATE,
   talkOver,
   USE_OFF_SERVER,
-  waitingCount,
+  waitingTurn,
 } from "../common/talkText";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
+import { writtenPrompts } from "../preferences";
 import { needsText } from "./importPermissions";
 import type { DescribeDraft } from "./describeDraft";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useTalk } from "../hooks/useTalk";
-import type { AppState, BmoTalk } from "../types";
+import type { AppState, BmoTalk, BmoTalkQuestion, BmoTalkRound, Decision } from "../types";
 import { importPagePath, talkPath } from "./importRoute";
 import { TalkRound } from "./TalkRound";
 import type { TalkUses, Used } from "./TalkUse";
@@ -44,6 +49,8 @@ export interface TalkPageProps {
   element: string | null;
   chips: ChipHandlers;
   go(next: string, o?: { replace?: boolean; app?: boolean }): Promise<boolean>;
+  /** Back to the diagram, for a person whose way in was not the Import page. */
+  onClose(): void;
   checklist: ChecklistApi;
   refresh(): Promise<unknown>;
   /** What the box "Describe the system" holds. */
@@ -59,15 +66,56 @@ function describeOffFor(state: AppState): string | null {
   return `Your role cannot make a draft here.${needsText(state, missing ?? "draft.create")}`;
 }
 
-export function TalkPage({ state, testing, element, chips, go, checklist, refresh, describeBox }: TalkPageProps) {
+/** A question of the talk; its words are in it, because after a new start another one has its number. */
+const questionKey = (turn: number, q: BmoTalkQuestion): string => `${turn}.${q.n} ${q.text}`;
+
+export function TalkPage({ state, testing, element, chips, go, onClose, checklist, refresh, describeBox }: TalkPageProps) {
   const [used, setUsed] = useState<ReadonlyMap<string, Used>>(new Map());
+  const at = `${state.model.ref} ${state.version}`;
+  // What the decisions say, for which of them was made from an answer: the app's own state holds their titles only.
+  const [decisions, setDecisions] = useState<{ ref: string; all: Decision[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const { ref } = state.model;
+    apiClient.decisions().then(
+      (all) => live && setDecisions({ ref, all }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `at` changes with the version shown and with each change of it
+  }, [at]);
   const main = state.model.ref === "main" ? "" : state.drafts.map((d) => d.behind).join(" ");
   const api = useTalk(`${state.version} ${main}`);
   const talk = api.data;
+  const written = (r: BmoTalkRound): boolean => {
+    const waiting = waitingTurn(r);
+    return !!waiting && !!talk?.conversation && writtenPrompts.has(talk.conversation, waiting.n);
+  };
   const mayRun = state.permissions.includes("bmo.run");
   const [said, setSaid] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** The folder with the files for the person's agent that could not be deleted when the talk was started again. */
+  const [left, setLeft] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // What is typed and not saved, by question. When the talk is read again and a question is gone, its card goes with the box: the text is shown here then.
+  const typing = useRef(new Map<string, { question: string; text: string }>());
+  const [lost, setLost] = useState<{ question: string; text: string }[]>([]);
+  useUnsavedGuard(lost.length > 0, {
+    scope: "page:import",
+    message: "What you typed under a question that is gone is not saved.",
+    fix: "Copy it, and keep it somewhere else.",
+    onDiscard: () => setLost([]),
+  });
+  useEffect(() => {
+    if (!talk) return;
+    const there = new Set(talk.rounds.flatMap((r) => r.turns.flatMap((t) => (t.notShown ? [] : (t.asked?.questions ?? []).map((q) => questionKey(t.n, q))))));
+    const gone = [...typing.current].filter(([key]) => !there.has(key));
+    if (!gone.length) return;
+    for (const [key] of gone) typing.current.delete(key);
+    setLost((all) => [...all, ...gone.map(([, what]) => what)]);
+  }, [talk]);
   // With another version on screen, the part the address names may be only there: the talk knows the main model alone.
   const [inMain, setInMain] = useState<{ id: string; there: boolean } | null>(null);
   const otherVersion = state.model.ref !== "main";
@@ -119,6 +167,9 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
     checklist,
     refresh,
     openDecision: (id) => chips.onOpenDecision?.(id),
+    at,
+    // Only what the app's state holds too: a decision that was just deleted is not in it any more.
+    decisions: decisions?.ref === state.model.ref ? decisions.all.filter((d) => state.decisions.some((s) => s.id === d.id && s.title === d.title)) : [],
     conversation: talk?.conversation ?? "",
     used,
     mark: (key, now) => setUsed((all) => new Map(all).set(key, { ...all.get(key), ...now })),
@@ -141,7 +192,10 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
   const run = async (work: () => ReturnType<typeof api.change>): Promise<BmoTalk | null> => {
     setError(null);
     const r = await work();
-    if (r.ok) return r.talk;
+    if (r.ok) {
+      setLeft(r.left ?? null);
+      return r.talk;
+    }
     setError(r.message);
     return null;
   };
@@ -153,8 +207,11 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
       danger: true,
     });
     if (!yes) return;
+    // Said yes to above: what is typed goes with the questions.
+    typing.current.clear();
     if (await run(api.startAgain)) {
       setUsed(new Map());
+      setLost([]);
       say("The talk starts again.");
       heading.current?.focus();
       void go(talkPath(), { replace: true, app: true });
@@ -164,9 +221,15 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
   return (
     <div ref={page} className="page import-page talk-page" data-testid="talk-page">
       <header className="page-head">
-        <button className="ghost" onClick={() => void go(importPagePath({ view: "page", level: null, container: null }))} title="Back to the Import page" data-testid="talk-close">
-          <Icon name="back" size={14} /> Import code
-        </button>
+        {state.can.import ? (
+          <button className="ghost" onClick={() => void go(importPagePath({ view: "page", level: null, container: null }))} title="Back to the Import page" data-testid="talk-close">
+            <Icon name="back" size={14} /> Import code
+          </button>
+        ) : (
+          <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="talk-close">
+            <Icon name="back" size={14} /> Diagram
+          </button>
+        )}
         <h1 ref={heading} tabIndex={-1}>
           Talk it through
         </h1>
@@ -233,6 +296,34 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
             {NOT_READ}
           </p>
         )}
+        {left && (
+          <p className="warn-note small" role="status" data-testid="talk-files-left">
+            {filesLeft(left)}
+          </p>
+        )}
+        {lost.map((l, i) => (
+          <div key={i} className="warn-note small talk-lost" data-testid="talk-lost">
+            <p role="alert">{LOST_ANSWER}</p>
+            <label className="field">
+              <span>{l.question}</span>
+              <textarea readOnly rows={3} value={l.text} data-testid="talk-lost-text" />
+            </label>
+            <div className="row wrap">
+              <CopyButton className="small" text={l.text} label="Copy what you typed" testId="talk-lost-copy" />
+              <button
+                type="button"
+                className="small"
+                onClick={() => {
+                  setLost((all) => all.filter((x) => x !== l));
+                  heading.current?.focus();
+                }}
+                data-testid="talk-lost-close"
+              >
+                Throw it away
+              </button>
+            </div>
+          </div>
+        ))}
         {error && (
           <p className="error-text small" role="alert" data-testid="talk-failed">
             {error}
@@ -250,7 +341,7 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
       {!talk && !api.loadError && <p className="muted talk-note">Loading…</p>}
       {talk && (
         <div className="talk-body">
-          <Rounds talk={talk} shown={round?.id} mayRun={mayRun} show={show} add={(id) => void run(() => api.change({ do: "add", round: id })).then((t) => t && show(id))} />
+          <Rounds talk={talk} written={written} shown={round?.id} mayRun={mayRun} show={show} add={(id) => void run(() => api.change({ do: "add", round: id })).then((t) => t && show(id))} />
           <section className="talk-main" aria-label="Round">
             {round ? (
               <TalkRound
@@ -261,6 +352,7 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
                 state={state}
                 chips={chips}
                 say={say}
+                typing={(turn, q, text) => (text === null ? typing.current.delete(questionKey(turn, q)) : typing.current.set(questionKey(turn, q), { question: q.text, text }))}
                 show={show}
                 uses={uses}
                 describeOff={describeOffFor(state)}
@@ -285,13 +377,26 @@ export function TalkPage({ state, testing, element, chips, go, checklist, refres
   );
 }
 
-function Rounds({ talk, shown, mayRun, show, add }: { talk: BmoTalk; shown: string | undefined; mayRun: boolean; show(id: string): void; add(id: string): void }) {
+function Rounds({
+  talk,
+  written,
+  shown,
+  mayRun,
+  show,
+  add,
+}: {
+  talk: BmoTalk;
+  written(r: BmoTalkRound): boolean;
+  shown: string | undefined;
+  mayRun: boolean;
+  show(id: string): void;
+  add(id: string): void;
+}) {
   return (
     <nav className="talk-nav" aria-label="Rounds of the talk">
       <ul className="talk-rounds">
         {talk.rounds.map((r) => {
-          const how = roundState(r);
-          const n = waitingCount(r);
+          const how = roundState(r, written(r));
           return (
             <li key={r.id} className={`talk-depth-${depthOf(r.kind)}`}>
               <button type="button" className={`talk-item${r.id === shown ? " active" : ""}`} aria-current={r.id === shown || undefined} onClick={() => show(r.id)} data-testid={`talk-item-${r.id}`}>
@@ -300,7 +405,7 @@ function Rounds({ talk, shown, mayRun, show, add }: { talk: BmoTalk; shown: stri
                   <span className="sr-only">, {KIND_WORDS[r.kind]}</span>
                 </span>
                 <span className="talk-state muted small">
-                  <Icon name={how.icon} size={12} /> {n && r.state === "asked" ? `${n} to answer` : how.words}
+                  <Icon name={how.icon} size={12} /> {how.short ?? how.words}
                 </span>
               </button>
             </li>
@@ -328,8 +433,8 @@ function Rounds({ talk, shown, mayRun, show, add }: { talk: BmoTalk; shown: stri
       )}
       {talk.unread && talk.unread.length > 0 && (
         <details className="talk-fold small" data-testid="talk-unread">
-          <summary>Folders of code no round reads ({talk.unread.length})</summary>
-          <p className="muted">No part of the model has these folders.</p>
+          <summary>Code no round reads ({talk.unread.length})</summary>
+          <p className="muted">No part of the model has these folders and files.</p>
           <ul>
             {talk.unread.map((f) => (
               <li key={f}>

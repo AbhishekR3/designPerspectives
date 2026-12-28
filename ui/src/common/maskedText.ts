@@ -25,3 +25,6 @@ export function choiceAfter(choice: BmoSendAsIs | undefined, i: BmoSentAsIsItem,
 export const alwaysHidden = (file: string): boolean => file.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
 
 export const ALWAYS_HIDDEN_TEXT = "always hidden: a file whose name or folder starts with a dot";
+
+/** Beside the hidden values of a prompt whose answer dp stores: why there is no "Send all as they are". */
+export const STORED_ONE_BY_ONE = "You can leave them hidden. dp stores the answer in your conversation, so what goes as it is has to be ticked one by one.";

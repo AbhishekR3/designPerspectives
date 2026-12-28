@@ -333,10 +333,28 @@ describe("the talk as its owner gets it", () => {
     expect(state()).toBe("done"); // each question has its reply
     t.do({ do: "reply", turn: 1, question: 2, reply: null });
     expect(state()).toBe("asked");
-    t.do({ do: "open", round: "shop", more: true });
-    expect(state()).toBe("waiting");
     t.do({ do: "enough", enough: true });
     expect(show(t).enough).toBe(true);
+  });
+
+  it("a part with an answer stays done, or stays at its questions, while more questions are prepared, and is asked again once they are there", () => {
+    const t = new Talk();
+    const state = () => [round(t, "shop").state, show(t).finished];
+    t.round("shop", "Who?");
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["asked", 0]);
+    // Done because the person said so.
+    t.do({ do: "done", round: "shop", done: true });
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["done", 1]);
+    // Done because each question has its reply.
+    t.do({ do: "done", round: "shop", done: false });
+    t.do({ do: "reply", turn: 1, question: 1, reply: { text: "Ann" } });
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["done", 1]);
+    expect(round(t, "shop").turns.map((x) => x.state)).toEqual(["answered", "waiting"]);
+    t.answer(2, askedOf("When?"));
+    expect(state()).toEqual(["asked", 0]);
   });
 
   it("an answer that comes to a round that was skipped or done meanwhile shows it again", () => {

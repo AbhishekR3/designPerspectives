@@ -3,7 +3,8 @@
  * a saved answer. No React, no request. Words the server shares are in `src/shared/talkWords.ts`.
  */
 
-import { TALK_HELD_BACK } from "../../../src/shared/talkWords.js";
+import { noteOf, TALK_HELD_BACK } from "../../../src/shared/talkWords.js";
+import { BMO_TALK_LIMITS } from "../../../src/shared/types.js";
 import type { BmoTalk, BmoTalkChange, BmoTalkKind, BmoTalkTangle, BmoTalkQuestion, BmoTalkReply, BmoTalkRound, BmoTalkTurn, BmoTurnProblem } from "../../../src/shared/types.js";
 import { problemWords } from "./bmoTurnsText.js";
 import { plural } from "./plural.js";
@@ -25,6 +26,13 @@ export const USE_OFF_TESTING = "System Testing is on, and the model cannot be ch
 export const NOT_IN_MAIN = "This part is not in the main model, and the talk is about the main model. There is a round for it once it is there.";
 export const DESCRIBE_LINE = "These are your own words from Talk it through. Read them and change what does not stand alone: what you leave here counts as your description.";
 
+/** A question went while something was typed under it (the talk was read again, and it is not there). */
+export const LOST_ANSWER =
+  "This question is not in your talk any more, for example because the talk was started again in another window. What you typed was not saved: copy it if you want to keep it.";
+
+/** Under the buttons of a round whose prompt was written to files and has no answer yet. */
+export const WRITTEN_BEFORE = "The files for your agent are written. What you said after that is not in them.";
+
 export const pickedNotIn = (n: number): string | null =>
   n === 0
     ? null
@@ -34,7 +42,7 @@ export const pickedNotIn = (n: number): string | null =>
 
 /**
  * The typed answers of a round, one line each, under the name of what the question is about: what a person puts into the description box.
- * Only what the person typed goes in; `picked` counts the answers that are an option of BMO's and nothing typed.
+ * Only what the person typed goes in; `picked` counts the options of BMO's that they picked, also beside something typed.
  */
 export function typedAnswers(r: BmoTalkRound): { lines: string[]; picked: number } {
   const lines: string[] = [];
@@ -50,7 +58,7 @@ export function typedAnswers(r: BmoTalkRound): { lines: string[]; picked: number
         .filter(Boolean)
         .join(" ");
       if (typed) lines.push(`About ${q.about?.name ?? r.name}: ${typed}`);
-      else if (reply.choice !== undefined) picked++;
+      if (reply.choice !== undefined) picked++;
     }
   }
   return { lines, picked };
@@ -108,14 +116,19 @@ export const hasAnswer = (r: BmoTalkRound): boolean => r.turns.some((t) => t.sta
 
 export type StateIcon = "comment" | "restart" | "help" | "check" | "forward";
 
-/** The state of a round in words, with a shape of its own, so that no state is told by colour alone. */
-export function roundState(r: BmoTalkRound): { words: string; icon: StateIcon } {
+/**
+ * The state of a round in words, with a shape of its own, so that no state is told by colour alone; `short`: in the list of rounds.
+ * `written`: its prompt is in files for the person's agent. One that was only looked at waits for nothing: it is made anew when BMO is asked.
+ */
+export function roundState(r: BmoTalkRound, written = false): { words: string; short?: string; icon: StateIcon } {
+  // More questions for a part that has an answer: the part stands where its questions stand.
+  const also = written && waitingTurn(r) ? " · files written" : "";
   if (r.state === "skipped") return { words: "Skipped", icon: "forward" };
-  if (r.state === "done") return { words: "Done", icon: "check" };
-  if (r.state === "waiting") return { words: "Prepared, no answer yet", icon: "restart" };
+  if (r.state === "done") return { words: `Done${also}`, icon: "check" };
+  if (r.state === "waiting" && (written || waitingTurn(r)?.problem)) return { words: "Prepared, no answer yet", icon: "restart" };
   if (r.state === "asked") {
     const n = waitingCount(r);
-    return { words: n ? `${plural(n, "question")} to answer` : "Asked", icon: "help" };
+    return n ? { words: `${plural(n, "question")} to answer${also}`, short: `${n} to answer${also}`, icon: "help" } : { words: `Asked${also}`, icon: "help" };
   }
   return { words: "Not asked yet", icon: "comment" };
 }
@@ -169,6 +182,13 @@ export function formOf(q: BmoTalkQuestion, reply: BmoTalkReply | undefined): Tal
   return { pick: at >= 0 ? at : q.kind === "choice" && reply.text !== undefined ? "else" : null, text: reply.text ?? "" };
 }
 
+/** How much of a typed answer is too long, in words; null: it fits. The text stays whole in the box. */
+export function tooLongText(text: string): string | null {
+  const over = text.trim().length - BMO_TALK_LIMITS.answerChars;
+  if (over <= 0) return null;
+  return `This answer is ${over.toLocaleString("en-US")} ${over === 1 ? "character" : "characters"} too long: at most ${BMO_TALK_LIMITS.answerChars.toLocaleString("en-US")} can be saved. Shorten it, or keep the rest somewhere else.`;
+}
+
 export const sameForm = (a: TalkForm, b: TalkForm): boolean => a.pick === b.pick && a.text.trim() === b.text.trim();
 
 /** The reply to save, or why there is none yet. */
@@ -177,7 +197,24 @@ export function replyOf(q: BmoTalkQuestion, f: TalkForm): { reply: { choice?: st
   const choice = typeof f.pick === "number" ? q.options?.[f.pick] : undefined;
   if (f.pick === "else" && !text) return { missing: "Write your own answer in the box." };
   if (choice === undefined && !text) return { missing: q.kind === "choice" ? "Choose an answer or write one first." : "Write an answer first." };
+  const tooLong = tooLongText(text);
+  if (tooLong) return { missing: `Not saved. ${tooLong}` };
   return { reply: { ...(choice === undefined ? {} : { choice }), ...(text ? { text } : {}) } };
+}
+
+/** BMO's question as `noteOf` quotes it: the line by which a note or a decision made from an answer is known again. */
+const quoteOf = (question: string): string => noteOf({ text: question }, { text: "-" }).split("\n").at(-1)!;
+
+/**
+ * Whether a note, or the context of a decision, holds what was made from an answer: "all" of it, or only BMO's question ("asked"), when the
+ * text was changed before it was saved or the answer after that; null: neither.
+ */
+export function holdsAnswer(where: string, q: Pick<BmoTalkQuestion, "text">, reply: BmoTalkReply): "all" | "asked" | null {
+  const text = where.replace(/\r\n?/g, "\n");
+  const whole = noteOf(q, reply);
+  if (!whole) return null;
+  if (`\n${text}\n`.includes(`\n${whole}\n`)) return "all";
+  return text.split("\n").some((l) => l.trim() === quoteOf(q.text)) ? "asked" : null;
 }
 
 export function leftOutText(l: { over: number; repeated: number }): string | null {
@@ -186,6 +223,10 @@ export function leftOutText(l: { over: number; repeated: number }): string | nul
   const why = [l.over ? `${l.over} over the number asked for` : null, l.repeated ? `${l.repeated} asked before` : null].filter(Boolean).join(", ");
   return `dp left out ${plural(n, "question")}: ${why}.`;
 }
+
+/** The label of a run that asks and says nothing: `labelText`, without a count of statements there are none of. */
+export const onlyAsksText = (who: { provider?: string | null; model?: string | null }): string =>
+  ["BMO", who.model ? [who.provider, who.model].filter(Boolean).join("/") : "", "only questions this time", "not checked by a person"].filter(Boolean).join(" · ");
 
 export const heldText = (n: number): string => `${plural(n, "question")} held back. ${TALK_HELD_BACK}`;
 
