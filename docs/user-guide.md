@@ -1596,7 +1596,7 @@ comments and code excerpts, as the request shows. When you ask about problems an
 findings, who set stars, what you list under **Sensitive information**, or attached files. (Data that an element lists goes in by name, marked
 sensitive where you ticked it, as in every request to BMO.) dp does not store the answer: on a started review it is
 gone when you reload the page or sign out, else when you close the window. The run log keeps that you asked, and with your own agent
-the prompt and its answer stay in the hand-off folder until the next one. Before another prompt takes the place of an answer that nobody has read, dp asks.
+the prompt and its answer stay in the hand-off folder until the next one. Before another prompt takes the place of an answer that nobody has read, dp asks. It also asks about an answer to the same prompt when it cannot tell that it wrote that prompt here, for example after you moved the project: choose **Keep the answer**, then **Read the answer**.
 
 **Who may ask.** Everyone with `bmo.run`. On a read-only server this works with an LLM that dp calls directly. A person who cannot start a review finds **Ask BMO about a part**
 on the Review page. Taking an answer over needs `checklist`, or `comment` for a comment.
@@ -1676,7 +1676,7 @@ BMO's own sentences that name it, or that come from it, are not told again.
 
 **In a terminal.** `dp bmo run talk` lists the parts that have a round (and ends with exit code 1, because it asked nothing). `dp bmo run talk --element payments-service` shows what a round would send, and
 with `--yes-send` it sends it and prints what BMO sees and asks. By hand-off it writes the prompt for your own agent instead, and `--read-result` prints the answer. It stores no talk: to answer, open the page.
-When the hand-off folder holds an answer to another prompt that nobody has read, `dp bmo run` writes nothing and says so (exit code 1): read that answer first, or delete the file.
+When the hand-off folder holds an answer to another prompt that nobody has read, `dp bmo run` writes nothing and says so (exit code 1): read that answer first, or delete the file. It does the same for an answer to the same prompt when it cannot tell that it wrote that prompt here, for example after you moved the project: `--read-result` reads it.
 
 ### Using the app
 

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
-import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
+import type { BmoPreview, BmoRunResult, BmoUnreadAnswer, FieldError, HandoffOffer } from "../types";
 import { CopyButton } from "./CopyButton";
 import { confirmDialog } from "./dialogs";
 import { errorMessage } from "./notify";
@@ -38,8 +38,9 @@ const failureOf = (e: unknown): Failure => {
   };
 };
 
-/** The refusal of a write that would delete an answer nobody has read (`BmoUnreadAnswer`): the server's sentence, or null. */
-const unreadOf = (e: unknown): string | null => (e instanceof ApiError && e.status === 409 && e.data?.unread === true ? e.message : null);
+/** The refusal of a write that would delete an answer nobody has read: the server's sentence and whether it can be read right here, or null. */
+const unreadOf = (e: unknown): Pick<BmoUnreadAnswer, "detail" | "same"> | null =>
+  e instanceof ApiError && e.status === 409 && e.data?.unread === true ? { detail: e.message, ...(e.data.same === true ? { same: true } : {}) } : null;
 
 /** The body of a handoff call: the selectors of the preview, without the preview's `route`. */
 export const handoffBody = (request: BmoRequest): BmoRequest => {
@@ -76,7 +77,7 @@ export function BmoHandoffSteps({
   const [offer, setOffer] = useState<HandoffOffer | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   /** Nothing was written, so that the answer in the folder can be read first. */
-  const [keptAnswer, setKeptAnswer] = useState(false);
+  const [keptAnswer, setKeptAnswer] = useState<"here" | "elsewhere" | null>(null);
   const [pasted, setPasted] = useState(earlier);
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
@@ -92,7 +93,7 @@ export function BmoHandoffSteps({
     setOf(preview.hash);
     setOffer(null);
     setFailure(null);
-    setKeptAnswer(false);
+    setKeptAnswer(null);
     setPasted(earlier);
   }
   useEffect(() => {
@@ -105,7 +106,7 @@ export function BmoHandoffSteps({
     if (busy !== null || tooLarge) return;
     setBusy("write");
     setFailure(null);
-    setKeptAnswer(false);
+    setKeptAnswer(null);
     const body = { ...handoffBody(request), hash: preview.hash };
     try {
       let made: HandoffOffer;
@@ -116,13 +117,13 @@ export function BmoHandoffSteps({
         if (unread === null) throw e;
         const anyway = await confirmDialog({
           title: "Write over an answer nobody has read?",
-          message: unread,
+          message: unread.detail,
           confirmLabel: "Write anyway",
           cancelLabel: "Keep the answer",
           danger: true,
           startOnCancel: true,
         });
-        if (!anyway) return setKeptAnswer(true);
+        if (!anyway) return setKeptAnswer(unread.same ? "here" : "elsewhere");
         made = await api.bmoHandoff({ ...body, replace: true });
       }
       setOffer(made);
@@ -134,7 +135,7 @@ export function BmoHandoffSteps({
     }
   };
   /** Read the answer: the pasted reply when there is one (always in a chat app, so an empty box is named), else result.json. */
-  const read = async (text: string = pasted) => {
+  const read = async (text: string = pasted, fromFolder = false) => {
     if (reading.current) return;
     reading.current = true;
     setBusy("read");
@@ -142,7 +143,7 @@ export function BmoHandoffSteps({
     try {
       const result = await api.bmoHandoffResult({
         ...handoffBody(request),
-        ...(text.trim() || pasteFirst ? { reply: text } : {}),
+        ...(!fromFolder && (text.trim() || pasteFirst) ? { reply: text } : {}),
       });
       kept?.current.delete(of); // answered: the same prompt asked again starts with an empty box
       onResult(result);
@@ -180,8 +181,18 @@ export function BmoHandoffSteps({
       )}
       {keptAnswer && (
         <p className="small" role="status" data-testid={t("handoff-kept")}>
-          Nothing was written, and the answer is still there. To read it, open what you asked for then, press “Write the files” there, which keeps the answer, and then “Read the answer”.
+          Nothing was written, and the answer is still there.{" "}
+          {keptAnswer === "elsewhere"
+            ? "To read it, open what you asked for then, press “Write the files” there, which keeps the answer, and then “Read the answer”."
+            : "Read it only if you trust where it came from."}
         </p>
+      )}
+      {keptAnswer === "here" && (
+        <div className="row wrap">
+          <button onClick={() => busy === null && void read("", true)} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read-kept")}>
+            Read the answer
+          </button>
+        </div>
       )}
       <label className="field small">
         <span className="muted">Where will the prompt go?</span>

@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Backend, BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer, fakeBackend, talkAnswer, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { ConversationStore, type StoredTurn } from "../../src/assistant/conversations.js";
@@ -512,15 +512,16 @@ describe("while a round waits for its answer", () => {
       const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
       return { base, c, dir, say, a, b, result, tag, files };
     }
-    /** The refusal: what lies there and what writing does, and nothing of whose it is or what it says. */
-    async function asks(r: Promise<Res>, files: () => object): Promise<void> {
+    /** The refusal: what lies there and what writing does, and nothing of whose it is or what it says. `same`: beside this very prompt, so it can be read as it is. */
+    async function asks(r: Promise<Res>, files: () => object, same?: "same"): Promise<void> {
       const before = files();
       const res = await r;
       expect(res.status, res.text).toBe(409);
-      expect(res.json()).toEqual({
-        detail: expect.stringMatching(/answer still lies in BMO's hand-off folder \(architecture\/import\/handoff\/bmo\/\).* writing this prompt deletes it/),
-        unread: true,
-      });
+      expect(res.json()).toEqual(
+        same
+          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dp cannot tell that it wrote the prompt beside it/), unread: true, same: true }
+          : { detail: expect.stringMatching(/answer still lies in BMO's hand-off folder \(architecture\/import\/handoff\/bmo\/\).* writing this prompt deletes it/), unread: true },
+      );
       expect(res.text).not.toMatch(/internet-banking|Internet Banking|api-application|engineer|Seen in run/i);
       expect(files()).toEqual(before);
     }
@@ -695,7 +696,7 @@ describe("while a round waits for its answer", () => {
         await ok(write());
         fs.writeFileSync(result, text);
         from(seal);
-        await asks(write(), files);
+        await asks(write(), files, "same");
         await ok(write({ replace: true }));
         expect(fs.existsSync(result)).toBe(false);
       }
@@ -703,13 +704,17 @@ describe("while a round waits for its answer", () => {
       const named = (tag: string): void => fs.writeFileSync(result, JSON.stringify({ dp: tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
       await ok(a.write());
       const { tag } = JSON.parse(fs.readFileSync(at, "utf-8"));
-      for (const plant of [() => from({}), () => fs.rmSync(at)]) {
+      for (const [plant, same] of [[() => from({}), "same"], [() => fs.rmSync(at)]] as const) {
         named(tag);
         plant();
-        await asks(a.write(), files);
+        await asks(a.write(), files, same);
         await ok(a.write({ replace: true }));
         expect(fs.existsSync(result)).toBe(false);
       }
+      // One that names another prompt cannot be read as the answer to this one, whatever it lies beside.
+      named("0123456789ab");
+      from({});
+      await asks(a.write(), files);
     });
 
     it("is asked about too where dp cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
@@ -725,9 +730,11 @@ describe("while a round waits for its answer", () => {
         await ok(write());
         expect(JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8")).seal).toBeUndefined();
         fs.writeFileSync(result, citedAnswer([{ text: "It takes requests.", cites: [{ kind: "model", ref: API }] }]));
-        expect((await write()).status).toBe(409);
-        expect(fs.existsSync(result)).toBe(true);
-        await ok(write({ replace: true }));
+        const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
+        await asks(write(), files, "same");
+        // It is no dead end: the answer is read without writing anything, and then there is room.
+        expect((await ok(c.post("/api/bmo/handoff/result", explain))).answer.shown[0].text).toBe("It takes requests.");
+        await ok(write());
         expect(fs.existsSync(result)).toBe(false);
       } finally {
         if (was === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -764,6 +771,50 @@ describe("while a round waits for its answer", () => {
     answered(dir, pv, say);
     await ok(c.post("/api/bmo/handoff/result", body));
     expect(await waits()).toMatchObject({ written: [["answered", undefined]] });
+  });
+
+  it("writes no files for a round that was opened anew meanwhile: its answer could not be read", async () => {
+    const { c, dir } = start({ answer: asking() });
+    await round(c, SYSTEM);
+    const body = await open(c, API);
+    const { hash } = await preview(c, { ...body, route: "handoff" });
+    const store = new ConversationStore({ projectRoot: dir, owner: "local" });
+    // Another window opens it anew once this request has read it.
+    const get = ConversationStore.prototype.get;
+    const spy = vi.spyOn(ConversationStore.prototype, "get").mockImplementationOnce(function (this: ConversationStore, id: string) {
+      const was = get.call(this, id);
+      queueMicrotask(() => {
+        const anew = (t: StoredTurn): StoredTurn => (t.n === body.turn ? { ...t, selectors: { ...t.selectors, talk: { ...t.selectors.talk!, cap: 3 } } } : t);
+        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map(anew) }));
+      });
+      return was;
+    });
+    try {
+      await refused(c.post("/api/bmo/handoff", { ...body, hash }), 409, /changed meanwhile/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(false);
+    expect(roundOf(await talk(c), API).turns.map((t) => [t.state, t.written])).toEqual([["waiting", undefined]]);
+  });
+
+  it("says no more that the files are there when dp took them away and the round still waits", async () => {
+    const { c, dir } = start({ answer: asking() });
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    answered(dir, pv, asking());
+    // The answer is shown, and cannot be stored.
+    const update = vi.spyOn(ConversationStore.prototype, "update").mockImplementationOnce(() => {
+      throw new Error("no room on the disk");
+    });
+    try {
+      expect((await ok(c.post("/api/bmo/handoff/result", body))).conversation).toMatchObject({ stored: false });
+    } finally {
+      update.mockRestore();
+    }
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(false);
+    expect(roundOf(await talk(c), API).turns.map((t) => [t.state, t.written])).toEqual([["waiting", undefined]]);
   });
 
   it("an answer that dp read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {

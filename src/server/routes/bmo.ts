@@ -121,6 +121,7 @@ import {
   tagOf,
   takeTag,
   UNREAD_ANSWER,
+  UNSEALED_ANSWER,
   unreadAnswer,
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
@@ -735,13 +736,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /** Empty the handoff folder after the answer of a conversation was taken: the person's question and answer are private, the folder is not. */
-  const clearFolder = (hash: string, tag?: string): void => {
+  const clearFolder = (asked: Asked, hash: string, tag?: string): void => {
     if (ctx.readOnly) return; // it changes no file of the project
     try {
       clearBmoHandoff(project.root, hash, tag);
     } catch (e) {
-      logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
+      return logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
     }
+    // A round that still waits (its answer could not be stored, or the run failed) has no files any more.
+    chats.inFiles(asked, false);
   };
 
   /**
@@ -816,10 +819,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => {
         chats.stillThere(c, asked);
-        return Promise.resolve(b.replace !== true && unreadAnswer(project.root, built, how.tag) ? null : writeBmoHandoff(project.root, plan.task, built, how));
+        const unread = b.replace === true ? null : unreadAnswer(project.root, built, how.tag);
+        return Promise.resolve(unread ?? writeBmoHandoff(project.root, plan.task, built, how));
       });
-      if (!manifest) return c.json({ detail: UNREAD_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
-      chats.written(asked);
+      // The server reads no answer from the folder for a person whose role leaves something out, so it does not offer that either.
+      if (manifest === "same" && !sel().sight) return c.json({ detail: UNSEALED_ANSWER, unread: true, same: true } satisfies BmoUnreadAnswer, 409);
+      if (typeof manifest === "string") return c.json({ detail: UNREAD_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
+      chats.inFiles(asked, true);
       const offer: HandoffOffer = {
         ...manifest,
         prompt: handoffPrompt(plan.task, built, { ...how, folder: BMO_HANDOFF_FOLDER }),
@@ -932,7 +938,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const { conversation } = result;
       const wanted = result.output === "import-part" && conversation?.stored === false && conversation.reason !== FILE_NOT_STORED && conversation.reason !== NOT_STORED_AS_IS;
       if (!asked.chat) noted(noteTaken);
-      else if (!wanted) clearFolder(built.hash, tag);
+      else if (!wanted) clearFolder(asked, built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       if (e instanceof BmoInvalid) unusable();
@@ -962,7 +968,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
           } catch {
             return; // a prompt that cannot be built was not written either; the run says why
           }
-          clearFolder(hash);
+          clearFolder(asked, hash);
         };
       const result = await chats.storing(c, asked, plan, { hash, dest }, (onImportPart) =>
         runBmo(

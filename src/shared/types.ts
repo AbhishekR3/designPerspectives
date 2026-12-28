@@ -5268,11 +5268,13 @@ export interface BmoStaleFailure {
   otherPrompt?: true;
 }
 
-/** The 409 answer of `POST /api/bmo/handoff` when an answer to another prompt, which nobody has read, lies in the folder and would be deleted.
+/** The 409 answer of `POST /api/bmo/handoff` when an answer that nobody has read lies in the folder and would be deleted.
  *  Nothing was written; the same request with `"replace": true` writes anyway. `detail` says neither whose the answer is nor what it is about. */
 export interface BmoUnreadAnswer {
   detail: string;
   unread: true;
+  /** It lies beside this very prompt, which dp cannot tell to be its own: `POST /api/bmo/handoff/result` reads it as it is. */
+  same?: true;
 }
 
 /** The answer of `DELETE /api/bmo/conversations/:id`. */

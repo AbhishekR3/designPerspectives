@@ -932,6 +932,15 @@ describe("dp bmo run: the reviews", () => {
     expect(r.stderr).toContain("architecture/import/handoff/bmo/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written.");
     expect(r.stderr).toContain("or delete the file");
     expect([promptIn(dir), fs.existsSync(result)]).toEqual([prompt, true]);
+    // Beside a prompt that dp cannot tell to be its own, as after the project was moved, it can still be read.
+    const beside = path.join(path.dirname(result), "handoff.json");
+    const manifest = fs.readFileSync(beside, "utf-8");
+    fs.writeFileSync(beside, JSON.stringify({ ...JSON.parse(manifest), seal: "0".repeat(64) }));
+    const moved = await send(loop);
+    expect([moved.status, moved.stdout]).toEqual([1, ""]);
+    expect(moved.stderr).toContain("holds an answer to this same prompt, and dp cannot tell that it wrote the prompt beside it");
+    expect(moved.stderr).toContain("Read it with the same command and --read-result, or delete the file.");
+    fs.writeFileSync(beside, manifest);
     // Read with another command: which way out there is, and that writing again is not the first step.
     expect((await read(owner)).stderr).toContain("read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete");
     const same = await send(loop);

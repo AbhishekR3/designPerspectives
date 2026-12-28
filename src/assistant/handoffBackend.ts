@@ -476,9 +476,11 @@ const resultHash = (raw: string): string => createHash("sha256").update(raw.trim
  * - "unread": the same for another prompt. Half written, or no JSON at all, counts too: the agent may be writing it now. So does one that dp
  *   refused only because it names another prompt: it is still the answer to that one, also when the prompt that lay beside it is gone;
  * - "free": nothing that is missed: none is there, dp read it (`noteTaken`, `noteRefused`) or cannot read it, or nothing says that it answers a prompt of dp's.
- * In BMO's own folder (`projectDir`) the first two need a prompt there that this computer wrote. Without one the answer is "unread", so the person is asked.
+ * In BMO's own folder (`projectDir`) the first two need a prompt there that this computer wrote. Without one the person is asked:
+ * - "unsealed": the answer lies beside this very prompt, so it can be read without writing anything;
+ * - "unread": any other.
  */
-function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">, projectDir?: string): "names-it" | "beside-it" | "unread" | "free" {
+function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">, projectDir?: string): "names-it" | "beside-it" | "unsealed" | "unread" | "free" {
   let there: HandoffResult | null;
   try {
     there = readHandoffResultAt(dir);
@@ -491,20 +493,27 @@ function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">, pr
   const same = manifest?.hash === now.hash && manifest.tag === now.tag;
   const refused = manifest?.refused === resultHash(raw);
   const ours = projectDir === undefined || writtenHere(projectDir, manifest);
-  if (names !== null && names === now.tag) return same && refused ? "free" : ours ? "names-it" : "unread";
+  if (names !== null && names === now.tag) return same && refused ? "free" : ours ? "names-it" : same ? "unsealed" : "unread";
   if (!manifest) return names === null ? "free" : "unread";
   if (manifest.taken === resultHash(raw)) return "free";
   if (refused) return names !== null && names !== manifest.tag ? "unread" : "free";
-  return same && ours ? "beside-it" : "unread";
+  if (!same) return "unread";
+  return ours ? "beside-it" : names === null ? "unsealed" : "unread";
 }
 
 /** What a person is told before that answer goes. Everyone in the project uses the folder, so it says neither whose it is nor what it is about. */
 export const UNREAD_ANSWER = `An agent's answer still lies in BMO's hand-off folder (${BMO_HANDOFF_FOLDER}/), which everyone in the project uses, and writing this prompt deletes it. If it is still wanted, read it first, where it was asked for.`;
+/** The same of an answer to the prompt that is about to be written. */
+export const UNSEALED_ANSWER = `An answer to this same prompt lies in BMO's hand-off folder (${BMO_HANDOFF_FOLDER}/), and dp cannot tell that it wrote the prompt beside it: the project was moved here, or somebody put both files there. You can read the answer as it is; writing the files again deletes it.`;
 
-/** Whether BMO's handoff folder holds an answer to another prompt that nobody has read, which writing this prompt (with this tag) would delete. */
-export function unreadAnswer(projectDir: string, built: BuiltPrompt, tag?: string): boolean {
+/**
+ * Whether BMO's handoff folder holds an answer that nobody has read, which writing this prompt (with this tag) would delete: null for none,
+ * "same" for one to this very prompt, which can be read without writing it, "other" for any other.
+ */
+export function unreadAnswer(projectDir: string, built: BuiltPrompt, tag?: string): "same" | "other" | null {
   const dir = openBmoHandoffDir(projectDir, false);
-  return dir !== null && answerThere(dir, { hash: promptHash(built.system, built.user), ...(tag === undefined ? {} : { tag }) }, projectDir) === "unread";
+  const there = dir && answerThere(dir, { hash: promptHash(built.system, built.user), ...(tag === undefined ? {} : { tag }) }, projectDir);
+  return there === "unsealed" ? "same" : there === "unread" ? "other" : null;
 }
 
 /** Note that dp could not use this answer: it stays for the person to look at or to correct, and goes when a prompt is written. */

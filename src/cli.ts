@@ -1792,7 +1792,12 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
     } else if (handoff) {
       if (!o.yesSend) die(`${run ? "No prompt" : "Nothing"} was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
-      if (unreadAnswer(project.root, built))
+      const unread = unreadAnswer(project.root, built);
+      if (unread === "same")
+        die(
+          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, and dp cannot tell that it wrote the prompt beside it: the project was moved here, or somebody put both files there. Nothing was written, because that would delete the answer. Read it with the same command and --read-result, or delete the file. Then run this command again.`,
+        );
+      if (unread)
         die(
           `${BMO_HANDOFF_FOLDER}/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written. Read that answer first, where it was asked for (in the app, or with --read-result), or delete the file. Then run this command again.`,
         );

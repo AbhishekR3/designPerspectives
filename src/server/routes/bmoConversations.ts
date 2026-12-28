@@ -108,6 +108,8 @@ const NO_CONVERSATION = "There is no such conversation.";
 const DELETED = "The conversation was deleted meanwhile.";
 const ACCOUNT_CHANGED = "Your account changed while BMO answered, so the answer is not stored.";
 const CHANGED = "The conversation changed meanwhile. Open it again.";
+/** Whether it is still the same round, with the same prompt: one that is opened anew keeps its number and is told something else. */
+const sameRound = (now: StoredTurn, was: StoredTurn): boolean => now.n === was.n && JSON.stringify(now.selectors) === JSON.stringify(was.selectors);
 /** The value of `conversation` for a question that starts one. */
 const NEW = "new";
 /** How long the turns of a question are planned at most. */
@@ -155,10 +157,10 @@ export interface Chats {
   reserve(c: Context, b: Obj): () => void;
   /** The selectors of a request body; `extra`: fields the route reads itself. */
   asked(c: Context, b: Obj, extra: readonly string[]): Asked;
-  /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. */
+  /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. And one of a round that was opened anew meanwhile, whose answer could not be read. */
   stillThere(c: Context, asked: Asked): void;
-  /** Note at a round of a talk that its prompt is in files now, so that its person finds the way to the answer in every browser. */
-  written(asked: Asked): void;
+  /** Note at a round of a talk that waits whether its prompt is in files now, so that its person finds the way to the answer in every browser. */
+  inFiles(asked: Asked, written: boolean): void;
   /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. `run` is given what takes the file of a part of an import. */
   storing(
     c: Context,
@@ -531,7 +533,7 @@ export function chatsOf(ctx: Ctx): Chats {
           was.kind !== turn.kind ||
           was.split?.of !== turn.split?.of ||
           // A round is asked with what it was told when it was opened: another dp can have opened it anew.
-          (round && JSON.stringify(was.selectors) !== JSON.stringify(round.selectors)) ||
+          (round && !sameRound(was, round)) ||
           restsOn(conv, turn) !== chat.rests ||
           (was.state === "answered" && !canAskAgain(conv, was))
         )
@@ -579,16 +581,22 @@ export function chatsOf(ctx: Ctx): Chats {
     stillThere(c, { chat }) {
       if (!chat) return;
       if (ownerNow(ctx.who(c)) !== chat.owner) throw new HttpError(401, SIGN_IN);
-      if (chat.id !== null) conversationOf(chat.store, chat.id);
+      if (chat.id === null) return;
+      const conv = conversationOf(chat.store, chat.id);
+      if (chat.turn?.kind === "round" && !conv.turns.some((t) => sameRound(t, chat.turn!))) throw new HttpError(409, CHANGED);
     },
-    written({ chat }) {
+    inFiles({ chat }, written) {
       const turn = chat?.turn;
       if (!chat || chat.id === null || turn?.kind !== "round") return;
+      const { store, id } = chat;
       try {
-        chat.store.update(chat.id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === turn.n && t.state === "waiting" ? { ...t, written: true as const } : t)) }));
+        const now = store.get(id)?.turns.find((t) => t.state === "waiting" && sameRound(t, turn));
+        if (!now || !!now.written === written) return;
+        const { written: _written, ...rest } = now;
+        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === now.n ? { ...rest, ...(written ? { written } : {}) } : t)) }));
       } catch (e) {
-        // The files are there, and that is what was asked for.
-        logError("designPerspectives: that the files of a round were written could not be noted in its talk:", e);
+        // What became of the files is what was asked for.
+        logError("designPerspectives: whether the files of a round are written could not be noted in its talk:", e);
       }
     },
     async storing(c, { selectors, chat }, plan, made, run) {

@@ -193,6 +193,27 @@ test.describe("the handoff steps", () => {
     expect(asked[2]!.hash).toBe(asked[0]!.hash);
   });
 
+  test("an answer beside a prompt that dp cannot tell to be its own is read as it is", async ({ page, server }) => {
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    const write = page.getByTestId("bmo-handoff-write");
+    await write.click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    // As after the project's folder was moved, while the window was closed.
+    const at = path.join(folder(server), "handoff.json");
+    fs.writeFileSync(at, JSON.stringify({ ...JSON.parse(fs.readFileSync(at, "utf-8")), seal: "0".repeat(64) }));
+    fs.writeFileSync(path.join(folder(server), "result.json"), GOOD);
+    await page.keyboard.press("Escape");
+    await openExplain(page);
+    await write.click();
+    const dialog = page.getByTestId("dialog");
+    await expect(dialog).toContainText("You can read the answer as it is; writing the files again deletes it.");
+    await dialog.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveText("Nothing was written, and the answer is still there. Read it only if you trust where it came from.");
+    await page.getByTestId("bmo-handoff-read-kept").click();
+    await expect(page.getByTestId("bmo-result")).toBeVisible();
+  });
+
   test("the preview names the diagram and the lens, and says none when there is none", async ({ page }) => {
     await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
     await page.reload();
