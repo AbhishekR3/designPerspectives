@@ -138,7 +138,7 @@ describe("a run through the server", () => {
     expect(st).toMatchObject({ route: "command", routeReady: { ok: true }, canRun: { ok: true }, backend: "command" });
 
     const pv = await ok(c.post("/api/bmo/preview", EXPLAIN));
-    expect(pv.destination).toEqual({ provider: "command", model: path.basename(NODE), host: null, command: { argv, timeoutSeconds: 180 } });
+    expect(pv.destination).toEqual({ provider: "command", model: path.basename(NODE), host: null, command: { argv, timeoutSeconds: 280 } });
     // The handoff variant: the program may write result.json next to the prompt.
     expect(pv.system).toContain("architecture/import/handoff/bmo/");
 

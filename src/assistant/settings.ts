@@ -40,6 +40,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
+import { DEFAULT_RUN_SECONDS } from "./backend.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
 import { knownWindow, windowFor, windowKey, WINDOW_LIMITS, type WindowTarget } from "./contextWindow.js";
@@ -111,7 +112,7 @@ export interface BmoSettings {
   contextWindows?: Record<string, number>;
   /** Ollama only: how long the model stays loaded after a run (seconds; 0: unloaded at once). Absent: not sent, Ollama's own setting counts. */
   keepAliveSeconds?: number;
-  /** Time for one run, both attempts included. */
+  /** Time for one run, both attempts included (default `DEFAULT_RUN_SECONDS`). */
   timeoutSeconds: number;
   /** Prices the person entered (per million tokens, in their currency); there are no built-in prices. */
   pricePerMTok?: { input: number; output: number };
@@ -134,7 +135,7 @@ export const DEFAULT_SETTINGS: BmoSettings = Object.freeze({
   enabled: true,
   backend: "handoff",
   passBudgetTokens: 100_000,
-  timeoutSeconds: 180,
+  timeoutSeconds: DEFAULT_RUN_SECONDS,
   keepPrompts: false,
   anthropicFallback: true,
 }) as BmoSettings;

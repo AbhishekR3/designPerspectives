@@ -222,7 +222,7 @@ many statements hold, how much a model sees at once (its context window), how lo
 `dp bmo eval` with it. The cases are about the demo, so read the result as a comparison between models, not as a promise for your own system.
 
 **The default.** If you connect the Claude API and name no model, dp uses Claude Sonnet 5.6; for the OpenAI API it is `gpt-6-astra`. `dp bmo set --model NAME`, or the BMO settings, choose another. Up to 0.12.0 the
-default for the Claude API was Claude Opus 5.5: if your settings name no model, your next run goes to Sonnet. Each preview says which model it goes to. If you typed prices, type them again for the new model, because dp does not look them up.
+default for the Claude API was Claude Opus 5.5: if your settings name no model, your next run goes to Sonnet. Each preview says which model it goes to. If you typed prices or a context window for the old model, type them again for the new one: dp looks no prices up, and a window counts for one model only.
 
 **Which model for which BMO task**, for the three Claude models of December 2026. In short:
 
@@ -267,9 +267,10 @@ judged. The prices are list prices of that month, and a subscription counts in i
 When dp calls the Claude API itself, the API makes the model keep to the form of the answer. If the model does not manage it, dp uses nothing of that answer and says so; asking again can work, and each try is billed. By hand-off, in a chat app or with a command nothing does, and one answer of Haiku in ten could not be read. A higher effort made Haiku
 a little better (68 of 153) and made it invent more sources.
 
-**How long an answer may get, and what that can cost.** Each task has a limit for its reply. When dp calls a cloud API it adds room for what the model thinks before it answers, because the API counts that too. You pay for
+**How long an answer may get, and what that can cost.** Each task has a limit for its reply. When dp calls the Claude API, or an OpenAI model that it knows to think first, it adds room for the thinking, because the API counts that too. You pay for
 what the model writes and not for the limit: with Sonnet 5.6 a usual answer costs about $0.05, so $20 a month is some 400 answers, and one that uses all of its room $0.20 to $0.50 plus the prompt. To set a hard limit, put
-`"maxOutputTokens": 8000` in `.dp/bmo.json`; thinking counts toward it, so a low one cuts answers off. The runs behind the table had no such limit.
+`"maxOutputTokens": 8000` in `.dp/bmo.json`; thinking counts toward it, so a low one cuts answers off. dp waits 280 seconds for an answer; `"timeoutSeconds"` in the same file sets another time, for
+example for a slow model on your own computer. The runs behind the table had no limit from dp.
 
 ## Digests of the code
 

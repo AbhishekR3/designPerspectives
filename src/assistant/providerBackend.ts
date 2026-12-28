@@ -91,6 +91,8 @@ const ANTHROPIC_FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1
  * A local server gets none: its window is small, and every token kept for the output is taken from the prompt.
  */
 const THINKING_ROOM = { anthropic: 16_000, openai: 24_000 } as const;
+/** The most dp asks of a Claude model it does not know (a dated snapshot, a gateway's own name): what the largest task asked for before there was room for thinking. */
+const UNKNOWN_CLAUDE_OUTPUT = 32_000;
 
 // ------------------------------------------------------------------ schemas
 
@@ -418,12 +420,12 @@ function providerMessage(body: string): string {
 /** An answer cut off at the output limit; `who` names what stopped ("Ollama", "The Claude API"). Marked `cutOff`, so the evaluation tells it from other failures. */
 export const cutOffError = (who: string): BmoError =>
   new BmoError("invalid-output", `The answer was cut off at the output limit (${who} stopped before it was complete). Ask for less, or raise the output limit.`, { cutOff: true });
-/** An answer that stopped at the output limit. When the context window set that limit, raising `maxOutputTokens` changes nothing, so the text does not say it. */
-function cutOff(provider: Provider, limits?: BmoRunLimits): BmoError {
-  if (!limits || limits.replyTokens < Math.floor(limits.window.tokens / 4)) return cutOffError(PROVIDER_NAME[provider]);
+/** An answer that stopped at the output limit (`sent`: the limit in the request, when it is not the reply's cap). When the context window set that limit, raising `maxOutputTokens` changes nothing, so the text does not say it. */
+function cutOff(provider: Provider, limits?: BmoRunLimits, sent = limits?.replyTokens ?? 0): BmoError {
+  if (!limits || sent < Math.floor(limits.window.tokens / 4)) return cutOffError(PROVIDER_NAME[provider]);
   return new BmoError(
     "invalid-output",
-    `The answer was cut off (${PROVIDER_NAME[provider]} stopped before it was complete): the model's context window of ${fmt(limits.window.tokens)} tokens leaves ${fmt(limits.replyTokens)} for the reply. Ask for less, or use a model with a larger context window.`,
+    `The answer was cut off (${PROVIDER_NAME[provider]} stopped before it was complete): the model's context window of ${fmt(limits.window.tokens)} tokens leaves ${fmt(sent)} for the reply. Ask for less, or use a model with a larger context window.`,
     { cutOff: true },
   );
 }
@@ -529,14 +531,14 @@ function checkWholePromptRead(provider: Provider, req: BmoRequest, read: number 
 
 /**
  * The limit of the output a cloud API is sent: the reply's cap and the room for thinking, but never more than the settings allow, the model
- * can write, or a quarter of the window. An OpenAI model that dp does not know, or that does not reason, gets no room: the API refuses a
- * limit over what the model can write.
+ * can write, or a quarter of the window. The APIs refuse a limit over what the model can write, so a Claude model that dp does not know gets
+ * room up to `UNKNOWN_CLAUDE_OUTPUT` only, and an OpenAI model that dp does not know, or that does not reason, gets none.
  */
 function withThinkingRoom(provider: "anthropic" | "openai", reply: number, model: string, req: BmoRequest, s: BmoSettings): number {
   const known = knownWindow(provider, model);
   if (provider === "openai" && (!known || OPENAI_SAMPLING_MODELS.test(model))) return reply;
   const quarter = req.limits ? Math.floor(req.limits.window.tokens / 4) : Infinity;
-  const most = Math.min(s.maxOutputTokens ?? MAX_OUTPUT_LIMIT, known?.output ?? MAX_OUTPUT_LIMIT, quarter);
+  const most = Math.min(s.maxOutputTokens ?? MAX_OUTPUT_LIMIT, known?.output ?? UNKNOWN_CLAUDE_OUTPUT, quarter);
   return Math.max(reply, Math.min(reply + THINKING_ROOM[provider], most));
 }
 
@@ -556,11 +558,11 @@ function anthropicCall(base: string, model: string, key: string, req: BmoRequest
     headers["anthropic-beta"] = ANTHROPIC_FALLBACK_BETA;
     body.fallbacks = "default";
   }
-  return { url: `${base}${PROVIDER_PATH.anthropic}`, headers, body, parse: (text) => parseAnthropic(text, req) };
+  return { url: `${base}${PROVIDER_PATH.anthropic}`, headers, body, parse: (text) => parseAnthropic(text, req, maxOut) };
 }
 
 /** The Claude API's answer: a server-sent event stream (or one JSON message, from a proxy that does not stream). */
-export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "limits">): BmoResult {
+export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "limits">, maxOut?: number): BmoResult {
   const blocks: { type: string; text: string }[] = [];
   let stop: string | null = null;
   let model: string | undefined;
@@ -638,7 +640,7 @@ export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "l
     if (!sawStart) throw new BmoError("invalid-output", "The Claude API sent no message.");
   }
   if (stop === "refusal") throw refused("anthropic", detail);
-  if (stop === "max_tokens") throw cutOff("anthropic", req.limits);
+  if (stop === "max_tokens") throw cutOff("anthropic", req.limits, maxOut);
   if (stop === "model_context_window_exceeded") throw windowFull(req.limits?.window.tokens);
   // What it holds can be empty or cut short. It is not sent again by itself: this try is billed, and a person confirms each run.
   if (stop === "schema_enforcement_failed")
@@ -726,7 +728,7 @@ export function parseOpenai(text: string, req: BmoRequest, provider: "openai" | 
   checkWholePromptRead(provider, req, i);
   if (typeof msg.refusal === "string" && msg.refusal) throw refused(provider, own ? undefined : msg.refusal);
   if (c.finish_reason === "content_filter") throw refused(provider, "content filter");
-  if (c.finish_reason === "length") throw own && stoppedAtWindow(o, maxOut) ? windowFull(req.limits?.window.tokens) : cutOff(provider, req.limits);
+  if (c.finish_reason === "length") throw own && stoppedAtWindow(o, maxOut) ? windowFull(req.limits?.window.tokens) : cutOff(provider, req.limits, maxOut);
   if (typeof msg.content !== "string" || !msg.content.trim()) throw new BmoError("invalid-output", `${who} sent no text.`);
   const result: BmoResult = { text: req.schema ? restoreAnswer(provider, req.schema, msg.content) : msg.content, usage: {} };
   if (i !== undefined) result.usage!.inputTokens = i;

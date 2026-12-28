@@ -1330,7 +1330,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Added as a new entry and built (Wave 14a), from the owner's answers on local runtimes and the context window rule of the wave: the `openai-compatible` provider, one context window per model, Ollama's settings against silent cutting, the runtime's report of window and GPU share. |
 | 2026-12-22 | Changed (Wave 33a): a chat question over the limit can be split into turns, and a turn refused as too long by the server stays open with the lower window shown. |
 | 2026-12-22 | Changed (Wave 33b): an import or a label list over the limit can be asked in parts, which are also offered when material would be left out or the reply would be too long. |
-| 2026-12-27 | Changed (the owner left the limits to be set for a budget of about $20 a month): the limit of the output sent to a cloud API has room for what the model thinks, above the reply's cap. |
+| 2026-12-27 | Changed (the owner left the limits to be set for a budget of about $20 a month): the limit of the output sent to a cloud API has room for what the model thinks, above the reply's cap, and a run may take 280 seconds by default (was 180). |
 
 ## COD-17 - The guided import: dp asks questions about what the scan found, and the answers become a draft
 

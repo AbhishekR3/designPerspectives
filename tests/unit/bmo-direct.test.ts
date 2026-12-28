@@ -193,6 +193,8 @@ describe("Claude API", () => {
       ["what the model can write", {}, { maxOutputTokens: 120_000 }, 128_000],
       ["a quarter of a typed window", {}, { maxOutputTokens: 3000, limits: limits(40_000, 3000) }, 10_000],
       ["a window so small that the reply is cut already", {}, { maxOutputTokens: 3000, limits: limits(8000, 2000) }, 2000],
+      ["a model dp does not know: a text has its room", { model: "claude-of-a-gateway" }, { maxOutputTokens: 3000 }, 19_000],
+      ["a model dp does not know: a level asks for no more than before", { model: "claude-of-a-gateway" }, { maxOutputTokens: 32_000 }, 32_000],
       ["the usual window", {}, { maxOutputTokens: 3000, limits: limits(1_000_000, 3000) }, 19_000],
     ];
     for (const [what, set, over, want] of cases) {
@@ -589,6 +591,11 @@ describe("a prompt the model's server refuses as too long", () => {
     expect(e.message).toBe(
       "The answer was cut off (Ollama stopped before it was complete): the model's context window of 8,192 tokens leaves 2,048 for the reply. Ask for less, or use a model with a larger context window.",
     );
+    // With room for thinking, the limit that was sent counts and not the reply's cap.
+    const claude = { maxOutputTokens: 3000, limits: { window: { tokens: 40_000, source: "typed" as const }, inputTokens: 33_000, replyTokens: 3000, spareTokens: 4000 } };
+    const st = stub([{ body: claudeStream("x", "max_tokens") }, { body: claudeStream("x", "max_tokens") }]);
+    expect((await fails(directBackend(settings({ provider: "anthropic" }), creds("anthropic"), st).run(req(claude)))).message).toContain("window of 40,000 tokens leaves 10,000 for the reply");
+    expect((await fails(directBackend(settings({ provider: "anthropic", maxOutputTokens: 4000 }), creds("anthropic"), st).run(req(claude)))).message).toContain("raise the output limit");
     // The settings' own limit was the lower one: raising it helps.
     expect((await send("ollama", cut, sized(1000, undefined, ofWindow(2000)))).e.message).toContain("raise the output limit");
   });

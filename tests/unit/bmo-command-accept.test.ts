@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_RUN_SECONDS } from "../../src/assistant/backend.js";
 import { acceptCommand, acceptedCommandsFile, commandHash, isCommandAccepted, NOT_ACCEPTED } from "../../src/assistant/commandAccept.js";
 import { type SpawnFn } from "../../src/assistant/commandBackend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
@@ -37,7 +38,7 @@ describe("a command written to disk (a cloned folder) is not accepted", () => {
     expect(st.route).toBe("none");
     expect(st.routeReady).toEqual({ ok: false, reason: NOT_ACCEPTED });
     expect(st.settings.command).toEqual({ argv: ["evil-agent", "--do-it"] });
-    expect(st.commandAcceptance).toEqual({ hash: commandHash({ argv: ["evil-agent", "--do-it"], timeoutSeconds: 180 }), accepted: false });
+    expect(st.commandAcceptance).toEqual({ hash: commandHash({ argv: ["evil-agent", "--do-it"], timeoutSeconds: 280 }), accepted: false });
   });
 
   it("preview, run and Test start nothing", async () => {
@@ -166,6 +167,22 @@ describe("the acceptance file", () => {
     expect(Object.keys(doc)).toEqual(["version", "accepted"]);
     expect(Object.keys(doc.accepted[fs.realpathSync(dir)])).toEqual(["hash", "at"]);
     expect(fs.readdirSync(path.join(dir, ".dp")).some((f) => f.includes("accepted"))).toBe(false);
+  });
+
+  it("a command accepted under the old default time stays accepted, and only that one", () => {
+    const keys = tmpDir();
+    const dir = tmpDir();
+    acceptCommand(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: 180 }, keys);
+    const now = DEFAULT_RUN_SECONDS;
+    expect(isCommandAccepted(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: now }, keys)).toBe(true);
+    // Another program, another argument, or a time that somebody set: nobody accepted that.
+    expect(isCommandAccepted(dir, { command: { argv: ["other-agent"] }, timeoutSeconds: now }, keys)).toBe(false);
+    expect(isCommandAccepted(dir, { command: { argv: ["my-agent", "--all"] }, timeoutSeconds: now }, keys)).toBe(false);
+    expect(isCommandAccepted(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: 600 }, keys)).toBe(false);
+    expect(isCommandAccepted(dir, { command: { argv: ["my-agent"], timeoutSeconds: now }, timeoutSeconds: now }, keys)).toBe(false);
+    // An acceptance made with another time of its own is none for the default.
+    acceptCommand(dir, { command: { argv: ["my-agent"], timeoutSeconds: 600 }, timeoutSeconds: now }, keys);
+    expect(isCommandAccepted(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: now }, keys)).toBe(false);
   });
 
   it("a link in its place is refused and never followed; a damaged file accepts nothing", () => {
