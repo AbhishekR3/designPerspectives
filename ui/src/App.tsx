@@ -790,6 +790,7 @@ export default function App({
     return diagramContractMarks(contracts.data, diagram.edges, new Set(diagram.nodes.map((n) => n.id)), (id) => parent.get(id));
   }, [contractsInLens, contracts.data, diagram, state]);
   // The key (MOD-15): what the canvas draws, with the same inputs. Neither depends on the selection or on where a box is, so a click or a drag does not work them out again.
+  // Left out on purpose: in System Testing a paused call and the lines of a trace have colours of their own, which the key does not explain. Those marks belong to the app, and are not in a downloaded picture either.
   const drawn = useMemo(() => (diagram ? drawnParts(diagram, decorate, lineFilter) : null), [diagram, decorate, lineFilter]);
   const shownContracts = testingOn ? null : contractMarks;
   const keyRows = useMemo(

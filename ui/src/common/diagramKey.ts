@@ -3,7 +3,7 @@
  * the diagram draws the thing, with the look the canvas gives it (canvas/looks.ts). Everything comes from what the server sent to this person
  * and from what is drawn of it, so a part that a role does not see adds no row (SEC-04).
  */
-import { boxLook, CUSTOM_HEADS, dashFor, edgeColor, FADED, FLOW_CURRENT, FLOW_PAST, lineLook, MARK_LOOK, OUTLINE_SHAPES, type MarkLook } from "../canvas/looks.js";
+import { boxLook, colourOf, CUSTOM_HEADS, dashFor, edgeColor, FADED, FLOW_CURRENT, FLOW_PAST, lineLook, MARK_LOOK, OUTLINE_SHAPES, type MarkLook } from "../canvas/looks.js";
 import { bandRange, CHANGE_COLORS, CHANGE_LABEL, legendItems, NONE, noValueLabel, specLabel, type Filter, type OverlaySpec } from "../colourOverlays.js";
 import { lineOffDiagram, onlyOffDiagram, REMOVED_OR_OFF } from "../drafts/ghostText.js";
 import { autoLine, CONNECTION_LOOK, stageAccent, type AutoLine } from "../lineColours.js";
@@ -127,7 +127,7 @@ function factsOf(p: KeyInput): Facts {
       auto: p.colourful ? autoLine(edge, diagram, p.relKinds) : null,
       highlight,
       changeColor,
-      ownColour: !edge.style.stroke && !highlight && !changeColor,
+      ownColour: !colourOf(edge.style.stroke) && !highlight && !changeColor,
       ownDash: !dashFor(edge.style.strokeStyle) && !edge.ghost && highlight !== "current",
     };
   });
@@ -155,7 +155,7 @@ const boxSample = (look: ReturnType<typeof boxLook>, more: Partial<BoxSample> = 
   ...more,
 });
 /** Whether a box shows the colours of its kind: no overlay and no style set by hand covers them. */
-const showsKind = (b: DrawnBox) => !b.decor.overlay?.color && !b.node.style?.fill && !b.node.style?.stroke;
+const showsKind = (b: DrawnBox) => !b.decor.overlay?.color && !colourOf(b.node.style?.fill) && !colourOf(b.node.style?.stroke);
 /** A box as it is drawn, without what was set on it by hand; `overlayColor`: in the colour of an overlay instead of its kind's. */
 const cardOf = (b: DrawnBox, colourful: boolean, overlayColor: string | null = null) =>
   boxLook({ kind: b.node.kind, archType: "", external: b.node.external }, { colourful: colourful && showsKind(b), overlayColor });
@@ -182,7 +182,7 @@ function boxRows({ diagram, drawn: { boxes }, colourful }: Facts): KeyRow[] {
       }),
     });
   }
-  const external = boxes.filter((b) => b.node.external && !b.node.style?.stroke && !dashFor(b.node.style?.strokeStyle));
+  const external = boxes.filter((b) => b.node.external && !colourOf(b.node.style?.stroke) && !dashFor(b.node.style?.strokeStyle));
   if (external.length) {
     rows.push({ id: "external", group: "boxes", label: "External: outside our organisation", sample: boxSample(cardOf(external.find(showsKind) ?? external[0]!, colourful)) });
   }
@@ -212,8 +212,20 @@ const overlayWords = (s: OverlaySpec): string => {
   return s.kind === "cost" ? "Monthly cost" : specLabel(s);
 };
 
+/** A box that is faded because of what the row says. */
+const fadedSample = (b: DrawnBox, colourful: boolean): BoxSample => {
+  const look = cardOf(b, colourful);
+  return boxSample(look, { icon: b.node.kind, iconColor: look.icon, opacity: FADED_SAMPLE });
+};
+
+/** The colours of the overlay, and the boxes that a focus fades, with an overlay or without one. */
+function colourRows(p: Facts): KeyRow[] {
+  const faded = p.drawn.boxes.find((b) => b.decor.outOfFocus);
+  return [...overlayRows(p), ...(faded ? [{ id: "out-of-focus", group: "colours" as const, label: "Faded: not in focus", sample: fadedSample(faded, p.colourful) }] : [])];
+}
+
 /** One row for each value of the overlay that colours a box, and one for the boxes without a value. The changes have rows of their own (`changeRows`). */
-function colourRows({ overlay, drawn: { boxes }, state, diagram }: Facts): KeyRow[] {
+function overlayRows({ overlay, drawn: { boxes }, state, diagram }: Facts): KeyRow[] {
   if (!overlay || overlay.kind === "changes") return [];
   const byValue = new Map<string, number>();
   let none = 0;
@@ -299,9 +311,11 @@ function lineRows(p: Facts): KeyRow[] {
   for (const l of lines) {
     const mode = l.edge.style.arrow ?? "end";
     const head = l.edge.style.arrowHead ?? "filled";
-    if (mode === "none") continue;
+    // A reply that is played points back along its line, also where the line has no end of its own.
+    const reply = l.highlight === "current" && !!p.step?.response;
+    if (mode === "none" && !reply) continue;
     heads.add(head);
-    if ((mode === "end" || mode === "both") && !(l.highlight === "current" && p.step?.response) && (head === "filled" || (head === "open" && !ordinary))) ordinary = head;
+    if ((mode === "end" || mode === "both") && !reply && (head === "filled" || (head === "open" && !ordinary))) ordinary = head;
   }
   if (ordinary) rows.push({ id: "line-arrow", group: "lines", label: "The label reads in the direction of the arrow", sample: line({ head: ordinary }) });
   for (const head of CUSTOM_HEADS) if (heads.has(head)) rows.push({ id: `head-${head}`, group: "lines", label: HEAD_WORDS[head], sample: line({ head }) });
@@ -314,19 +328,18 @@ function flowRows({ lines, step, drawn: { boxes }, colourful, onlyHereSteps }: F
   const rows: KeyRow[] = [];
   const add = (id: string, label: string, sample: KeySampleData) => rows.push({ id, group: "flow", label, sample });
   if (step) {
-    const current = lineLook({ derived: false, style: {}, highlight: "current" });
-    if (lines.some((l) => l.highlight === "current")) {
-      add("flow-current", "The step shown", line({ colors: [FLOW_CURRENT], width: current.strokeWidth, head: "filled" }));
-      if (step.response) add("flow-reply", "A reply: it runs back along the line", line({ colors: [FLOW_CURRENT], width: current.strokeWidth, head: "filled", backwards: true }));
+    const current = lines.find((l) => l.highlight === "current")?.edge.style;
+    if (current) {
+      const { arrow, arrowHead: head = "filled" } = current;
+      const look: Partial<LineSample> = { colors: [FLOW_CURRENT], width: lineLook({ derived: false, style: {}, highlight: "current" }).strokeWidth };
+      add("flow-current", "The step shown", line({ ...look, ...(arrow === "none" && !step.response ? {} : { head }) }));
+      if (step.response) add("flow-reply", "A reply: it runs back along the line", line({ ...look, head, backwards: true }));
     }
   }
   if (lines.some((l) => l.highlight === "past")) add("flow-past", "Steps already played", line({ colors: [FLOW_PAST], width: lineLook({ derived: false, style: {}, highlight: "past" }).strokeWidth }));
   if (step && boxes.length) {
     const faded = boxes.find((b) => !step.ends.has(b.node.id));
-    if (faded || lines.some((l) => !l.highlight)) {
-      const look = cardOf(faded ?? boxes[0]!, colourful);
-      add("flow-faded", "Faded: not in this step", boxSample(look, { icon: (faded ?? boxes[0]!).node.kind, iconColor: look.icon, opacity: FADED_SAMPLE }));
-    }
+    if (faded || lines.some((l) => !l.highlight)) add("flow-faded", "Faded: not in this step", fadedSample(faded ?? boxes[0]!, colourful));
   }
   if (onlyHereSteps && lines.some((l) => l.edge.steps?.some((n) => onlyHereSteps.includes(n)))) {
     add("flow-variant-only", "A step that only this variant has", mark(MARK_LOOK["variant-only"], { text: "1. ..." }));
@@ -341,13 +354,14 @@ function changeRows({ overlay, lines, drawn: { boxes }, colourful, state }: Fact
   const coloured = overlay?.kind === "changes";
   for (const change of CHANGES) {
     // Without the overlay only what the other version had is drawn differently.
-    if (!coloured && change !== "removed") continue;
-    const inBoxes = coloured ? boxes.filter((b) => b.decor.overlay?.color && b.decor.overlay.value === change) : boxes.filter((b) => b.node.ghost);
+    const gone = change === "removed";
+    if (!coloured && !gone) continue;
+    // An overlay does not reach files and stages: a removed one is still drawn as what the other version had.
+    const inBoxes = boxes.filter(({ node, decor: { overlay: o } }) => (coloured && o ? !!o.color && o.value === change : gone && !!node.ghost));
     const inLines = coloured ? lines.filter((l) => l.changeColor && l.edge.change === change) : lines.filter((l) => l.edge.ghost);
     const n = inBoxes.length + inLines.length;
     if (!n) continue;
     const color = coloured ? CHANGE_COLORS[change]! : null;
-    const gone = change === "removed";
     // A box or a line can have left this diagram while the model shown still has it.
     const off = gone && (inBoxes.some((b) => onlyOffDiagram(b.node, state)) || inLines.some((l) => lineOffDiagram(l.edge, state)));
     const look = lineLook({ derived: false, style: {}, changeColor: color, ghost: gone });
@@ -356,7 +370,7 @@ function changeRows({ overlay, lines, drawn: { boxes }, colourful, state }: Fact
       group: "changes",
       label: off ? REMOVED_OR_OFF : CHANGE_LABEL[change]!,
       sample: inBoxes.length
-        ? boxSample(cardOf(inBoxes[0]!, colourful, color), gone ? { dash: "6 4", opacity: FADED.ghost, struck: true } : {})
+        ? boxSample(cardOf(inBoxes[0]!, colourful, inBoxes[0]!.decor.overlay?.color ? color : null), gone ? { dash: "6 4", opacity: FADED.ghost, struck: true } : {})
         : line({ colors: [look.stroke], width: look.strokeWidth, ...(gone ? { dash: look.strokeDasharray, opacity: look.opacity } : {}) }),
       n,
     });

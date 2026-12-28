@@ -4,6 +4,7 @@
  * objects that have one value of an overlay.
  */
 import { CHAR_OVERLAY, GAP_BANDS, GAP_OVERLAY, gapBand, gapOf, gapText, neededFor, noGapText, overlayCharacteristic, type GapBandKey } from "../../src/shared/characteristics.js";
+import { colourOf } from "./canvas/looks.js";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
 import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
 import { bandOf, chipSpoken, chipText, metricBands, metricLabel, noneLabel, type MetricMarks } from "./common/metricsText.js";
@@ -23,6 +24,7 @@ export type OverlaySpec =
 export interface OverlayItem {
   key: string;
   label: string;
+  /** Empty: what is stored is no colour (`colourOf`), and nothing is drawn in it. */
   color: string;
 }
 
@@ -147,12 +149,12 @@ export function techColors(diagram: Diagram): Map<string, string> {
 }
 
 export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram): OverlayItem[] {
-  if (s.kind === "tag") return (state.tagGroups.find((g) => g.name === s.name)?.values ?? []).map((v) => ({ key: v.name, label: v.name, color: v.color }));
+  if (s.kind === "tag") return (state.tagGroups.find((g) => g.name === s.name)?.values ?? []).map((v) => ({ key: v.name, label: v.name, color: colourOf(v.color) ?? "" }));
   if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r]! }));
   if (s.kind === "metric") return [...metricBands(s.name)];
   if (s.kind === "gap") return GAP_BANDS.map((b) => ({ key: b.key, label: b.label, color: GAP_COLORS[b.key] }));
   if (s.kind === "findings") return SEVERITIES.map((v) => ({ key: v, label: SEVERITY_WORD[v], color: SEVERITY_COLOR[v] }));
-  if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: b.color }));
+  if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: colourOf(b.color) ?? "" }));
   if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k]!, color: CHANGE_COLORS[k]! }));
   return [...techColors(diagram).entries()].map(([t, c]) => ({ key: t, label: t, color: c }));
 }
@@ -194,8 +196,8 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
   }
   if (s.kind === "tag") {
     const v = el.tags[s.name] ?? null;
-    const color = state.tagGroups.find((g) => g.name === s.name)?.values.find((x) => x.name === v)?.color ?? null;
-    return { key: v, chip: v ?? "No value", color };
+    const color = state.tagGroups.find((g) => g.name === s.name)?.values.find((x) => x.name === v)?.color;
+    return { key: v, chip: v ?? "No value", color: colourOf(color) ?? null };
   }
   if (s.kind === "char") {
     const r = (el.characteristics ?? []).find((x) => x.name === s.name)?.rating;
@@ -219,7 +221,7 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };
     const b = costBand(el.costRollup, state.costSettings);
-    return { key: b.name, chip: `${formatMoney(el.costRollup, state.costSettings.currency)}/mo`, color: b.color };
+    return { key: b.name, chip: `${formatMoney(el.costRollup, state.costSettings.currency)}/mo`, color: colourOf(b.color) ?? null };
   }
   const t = (el.technologies ?? []).find((x) => techs.has(x));
   return t ? { key: t, chip: el.technologies.join(", "), color: techs.get(t)! } : { key: null, chip: "No technology", color: null };

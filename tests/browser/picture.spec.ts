@@ -1,4 +1,4 @@
-/** Downloaded pictures of a diagram (PRO-25, Wave 37), read from the files themselves: the title and the key of the SVG, the switch that leaves both out, what stays out of every picture, versions, filters, flows and code, lines and arrowheads outside the boxes, the PNG, and a screen on which nothing moves. */
+/** Downloaded pictures of a diagram (PRO-25, Wave 37), read from the files themselves: the title and the key of the SVG, nothing in the file that the picture does not show, the switch that leaves title and key out, what stays out of every picture, versions, filters, flows and code, lines and arrowheads outside the boxes, the PNG, and a screen on which nothing moves. */
 
 import fs from "node:fs";
 import http from "node:http";
@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { api, callAs, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
-import { downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
+import { differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 const PAY = "components-payments-service";
@@ -55,7 +55,7 @@ test.describe("the SVG", () => {
     expect(svg.key).toEqual(await keyOnScreen(page));
     expect(svg.key!.groups).toEqual(["Key", "Boxes", "Symbols", "Lines", "Marks"]);
     expect(svg.key!.rows.length).toBeGreaterThan(20);
-    // Each box and label looks as on the screen, and its texts break in the same places.
+    // Each box and label looks as on the screen, its texts break in the same places, and none of the app's own marks is among its parts.
     expect(svg.looks).toEqual(await looksOf(page));
     // The title, then the diagram with every box, then the key.
     expect(Object.keys(svg.boxes).sort()).toEqual(await drawnBoxes(page));
@@ -66,27 +66,96 @@ test.describe("the SVG", () => {
   });
 });
 
-/** What belongs to the app, by the class that draws it on the screen. */
-const OF_THE_APP = {
-  "the count of what is inside, and open": "drill-mark",
-  "the comments of a box": "comment-pin",
-  "the comments of a line": "comments",
-  "a note": "canvas-notes",
-  "a sticky note": "canvas-stickies",
-  "a connect dot": "react-flow__handle",
-  "a grip of the selected line": "edge-grip",
-  "a handle of the selected box": "resize-handle",
-  "what is selected": "selected",
-  "a mark of the testing mode on a box": "node-testing",
-  "a breakpoint": "bp-badge",
-  "an intercept point": "point-badge",
-  "a paused call": "paused-badge",
-};
-const appMarks = (svg: SvgPicture) => Object.keys(OF_THE_APP).filter((what) => svg.classes.includes(OF_THE_APP[what as keyof typeof OF_THE_APP]));
+test.describe("nothing in the file that the picture does not show", () => {
+  for (const key of [KEY, PAY, "code-payments-controller"])
+    test(`${key}: no tooltip, no path of a file, no ID of the model, no rest of a text that is cut`, async ({ page, server }) => {
+      await openDiagram(page, key);
+      const file = await take(page, "svg");
+      const all = fs.readFileSync(file, "utf-8");
+      // The part that is copied from the page; the title and the key around it are dp's own.
+      const text = all.slice(all.indexOf("<foreignObject"), all.lastIndexOf("</foreignObject>"));
+      const svg = await readSvg(page, file);
+      expect(svg.looks).toEqual(await looksOf(page));
+      expect(svg.attributes.filter((a) => /^(title|id|class|role|tabindex|href|src|alt|data-.*|aria-.*)$/.test(a))).toEqual(["id"]);
+
+      const shown = svg.texts.join("\n");
+      const inFile = (words: string[]) => words.filter((w) => !shown.includes(w) && [w, w.replace(/&/g, "&amp;")].some((x) => text.includes(x)));
+      const onScreen = await page.evaluate(() => {
+        const all = [...document.querySelectorAll<HTMLElement>(".react-flow__viewport *")];
+        const cut = (e: HTMLElement) => e.matches(".c4-name, .c4-desc") && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+        return {
+          tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
+          whole: all.filter(cut).map((e) => e.textContent!),
+        };
+      });
+      expect(onScreen.tooltips.length).toBeGreaterThan(5);
+      expect(inFile(onScreen.tooltips)).toEqual([]);
+      // What is cut on the screen is cut in the file, and whole on the screen again.
+      if (key !== "code-payments-controller") expect(onScreen.whole.length).toBeGreaterThan(2);
+      expect(svg.texts.filter((t) => onScreen.whole.includes(t))).toEqual([]);
+      for (const whole of onScreen.whole) expect(whole).not.toContain("\u00a0\u00a0");
+
+      const { elements, relationships } = (await api(server, "/state")) as { elements: { id: string; codePaths?: string[] }[]; relationships: { id: string }[] };
+      // An ID of one word, such as "database", is a word of the diagram too.
+      const known = [...elements, ...relationships].map((x) => x.id).filter((id) => id.includes("-"));
+      expect(known).toEqual(expect.arrayContaining(["internet-banking-system", LINE]));
+      expect(inFile(known)).toEqual([]);
+      const paths = elements.flatMap((e) => e.codePaths ?? []);
+      expect(paths.length).toBeGreaterThan(10);
+      expect(inFile(paths)).toEqual([]);
+    });
+
+  test("leaving out the rest of a long text changes nothing that a person sees", async ({ page, server }) => {
+    const texts = {
+      "api-application": "Words of many lengths that go on for longer than two lines hold, and then for some more, so that dp cuts them.",
+      "web-application": "OneWordWithoutAnyPlaceToBreak".repeat(9),
+      "mobile-app": "A-name-with-hyphens-and/slashes/in/it-".repeat(6),
+      database: "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587".repeat(16),
+      "single-page-application": "\u{1F680}\u{1F468}\u200d\u{1F469}\u200d\u{1F467} ".repeat(30),
+    };
+    for (const [id, description] of Object.entries(texts)) await call(server, "PATCH", `/elements/${id}`, { description });
+    await openAgain(page, KEY);
+    for (const [id, description] of Object.entries(texts)) await expect(node(page, id).locator(".c4-desc")).toHaveText(description.trim());
+    const cut = await take(page, "png");
+    const size = fs.statSync(await take(page, "svg")).size;
+    // dp asks whether something is larger than its element, and leaves the text alone when it is not.
+    await page.evaluate(() => {
+      for (const of of ["scrollHeight", "scrollWidth"]) Object.defineProperty(Element.prototype, of, { get: () => 0 });
+    });
+    expect(fs.statSync(await take(page, "svg")).size).not.toBe(size);
+    expect(await differentPixels(page, cut, await take(page, "png"))).toBeLessThan(40);
+  });
+
+  test("a colour in the project's files that is an address is not loaded, not in the file, and drawn as if it was not set", async ({ page, server }) => {
+    await openDiagram(page, KEY);
+    const plain = await take(page, "png");
+    const address = 'url("/api/state")';
+    const sidecar = path.join(server.root, "architecture", "designperspectives.json");
+    const sc = JSON.parse(fs.readFileSync(sidecar, "utf-8"));
+    sc.styles = { ...sc.styles, "web-application": { fill: address, stroke: address, text: address }, [LINE]: { stroke: address, text: address } };
+    const tier = sc.tagGroups.find((g: any) => g.name === "Tier");
+    for (const v of tier.values) v.color = address;
+    fs.writeFileSync(sidecar, JSON.stringify(sc, null, 2));
+    await openAgain(page, KEY);
+    const asked: string[] = [];
+    page.on("request", (r) => asked.push(r.url().slice(0, 100)));
+    expect(sameFile(await take(page, "png"), plain)).toBe(true);
+    // The values of a tag group on the boxes, in the dock and in the key.
+    await page.getByTestId("dock-tags").click();
+    await page.getByTestId("overlay-Tier").click();
+    await expect(node(page, "web-application").locator(".ov-chip")).toBeVisible();
+    const file = await take(page, "svg");
+    expect(fs.readFileSync(file, "utf-8")).not.toContain("api/state");
+    expect(ids(await readSvg(page, file)).filter((r) => r.startsWith("overlay-"))).toEqual(["overlay-__none"]);
+    expect(asked).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(sidecar, "utf-8")).styles["web-application"].fill).toBe(address);
+  });
+});
 
 test.describe("what belongs to the app", () => {
   test("no comment, note, drill mark, dot or grip is in the picture, and a selected box or line leaves no trace in it", async ({ page, server }) => {
     await openDiagram(page, KEY);
+    const clean = await take(page, "svg");
     const comment = (target: object, more: object = {}) => call(server, "POST", "/comments", { kind: "question", target, text: "Is this so?", ...more });
     await comment({ type: "element", id: "api-application" });
     await comment({ type: "relationship", id: LINE });
@@ -102,9 +171,8 @@ test.describe("what belongs to the app", () => {
     await expect(page.getByTestId("open-mark-database")).toHaveText("open");
 
     const plain = await take(page, "svg");
+    expect(sameFile(plain, clean)).toBe(true);
     const svg = await readSvg(page, plain);
-    expect(svg.classes).toEqual(expect.arrayContaining(["c4-node", "c4-badges", "edge-label"]));
-    expect(appMarks(svg)).toEqual([]);
     expect(svg.texts.filter((t) => /^(open|\d+)$/.test(t) || /Is this so|Remember the limit/.test(t))).toEqual([]);
 
     await node(page, "api-application").click();
@@ -139,7 +207,7 @@ test.describe("what belongs to the app", () => {
     try {
       await call(server, "PATCH", "/elements/payments-service", { runUrl: `http://127.0.0.1:${(service.address() as AddressInfo).port}/` });
       await openAgain(page, PAY);
-      const before = await take(page, "png");
+      const before = { svg: await readSvg(page, await take(page, "svg")), png: await take(page, "png") };
       await page.getByTestId("testing-toggle").click();
       await node(page, "session-cache").click();
       await page.getByTestId("bp-toggle").click();
@@ -154,13 +222,13 @@ test.describe("what belongs to the app", () => {
       // On the screen the line looks like the step of a flow that is played.
       await expect(page.locator(`[data-id="${line}"] .react-flow__edge-path`)).toHaveClass(/current/);
 
+      // Part by part and to the pixel what it was before the mode was on.
       const svg = await readSvg(page, await take(page, "svg"));
-      expect(appMarks(svg)).toEqual([]);
+      expect(svg).toEqual(before.svg);
       expect(svg.lines[line]!.stroke).toBe("rgb(96, 165, 250)");
       expect(ids(svg)).not.toContain("flow-current");
       expect(svg.texts.filter((t) => /paused|^:\d+$|\bcalls?\b.*\d/.test(t))).toEqual([]);
-      // To the pixel what it was before the mode was on.
-      expect(sameFile(await take(page, "png"), before)).toBe(true);
+      expect(sameFile(await take(page, "png"), before.png)).toBe(true);
       await expect(page.getByTestId(`paused-edge-${line}`)).toBeVisible();
       await page.getByTestId("testing-continue").click();
       expect((await pending).status).toBe(200);
@@ -280,6 +348,9 @@ test.describe("the heading and the key say what is shown", () => {
     await page.getByTestId("filter-focus").click();
     await expect(node(page, "payment-events")).toHaveClass(/dimmed/);
     const plain = await readSvg(page, await take(page, "svg"));
+    expect(plain.key!.rows.find((r) => r.id === "out-of-focus")?.label).toBe("Faded: not in focus");
+    expect(plain.key).toEqual(await keyOnScreen(page));
+    for (const other of [whole, some]) expect(ids(other)).not.toContain("out-of-focus");
     expect(plain.about.slice(1)).toEqual(["1 line hidden by the line filter: only lines without a condition are shown", "Focus on Lifecycle = Planned: the other boxes are faded"]);
     const conditional = "payment-orchestrator--fraud-check-client";
     expect(Object.keys(whole.lines).filter((l) => !(l in plain.lines))).toEqual([conditional]);
@@ -549,6 +620,47 @@ test.describe("the PNG and the screen", () => {
     await expect(page.getByTestId("toast-info")).toHaveText(/There is nothing to download: the diagram shows no boxes\./);
     expect(saved).toHaveLength(2);
   });
+});
+
+test("a picture that waited for the one before it is not made of another diagram or version, and dp says so", async ({ page, server }) => {
+  const { id } = await call(server, "POST", "/drafts", { title: "Fewer parts" });
+  await openDiagram(page, PAY);
+  const saved: string[] = [];
+  page.on("download", (d) => saved.push(d.suggestedFilename()));
+  await page.evaluate(() => {
+    const real = HTMLCanvasElement.prototype.toBlob;
+    const held = ((window as any).__held = [] as (() => void)[]);
+    HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, ...how: any) {
+      held.push(() => real.apply(this, how));
+    };
+  });
+  const held = () => page.evaluate(() => (window as any).__held.length as number);
+  const go = {
+    diagram: async () => {
+      await openDiagram(page, KEY);
+      await expect(node(page, "web-application")).toBeVisible();
+    },
+    version: async () => {
+      await page.getByTestId(`draft-${id}`).click();
+      await expect(page.getByTestId("draft-banner")).toBeVisible();
+    },
+  };
+  for (const [i, away] of [go.diagram, go.version].entries()) {
+    await page.getByTestId("export").click();
+    // The PNG is drawn and not yet written when the other one is asked for.
+    await page.getByTestId("export-png").evaluate((png: HTMLElement) => {
+      const svg = document.querySelector<HTMLElement>('[data-testid="export-svg"]')!;
+      png.click();
+      svg.click();
+    });
+    await expect.poll(held).toBe(i + 1);
+    await away();
+    await page.evaluate((i) => (window as any).__held[i](), i);
+    await expect(page.getByTestId("toast-info")).toHaveText(/No picture was made: another diagram or version was opened before it was ready\. Download it again\./);
+    await expect.poll(() => saved).toEqual([`${PAY}.png`, `${KEY}.png`].slice(0, i + 1));
+    await expect(page.locator("[data-picture]")).toHaveCount(0);
+    await expect(page.getByTestId("toast-info")).toHaveCount(0, { timeout: 15_000 });
+  }
 });
 
 test.describe('a role with a "Cannot see" list', () => {

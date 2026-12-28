@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { diagramKey, drawnParts, keyDots, linesDrawn, localDay, pictureHeading, type BoxDecor, type HeadingInput, type KeyInput } from "../../ui/src/common/diagramKey.js";
 import { KEY_GROUPS, type KeyRow } from "../../ui/src/common/keyTypes.js";
 import { CUSTOM_HEADS } from "../../ui/src/canvas/looks.js";
-import { overlayOf, type OverlaySpec } from "../../ui/src/colourOverlays.js";
+import { legendItems, overlayOf, type OverlaySpec } from "../../ui/src/colourOverlays.js";
 import { CONNECTION_LOOK, KIND_HUE, pipelineColor, relationshipKinds } from "../../ui/src/lineColours.js";
 import { ENUMS, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
@@ -177,6 +177,43 @@ test("an overlay: a row for each value that a drawn box has, in the overlay's or
   expect(ids(key(diagram([box("a")]), { overlay: { kind: "tag", name: "Tier" }, decorate: value }))).toEqual(["kind-container", "overlay-Edge"]);
 });
 
+test("a colour that is none: the key follows the drawing, where it counts as not set (canvas/looks.ts)", () => {
+  const url = 'url("/api/state")';
+  const plain = diagram([box("a", { external: true }), box("b")], [edge("1", { kind: "batch" })]);
+  const styled = diagram([box("a", { external: true, style: { fill: url, stroke: url, text: url } }), box("b")], [edge("1", { kind: "batch", style: { stroke: url } })]);
+  expect(key(styled)).toEqual(key(plain));
+  // A tag value and a cost band: the box has the value and no colour, so it is faded like one without a value.
+  const s = state({
+    tagGroups: [
+      {
+        name: "Tier",
+        values: [
+          { name: "Core", color: url },
+          { name: "Edge", color: "red" },
+        ],
+      },
+    ],
+    costSettings: { currency: "EUR", bands: [{ name: "Any", max: null, color: url }] },
+  });
+  const el = (tag: string) => ({ ...box("a"), tags: { Tier: tag }, cost: [{}], costRollup: 5 }) as unknown as Parameters<typeof overlayOf>[1];
+  const shown = (overlay: OverlaySpec, tag = "Core") => overlayOf(overlay, el(tag), s, new Map());
+  expect(shown({ kind: "tag", name: "Tier" })).toEqual({ key: "Core", chip: "Core", color: null });
+  expect(shown({ kind: "tag", name: "Tier" }, "Edge").color).toBe("red");
+  expect(shown({ kind: "cost" })).toMatchObject({ key: "Any", color: null });
+  expect(legendItems({ kind: "tag", name: "Tier" }, s, plain).map((i) => i.color)).toEqual(["", "red"]);
+  expect(legendItems({ kind: "cost" }, s, plain).map((i) => i.color)).toEqual([""]);
+});
+
+test("a focus: a row for the boxes that are faded, also with no overlay on, in the colours group", () => {
+  const faded = (n: DiagramNode) => ({ outOfFocus: n.id === "b" });
+  const one = row(key(diagram(two), { decorate: faded }), "out-of-focus");
+  expect(one).toMatchObject({ group: "colours", label: "Faded: not in focus", sample: { type: "box", icon: "container", opacity: 0.4 } });
+  const withOverlay = key(diagram(two), { overlay: { kind: "tag", name: "Tier" }, decorate: (n) => ({ ...faded(n), overlay: { value: "Core", color: "#22c55e" } }) });
+  expect(ids(withOverlay.filter((r) => r.group === "colours"))).toEqual(["overlay-Core", "out-of-focus"]);
+  // The box that a focus leaves out is not drawn, or every box is in it: nothing to explain.
+  expect(ids(key(diagram(two), { decorate: (n) => ({ ...faded(n), hidden: n.id === "b" }) }))).not.toContain("out-of-focus");
+});
+
 describe("a flow", () => {
   const steps = [
     { relationshipId: "1", description: "", response: false },
@@ -194,6 +231,30 @@ describe("a flow", () => {
     expect(flow(3)).toEqual(["flow-past"]);
     expect(ids(key(d, { flowStep: 3 })).filter((id) => id.startsWith("line-"))).toEqual(["line-arrow"]);
   });
+  test("a reply has the end that the diagram draws on it, also on a line without an arrow", () => {
+    const at = (arrowHead: "diamond" | "filled", arrow: "none" | "end", response: boolean, flowStep: number | null = 0) =>
+      key(
+        diagram(two, [edge("1", { style: { arrow, arrowHead } })], {
+          level: "flow",
+          flow: { steps: [{ relationshipId: "1", description: "", response }] } as Diagram["flow"],
+        }),
+        { flowStep },
+      );
+    const heads = (rows: KeyRow[]) => rows.filter((r) => r.id === "line-arrow" || r.id.startsWith("head-")).map((r) => r.id);
+    const headOf = (rows: KeyRow[], id: string) => (row(rows, id)!.sample as { head?: string }).head;
+    const reply = at("diamond", "none", true);
+    expect(heads(reply)).toEqual(["head-diamond"]);
+    expect([headOf(reply, "flow-current"), headOf(reply, "flow-reply")]).toEqual(["diamond", "diamond"]);
+    // The same line when it is no reply, or not the step shown: it has no end.
+    const there = at("diamond", "none", false);
+    expect(heads(there)).toEqual([]);
+    expect(headOf(there, "flow-current")).toBeUndefined();
+    for (const step of [1, null]) expect(heads(at("diamond", "none", true, step))).toEqual([]);
+    // A reply points against the direction of its label.
+    expect(heads(at("filled", "none", true))).toEqual([]);
+    expect(heads(at("filled", "end", true))).toEqual([]);
+    expect(heads(at("filled", "end", false))).toEqual(["line-arrow"]);
+  });
   test("a step only this variant has", () => {
     expect(flow(null, { onlyHereSteps: [2] })).toEqual(["flow-variant-only"]);
     expect(flow(null, { onlyHereSteps: [9] })).toEqual([]);
@@ -208,6 +269,41 @@ test("changes: their colours with the overlay, and what was removed also without
   expect(off.map((r) => [r.id, r.label])).toEqual([["change-removed", "Removed"]]);
   expect(off[0]!.sample).toMatchObject({ struck: true, dash: "6 4" });
   expect(key(d, { state: state({ elements: [box("g")] }) }).at(-1)!.label).toBe("Removed or not on this diagram");
+});
+
+test("changes: a removed file or stage has its row with the overlay on too, which does not reach it", () => {
+  const overlay = { kind: "changes" as const };
+  const changeRows = (nodes: DiagramNode[]) => key(diagram(nodes), { overlay }).filter((r) => r.group === "changes");
+  for (const kind of ["file", "stage"] as const) {
+    const [gone, ...more] = changeRows([box("a", { kind }), box("g", { kind, ghost: true, change: "removed" })]);
+    expect(gone).toMatchObject({ id: "change-removed", label: "Removed", n: 1, sample: { struck: true, dash: "6 4", opacity: 0.5 } });
+    // In the colours it is drawn with, not in the red of the overlay.
+    expect(gone!.sample).not.toMatchObject({ stroke: "#ef4444" });
+    expect(more).toEqual([]);
+    // One that was added or changed is drawn like any other.
+    expect(changeRows([box("a", { kind, change: "added" }), box("b", { kind, change: "changed" })])).toEqual([]);
+  }
+  // Beside a removed container, which the overlay does colour, the sample is that of the first and the count is of both.
+  const both = key(diagram([box("c", { change: "removed", ghost: true }), box("g", { kind: "file", ghost: true, change: "removed" })]), {
+    overlay,
+    decorate: (n) => ({ overlay: n.kind === "file" ? null : { value: "removed", color: "#ef4444" } }),
+  });
+  expect(row(both, "change-removed")).toMatchObject({ n: 2, sample: { stroke: "#ef4444" } });
+});
+
+test("changes: the relationships of the model are gone through once, however many lines are gone", () => {
+  let read = 0;
+  const relationships = Array.from({ length: 500 }, (_, i) => ({
+    get id() {
+      read++;
+      return `r${i}`;
+    },
+  })) as unknown as AppState["relationships"];
+  const gone = Array.from({ length: 200 }, (_, i) => edge(`old${i}`, { ghost: true, change: "removed" }));
+  const shown = (last: DiagramEdge) => row(key(diagram(two, [...gone, last]), { state: state({ relationships }) }), "change-removed")!.label;
+  expect(shown(edge("old", { ghost: true }))).toBe("Removed");
+  expect(shown(edge("r499", { ghost: true }))).toBe("Removed or not on this diagram");
+  expect(read).toBe(500);
 });
 
 describe("marks", () => {
@@ -343,6 +439,7 @@ describe("each row that a key can have, by its words, and not without what it ex
     ["change-inner", "Changed inside", () => key(with1({ change: "inner" }), changes("inner")), () => key(with1({ change: "inner" }))],
     ["change-removed", "Removed", () => key(with1({ change: "removed", ghost: true })), () => key(with1({}))],
     ["change-none", "Unchanged (faded)", () => key(with1({}), changes(null)), () => key(with1({}))],
+    ["out-of-focus", "Faded: not in focus", () => key(with1({}), { decorate: (n) => ({ outOfFocus: n.id === "a" }) }), () => key(with1({}))],
     ["mark-condition", "The condition under which the line is used", () => key(lines({ conditions: flag })), () => key(lines({ conditions: flag }), { lineFilter: "plain" })],
     ["mark-contract-breaking", "Contract changed in a way that can break the one who uses it", () => key(with1({}), marked("breaking")), () => key(ghostB, marked("changed", "breaking"))],
     ["mark-contract-changed", "Contract changed, impact unknown", () => key(with1({}), marked("changed")), () => key(ghostB, marked("breaking", "changed"))],

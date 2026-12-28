@@ -1004,8 +1004,9 @@ export function Canvas({
             await painted();
             const viewport = wrapper.current?.querySelector<HTMLElement>(".react-flow__viewport");
             const now = drawnNow.current;
-            // Another diagram or version came in between: not the picture that was asked for.
-            if (!viewport || !now.pictured || now.diagram.key !== diagram.key || now.version !== version) return;
+            // Another diagram or version came in between: not the picture that was asked for. Another diagram has a canvas of its own, and this one is gone then.
+            if (!viewport || !now.pictured || now.diagram.key !== diagram.key || now.version !== version)
+              return notify.info("No picture was made: another diagram or version was opened before it was ready. Download it again.");
             const frame = now.pictureFrame();
             const boxes = now.nodes.map((n) => ({ ...n.position, w: n.width ?? NODE_W, h: n.height ?? NODE_H }));
             const { routes, labels } = lineGeometry.current;

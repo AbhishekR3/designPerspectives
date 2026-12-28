@@ -54,6 +54,18 @@ export const MARK_LOOK = {
   "variant-only": { color: "#c4cad1", border: "#f59e0b", fill: "#1a1d21", dashed: true },
 } satisfies Record<string, MarkLook>;
 
+const COLOUR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+|(?:rgb|hsl)a?\((?:[0-9 .,%/]|deg)*\))$/i;
+
+/**
+ * A stored colour, or undefined when it is not one: a hex number, a word, or rgb() and hsl() with numbers. Styles, tag values and cost bands come
+ * from files that people edit by hand or get from somebody else, and `url(...)` in place of a colour would make the browser load that address, and
+ * a downloaded picture hold what was there. Such a value is drawn as if none was set; the file keeps it.
+ */
+export function colourOf(stored: unknown): string | undefined {
+  const c = typeof stored === "string" ? stored.trim() : "";
+  return COLOUR.test(c) ? c : undefined;
+}
+
 export function textColorFor(bg: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(bg.trim());
   if (!m) return "#fff";
@@ -122,13 +134,14 @@ export function boxLook(
   { colourful, accent = null, overlayColor = null }: { colourful: boolean; accent?: Accent | null; overlayColor?: string | null },
 ): BoxLook {
   const st = el.style ?? {};
+  const own = { fill: colourOf(st.fill), stroke: colourOf(st.stroke) };
   const type = el.kind === "person" ? "person" : el.archType || "box";
-  let fill = st.fill ?? (el.external ? EXTERNAL_FILL : CARD_FILL);
-  let stroke = st.stroke ?? CARD_STROKE;
-  const dash = dashFor(st.strokeStyle) ?? (el.external && !st.stroke ? EXTERNAL_DASH : undefined);
+  let fill = own.fill ?? (el.external ? EXTERNAL_FILL : CARD_FILL);
+  let stroke = own.stroke ?? CARD_STROKE;
+  const dash = dashFor(st.strokeStyle) ?? (el.external && !own.stroke ? EXTERNAL_DASH : undefined);
   let strokeWidth = st.strokeWidth ?? 1.2;
   if (overlayColor) {
-    fill = mix(overlayColor, st.fill ?? CARD_FILL, 0.2);
+    fill = mix(overlayColor, own.fill ?? CARD_FILL, 0.2);
     stroke = overlayColor;
     strokeWidth = Math.max(strokeWidth, 1.6);
   }
@@ -137,15 +150,15 @@ export function boxLook(
   if (hue) {
     const k = accent ? accent.strength : 1;
     const [bgShare, lineShare] = accent ? [0.16 * k, 0.75 * k] : el.external ? [0.04, 0.35] : [0.08, 0.45];
-    if (!st.fill) fill = mix(hue, fill, bgShare);
-    if (!st.stroke) stroke = mix(hue, CARD_STROKE, lineShare);
+    if (!own.fill) fill = mix(hue, fill, bgShare);
+    if (!own.stroke) stroke = mix(hue, CARD_STROKE, lineShare);
   }
-  const text = st.text ?? (st.fill && !overlayColor ? textColorFor(fill) : "#e8eaed");
+  const text = colourOf(st.text) ?? (own.fill && !overlayColor ? textColorFor(fill) : "#e8eaed");
   return { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? KIND_HUE : KIND_COLOR)[el.kind] };
 }
 
 export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }): string {
-  return d.style.stroke ?? d.auto?.color ?? (d.derived ? "#4f565f" : "#6b727c");
+  return colourOf(d.style.stroke) ?? d.auto?.color ?? (d.derived ? "#4f565f" : "#6b727c");
 }
 
 /** What the look of a line depends on (a part of `C4EdgeData`). */

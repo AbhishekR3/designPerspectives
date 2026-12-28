@@ -51,35 +51,64 @@ export interface SvgPicture {
   labels: string[];
   /** Every arrowhead in the file by its ID, with the colours it is drawn in. */
   heads: Record<string, string[]>;
-  /** Everything of the diagram's part of the page that is in the file: the classes, and each text on its own. */
-  classes: string[];
+  /** Each text of the diagram's part of the page that is in the file, on its own. */
   texts: string[];
-  looks: Record<string, unknown>;
+  /** The names of the attributes on that part. */
+  attributes: string[];
+  looks: Looks;
 }
+/** How a box or a label is drawn: a row for each element in it, with its size, which says where a text breaks, its frame and its font. */
+export type Looks = Record<string, string[]>;
 
-/** How each box and each label of a line is drawn: the size of its texts, which says where they break, and the frame. The same on the screen and in a picture. */
-export const looksOf = (page: Page): Promise<Record<string, unknown>> =>
+/** What belongs to the app, by the class that draws it on the screen. */
+const OF_THE_APP = [
+  ".drill-mark", // the count of what is inside, and "open"
+  ".comment-pin",
+  ".react-flow__handle", // a connect dot
+  ".react-flow__resize-control",
+  ".node-testing", // the marks of the testing mode on a box
+].join(", ");
+
+/** Where everything is on the screen: a file has no IDs, so its parts are known by their place. */
+const placesOf = (page: Page) =>
   page.evaluate(() => {
-    const size = (e: Element | null) => e instanceof HTMLElement && [e.offsetWidth, e.offsetHeight];
-    const style = (e: Element | null, ...names: string[]) => e && names.map((n) => getComputedStyle(e).getPropertyValue(n));
-    return Object.fromEntries(
-      [...document.querySelectorAll(".c4-node, .edge-label")].map((e) => [
-        e.getAttribute("data-testid"),
-        {
-          texts: [e, ...e.querySelectorAll(".c4-name, .c4-desc, .c4-type, .edge-text, .badge")].map(size),
-          opacity: style(e, "opacity"),
-          card: style(e.querySelector(".card-bg"), "background-color", "border-top-color", "border-top-style", "border-top-width", "border-top-left-radius"),
-          name: style(e.querySelector(".c4-name, .edge-text"), "font-size", "font-weight", "color"),
-        },
-      ]),
-    );
+    const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+    // The middle: the mark of a comment makes a label wider on the screen.
+    const at = (e: HTMLElement) => {
+      const { e: x, f: y } = new DOMMatrix(getComputedStyle(e).transform);
+      return { x: x + e.offsetWidth / 2, y: y + e.offsetHeight / 2 };
+    };
+    return {
+      boxes: all(".react-flow__node").map((n) => ({ id: n.dataset.id!, at: at(n) })),
+      lines: all("path.react-flow__edge-path").map((p) => ({ id: p.id, at: p.getAttribute("d")! })),
+      labels: all(".edge-label").map((l) => ({ id: l.dataset.testid!.slice("edge-".length), at: at(l) })),
+    };
   });
 
-/** The file as a browser opens it: fails when it is not whole XML. */
+/** How each box and each label of a line is drawn on the page, without what belongs to the app and what has no room to be drawn. */
+export const looksOf = (page: Page): Promise<Looks> =>
+  page.evaluate((app) => {
+    const styles = ["opacity", "color", "font-size", "font-weight", "background-color", "border-top-color", "border-top-style", "border-top-width", "border-top-left-radius"];
+    const look = (root: HTMLElement) =>
+      [root, ...root.querySelectorAll("*")].flatMap((e) => {
+        if (!(e instanceof HTMLElement) || e.closest(app)) return [];
+        for (let up: HTMLElement | null = e; up && up !== root; up = up.parentElement) if (!up.offsetHeight) return [];
+        const s = getComputedStyle(e);
+        return [[e.offsetWidth, e.offsetHeight, ...styles.map((n) => s.getPropertyValue(n))].join(" ")];
+      });
+    const of = (selector: string, id: (e: HTMLElement) => string) => [...document.querySelectorAll<HTMLElement>(selector)].map((e) => [id(e), look(e)] as const);
+    return Object.fromEntries([...of(".react-flow__node", (e) => `node-${e.dataset.id!}`), ...of(".edge-label", (e) => e.dataset.testid!)]);
+  }, OF_THE_APP);
+
+/**
+ * The file as a browser opens it: fails when it is not whole XML, and when it has a box, a line or a label that is not on the screen. `page` still
+ * shows what the picture was taken of.
+ */
 export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
+  const screen = await placesOf(page);
   const tab = await page.context().newPage();
   await tab.goto(pathToFileURL(file).href);
-  const picture = await tab.evaluate(() => {
+  const picture = await tab.evaluate((screen) => {
     const root = document.documentElement;
     const broken = root.localName === "svg" ? document.querySelector("parsererror") : root;
     if (broken) throw new Error(`Not a whole SVG: ${broken.textContent?.slice(0, 300)}`);
@@ -97,6 +126,41 @@ export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
     const words = document.createTreeWalker(diagram, NodeFilter.SHOW_TEXT);
     const texts: string[] = [];
     while (words.nextNode()) texts.push(words.currentNode.textContent!.trim());
+    const attributes = [...new Set(all("*", diagram).flatMap((e) => e.getAttributeNames()))].sort();
+
+    /** The parts of one kind lie beside each other in the page: from the first one that is found, all of them with the IDs they have on the screen. */
+    const known = <T extends Element, At>(some: Element[], onScreen: { id: string; at: At }[], is: (e: T, at: At) => boolean, siblings: (first: T) => Element[]) => {
+      const first = (some as T[]).find((e) => onScreen.some((s) => is(e, s.at)));
+      return ((first ? siblings(first) : []) as T[]).map((e): [string, T] => {
+        const there = onScreen.find((s) => is(e, s.at));
+        if (!there) throw new Error(`Not on the screen, but in the file: ${e.outerHTML.slice(0, 300)}`);
+        return [there.id, e];
+      });
+    };
+    const inPlace = (e: HTMLElement, at: { x: number; y: number }) => {
+      const s = getComputedStyle(e);
+      if (s.position !== "absolute" || s.transform === "none") return false;
+      const { e: x, f: y } = new DOMMatrix(s.transform);
+      return Math.abs(x + e.offsetWidth / 2 - at.x) < 2 && Math.abs(y + e.offsetHeight / 2 - at.y) < 2;
+    };
+    const beside = (e: Element) => [...e.parentElement!.children];
+    const nodes = known(all("div", diagram), screen.boxes, inPlace, beside);
+    const labels = known(all("div", diagram), screen.labels, inPlace, beside);
+    const paths = known(
+      all("path", diagram),
+      screen.lines,
+      (p: SVGPathElement, d) => p.getAttribute("d") === d,
+      (p) => all(":scope > svg > g", p.closest("div")!).map((g) => g.querySelector("path")!),
+    );
+    // Named as on the screen from here on, for `looksOf`.
+    for (const [id, n] of nodes) {
+      n.setAttribute("class", "react-flow__node");
+      n.setAttribute("data-id", id);
+    }
+    for (const [id, l] of labels) {
+      l.setAttribute("class", "edge-label");
+      l.setAttribute("data-testid", `edge-${id}`);
+    }
     return {
       w: Number(root.getAttribute("width")),
       h: Number(root.getAttribute("height")),
@@ -110,9 +174,10 @@ export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
         rows: all("[data-key-row]", key).map((r) => ({ id: r.getAttribute("data-key-row")!, label: r.querySelector(":scope > text")!.textContent!, sample: sampleOf(r.querySelector("svg")!) })),
       },
       keyArea: key && area(key),
-      boxes: Object.fromEntries(all('[data-testid^="node-"].c4-node').map((n) => [n.getAttribute("data-testid")!.slice("node-".length), { ...area(n), text: n.textContent! }])),
+      // The frame around the diagram is none of the model's boxes.
+      boxes: Object.fromEntries(nodes.filter(([id]) => !id.startsWith("boundary:")).map(([id, n]) => [id, { ...area(n), text: n.textContent! }])),
       lines: Object.fromEntries(
-        (all("path.react-flow__edge-path") as SVGPathElement[]).map((p) => {
+        paths.map(([id, p]) => {
           // Where the line ends in the picture, and a point a little before that.
           const at = (length: number) => {
             const m = p.getScreenCTM()!;
@@ -121,15 +186,15 @@ export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
           };
           const long = p.getTotalLength();
           const ends = [p.getAttribute("marker-start"), p.getAttribute("marker-end")].flatMap((v) => /^url\(["']?#(.+?)["']?\)$/.exec(v ?? "")?.[1] ?? []);
-          return [p.id, { ...area(p), stroke: getComputedStyle(p).stroke, ends, tip: at(long), before: at(long - 8) }];
+          return [id, { ...area(p), stroke: getComputedStyle(p).stroke, ends, tip: at(long), before: at(long - 8) }];
         }),
       ),
-      labels: all(".edge-label").map((l) => l.getAttribute("data-testid")!.slice("edge-".length)),
+      labels: labels.map(([id]) => id),
       heads: Object.fromEntries(all("marker").map((m) => [m.id, [...new Set([...m.children].flatMap((c) => [getComputedStyle(c).stroke, getComputedStyle(c).fill]))].filter((c) => c !== "none")])),
-      classes: [...new Set(all("*", diagram).flatMap((e) => [...e.classList]))],
       texts,
+      attributes,
     };
-  });
+  }, screen);
   const looks = await looksOf(tab);
   await tab.close();
   return { ...picture, looks };
@@ -156,6 +221,26 @@ export async function keyOnScreen(page: Page): Promise<KeyShown> {
   await expect(rows).toHaveCount(0);
   return key;
 }
+
+/** How many pixels of two PNGs differ so much that a person can see it. */
+export const differentPixels = (page: Page, a: string, b: string): Promise<number> =>
+  page.evaluate(
+    async (files) => {
+      const [x, y] = (await Promise.all(
+        files.map(async (bytes) => {
+          const img = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], { type: "image/png" }));
+          const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true })!;
+          ctx.drawImage(img, 0, 0);
+          return ctx.getImageData(0, 0, img.width, img.height);
+        }),
+      )) as [ImageData, ImageData];
+      if (x.width !== y.width || x.height !== y.height) return Infinity;
+      let n = 0;
+      for (let i = 0; i < x.data.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(x.data[i + k]! - y.data[i + k]!) > 16)) n++;
+      return n;
+    },
+    [a, b].map((f) => fs.readFileSync(f).toString("base64")),
+  );
 
 export interface PngPicture {
   w: number;

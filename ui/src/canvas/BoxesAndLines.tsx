@@ -40,7 +40,7 @@ import {
 import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
-import { boxLook, lineLook, type Accent } from "./looks";
+import { boxLook, colourOf, lineLook, type Accent } from "./looks";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
@@ -1124,7 +1124,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
       <EdgeLabelRenderer>
         <div
           className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
-          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined, color: data.style.text }}
+          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined, color: colourOf(data.style.text) }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
           ref={measureLabel}

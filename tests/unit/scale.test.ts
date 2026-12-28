@@ -100,7 +100,7 @@ const BASE_BUDGET = {
   // Wave 37, same machine, 2026-12-28, four runs, load average 3: what a container diagram of model L draws (29 boxes, 554 lines that stand
   // for 3,804 relationships), its key and the heading of its picture, which the page works out again when what is shown changes.
   diagramKeyLarge: 250, // measured 2 ms: with the technology overlay; the 250 ms floor
-  diagramKeyCompared: 460, // measured 149 to 155 ms, the first time about 270: compared with a version that had other boxes and lines, each looked for in the model
+  diagramKeyCompared: 250, // measured 4 ms: compared with a version that had other boxes and lines, each looked for in the model; floor
   // Wave 9, same machine, 2026-12-24: model L, the 10 systems and 200 containers rated on 12 characteristics, compared with a draft
   // that rates every container otherwise. Three looks each.
   // The first look opens the draft (623 to 865 ms), which is not this route's work and does not repeat; the budget is for a later one.

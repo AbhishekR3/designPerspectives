@@ -260,6 +260,47 @@ describe("one SVG file", () => {
       expect(styled(other)).toContain(`style="${other}"`);
   });
 
+  const composed = (inner: string) => composeSvg({ capture: capture(inner), title: "x", defs: "", before: "", after: "" });
+  const partOf = (svg: string) => /<foreignObject>(.*)<\/foreignObject>/s.exec(svg)![1];
+
+  test("tooltips, IDs and words for a screen reader are taken off the captured part, and what draws it stays", () => {
+    expect(
+      partOf(
+        composed(
+          '<div class="c4-node u1a2b3 u0z9k12" data-testid="node-billing" data-id="billing" data-tip="Linked to code: src/billing.ts" title="All of the description" aria-label="Billing" role="button" tabindex="0" style="color: red;">Billing</div>' +
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" aria-hidden="true" externalResourcesRequired="true"><path id="shop--billing" class="react-flow__edge-path" d="M0 0 L9 9" fill="none" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" marker-end="url(\'#1__color=red\')"/>' +
+            '<defs><marker id="1__color=red" class="react-flow__arrowhead" refX="0" orient="auto-start-reverse"><polyline points="0,0 1,1"/></marker></defs></svg>' +
+            '<a href="https://example.com/secret" contenteditable="true"><img src="https://example.com/x.png" alt="Secret"/></a>',
+        ),
+      ),
+    ).toBe(
+      '<div class="u1a2b3 u0z9k12" style="color: red;">Billing</div>' +
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10"><path d="M0 0 L9 9" fill="none" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" marker-end="url(\'#1__color=red\')"/>' +
+        '<defs><marker id="1__color=red" refX="0" orient="auto-start-reverse"><polyline points="0,0 1,1"/></marker></defs></svg>' +
+        "<a><img/></a>",
+    );
+  });
+
+  test("words of the model that look like an attribute or a style stay as they are, and so do dp's own title and key", () => {
+    const words = 'Set title="x" and data-id="y"; display: flow-root; width: 9px; -webkit-line-clamp: 2; line-clamp: 2 -webkit-legacy; &lt;div class="z"&gt;';
+    expect(partOf(composed(`<div title="gone" style="color: red; display: flow-root; -webkit-line-clamp: 2;">${words}</div>`))).toBe(
+      `<div style="color: red; display: -webkit-box; -webkit-line-clamp: 2;">${words}</div>`,
+    );
+    const ours = '<g data-picture="key"><g data-key-row="external" id="k"/></g>';
+    const svg = composeSvg({ capture: capture("<p/>"), title: 'title="x"', defs: '<defs><marker id="dp-picture-bar-red"/></defs>', before: ours, after: ours });
+    expect(svg.split(ours)).toHaveLength(3);
+    expect(svg).toContain('<title>title="x"</title><defs><marker id="dp-picture-bar-red"/></defs>');
+  });
+
+  test("a description of a megabyte that is full of such words is put together at once", () => {
+    for (const words of [" display: flow-root;", ' title="x"', ' title="', " line-clamp: 2", "&lt;p "]) {
+      const text = words.repeat(Math.ceil(1_000_000 / words.length));
+      const start = performance.now();
+      expect(partOf(composed(`<div title="${text.replaceAll('"', "&quot;")}">${text}</div>`))).toBe(`<div>${text}</div>`);
+      expect(performance.now() - start, words).toBeLessThan(3000);
+    }
+  });
+
   test("something else than a picture is refused", () => {
     expect(() => composeSvg({ capture: "data:,", title: "x", defs: "", before: "", after: "" })).toThrow("could not be captured");
   });

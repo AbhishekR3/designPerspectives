@@ -327,11 +327,50 @@ export const pictureHeadId = (head: PictureHead["head"], color: string): string 
 const escapeXml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
+ * The attributes of a captured part that say how it looks. A list of what stays, not of what goes: the page writes its tooltips, IDs and words for a
+ * screen reader on the same elements, and a file that is sent to somebody must not hold what its picture does not show.
+ */
+const LOOKS = new Set(
+  (
+    "style xmlns x y width height d points cx cy r rx ry x1 y1 x2 y2 dx dy viewBox preserveAspectRatio overflow transform transform-origin fill fill-opacity fill-rule stroke stroke-width " +
+    "stroke-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit vector-effect paint-order shape-rendering opacity display visibility color " +
+    "marker-start marker-mid marker-end markerWidth markerHeight markerUnits orient refX refY clip-path clip-rule clipPathUnits mask maskUnits maskContentUnits filter filterUnits " +
+    "gradientUnits gradientTransform spreadMethod offset stop-color stop-opacity fx fy patternUnits patternContentUnits patternTransform text-anchor dominant-baseline alignment-baseline " +
+    "font-family font-size font-style font-weight letter-spacing textLength lengthAdjust"
+  ).split(" "),
+);
+/** What others refer to by its ID, and what the browser does not draw where it stands. Any other ID names a part of the model. */
+const REFERRED_TO = new Set(["marker", "clipPath", "mask", "linearGradient", "radialGradient", "pattern", "filter", "symbol"]);
+/** The class that html-to-image gives an element with a `::before` or `::after`, which it writes as a stylesheet of its own. */
+const GENERATED_CLASS = /^u[0-9a-z]{4}\d+$/;
+
+/**
  * A text that is cut after some lines ends in "…" only when the browser reads two styles together, and each browser writes one of them in words
  * that it does not read back: Safari the number of lines ("line-clamp: 2 -webkit-legacy"), Chrome the display ("flow-root").
  */
-const cutWithDots = (svg: string): string =>
-  svg.replace(/ line-clamp: (\d+) -webkit-legacy;/g, " -webkit-line-clamp: $1;").replace(/( display: )flow-root(;[^"]* -webkit-line-clamp: \d)/g, "$1-webkit-box$2");
+function cutWithDots(style: string): string {
+  const s = style.replace(/ line-clamp: (\d+) -webkit-legacy;/, " -webkit-line-clamp: $1;");
+  return / -webkit-line-clamp: \d/.test(s) ? s.replace(" display: flow-root;", " display: -webkit-box;") : s;
+}
+
+function cleanAttribute(tag: string, whole: string, name: string, value: string): string {
+  if (name === "style") return ` style="${cutWithDots(value)}"`;
+  if (name === "class") {
+    const own = value.split(" ").filter((c) => GENERATED_CLASS.test(c));
+    return own.length ? ` class="${own.join(" ")}"` : "";
+  }
+  return LOOKS.has(name) || (name === "id" && REFERRED_TO.has(tag)) ? whole : "";
+}
+
+/**
+ * The captured part with only what draws it. Only tags are read: the browser writes "<", ">" and a quote in a text or in a value as references, so
+ * words of the model that look like an attribute or a style are never touched.
+ */
+const cleanCapture = (svg: string): string =>
+  svg.replace(/<[^<>]*>/g, (tag) => {
+    const name = /^<([^\s/>]+)/.exec(tag)?.[1];
+    return name ? tag.replace(/\s([^\s="]+)="([^"]*)"/g, (whole, attribute: string, value: string) => cleanAttribute(name, whole, attribute, value)) : tag;
+  });
 
 /**
  * Puts a picture together. `capture` is the data URL of the diagram from html-to-image, as large as the whole picture; the other parts are SVG
@@ -352,7 +391,7 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
       o.defs,
       `<rect width="100%" height="100%" fill="${PICTURE_COLORS.background}"/>`,
       o.before,
-      cutWithDots(svg.slice(open + 1, close)),
+      cleanCapture(svg.slice(open + 1, close)),
       o.after,
       svg.slice(close),
     ].join(""),

@@ -1,7 +1,7 @@
 /** How boxes and lines look (ui/src/canvas/looks.ts): fill, border, dash and text colour by kind, hand-set style, overlay and flow step, and the same colours in the stylesheet. */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { boxLook, CARD_FILL, CARD_STROKE, EXTERNAL_FILL, FADED, FLOW_CURRENT, FLOW_PAST, KIND_COLOR, lineLook, MARK_LOOK, mix, textColorFor } from "../../ui/src/canvas/looks.js";
+import { boxLook, CARD_FILL, CARD_STROKE, colourOf, EXTERNAL_FILL, FADED, FLOW_CURRENT, FLOW_PAST, KIND_COLOR, lineLook, MARK_LOOK, mix, textColorFor } from "../../ui/src/canvas/looks.js";
 import { KIND_HUE } from "../../ui/src/lineColours.js";
 
 const box = (over: Partial<Parameters<typeof boxLook>[0]> = {}) => ({ kind: "container" as const, archType: "", external: false, style: {}, ...over });
@@ -37,6 +37,51 @@ describe("boxLook", () => {
   });
   test("a person is drawn as one, whatever symbol is stored", () => {
     expect(boxLook(box({ kind: "person", archType: "database" }), { colourful: true })).toMatchObject({ type: "person", outline: false });
+  });
+});
+
+describe("a stored colour", () => {
+  test.each(["#abc", "#abcd", "#1168BD", "#1168bdcc", "red", "Transparent", "rgb(1, 2, 3)", "rgba(1 2 3 / 50%)", "hsl(120deg, 10%, 20.5%)", "HSLA(120,10%,20%,.5)"])("%s is one", (c) => {
+    expect(colourOf(c)).toBe(c);
+    expect(colourOf(` ${c} `)).toBe(c);
+  });
+  test.each([
+    'url("/api/state")',
+    "url(https://example.com/x.svg)",
+    "red url(#x)",
+    "rgb(url(x))",
+    "rgb(1, 2, 3) url(x)",
+    "rgb(1, 2, 3",
+    "var(--bg)",
+    "image-set('x' 1x)",
+    "#12345",
+    "#1234567",
+    "#ggg",
+    "red;",
+    "re\\64",
+    "red\nblue",
+    "",
+    " ",
+    null,
+    undefined,
+    7,
+    ["red"],
+  ])("%j is none", (c) => expect(colourOf(c)).toBeUndefined());
+  test("a long value is read at once", () => {
+    const start = performance.now();
+    for (const part of ["1", "deg", "d", " ", "a"]) expect(colourOf(`rgb(${part.repeat(300_000)}!`)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  // The browser would load the address with the session of the person, and a downloaded picture would hold the answer.
+  const url = 'url("/api/state")';
+  test("one that is none is drawn as if it was not set", () => {
+    const style = { fill: url, stroke: url, text: url };
+    for (const over of [{}, { external: true }, { kind: "stage" as const }])
+      for (const how of [{ colourful: true }, { colourful: false }, { colourful: true, overlayColor: "#22c55e" }]) expect(boxLook(box({ ...over, style }), how)).toEqual(boxLook(box(over), how));
+    const line = { derived: false, auto: { color: "#c084fc", group: "batch" } };
+    expect(lineLook({ ...line, style: { stroke: url } })).toEqual(lineLook({ ...line, style: {} }));
+    expect(lineLook({ derived: true, style: { stroke: url } }).stroke).toBe("#4f565f");
   });
 });
 

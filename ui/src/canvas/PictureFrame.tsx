@@ -122,6 +122,60 @@ const copiedStyles = (): string[] => [
   "-webkit-line-clamp",
 ];
 
+/** What stands for the rest of a text: wider than what is left of any line, and never broken, so that nothing of it moves up into the last line that is drawn. */
+const BLANKS = "\u00a0".repeat(200);
+/** Where a line breaks inside a word: a place to break that takes no room. After a space it would keep the space, which the end of a line drops. */
+const breakAfter = (drawn: string): string => (/\S$/.test(drawn) ? "\u200b" : "");
+
+/** Where the part of a text begins that is not drawn, because its element cuts it: the length of the text when all of it is. */
+function drawnLength(text: Text, box: DOMRect): number {
+  const rest = document.createRange();
+  rest.setEnd(text, text.length);
+  const gone = (from: number) => {
+    rest.setStart(text, from);
+    return [...rest.getClientRects()].every((r) => (r.top + r.bottom) / 2 >= box.bottom || r.left >= box.right || r.right <= box.left);
+  };
+  let [shown, cut] = [0, text.length];
+  while (shown < cut) {
+    const mid = (shown + cut) >> 1;
+    if (gone(mid)) cut = mid;
+    else shown = mid + 1;
+  }
+  // The space at the end of a line is not drawn, but the line breaks there. And an emoji is not cut in half.
+  while (/[\s\udc00-\udfff]/.test(text.data.charAt(cut))) cut++;
+  return cut;
+}
+
+/**
+ * A long text ends in "…" on the screen, but the element holds all of it, and so would the file. While the picture is taken, blanks stand where the
+ * text goes on, so that the browser still cuts it in the same place. Returns what puts the texts back. The page does not draw in between: the browser
+ * copies the diagram without a break.
+ */
+function cutTexts(viewport: HTMLElement): () => void {
+  const cut: { text: Text; whole: string; short: string }[] = [];
+  for (const el of viewport.querySelectorAll<HTMLElement>("*")) {
+    // Asked first, because it is quick: something in it is larger than the element.
+    if (!(el instanceof HTMLElement) || (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)) continue;
+    const style = getComputedStyle(el);
+    if (style.textOverflow !== "ellipsis" && !/^\d/.test(style.webkitLineClamp)) continue;
+    const box = el.getBoundingClientRect();
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let blanks = BLANKS;
+    while (texts.nextNode()) {
+      const text = texts.currentNode as Text;
+      const n = drawnLength(text, box);
+      if (n >= text.length) continue;
+      const drawn = text.data.slice(0, n);
+      cut.push({ text, whole: text.data, short: `${drawn}${breakAfter(drawn)}${blanks}` });
+      blanks = "";
+    }
+  }
+  for (const c of cut) c.text.data = c.short;
+  return () => {
+    for (const c of cut) if (c.text.data === c.short) c.text.data = c.whole;
+  };
+}
+
 export interface PictureRequest {
   /** The part of the page that holds the diagram (`.react-flow__viewport`). It must have no background. */
   viewport: HTMLElement;
@@ -150,6 +204,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
   const plan = planPicture({ bounds: o.bounds, heading: o.heading, rows: o.rows, sample: { w: KEY_SAMPLE_W, h: KEY_SAMPLE_H }, measure: browserMeasure() });
   const { width, height, shift } = plan;
   // As large as the whole picture and moved to its place inside it: Safari misplaces a captured part that is put into another SVG.
+  const wholeTexts = cutTexts(o.viewport);
   const capture = await toSvg(o.viewport, {
     width,
     height,
@@ -157,7 +212,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     includeStyleProperties: copiedStyles(),
     skipFonts: true, // The app has none of its own, and the page policy of a static export does not let a stylesheet be read back.
     filter: o.keep,
-  });
+  }).finally(wholeTexts);
   const [defs = "", before = "", after = ""] = markupOf(
     <PictureHeads heads={o.heads} />,
     <PictureTitle title={plan.title} about={plan.about} />,
