@@ -348,6 +348,9 @@ describe("in words", () => {
   it("names an operation, a file with its pointer, or the example data", () => {
     expect(operationWords("/paths/~1orders~1{id}/get")).toBe("GET /orders/{id}");
     expect(operationWords("/components/schemas/Order")).toBeNull();
+    // A path that does not start with "/" is none of an OpenAPI file: the "~1" was forgotten.
+    for (const pointer of ["/paths//post", "/paths/orders/post", "/paths//orders/post"]) expect(operationWords(pointer), pointer).toBeNull();
+    expect(contractWords({ ...OPENAPI, pointer: "/paths//post" })).toBe("api/shop.json /paths//post (response)");
     expect(pointerPart("a~01b")).toBe("a~1b");
     expect(contractWords(OPENAPI)).toBe("GET /orders (response)");
     expect(contractWords({ ...SCHEMA, pointer: "/$defs/Order" })).toBe("schemas/order.json /$defs/Order (message)");

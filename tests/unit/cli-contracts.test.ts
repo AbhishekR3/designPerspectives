@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CONTRACTS_EXIT } from "../../src/cli.js";
 import { CONTRACT_KEY } from "../../src/core/contractData.js";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
-import { buildIndex, createElement, createRelationship, ENDPOINTS_KEY } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, buildIndex, createElement, createRelationship, ENDPOINTS_KEY } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { changeRules } from "../../src/core/rules/settings.js";
 import { HUB_FILE } from "../../src/server/hub.js";
@@ -43,6 +43,33 @@ describe("dp contracts", () => {
     expect(r.stdout.match(/Orders, POST/g), "under both contracts").toHaveLength(2);
     expect(r.stdout).toContain("3 contracts, 5 uses: 3 breaking, 2 as checked.\n");
     expect(r.stderr).toContain("Failed: 3 uses to look at.");
+  });
+
+  it("says that nobody uses a contract only when the model says so", () => {
+    const nobody = "Nobody is known to use it.";
+    const dir = payShop();
+    put(dir, "stats--events", ACCESS_KEY, [{ asset: "Order", mode: "write", ops: "C" }]);
+    const unread = dp(dir).stdout;
+    expect(unread).toContain(`schemas/order.json (message)\n  On the relationship Orders → Events "Publishes orders to"\n  ${nobody}\n`);
+    expect(unread.split(nobody)).toHaveLength(2);
+    // Its own line uses the API, whatever dp can read of it.
+    put(dir, "orders--events", CONTRACT_KEY, null);
+    const said = [];
+    for (const text of ["openapi: 3.0.0\n", openApi({ "GET /other": {} }), null]) {
+      if (text === null) fs.rmSync(path.join(dir, "api/payments.json"));
+      else write(dir, "api/payments.json", text);
+      const r = dp(dir);
+      expect(r.status, r.stderr).toBe(CONTRACTS_EXIT.ok);
+      expect(r.stdout).toContain("  dp cannot tell whether ");
+      said.push(r.stdout);
+    }
+    // A kind that a newer dp wrote: nobody can say.
+    put(dir, "web--payments", CONTRACT_KEY, [{ kind: "asyncapi", file: "events.json" }]);
+    for (const text of [...said, dp(dir).stdout]) {
+      expect(text).toContain("  Problem: ");
+      expect(text).not.toContain(nobody);
+      expect(text).toContain("\n1 contract.\n");
+    }
   });
 
   it("says so in one sentence when there is no contract", () => {

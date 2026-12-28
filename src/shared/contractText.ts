@@ -11,10 +11,10 @@ type Named = Pick<ContractRef, "kind" | "file" | "pointer"> & { direction?: stri
 /** One part of a JSON pointer as it reads: "~1api~1orders" is "/api/orders". */
 export const pointerPart = (part: string): string => part.replace(/~1/g, "/").replace(/~0/g, "~");
 
-/** The operation that a pointer into an OpenAPI file leads to, "POST /api/orders" for "/paths/~1api~1orders/post"; null for any other pointer. */
+/** The operation that a pointer into an OpenAPI file leads to, "POST /api/orders" for "/paths/~1api~1orders/post"; null for any other pointer, also for one whose path does not start with "/", which no path of such a file does. */
 export function operationWords(pointer: string | undefined): string | null {
   const parts = (pointer ?? "").split("/");
-  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "paths" || !/^[a-z]+$/i.test(parts[3]!)) return null;
+  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "paths" || !parts[2]!.startsWith("~1") || !/^[a-z]+$/i.test(parts[3]!)) return null;
   return `${parts[3]!.toUpperCase()} ${pointerPart(parts[2]!)}`;
 }
 
@@ -56,6 +56,18 @@ const SHOWN = 10;
 /** The first of a list, and how many more there are: "a; b; and 3 more". */
 export const firstOf = (list: readonly string[], most = SHOWN, between = "; "): string => [...list.slice(0, most), ...(list.length > most ? [`and ${list.length - most} more`] : [])].join(between);
 
+/** A name that reads as it is in a path of fields: no character that a path uses itself or a list of them is parted by, none that nobody sees, and no space but a single one within it. */
+const BARE_NAME = /^[^\s.[\]"'\\,;\p{C}]+(?: [^\s.[\]"'\\,;\p{C}]+)*$/u;
+/**
+ * A field's path as a person reads it. What dp stores (`fieldPath` in src/core/contractFields.ts) has a name that is no plain one as
+ * JSON between brackets: `items[]["größe"]` reads "items[].größe" here. A name with a dot, a quote or a control character stands
+ * between single quotes, "items[].'a.b'", and such a character as the escape it is stored as.
+ */
+const pathWords = (path: string): string =>
+  path.replace(/\["((?:[^"\\]|\\.)*)"\]/g, (_, name: string, at: number) => {
+    const shown = BARE_NAME.test(name) ? name : `'${name.replaceAll('\\"', '"')}'`;
+    return at === 0 || path[at - 1] === " " ? shown : `.${shown}`;
+  });
 /** A part of a contract within a sentence: "response 200", "the request body". */
 const partWords = (part: string): string => (/^response \S/.test(part) ? part : `the ${part || "contract"}`);
 /** A parameter of the path goes by its place, "$1" (contractShape.ts): what it is called there is no part of a call. */
@@ -64,13 +76,24 @@ const inPath = (part: string, path: string): string | null => {
   return at && `parameter ${at[1]} of the path`;
 };
 /** A field where it is: `"items[].id" in response 200`. */
-const fieldWords = (part: string, path: string): string => inPath(part, path) ?? (path === "" ? partWords(part) : `"${path}" in ${partWords(part)}`);
+const fieldWords = (part: string, path: string): string => inPath(part, path) ?? (path === "" ? partWords(part) : `"${pathWords(path)}" in ${partWords(part)}`);
 const typeWords = (type: string | undefined): string => (type ?? "?").replaceAll("|", " or ");
+
+/** An answer of an OpenAPI file as a part: its status, and the content type of its body when that is not application/json (contractShape.ts). */
+const ANSWER = /^(response \S+)(?: \((.*)\))?$/;
+/**
+ * A whole part that is not there any more. A mark keeps the fields of the bodies, so of an answer dp cannot tell whether it is gone, has
+ * no body now or has one of another type: the words are true of each.
+ */
+function goneWords(part: string): string {
+  const answer = ANSWER.exec(part);
+  return answer ? `${answer[1]} is gone, or has no ${answer[2] ?? "application/json"} body any more` : `there is no ${part || "contract"} any more`;
+}
 
 /** One change that breaks a consumer: `"total" is gone from response 200`. */
 export function contractChangeWords({ kind, part, path, before, after }: ContractChange): string {
   if (kind === "removed-operation") return "the operation is gone";
-  if (kind === "removed-field") return path === "" ? `there is no ${part || "contract"} any more` : `"${path}" is gone from ${partWords(part)}`;
+  if (kind === "removed-field") return path === "" ? goneWords(part) : `"${pathWords(path)}" is gone from ${partWords(part)}`;
   if (kind === "type-changed") return `${fieldWords(part, path)} was ${typeWords(before)} and is ${typeWords(after)} now`;
   return before === undefined && path !== "" ? `${fieldWords(part, path)} is new and required` : `${fieldWords(part, path)} is required now`;
 }
@@ -81,10 +104,11 @@ export const contractChangesText = (changes: readonly ContractChange[], most = S
 
 /** Fields that are new, gone or of another type (`fieldsApart` in src/core/contractFields.ts), as sentences; "" when there are none. */
 export function fieldsApartText({ added, gone, changed }: { added: readonly string[]; gone: readonly string[]; changed: readonly string[] }): string {
-  // A sample has one part, so its name says nothing.
+  // A sample has one part, so its name says nothing. A whole answer has no path, and what is new or gone of it can be its body alone.
   const name = (field: string): string =>
-    field
+    pathWords(field)
       .replace(/^sample /, "")
+      .replace(/^(?=response \S.* $)/, "the body of ")
       .replace(/^request path \$(\d+)$/, "parameter $1 of the path")
       .trim() || "the whole";
   const say = (what: string, list: readonly string[]): string[] => (list.length ? [`${what}: ${firstOf(list.map(name))}.`] : []);
