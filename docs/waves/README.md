@@ -84,7 +84,7 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 - **0.13.0:** 14b, 13, 22, 20 (14b before 22, 22 before 20).
 - **0.14.0:** 21b, 29, 36.
 - **0.15.0:** 32b, 35, 28b (28b last).
-- **1.0.0:** the [release checklist](../release-1.0.0-checklist.md): the decisions renumbered 1 to N once, with an old-to-new table in the audit history; the decisions PDF attached to the release, not committed; `docs/architecture.md` re-read against the code; the comparison with similar tools; a real run per provider; Structurizr's own tools run once on dp's files (manual test plan section 30) and the README worded by the result; the benchmark numbers from Wave 35 in the README, each with its N, method and date.
+- **1.0.0:** the [release checklist](../release-1.0.0-checklist.md): the decisions renumbered 1 to N once, with an old-to-new table in the audit history; the decisions PDF attached to the release, not committed; `docs/architecture.md` re-read against the code; the comparison with similar tools; a real run per provider; BMO's right answers raised (OQ-COD-5, no wave yet); Structurizr's own tools run once on dp's files (manual test plan section 30) and the README worded by the result; the benchmark numbers from Wave 35 in the README, each with its N, method and date.
 
 ## Dependency graph
 

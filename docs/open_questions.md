@@ -11,6 +11,25 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
 
 ## Open questions
 
+### OQ-COD-5: how BMO gets to more right answers before 1.0.0, and how many are enough
+
+- **What is settled:** BMO has to give more right answers than in the comparison of December 27 and 28, 2026, before 1.0.0 is released (the owner's requirement, 2026-12-27). The default model for the Claude API is Claude Sonnet 5.6 (COD-10). The owner wants to think the rest through; nothing below is decided.
+- **Where it stands** (the default model, form of the answer enforced; the full table is in the [user guide](user-guide.md#choosing-a-model)):
+  - 74 of 153 answers were fully right: 51 cases, three times each. 25 of the 51 cases were right at least twice in three tries, 23 never.
+  - 27 of 36 verdicts in BMO's reviews were right. 6 of the 9 wrong ones are the same two rows, wrong each time.
+  - 51 of the 79 answers that were not fully right missed exactly one expected thing and had nothing else wrong. For 28 of the 79 the only fault was that it did not name an expected gap in the material. dp looks for fixed words there, so some of them may have named it in other words.
+  - A larger model does not close the distance: Claude Opus 5.6 also got 74 of 153, and 28 of 36 verdicts. 13 of the 51 cases were never fully right with any of the three models, so some of the distance may lie in the cases and the prompts.
+- **Affects:** COD-10, COD-18, the cases in `demo/bmo-eval/`, the prompts (`src/assistant/prompts.ts`), planned features A45 and A46, [Wave 35](waves/wave-35-benchmarks.md), [release-1.0.0-checklist.md](release-1.0.0-checklist.md) (section 4, BMO).
+- **Question:** eight points, each with a recommendation [Proposal]:
+  1. **Which figure has to get better?** "Fully right" is strict: every expected source cited, every expected gap named, nothing made up. An answer can miss it for one word and still help. Recommended: two figures that count, right verdicts and cases that are right at least twice in three tries, and one that must not get worse, what dp holds back or cannot verify (46 of 967 statements, parts and lines today).
+  2. **What has to be reached?** Recommended: set the number after point 3, because a wrong case makes any number wrong. As a first aim for the default model: 40 of 51 cases (25 today) and 33 of 36 verdicts (27 today).
+  3. **Are the cases themselves right?** Recommended: first of all, a person reads the 13 cases that no model got right, and says for each whether the case, the prompt or the model is at fault. A case changes only with a written reason, and the figures are given for the old and the new cases, so that easier cases are never taken for better answers.
+  4. **What may change, and in which order?** Recommended: the wording of the prompts first (naming what the material does not say is the most common miss), then what is sent (A45: code for the label suggestions; A46: a line that a diagram only summarises), then how hard the model thinks (dp sends no effort today, so the model's own default counts). One change at a time, measured each time.
+  5. **May dp use a stronger model for some tasks?** Opus was a little better in the reviews and costs about 60% more. Recommended: not before 1.0.0, unless the aim for verdicts cannot be met with the default model; a person can already name another model.
+  6. **On what is it measured?** Most tasks have two cases, all about the demo, so one more or one fewer proves nothing. The verdicts are not scored by `dp bmo eval`: they were counted with a key written for the comparison. Recommended: at least five cases for each task, some of them kept unread while the prompts are changed, and the key for the verdicts moved into the cases. Real repositories come with Wave 35 (OQ-PRO-2, points 2 and 4).
+  7. **Through which way, and at what cost?** The comparison went through a coding agent's command line, never through the API. One pass over all cases, three times each, is about $7 at the list price of the default model. Recommended: the owner's subscription while working on it, and one pass through the API before the release, which the checklist asks for anyway.
+  8. **When?** Recommended: a wave of its own before Wave 35, because Wave 35 publishes BMO's figures.
+
 ### OQ-PRO-2: how the benchmarks are run: reference models, repositories, matching, the LLM, publishing, failure lines
 
 - **What is settled:** what the benchmarks measure (the owner's answer to OQ-PRO-1, 2026-12-22): performance, security, deployability, and how well dp serves professional architecture work across the software development life cycle. The four groups and their measures are in [Wave 35](waves/wave-35-benchmarks.md).

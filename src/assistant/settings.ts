@@ -62,9 +62,10 @@ export const PROVIDER_BASE = {
   ollama: "http://127.0.0.1:11434",
 } as const satisfies Partial<Record<Provider, string>>;
 
-/** The model used when the settings name none (a local server has no default: the person names its model). */
+/** The model used when the settings name none (a local server has no default: the person names its model). The one for the Claude API
+ *  is the result of dp's comparison of three models (COD-10; "Choosing a model" in the user guide). */
 export const DEFAULT_MODEL: Record<Provider, string | null> = {
-  anthropic: "claude-opus-5-5",
+  anthropic: "claude-sonnet-5-6",
   openai: "gpt-6-astra",
   ollama: null,
   "openai-compatible": null,

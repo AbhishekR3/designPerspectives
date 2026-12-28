@@ -34,7 +34,7 @@ import path from "node:path";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
-import { suggestedWindow, WINDOW_LIMITS } from "./contextWindow.js";
+import { knownWindow, suggestedWindow, WINDOW_LIMITS } from "./contextWindow.js";
 import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, needsNoKey, type BmoSettings, type Credentials, type Provider } from "./settings.js";
 import type { BmoMaskedItem, BmoNotMaskedItem, BmoRunLimits } from "../shared/types.js";
 
@@ -79,7 +79,18 @@ const isOwnServer = (provider: Provider | string | null | undefined): boolean =>
 export const ANTHROPIC_VERSION = "2026-10-21";
 /** Server-side refusal fallback (beta): the API re-runs a declined request on a fallback model it chooses. */
 const ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01";
-const ANTHROPIC_FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+/** The models that take it (claude-api reference, 2026-12-27). The default model has to be one of them. */
+const ANTHROPIC_FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-6", "claude-sonnet-5-5"]);
+/**
+ * Room for thinking, added to the cap of the reply (tokens). Both cloud APIs count what a model thinks toward the limit of the output, and
+ * their current models always think: with a task's own cap alone (2,000 to 4,000 for a text) an answer of normal length is cut off, and
+ * billed all the same. It is a limit and no cost: only what the model writes is billed (what that comes to: COD-16 in docs/decisions.md).
+ * - Claude: in dp's comparison (December 2026, form enforced) 4 of the 153 answers of Claude Sonnet 5.6 and 39 of those of Claude Haiku
+ *   5.5 were longer than the task's cap; the most thinking in one answer was 8,494 tokens. This is about twice that.
+ * - OpenAI: its guide says to keep at least 25,000 tokens for reasoning and output together (developers.openai.com, 2026-12-27). Not measured.
+ * A local server gets none: its window is small, and every token kept for the output is taken from the prompt.
+ */
+const THINKING_ROOM = { anthropic: 16_000, openai: 24_000 } as const;
 
 // ------------------------------------------------------------------ schemas
 
@@ -516,12 +527,27 @@ function checkWholePromptRead(provider: Provider, req: BmoRequest, read: number 
 
 // ------------------------------------------------------------------ one request shape per provider
 
+/**
+ * The limit of the output a cloud API is sent: the reply's cap and the room for thinking, but never more than the settings allow, the model
+ * can write, or a quarter of the window. An OpenAI model that dp does not know, or that does not reason, gets no room: the API refuses a
+ * limit over what the model can write.
+ */
+function withThinkingRoom(provider: "anthropic" | "openai", reply: number, model: string, req: BmoRequest, s: BmoSettings): number {
+  const known = knownWindow(provider, model);
+  if (provider === "openai" && (!known || OPENAI_SAMPLING_MODELS.test(model))) return reply;
+  const quarter = req.limits ? Math.floor(req.limits.window.tokens / 4) : Infinity;
+  const most = Math.min(s.maxOutputTokens ?? MAX_OUTPUT_LIMIT, known?.output ?? MAX_OUTPUT_LIMIT, quarter);
+  return Math.max(reply, Math.min(reply + THINKING_ROOM[provider], most));
+}
+
 function anthropicCall(base: string, model: string, key: string, req: BmoRequest, maxOut: number, s: BmoSettings): Call {
   // Verified 2026-11-16 (claude-api reference: curl/examples.md, shared/tool-use-concepts.md, error-codes.md):
   // POST /v1/messages, headers x-api-key and anthropic-version 2026-10-21; JSON output with
   // output_config.format {type: "json_schema", schema}; max_tokens up to 128K, where long outputs call for
   // streaming, so this asks for a stream (SSE) and assembles it; usage input_tokens/output_tokens (+ cache
   // fields); stop_reason "refusal" and "max_tokens"; errors {type: "error", error: {type, message}}.
+  // Read again 2026-12-27 for claude-sonnet-5-6 and claude-opus-5-6: they always think (dp sends no `thinking` and no effort, so
+  // the default, medium, counts), and an answer that never fits the schema ends with stop_reason "schema_enforcement_failed".
   const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream", "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION };
   // No temperature and no seed: see samplingFor.
   const body: S = { model, max_tokens: maxOut, stream: true, system: req.system, messages: [{ role: "user", content: req.user }] };
@@ -614,14 +640,15 @@ export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "l
   if (stop === "refusal") throw refused("anthropic", detail);
   if (stop === "max_tokens") throw cutOff("anthropic", req.limits);
   if (stop === "model_context_window_exceeded") throw windowFull(req.limits?.window.tokens);
+  // What it holds can be empty or cut short. It is not sent again by itself: this try is billed, and a person confirms each run.
+  if (stop === "schema_enforcement_failed")
+    throw new BmoError("invalid-output", "The Claude API could not put its answer in the form dp asks for, so nothing of it is used. Asking again can work; this try is billed too.");
   if (stop === null) throw new BmoError("invalid-output", "The Claude API's answer ended before it was complete.");
   // After a server-side fallback, only the text after the last switch point is the answer.
   const lastFallback = blocks.reduce((at, b, i) => (b?.type === "fallback" ? i : at), -1);
-  const out = blocks
-    .slice(lastFallback + 1)
-    .filter((b) => b?.type === "text")
-    .map((b) => b.text)
-    .join("");
+  const texts = blocks.slice(lastFallback + 1).flatMap((b) => (b?.type === "text" && b.text.trim() ? [b.text] : []));
+  // With a schema the JSON is the last text block (claude-api reference, "When output doesn't match the schema").
+  const out = req.schema ? (texts.at(-1) ?? "") : texts.join("");
   if (!out.trim()) throw new BmoError("invalid-output", "The Claude API sent no text.");
   const inputTokens = usage.input === undefined && usage.cacheW === undefined && usage.cacheR === undefined ? undefined : (usage.input ?? 0) + (usage.cacheW ?? 0) + (usage.cacheR ?? 0);
   const result: BmoResult = { text: req.schema ? restoreAnswer("anthropic", req.schema, out) : out, usage: {} };
@@ -850,8 +877,8 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
       const clean = (s: string) => cleanError(s, key);
       const maxOut = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, req.limits?.replyTokens ?? MAX_OUTPUT_LIMIT, MAX_OUTPUT_LIMIT));
       const first = {
-        anthropic: () => anthropicCall(base, model, key, req, maxOut, settings),
-        openai: () => openaiCall(base, model, key, req, maxOut),
+        anthropic: () => anthropicCall(base, model, key, req, withThinkingRoom("anthropic", maxOut, model, req, settings), settings),
+        openai: () => openaiCall(base, model, key, req, withThinkingRoom("openai", maxOut, model, req, settings)),
         ollama: () => ollamaCall(base, model, req, maxOut, settings),
         "openai-compatible": () => compatibleCall(base, model, key, req, maxOut),
       }[provider]();

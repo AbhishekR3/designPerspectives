@@ -221,6 +221,9 @@ dp works with every model it can reach, and it checks each answer in the same wa
 many statements hold, how much a model sees at once (its context window), how long it takes and what it costs. To see how a model does before you rely on it, run
 `dp bmo eval` with it. The cases are about the demo, so read the result as a comparison between models, not as a promise for your own system.
 
+**The default.** If you connect the Claude API and name no model, dp uses Claude Sonnet 5.6; for the OpenAI API it is `gpt-6-astra`. `dp bmo set --model NAME`, or the BMO settings, choose another. Up to 0.12.0 the
+default for the Claude API was Claude Opus 5.5: if your settings name no model, your next run goes to Sonnet. Each preview says which model it goes to. If you typed prices, type them again for the new model, because dp does not look them up.
+
 **Which model for which BMO task**, for the three Claude models of December 2026. In short:
 
 - **Sonnet 5.6 for most tasks.** It got as many answers fully right as Opus 5.6 and costs about 40 to 50% less.
@@ -261,8 +264,12 @@ expected gap named, nothing made up. An answer can miss it for one word and stil
 whole talks on the demo and nine on dp's own code, the readers saw Sonnet and Opus level and Haiku well behind. The two readers were an Opus and a Sonnet that did not know whose answer they read; they come from the same maker as what they
 judged. The prices are list prices of that month, and a subscription counts in its own way. Models change: run `dp bmo eval` for yours.
 
-When dp calls the Claude API itself, the API makes the model keep to the form of the answer. By hand-off, in a chat app or with a command nothing does, and one answer of Haiku in ten could not be read. A higher effort made Haiku
+When dp calls the Claude API itself, the API makes the model keep to the form of the answer. If the model does not manage it, dp uses nothing of that answer and says so; asking again can work, and each try is billed. By hand-off, in a chat app or with a command nothing does, and one answer of Haiku in ten could not be read. A higher effort made Haiku
 a little better (68 of 153) and made it invent more sources.
+
+**How long an answer may get, and what that can cost.** Each task has a limit for its reply. When dp calls a cloud API it adds room for what the model thinks before it answers, because the API counts that too. You pay for
+what the model writes and not for the limit: with Sonnet 5.6 a usual answer costs about $0.05, so $20 a month is some 400 answers, and one that uses all of its room $0.20 to $0.50 plus the prompt. To set a hard limit, put
+`"maxOutputTokens": 8000` in `.dp/bmo.json`; thinking counts toward it, so a low one cuts answers off. The runs behind the table had no such limit.
 
 ## Digests of the code
 

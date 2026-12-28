@@ -65,6 +65,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 - [ ] Run the C3 candidate task on a real repository to check the folder-skip list, and record whether BMO was on (U26).
 - [x] Read the context window from a running Ollama server before dp relies on it (U27): done on 2026-12-22 with Ollama 0.40.23 and gemma3:1b ([manual-test-plan.md](manual-test-plan.md), U27).
 - [ ] **Blocks.** A BMO evaluation run with a real model ([Wave 30](waves/wave-30-review.md)): `dp bmo eval --preview` and `--yes-send HASH` for each backend you ship (handoff, the Claude API, the OpenAI API, Ollama), with the summary of each written into the release notes or the review, and the harness section of `docs/determinism.md` written and current.
+- [ ] **Blocks.** BMO gives more right answers than in the comparison of December 27 and 28, 2026 (the owner's requirement, 2026-12-27). To beat, with the default model Claude Sonnet 5.6 and the form of the answer enforced: 74 of 153 answers fully right, and 27 of 36 verdicts in BMO's reviews right ([user guide](user-guide.md#choosing-a-model)). What has to be reached, on which cases and by which changes is open: **OQ-COD-5** in [open_questions.md](open_questions.md). Not planned in any wave yet.
 - [ ] A design review is walked both by hand ([Wave 31](waves/wave-31-review.md), built) and with BMO ([Wave 11](waves/wave-11-review.md), built) on the demo.
 
 **Git hosting** (feature J)
@@ -150,6 +151,7 @@ The owner's list, one line each, with where it is planned today.
 
 - [ ] Planned features A3 and A7: A3 is [Wave 24](waves/wave-24-review.md) (remove a project from a hub), A7 is [Wave 23](waves/wave-23-review.md) (sealed credentials, with a backup bundle).
 - [ ] Harness engineering and the testing and evaluation of BMO: [Wave 30](waves/wave-30-review.md).
+- [ ] BMO gives more right answers than in December 2026: section 4, "BMO"; how is open (OQ-COD-5 in [open_questions.md](open_questions.md)).
 - [x] BMO on by default (A2): [Wave 25](waves/wave-25-review.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
 - [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md) (32a built: the layout limits in one file and a development tuning panel; 32b, the polish pass, runs before the accessibility audit).

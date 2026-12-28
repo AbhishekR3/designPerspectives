@@ -820,7 +820,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Technical Notes:
   - Size: M.
   - Trade-off: the prompt grows with every line, so a long list needs more parts, each with its own preview and cost. Without a scan and without code paths there is nothing to add, and the task stays as it is.
-  - Links: COD-02, COD-03, COD-06, COD-13.
+  - Links: COD-02, COD-03, COD-06, COD-13; one of the ways to more right answers before 1.0.0 (OQ-COD-5).
   - Open: whether a label with a line of code beside it may count as more than "partly verified". A line of code shows that two parts are connected, not that the words for it are right.
 - Non-Technical Notes: Until then, press **Accept** only on labels you know to be right, or suggest them with your own coding agent, which can read the files.
 
@@ -839,6 +839,6 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: S to M.
   - Trade-off: a cite of a summary proves less than one of a relationship, because the text behind it is only the two names and a label. The chip should say so. Naming more IDs makes the prompt of a large diagram longer.
   - A change of the text of diagrams changes the prompts and hashes of every task that holds one.
-  - Links: COD-10, COD-13, MOD-08.
+  - Links: COD-10, COD-13, MOD-08; one of the ways to more right answers before 1.0.0 (OQ-COD-5).
   - Open: whether the question of a talk may also be about such a line ("about" takes an element or a relationship of the material).
 - Non-Technical Notes: Until then a statement that is held back for this reason stands under the claims without a valid citation, with the reason, and a person can still read it.
