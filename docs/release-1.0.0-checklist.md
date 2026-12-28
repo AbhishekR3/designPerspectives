@@ -167,6 +167,12 @@ The owner's list, one line each, with where it is planned today.
 - [ ] Look once more at the checklist's items and its checks (REC-05), and at whether C4 basics stays on by default (MOD-20), with what teams said since 0.11.0.
 - [x] Roles and permissions, set in a simple UI: [Wave 26](waves/wave-26-review.md) (the People and permissions page; roles defined per project).
 - [x] A project's own git history, pushed to its own repository (feature J): [Wave 17](waves/wave-17-review.md) (17a commit, 17b a repository per project, 17c push).
+- [ ] Look into making dp AAIF friendly (the Agentic AI Foundation, under the Linux Foundation) before publishing 1.0.0: what that would mean for dp (for example its open standards, such as MCP and AGENTS.md), and what, if anything, goes into 1.0.0. Not planned in any wave.
+  - Conformance testing
+  - Agent provenance
+  - Prompt injection defence (for 1.0.0)
+  - Multi-agent: after 1.0.0; needs looking into further
+- [ ] Get dp listed on the C4 model site's tooling page (<https://c4model.com/tooling>): write to hello@architectis.je, the address that page gives (subject "[C4 model] Open source tooling"). Listing an open-source tool is free; send its name, a short description, a link to the source code and, if wanted, a website (the page as read on 2026-12-27). Not planned in any wave.
 
 ## 9. Repository and legal
 
