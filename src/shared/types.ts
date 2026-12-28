@@ -4953,6 +4953,8 @@ export interface BmoTalkQuestion {
   evidence: "cited" | "none";
   /** The element or relationship it is about, when BMO named one that is in the material. */
   about?: { id: string; name: string };
+  /** Files of the material that the question or an option names, also by their base name alone. They say later whether it is about code that is closed. */
+  names?: string[];
 }
 
 /** The questions of a round's answer (`talk`), besides its statements. */

@@ -36,7 +36,7 @@ export function openNow(code: CodeSource, g: Gate): OpenNow {
 }
 
 /** What stands around a path in a text: quotes, a list, a line number, a setting, the marks of Markdown. */
-const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
+const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*–—]+/;
 
 /** What is closed now, for a text and for the path of a file. */
 export interface ClosedNow {

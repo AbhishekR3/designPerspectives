@@ -15,7 +15,7 @@ import { joinLines, isObj } from "../core/util.js";
 import { TALK_NO_EVIDENCE } from "../shared/talkWords.js";
 import type { BmoCitedAnswer, BmoStatement, BmoTalkAsked, BmoTalkQuestion, FieldError } from "../shared/types.js";
 import { AnswerShape, type AnswerStatement } from "./answerShape.js";
-import { verifyAnswer, type CiteIndex, type VerifyOptions } from "./citations.js";
+import { refersTo, verifyAnswer, type CiteIndex, type VerifyOptions } from "./citations.js";
 import { TALK_ANSWER_LIMITS, TALK_CITE_KINDS } from "./prompts.js";
 
 /** What is read at most: more than the schema asks for. */
@@ -94,6 +94,11 @@ export interface AskedOptions extends VerifyOptions {
   before: readonly string[];
 }
 
+/** What stands before a file in `refersTo`. */
+const FILE_REF = "file:";
+/** The files in a list of `refersTo`. */
+export const filesNamed = (refs: readonly string[]): string[] => refs.filter((r) => r.startsWith(FILE_REF)).map((r) => r.slice(FILE_REF.length));
+
 /** The questions for the person, from what BMO wrote. They are numbered from 1; those that are held back follow the others. */
 export function askedOf(questions: readonly AnswerQuestion[], index: CiteIndex, { cap, before, ...opts }: AskedOptions): BmoTalkAsked {
   const checked = verifyAnswer({ statements: questions.map((q) => q.why), unknowns: [] }, index, opts);
@@ -109,6 +114,7 @@ export function askedOf(questions: readonly AnswerQuestion[], index: CiteIndex, 
     }
     const reason = why.get(i);
     const about = q.about ? index.objects.get(q.about) : undefined;
+    const names = filesNamed(refersTo([q.text, ...(q.kind === "choice" ? q.options : [])].join("\n"), index));
     const made: Omit<BmoTalkQuestion, "n"> = {
       text: q.text,
       kind: q.kind,
@@ -116,6 +122,7 @@ export function askedOf(questions: readonly AnswerQuestion[], index: CiteIndex, 
       ...(reason ? { why: reason } : {}),
       evidence: reason?.status === "cited" || reason?.status === "partly-cited" ? "cited" : "none",
       ...(about ? { about: { id: q.about, name: about.name } } : {}),
+      ...(names.length ? { names } : {}),
     };
     // One that is held back was not asked: with a reason that holds it can come again.
     if (reason?.status === "bad-cite") {

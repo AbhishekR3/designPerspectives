@@ -154,6 +154,22 @@ describe("a talk that is changed", () => {
       t.do({ do: "open", round: "api" });
       expect(t.told("api").cited!.at(-1)).toEqual({ text: "It has two queues.", files: [], closes: as });
     }
+    // A text without a cite names its file by the base name alone, or comes from a digest that BMO could not cite.
+    t.do({ do: "open", round: "web", more: true });
+    const { n } = t.held!.turns.find((x) => x.state === "waiting" && x.selectors.element === "web")!;
+    const bare = askedOf("Why does Client.java retry?", "Who pays for it?");
+    bare.questions[0]!.names = ["src/pay/Client.java"];
+    delete bare.questions[1]!.why;
+    t.answer(n, bare, { ...answerOf(), shown: [{ ...from("Queue.java is long."), refersTo: ["model:web", "file:src/pay/Queue.java"] }] });
+    t.do({ do: "keep", turn: n, statement: 0, keep: true });
+    t.do({ do: "open", round: "api" });
+    const of = (text: string) => t.told("api").cited!.find((x) => x.text === text);
+    expect(of("Why does Client.java retry?")).toEqual({ text: "Why does Client.java retry?", files: ["src/pay/Client.java"] });
+    expect(of("Queue.java is long.")).toEqual({ text: "Queue.java is long.", files: ["src/pay/Queue.java"] });
+    expect(of("Who pays for it?")).toBeUndefined();
+    t.held!.turns.find((x) => x.n === n)!.closes = "ab12";
+    t.do({ do: "open", round: "api" });
+    expect(of("Who pays for it?")).toEqual({ text: "Who pays for it?", files: [], closes: "ab12" });
     const stored = { task: "talk", element: "web", talk: t.told("api") };
     expect(parseStoredSelectors(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
     expect(() => parseStoredSelectors({ ...stored, talk: { ...told, cited: [{ text: "x", files: [1] }] } })).toThrow(/"cited" 1: a file must be text/);

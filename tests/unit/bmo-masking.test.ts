@@ -389,6 +389,13 @@ describe("Test per route", () => {
     const result = path.join(folder, "result.json");
     fs.writeFileSync(result, ANSWER);
     expect((await ok(c.post("/api/bmo/test", { route: "handoff" }))).result).toBe("works");
+    // An answer that dp could not use is no answer to another prompt.
+    fs.writeFileSync(result, "{");
+    expect((await c.post("/api/bmo/handoff/result", ASK)).status).toBe(422);
+    const bad = await ok(c.post("/api/bmo/test", { route: "handoff" }));
+    expect(bad).toMatchObject({ result: "refused", reason: expect.stringMatching(/^dp read the answer in result\.json and could not use it\./) });
+    fs.writeFileSync(result, ANSWER);
+    expect((await ok(c.post("/api/bmo/test", { route: "handoff" }))).result).toBe("works");
     const past = new Date(Date.now() - 60_000);
     fs.utimesSync(result, past, past);
     const old = await ok(c.post("/api/bmo/test", { route: "handoff" }));

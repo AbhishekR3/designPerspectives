@@ -24,6 +24,9 @@ describe("a text that names a path which is closed now", () => {
     const { closed } = names([".circleci/config.yml", ".github/workflows/ci.yml", ".tool-versions", ".yarn/releases/yarn.cjs", ".env", "src/app.ts"]);
     for (const text of ["See .circleci/config.yml.", "(.circleci/old.yml)", "It reads `.tool-versions`", "the folder .circleci/", "the values of .env", ".yarn/releases/yarn.cjs"])
       expect(closed(text), text).toBe(true);
+    const other = names(["docs/pricing.md", "docs/plan.md"], ["docs/pricing.md"]);
+    for (const text of ["docs/pricing.md—why?", "the prices –docs/pricing.md– are old"]) expect(other.closed(text), text).toBe(true);
+    expect(other.closed("docs/plan.md—why?")).toBe(false);
     for (const text of ["See .github/workflows/ci.yml.", "the folder .github/workflows", "all of .github", ".gitlab-ci.yml and .editorconfig", "src/app.ts"]) expect(closed(text), text).toBe(false);
   });
 

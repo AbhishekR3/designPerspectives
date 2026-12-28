@@ -506,7 +506,32 @@ describe("while a round waits for its answer", () => {
     expect((await read()).status).toBe(422);
     answered(dir, pv, say);
     await write();
+    // The answer stays newer than its prompt, so the Test does not call it the answer to another one.
+    expect(await ok(c.post("/api/bmo/test", { route: "handoff" }))).toMatchObject({ result: "works", reason: expect.stringContaining("read it back") });
     expect((await ok(read())).conversation).toEqual({ stored: true, ...body });
+  });
+
+  it("with sign-in on, a whole answer that lacks its tag alone stays when the prompt is written again", async () => {
+    const say = asking();
+    const { c, dir } = start({ answer: say, users: true });
+    const eng = await c.as("engineer");
+    const body = await open(eng, API);
+    const pv = await preview(eng, { ...body, route: "handoff" });
+    const write = () => ok(eng.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    const result = path.join(folder(dir), "result.json");
+    await write();
+    for (const [raw, stays] of [
+      [say(pv as unknown as BmoRequest), true],
+      ["No answer.", false],
+    ] as const) {
+      fs.writeFileSync(result, raw);
+      await refused(eng.post("/api/bmo/handoff/result", body), 409, /does not say which prompt it is for/);
+      await write();
+      expect(fs.existsSync(result)).toBe(stays);
+    }
+    await write();
+    answered(dir, pv, say);
+    expect((await ok(eng.post("/api/bmo/handoff/result", body))).conversation).toEqual({ stored: true, ...body });
   });
 
   it("a prompt that was written for an agent goes with the talk, and another conversation's stays", async () => {

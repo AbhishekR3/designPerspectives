@@ -106,6 +106,7 @@ import {
   clearBmoHandoff,
   handoffBackendAt,
   handoffPrompt,
+  holdsAnswer,
   noteRefused,
   openBmoHandoffDir,
   testHandoffRoute,
@@ -888,7 +889,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         );
       }
       if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined) {
-        unusable();
+        // One that lacks the tag alone is a whole answer: the person can add it, so it stays when the prompt is written again.
+        if (!holdsAnswer(file!.raw)) unusable();
         throw new HttpError(
           409,
           `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tag}" at the top level of its answer, or paste its reply.`,

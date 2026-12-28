@@ -1332,7 +1332,7 @@
         "must": ["at", "kind"]
       },
       "question": {
-        "may": ["about", "options", "why"],
+        "may": ["about", "names", "options", "why"],
         "must": ["evidence", "kind", "n", "text"]
       },
       "question.about": {

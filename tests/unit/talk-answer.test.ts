@@ -80,6 +80,17 @@ describe("the questions a person gets", () => {
     expect(a.leftOut).toEqual({ over: 0, repeated: 0 });
   });
 
+  it("knows which file a question or an option names, by its base name alone too", () => {
+    const file = "src/payments/PaymentClient.java";
+    const names = [
+      { text: file, ref: `file:${file}`, exactCase: true },
+      { text: "PaymentClient.java", ref: `file:${file}`, exactCase: true },
+      { text: "API", ref: "model:api", exactCase: true },
+    ];
+    const list = [q("Why does PaymentClient.java retry?"), { ...q("What retries?"), kind: "choice" as const, options: ["The API", "PaymentClient.java"] }, q("Who runs the API?")];
+    expect(askedOf(list, { ...index, names }, { cap: 3, before: [], template: "talk-container@1" }).questions.map((x) => x.names)).toEqual([[file], [file], undefined]);
+  });
+
   it("holds back a question whose reason cites what was not sent; it takes no place and comes after the others", () => {
     const a = asked([q("Forged?", why("The vault says so.", "vault")), q("One?"), q("Two?")], 2);
     expect(a.questions.map((x) => [x.n, x.text])).toEqual([

@@ -259,7 +259,7 @@ export const CONVERSATION_FILE = {
     "turn.about": { must: ["name", "kind"], may: [] },
     asked: { must: ["questions", "heldBack", "leftOut"], may: [] },
     "asked.leftOut": { must: ["over", "repeated"], may: [] },
-    question: { must: ["n", "text", "kind", "evidence"], may: ["options", "why", "about"] },
+    question: { must: ["n", "text", "kind", "evidence"], may: ["options", "why", "about", "names"] },
     "question.about": { must: ["id", "name"], may: [] },
     reply: { must: ["at"], may: ["choice", "text", "skip", "unknown"] },
     warning: { must: ["pointer", "message"], may: [] },
@@ -493,6 +493,7 @@ function readQuestion(v: unknown): BmoTalkQuestion {
     ...opt(o, "why", readStatement),
     evidence: oneOf(o.evidence, VALUES.questionEvidence),
     ...opt(o, "about", about),
+    ...opt(o, "names", (x) => list(x, (y) => text(y))),
   };
 }
 
@@ -1101,6 +1102,7 @@ export function askedToStore(asked: BmoTalkAsked, sent: SentValues): BmoTalkAske
       ...(q.why ? { why: statement(q.why) } : {}),
       evidence: q.evidence,
       ...(q.about ? { about: { id: clean(q.about.id), name: clean(q.about.name) } } : {}),
+      ...(q.names ? { names: q.names.map(clean) } : {}),
     };
   };
   return { questions: asked.questions.map(question), heldBack: asked.heldBack.map(question), leftOut: { over: asked.leftOut.over, repeated: asked.leftOut.repeated } };

@@ -23,6 +23,7 @@ import { DIGEST_REF } from "./contextPack.js";
 import { secretIn } from "./redact.js";
 import type { Selectors, TalkSaid, TalkSelector } from "./runTask.js";
 import { TALK_SAID_MAX, TALK_TEXT_MAX } from "./storedSelectors.js";
+import { filesNamed } from "./talkAnswer.js";
 import { nextCap, planTalk, type PlannedRound, type TalkFacts } from "./talkPlan.js";
 
 const LIMITS = BMO_TALK_LIMITS;
@@ -252,13 +253,15 @@ export function saidSoFar(turns: readonly StoredTurn[], mayRead: MayRead, nameNo
   const [told, kept, asked]: [TalkSaid[], TalkSelector["kept"], string[]] = [[], [], []];
   /** By the text, so that one that was said twice has the files of both, and is not sent again when either was made from a digest that dp cannot judge. */
   const from = new Map<string, { files: Set<string>; closes?: string }>();
-  const cites = (text: string, why: BmoStatement | undefined, t: StoredTurn): string => {
+  const cites = (text: string, why: BmoStatement | undefined, t: StoredTurn, names: readonly string[] = []): string => {
     const at = from.get(text) ?? { files: new Set<string>() };
-    for (const c of why?.cites ?? []) {
-      const files = [...(c.kind === "file" ? [c.ref] : []), ...(c.target?.to === "file" ? [c.target.path] : [])];
-      for (const f of files) if (f.trim() && f.length <= TALK_TEXT_MAX.file) at.files.add(f);
-      if (c.kind === "fact" && c.ref.startsWith(DIGEST_REF)) at.closes = at.closes === undefined || at.closes === t.closes ? (t.closes ?? UNKNOWN) : UNKNOWN;
-    }
+    const all = why?.cites ?? [];
+    const files = all.flatMap((c) => [...(c.kind === "file" ? [c.ref] : []), ...(c.target?.to === "file" ? [c.target.path] : [])]);
+    // A name alone ("PaymentClient.java") says nothing to `namesClosed`: which file it was is known from then.
+    for (const f of [...files, ...names, ...filesNamed(why?.refersTo ?? [])]) if (f.trim() && f.length <= TALK_TEXT_MAX.file) at.files.add(f);
+    // One that says nothing of where it comes from can come from a digest too, when the prompt had any.
+    const digest = all.some((c) => c.kind === "fact" && c.ref.startsWith(DIGEST_REF)) || (!all.length && t.closes !== undefined);
+    if (digest) at.closes = at.closes === undefined || at.closes === t.closes ? (t.closes ?? UNKNOWN) : UNKNOWN;
     if (at.files.size || at.closes !== undefined) from.set(text, at);
     return text;
   };
@@ -269,7 +272,7 @@ export function saidSoFar(turns: readonly StoredTurn[], mayRead: MayRead, nameNo
     const now = nameNow(elementOf(t));
     const round = now === undefined ? t.about!.name : nameToStore(now);
     for (const q of t.asked.questions) {
-      asked.push(cites(q.text, q.why, t));
+      asked.push(cites(q.text, q.why, t, q.names));
       const said = saidTo(t.replies?.[q.n]);
       if (said) told.push({ round, question: q.text, ...said });
     }
