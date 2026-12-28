@@ -10,7 +10,7 @@ import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { Finding, FindingsResponse } from "../../src/shared/types.js";
-import { api, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, node, openDiagram, outsideWindow, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 // The demo as it ships: without its checklist a decision cites an assumption that is gone, which would be a warning of its own.
@@ -570,7 +570,7 @@ test.describe("a narrow window", () => {
       await button.click();
       await expect(page.getByTestId("findings-group-warning")).toBeVisible();
       await expect(page.getByTestId("findings-reload"), `${width}`).toBeInViewport({ ratio: 1 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page at ${width}`).toBe(true);
+      expect((await outsideWindow(page)).x, `page at ${width}`).toBeLessThanOrEqual(0);
       expect(await page.getByTestId("findings-page").evaluate((e) => e.scrollWidth - e.clientWidth), `findings at ${width}`).toBeLessThanOrEqual(1);
       // The page scrolls to its last section.
       const last = page.getByTestId("findings-group-not-checked");

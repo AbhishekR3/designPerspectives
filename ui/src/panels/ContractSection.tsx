@@ -243,8 +243,8 @@ export function ContractSection({
   const open = choice ?? count > 0;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [said, setSaid] = useState("");
-  const [done, setDone] = useState<{ row: string; n: number } | null>(null);
+  /** What was marked last, by the IDs of its rows. */
+  const [done, setDone] = useState<string[] | null>(null);
   const root = useRef<HTMLElement>(null);
   const head = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -258,15 +258,23 @@ export function ContractSection({
   // The button that was pressed goes with the mark: the focus goes to the row it was on, or to the head when that went too (an operation that is gone).
   useEffect(() => {
     if (!done) return;
-    (root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(done.row)}"]`) ?? head.current)?.focus();
-    setSaid(done.n === 1 ? "Marked as checked." : `${done.n} marked as checked.`);
+    (root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(done[0]!)}"]`) ?? head.current)?.focus();
   }, [done]);
+
+  // Read out while it is so: none of what was marked can be marked again. Forgotten once one can, by an undo or a file that changed again.
+  const holds = done !== null && !data?.contracts.some((c) => c.items.some((i) => isMarkable(i) && done.includes(rowId(i))));
+  const held = useRef(false);
+  useEffect(() => {
+    if (held.current && !holds) setDone(null);
+    held.current = holds;
+  }, [holds]);
+  const said = !holds ? "" : done.length === 1 ? "Marked as checked." : `${done.length} marked as checked.`;
 
   const mark = useCallback(
     async (items: ContractItem[]) => {
       if (!items.length) return;
-      setSaid("");
-      if (await panel.mark(items[0]!.consumer.relationshipId, toSend(items))) setDone({ row: rowId(items[0]!), n: items.length });
+      setDone(null);
+      if (await panel.mark(items[0]!.consumer.relationshipId, toSend(items))) setDone(items.map(rowId));
     },
     [panel],
   );
@@ -274,6 +282,7 @@ export function ContractSection({
   const save = async (next: ContractRef[]) => {
     // Open also when the last contract is removed, so that "Add a contract" is there to take the focus.
     setChoice(true);
+    setDone(null);
     return mutate(() => api.updateRelationship(rel.id, { contract: next }));
   };
   const backToAdd = () => window.setTimeout(() => (add.current ?? head.current)?.focus(), 0);

@@ -262,6 +262,13 @@ export async function fillDialog(page: Page, text: string): Promise<void> {
   await confirmDialog(page);
 }
 
+/** How far the app sticks out of the window, to the right and below (0 and 0: all of it is inside). `#root` cuts off what sticks out, so the document does not show it: it is measured there too. */
+export const outsideWindow = (page: Page): Promise<{ x: number; y: number }> =>
+  page.evaluate(() => {
+    const all = [document.documentElement, document.getElementById("root")!];
+    return { x: Math.max(...all.map((e) => e.scrollWidth)) - window.innerWidth, y: Math.max(...all.map((e) => e.scrollHeight)) - window.innerHeight };
+  });
+
 /** Resize the window and wait until the window attributes on <html> (data-compact, data-narrow, data-tiny, data-short) agree with the media queries of the limits, so a test never races the change. */
 export async function sizeTo(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });

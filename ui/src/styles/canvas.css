@@ -615,6 +615,9 @@
 }
 .crash {
   max-width: 640px;
+  position: relative;
+  max-height: 76vh;
+  overflow-y: auto;
   margin: 12vh auto;
   padding: 24px;
   background: var(--float);

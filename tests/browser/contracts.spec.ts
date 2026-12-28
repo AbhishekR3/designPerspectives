@@ -11,7 +11,7 @@ import { exportAssetsDir, initProject, Project } from "../../src/core/project.js
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { ContractsResponse, FindingsResponse } from "../../src/shared/types.js";
 import { openSite, watch } from "./exportSite.js";
-import { api, callAs, expect, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
+import { api, callAs, expect, openDiagram, outsideWindow, sizeTo, test, type Server } from "./fixtures.js";
 import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
 
 test.use({ project: "empty" });
@@ -174,6 +174,45 @@ test.describe("contracts", () => {
     await expect(panel.getByTestId("contract-said")).toHaveText("Marked as checked.");
     await expect(panel.getByTestId(`contract-item-${APP}`)).toHaveCount(0);
     await expect(head).toBeFocused();
+  });
+
+  test("a badge that is pressed scrolls the panel to its section, and the app does not move", async ({ page, server }) => {
+    await markAllByApi(server);
+    answer(server.root, BROKEN);
+    // A low window, so that the panel has to scroll.
+    await sizeTo(page, 1280, 560);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`contract-edge-${WEB}`).click();
+    await expect(page.getByTestId("sec-rel-contracts").locator(":scope > button.p-section-head")).toBeFocused();
+    expect(await page.getByTestId("panel").evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+    await expect(page.getByTestId("topbar")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect((await outsideWindow(page)).y).toBeLessThanOrEqual(0);
+  });
+
+  test("what is read out after a mark goes when the mark is undone and when the file changes again, and stays gone", async ({ page, server }) => {
+    await openDiagram(page, DIAGRAM);
+    const panel = await section(page);
+    const said = panel.getByTestId("contract-said");
+    const item = panel.getByTestId(`contract-item-${WEB}`);
+    await panel.getByTestId(`contract-mark-${WEB}`).click();
+    await expect(said).toHaveText("Marked as checked.");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(item).toContainText("Not checked yet");
+    await expect(said).toBeEmpty();
+
+    await panel.getByTestId(`contract-mark-${WEB}`).click();
+    await expect(said).toHaveText("Marked as checked.");
+    answer(server.root, BROKEN);
+    await lookAgain(page);
+    await expect(item).toContainText("Breaking change");
+    await expect(said).toBeEmpty();
+    // As it was checked again, with nobody marking anything now: nothing is read out.
+    answer(server.root, BEFORE);
+    await lookAgain(page);
+    await expect(item).toContainText("As checked");
+    await expect(said).toBeEmpty();
   });
 
   test("a mark that was made is not called refused when the findings after it cannot be read", async ({ page, server }) => {
@@ -464,10 +503,10 @@ test.describe("contracts", () => {
     const overflow = () =>
       page.evaluate(() => {
         const el = document.querySelector('[data-testid="sec-rel-contracts"]')!;
-        return { page: document.documentElement.scrollWidth - window.innerWidth, section: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right - window.innerWidth };
+        return { section: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right - window.innerWidth };
       });
     const wide = await overflow();
-    expect(wide.page).toBeLessThanOrEqual(0);
+    expect((await outsideWindow(page)).x).toBeLessThanOrEqual(0);
     expect(wide.section).toBeLessThanOrEqual(0);
     expect(wide.right).toBeLessThanOrEqual(0);
     await mark.click();

@@ -10,7 +10,7 @@ import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { acceptedPath, presetRoles, rolesFor, serializeRoles } from "../../src/core/roles.js";
 import { createHubApp, HUB_FILE, initHub, readHubFile } from "../../src/server/hub.js";
-import { confirmDialog, openDiagram, ROLE_USERS, signIn, sizeTo, test as projectTest, writeTestUsers } from "./fixtures.js";
+import { confirmDialog, openDiagram, outsideWindow, ROLE_USERS, signIn, sizeTo, test as projectTest, writeTestUsers } from "./fixtures.js";
 
 interface Hub {
   url: string;
@@ -98,7 +98,7 @@ test("the seven choices, each with its own words; a copy only where there is a p
   await expect(page.getByTestId("project-new-dialog")).toBeVisible();
   // It fits a small window, with the buttons in sight.
   await sizeTo(page, 600, 700);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect((await outsideWindow(page)).x).toBeLessThanOrEqual(0);
   await expect(t(page, "create")).toBeInViewport();
 
   // A hub with the catalog alone has nothing to copy.
