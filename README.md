@@ -59,13 +59,13 @@ A **draft** is a copy in which you change what you like. It shows what is new, d
 
 ### Remember why
 
-Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question on any box, and others reply.
+Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can put a question on any box, and others reply.
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
 ### Keep every version
 
-Press **Commit** to save a version of your model, with your reason and a list of what changed. The **History** page shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git, as most teams do.
+Press **Commit** to save a version of your model, with your reason and a list of what changed. **History** shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git.
 
 ![The window "Commit the model". The title is "the fraud analyst releases held payments", and the reason is "Customers asked who decides about a payment that waits." Below, the app lists what changed: one connection was added, from Fraud Analyst to Payments Service. At the bottom are the buttons Cancel and Commit.](docs/images/history.png)
 
@@ -73,7 +73,7 @@ Press **Commit** to save a version of your model, with your reason and a list of
 
 The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. If something is fine, say why: your reason stays.
 
-You can review a design yourself, with a list of common problems. BMO, the optional AI assistant, can look for them too.
+You can review a design yourself, with a list of common problems. BMO, the optional AI assistant, can help.
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
@@ -97,7 +97,7 @@ How fast must a part be, how safe, how easy to change? Your team gives stars for
 
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft that you check. It can also sum up each part's code, and say when it changed since. This needs no AI.
+The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft that you check. It can also sum up each part's code, and say when it changed. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
@@ -105,7 +105,9 @@ _"dp" is short for designPerspectives._
 
 ### Ask a question
 
-Search for any name. With an AI connected, ask **BMO**, the assistant. BMO gets code that fits your question, and shows where each statement about your system comes from. It can be wrong: its answers say "not checked by a person".
+Search for any name. With an AI connected, ask **BMO**, the assistant. It gets code that fits your question, and shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
+
+BMO can ask you, too: **Talk it through** takes your system part by part and asks what the code cannot say. Only you see your answers until you save one.
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
@@ -115,8 +117,8 @@ _An example._
 
 A web browser on a computer is enough if a colleague has the app. They can:
 
-- **Send you a read-only copy.** It is a folder: open `index.html` in it. You can look at everything and break nothing.
-- **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
+- **Send you a read-only copy.** It is a folder: open `index.html` in it. You can break nothing.
+- **Run the app for the team,** and send you the address and a sign-in. Then you can also comment.
 
 Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
 
@@ -130,12 +132,12 @@ mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-Your browser opens your own copy of the made-up bank:
+Your browser opens your own copy of the bank:
 
-1. Click the box **Payments Service** to read about it. Double-click it to look inside.
+1. Click **Payments Service** to read about it. Double-click it to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
 3. Open **Flows** and play **Make a payment**.
-4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
+4. At the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
 **Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 
@@ -143,11 +145,11 @@ Your browser opens your own copy of the made-up bank:
 
 **For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
 
-**In your build:** `dp check` runs the same checks as the app, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
+**In your build:** `dp check` runs the same checks as the app, and `dp diff` sums up what a pull request changes ([example build files](demo/ci-examples/)).
 
 ## Good to know
 
-- **Your information stays with you.** The model is text files in your project's folder. There is no online service behind it.
+- **Your information stays with you.** The model is text files in your project's folder. No online service is behind it.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
 - **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
@@ -155,7 +157,7 @@ Your browser opens your own copy of the made-up bank:
 
 ## Words you will see in the app
 
-C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
+C1, C2 and C3 are the levels of the diagrams, the big picture first.
 
 - **System** (C1): a whole piece of software with a purpose, such as internet banking.
 - **Container** (C2): a part of a system that runs or stores data on its own, such as the mobile app or a database.
