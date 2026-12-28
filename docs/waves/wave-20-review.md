@@ -5,7 +5,7 @@
 | **Wave**      | 20, A real back-and-forth about an existing system ("Talk it through"); COD-13 has a new part, changes to COD-02, COD-03, COD-08, COD-09, COD-10, REC-05 and SEC-04 |
 | **Release**   | 0.13.0 (with Waves 14b, 13, 22)                                                                       |
 | **Branch**    | `feat/w20-system-conversation`, in a worktree of its own (20a and 20b together)                       |
-| **Merge**     | not merged yet                                                                                        |
+| **Merge**     | PR #113, merge commit `e9943ff7`, December 27, 2026 |
 | **Size**      | planned L; built as L: about 5,800 lines added in `src/`, `ui/src/` and `scripts/`, 3,900 in `tests/` and 4,000 in `demo/` (cases, canned answers and two example rounds) |
 | **Real runs** | BMO was available: `gemma3:1b` on a local Ollama, and about 1,270 answers of three Claude models ("Which model for which task") |
 
