@@ -73,6 +73,12 @@ describe("what the last build did", () => {
     expect(page.sameStand(after, { ...after, rows: after.rows.slice(1) })).toBe(false);
     expect(page.sameStand(after, { ...after, map: { state: "changed", why: "x" } })).toBe(false);
     expect(page.sameStand(after, { ...after, problem: "x" })).toBe(false);
+    // What a build said of a file goes when the file is another one: the row itself can stand as it did.
+    for (const more of [{ textProblem: "x" }, { hiddenSummary: { why: "x" } }]) {
+      const [a, b] = after.rows;
+      const had = { ...after, rows: [{ ...a!, ...more }, b!] };
+      expect([page.sameStand(had, structuredClone(had)), page.sameStand(had, after)], JSON.stringify(more)).toEqual([true, false]);
+    }
   });
 });
 

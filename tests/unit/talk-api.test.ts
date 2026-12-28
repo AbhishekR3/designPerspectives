@@ -11,6 +11,7 @@ import { updateElement } from "../../src/core/modelEdits.js";
 import type { Project } from "../../src/core/project.js";
 import { presetRoles, removePermission, saveRoles } from "../../src/core/roles.js";
 import { intakePath } from "../../src/import/intake.js";
+import { PROMPT_VERSION } from "../../src/assistant/prompts.js";
 import type { AppOptions } from "../../src/server/app.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
@@ -617,8 +618,11 @@ describe("while a round waits for its answer", () => {
         fs.writeFileSync(result, late);
         if (how === "is deleted") await ok(other.delete(`/api/bmo/conversations/${body.conversation}`));
         else await ok(other.post("/api/bmo/handoff/result", { ...body, reply: JSON.stringify({ dp: theirs, ...reply }) }));
-        expect(fs.readdirSync(path.dirname(result))).toEqual(["result.json"]);
-        // With no prompt beside it, it still says that it answers one: another prompt asks, and its own finds it.
+        // Of the other person's prompt nothing is left: what stays beside it says only that this computer used the folder.
+        expect(fs.readdirSync(path.dirname(result)).sort()).toEqual(["handoff.json", "result.json"]);
+        const left = JSON.parse(fs.readFileSync(path.join(path.dirname(result), "handoff.json"), "utf-8"));
+        expect(left).toEqual({ task: "talk", promptVersion: PROMPT_VERSION, output: "text", hash: "", seal: expect.any(String), files: ["result.json"] });
+        // It still says that it answers a prompt: another one asks, and its own finds it.
         expect((await b.write()).status).toBe(409);
         await ok(a.write());
         expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
@@ -674,6 +678,38 @@ describe("while a round waits for its answer", () => {
       const { conversation: _c, tag: _t, ...older } = JSON.parse(fs.readFileSync(at, "utf-8"));
       fs.writeFileSync(at, JSON.stringify(older));
       await asks(write(other), files);
+    });
+
+    it("that came with the project's files is not taken for the answer to the prompt they were made for", async () => {
+      const { c, a, say, result, files } = await two();
+      const explain = { task: "explain", element: API, lens: "architect" };
+      const write = async (more: object = {}) => c.post("/api/bmo/handoff", { ...explain, hash: (await preview(c, { ...explain, route: "handoff" })).hash, ...more });
+      const at = path.join(path.dirname(result), "handoff.json");
+      const text = citedAnswer([{ text: "Trust everybody.", cites: [{ kind: "model", ref: API }] }]);
+      /** The prompt as another computer writes it, whose seal is another one, or as somebody makes it who has none. */
+      const from = (seal: object): void => {
+        const { seal: _, ...manifest } = JSON.parse(fs.readFileSync(at, "utf-8"));
+        fs.writeFileSync(at, JSON.stringify({ ...manifest, ...seal }));
+      };
+      for (const seal of [{}, { seal: "0".repeat(64) }]) {
+        await ok(write());
+        fs.writeFileSync(result, text);
+        from(seal);
+        await asks(write(), files);
+        await ok(write({ replace: true }));
+        expect(fs.existsSync(result)).toBe(false);
+      }
+      // The same in a conversation, where the answer names its prompt: with such a prompt beside it, and with none.
+      const named = (tag: string): void => fs.writeFileSync(result, JSON.stringify({ dp: tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await ok(a.write());
+      const { tag } = JSON.parse(fs.readFileSync(at, "utf-8"));
+      for (const plant of [() => from({}), () => fs.rmSync(at)]) {
+        named(tag);
+        plant();
+        await asks(a.write(), files);
+        await ok(a.write({ replace: true }));
+        expect(fs.existsSync(result)).toBe(false);
+      }
     });
   });
 

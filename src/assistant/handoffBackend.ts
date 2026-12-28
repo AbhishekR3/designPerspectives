@@ -23,7 +23,9 @@
  * belongs to the prompt it was written for. In BMO's own folder an answer that nobody has read is not lost that way (`answerThere`): it
  * stays when the prompt it answers is written again (`keepResult`), and before another prompt takes its place the routes and `dp bmo run`
  * ask (`unreadAnswer`). `handoff.json` notes the answer that dp read and used (`taken`), or could not use (`refused`): that one makes room.
- * One beside a `handoff.json` with neither mark is unread. The command backend starts with an empty folder and asks nothing.
+ * One beside a `handoff.json` with neither mark is unread. An answer is taken for the one to this prompt only beside a `handoff.json` with the
+ * seal of this computer: whoever makes a repository can work out a prompt, and put an answer to it into this folder. The command backend starts
+ * with an empty folder and asks nothing.
  *
  * `readHandoffResult` reads `result.json` (a plain file of at most `MAX_ANSWER_BYTES`), and `handoffBackend`
  * presents it as a `Backend`, refusing a result written for another prompt. A text answer read this way is
@@ -165,17 +167,24 @@ const digestsPurpose = (projectDir: string): string => ["dp-bmo-handoff-digests"
 export interface WrittenPrompt extends Pick<BuiltPrompt, "user" | "attachments" | "estTokens"> {
   pack: Pick<BuiltPrompt["pack"], "index" | "info" | "placed">;
 }
-/** The maps and sets of a cite index as JSON, and back. */
-const toJson = (_: string, v: unknown): unknown => (v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v);
-const fromJson = (_: string, v: unknown): unknown =>
-  // The seal says that `toJson` made these lists.
-  !isObj(v) ? v : Array.isArray(v.$map) ? new Map(v.$map as [unknown, unknown][]) : Array.isArray(v.$set) ? new Set(v.$set) : v;
+/** A text of a cite index that is longer is written down once: that of a part with many lines stands there for each object it names. */
+const TEXT_ONCE = 200;
+/** The maps and sets of a cite index as JSON, and back. `texts`: the long texts, in the order of their numbers. */
+const toJson = (texts: Map<string, number>) => (_: string, v: unknown) => {
+  if (typeof v === "string" && v.length > TEXT_ONCE) return { $text: texts.get(v) ?? texts.set(v, texts.size).size - 1 };
+  return v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v;
+};
+const fromJson = (texts: readonly string[]) => (_: string, v: unknown) =>
+  // The seal says that `toJson` made these.
+  !isObj(v) ? v : typeof v.$text === "number" ? texts[v.$text] : Array.isArray(v.$map) ? new Map(v.$map as [unknown, unknown][]) : Array.isArray(v.$set) ? new Set(v.$set) : v;
 
 /** `DIGESTS_FILE` for a prompt, or null when this computer can seal nothing: the digests then count as they stand when the reply is read. `prompt`: for the reply to a summary. */
 function digestsFile(projectDir: string, hash: string, digests: KeptDigests, prompt: WrittenPrompt | null): string | null {
   try {
-    const make = (more: object): string => sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests, ...more }, toJson)).toString("utf-8");
-    const all = prompt && make({ prompt });
+    const make = (more: object): string => sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests, ...more })).toString("utf-8");
+    const texts = new Map<string, number>();
+    const text = prompt && JSON.stringify(prompt, toJson(texts));
+    const all = text === null ? null : make({ prompt: text, texts: [...texts.keys()] });
     return all !== null && Buffer.byteLength(all, "utf-8") <= DIGESTS_MAX_BYTES ? all : make({});
   } catch (e) {
     if (e instanceof StoreProblem) return null;
@@ -200,8 +209,9 @@ function readSealedDigests(projectDir: string): { digests: KeptDigests; prompt?:
     const key = readKey(keyDir(), DIGEST_KEY_WORDS);
     if (!key || !isSealed(key, digestsPurpose(projectDir), bytes)) return null;
     // The seal says that `digestsFile` wrote these bytes here.
-    const v = JSON.parse(bytes.toString("utf-8"), fromJson) as { hash: string; digests: KeptDigests; prompt?: WrittenPrompt };
-    return v.hash === readManifestAt(dir)?.hash ? v : null;
+    const { hash, digests, prompt, texts } = JSON.parse(bytes.toString("utf-8")) as { hash: string; digests: KeptDigests; prompt?: string; texts?: string[] };
+    if (hash !== readManifestAt(dir)?.hash) return null;
+    return { digests, ...(prompt === undefined ? {} : { prompt: JSON.parse(prompt, fromJson(texts ?? [])) as WrittenPrompt }) };
   } catch {
     return null;
   }
@@ -213,19 +223,38 @@ export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: Bui
   const { user, attachments, estTokens, pack } = built;
   const prompt = task.id === "digest-summary" ? { user, attachments, estTokens, pack: { index: pack.index, info: pack.info, placed: pack.placed } } : null;
   const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, user), opts.digests, prompt) : null;
-  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests });
+  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests }, projectDir);
 }
+
+const SEAL_KEY_WORDS = { not: "dp does not mark the prompts it writes for your own agent", gone: "dp then asks before it writes over an answer that lies there" };
+/** The seal of this computer on a prompt it wrote into BMO's handoff folder of this project; undefined where it can seal nothing. */
+function sealFor(projectDir: string, { hash, tag }: Pick<HandoffManifest, "hash" | "tag">): string | undefined {
+  try {
+    const purpose = ["dp-bmo-handoff", "1", realLoose(projectDir)].join("\u0000");
+    return (JSON.parse(sealed(keyForWriting(keyDir(), SEAL_KEY_WORDS), purpose, JSON.stringify({ hash, tag: tag ?? null })).toString("utf-8")) as { seal: string }).seal;
+  } catch (e) {
+    if (e instanceof StoreProblem) return undefined;
+    throw e;
+  }
+}
+/** Whether this computer wrote the prompt there; also where it could not say so. */
+const writtenHere = (projectDir: string, manifest: HandoffManifest | null): boolean => manifest !== null && manifest.seal === sealFor(projectDir, manifest);
 
 /**
  * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash and tag: a prompt someone else
  * wrote there meanwhile stays, and so does an answer that names another prompt. The manifest goes last, so an interrupted removal can be done again.
+ * Beside an answer that stays it gives way to one that names no prompt: what says that the folder is this computer's (`answerThere`).
  */
 export function clearBmoHandoff(projectDir: string, hash: string, tag?: string): void {
   const dir = openBmoHandoffDir(projectDir, false);
   const manifest = dir ? readManifestAt(dir) : null;
   if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return;
   const stays = namesAnother(dir, manifest);
-  for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE && !(stays && n === RESULT_FILE)), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
+  for (const name of HANDOFF_FILES) if (name !== MANIFEST_FILE && !(stays && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
+  const { task, promptVersion, output } = manifest;
+  const seal = stays && writtenHere(projectDir, manifest) ? sealFor(projectDir, { hash: "" }) : undefined;
+  if (seal === undefined) fs.rmSync(path.join(dir, MANIFEST_FILE), { force: true });
+  else atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ task, promptVersion, output, hash: "", seal, files: [RESULT_FILE] }), HANDOFF_FILE_MODE);
 }
 
 /** Whether the answer in the folder says that it is for another prompt: an agent can finish after a new prompt took the place of its own. */
@@ -385,7 +414,8 @@ export function writeHandoffAt<I>(dir: string, task: Task<I>, built: BuiltPrompt
   return writeFolder(dir, task, built, opts);
 }
 
-function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions, beside: Readonly<Record<string, string>> = {}): HandoffManifest {
+/** `projectDir`: for BMO's own folder, whose manifest is sealed. */
+function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions, beside: Readonly<Record<string, string>> = {}, projectDir?: string): HandoffManifest {
   const files = new Map<string, string>(Object.entries(beside));
   const hash = promptHash(built.system, built.user);
   files.set("prompt.md", handoffPrompt(task, built, opts));
@@ -408,9 +438,10 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     ...(opts.conversation ? { conversation: opts.conversation } : {}),
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
-  const there = answerThere(dir, manifest);
+  const there = answerThere(dir, manifest, projectDir);
+  const seal = projectDir === undefined ? undefined : sealFor(projectDir, manifest);
   const keep = there === "names-it" || (there === "beside-it" && opts.keepResult === true);
-  files.set(MANIFEST_FILE, stableJson(manifest));
+  files.set(MANIFEST_FILE, stableJson({ ...manifest, ...(seal === undefined ? {} : { seal }) }));
   // The answer that stays is for this prompt, so the manifest stays older than it, or is made so when another prompt was written meanwhile.
   const time = !keep ? null : there === "names-it" ? justBefore(path.join(dir, RESULT_FILE)) : timeOf(path.join(dir, MANIFEST_FILE));
   fs.mkdirSync(dir, { recursive: true });
@@ -445,8 +476,9 @@ const resultHash = (raw: string): string => createHash("sha256").update(raw.trim
  * - "unread": the same for another prompt. Half written, or no JSON at all, counts too: the agent may be writing it now. So does one that dp
  *   refused only because it names another prompt: it is still the answer to that one, also when the prompt that lay beside it is gone;
  * - "free": nothing that is missed: none is there, dp read it (`noteTaken`, `noteRefused`) or cannot read it, or nothing says that it answers a prompt of dp's.
+ * In BMO's own folder (`projectDir`) the first two need a prompt there that this computer wrote. Without one the answer is "unread", so the person is asked.
  */
-function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">): "names-it" | "beside-it" | "unread" | "free" {
+function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">, projectDir?: string): "names-it" | "beside-it" | "unread" | "free" {
   let there: HandoffResult | null;
   try {
     there = readHandoffResultAt(dir);
@@ -458,11 +490,12 @@ function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">): "
   const names = tagIn(raw);
   const same = manifest?.hash === now.hash && manifest.tag === now.tag;
   const refused = manifest?.refused === resultHash(raw);
-  if (names !== null && names === now.tag) return same && refused ? "free" : "names-it";
+  const ours = projectDir === undefined || writtenHere(projectDir, manifest);
+  if (names !== null && names === now.tag) return same && refused ? "free" : ours ? "names-it" : "unread";
   if (!manifest) return names === null ? "free" : "unread";
   if (manifest.taken === resultHash(raw)) return "free";
   if (refused) return names !== null && names !== manifest.tag ? "unread" : "free";
-  return same ? "beside-it" : "unread";
+  return same && ours ? "beside-it" : "unread";
 }
 
 /** What a person is told before that answer goes. Everyone in the project uses the folder, so it says neither whose it is nor what it is about. */
@@ -471,7 +504,7 @@ export const UNREAD_ANSWER = `An agent's answer still lies in BMO's hand-off fol
 /** Whether BMO's handoff folder holds an answer to another prompt that nobody has read, which writing this prompt (with this tag) would delete. */
 export function unreadAnswer(projectDir: string, built: BuiltPrompt, tag?: string): boolean {
   const dir = openBmoHandoffDir(projectDir, false);
-  return dir !== null && answerThere(dir, { hash: promptHash(built.system, built.user), ...(tag === undefined ? {} : { tag }) }) === "unread";
+  return dir !== null && answerThere(dir, { hash: promptHash(built.system, built.user), ...(tag === undefined ? {} : { tag }) }, projectDir) === "unread";
 }
 
 /** Note that dp could not use this answer: it stays for the person to look at or to correct, and goes when a prompt is written. */
@@ -528,6 +561,7 @@ export function readManifestAt(dir: string): HandoffManifest | null {
       ...(typeof v.conversation === "string" ? { conversation: v.conversation } : {}),
       ...(typeof v.refused === "string" ? { refused: v.refused } : {}),
       ...(typeof v.taken === "string" ? { taken: v.taken } : {}),
+      ...(typeof v.seal === "string" ? { seal: v.seal } : {}),
       files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [],
     };
   } catch {

@@ -3647,6 +3647,8 @@ export interface HandoffManifest {
   refused?: string;
   /** The hash of the `result.json` that dp read and used, for a prompt of no conversation (after one of a conversation the folder is emptied). An answer with neither mark is unread. */
   taken?: string;
+  /** BMO's own handoff: the seal of the computer that wrote the prompt. An answer beside a manifest without it can have come with a repository, and is not kept as the one to this prompt. */
+  seal?: string;
   files: string[];
 }
 

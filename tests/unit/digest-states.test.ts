@@ -102,6 +102,16 @@ describe("what makes a digest out of date", () => {
     expect((await look(project)).rows.web).toMatchObject({ why: "1 file is gone: src/web/more.ts. Its code paths changed.", changed: { left: 0, moved: 0, gone: 1 } });
   });
 
+  it("nor is one in a folder that dp lists only where a code path leads; one that was renamed in the case of its letters is, and its new name is new", async () => {
+    const files = { ...CODE, "build/web/app.ts": "export function app() {}\n", "build/web/more.ts": "export function more() {}\n" };
+    const project = await built({ files, paths: { web: ["build/web"] } });
+    fs.renameSync(path.join(project.root, "build/web/more.ts"), path.join(project.root, "build/web/More.ts"));
+    expect((await look(project)).rows.web).toMatchObject({ why: "1 file is new in this part and 1 is gone: build/web/More.ts, build/web/more.ts.", changed: { left: 0, gone: 1, added: 1 } });
+    fs.renameSync(path.join(project.root, "build/web/More.ts"), path.join(project.root, "build/web/more.ts"));
+    project.edit((ws, sc) => void ops.updateElement(ws, sc, "web", { codePaths: ["build/web/app.ts"] }));
+    expect((await look(project)).rows.web).toMatchObject({ why: "1 file is not part of its code any more: build/web/more.ts. Its code paths changed.", changed: { left: 1, gone: 0 } });
+  });
+
   it("and building the changed part again brings all back, with the others' bytes left alone", async () => {
     const project = await built();
     const others = (): unknown => Object.entries(holds(digestsDir(project.root), true)).filter(([name]) => /^(web|billing|kit)\./.test(name));

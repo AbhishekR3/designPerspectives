@@ -82,7 +82,11 @@ export function useDigests(version: string, on: boolean): DigestsApi {
     };
   }, [lookNow, on, version]);
 
-  const look = useCallback(async () => (underWay.current || !alive.current ? null : lookNow()), [lookNow]);
+  const look = useCallback(async () => {
+    if (underWay.current || !alive.current) return null;
+    setRefused(null); // it was about a build that is over
+    return lookNow();
+  }, [lookNow]);
   const changed = useCallback(() => void (alive.current && lookNow()), [lookNow]);
   const build = useCallback(
     async (what: string, body: DigestBuildRequest) => {

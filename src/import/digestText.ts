@@ -43,7 +43,8 @@ function rowLine(r: DigestRow, said: string | undefined): string {
     ...(r.why && r.why !== said ? [r.why] : []),
     ...(r.textProblem ? [r.textProblem] : []),
     ...(r.summary ? [words.summaryStands(r.summary)] : []),
-    ...(r.hiddenSummary ? [r.hiddenSummary.why, ...(r.hiddenSummary.hash === undefined ? [] : [words.removeWith(r.id)])] : []),
+    // While a proposal waits, the command would ask about that one.
+    ...(r.hiddenSummary ? [r.hiddenSummary.why, ...(r.hiddenSummary.hash === undefined || r.summary?.state === "proposed" ? [] : [words.removeWith(r.id)])] : []),
   ];
   return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${more.length ? `. ${more.join(" ")}` : ""}`;
 }

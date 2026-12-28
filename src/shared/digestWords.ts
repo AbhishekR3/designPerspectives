@@ -216,6 +216,7 @@ export const DIGEST_COMMANDS = "dp digest build builds digests, and dp digest st
 /** Of the reply to a prompt that dp has nothing of any more. */
 export const REPLY_NOT_CHECKED =
   "dp cannot check this answer: the digest is not as it was when the prompt was written, and dp has not kept what the prompt was made of. The answer is still where it was written: read it there, or ask for a new one.";
+export const PROMPT_HOLDS_CLOSED = "The prompt that this answers holds a file that dp may not open any more, so dp does not read the answer. Ask for a new one.";
 export const SUMMARY_OF_MAIN = "A digest is of the main model, and so is its summary: show the main model, then ask.";
 export const NO_DIGEST_TO_READ = "dp has read no digest for this request, so there is nothing to summarise. Ask again.";
 export const NO_SUMMARY_AS_IS = "A summary can end in files of the project that everybody has, so no value can be sent as it is. Leave them masked.";

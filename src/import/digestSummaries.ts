@@ -153,7 +153,7 @@ export function writeAccepted(root: string, id: string, s: AcceptedSummary): Acc
     throw new ModelError(words.cannotMake(codeOf(e)));
   }
   const there = textInPlace(fileOf(dir, id), markName(id));
-  if (there === "changed" || there === "other") throw new ModelError(words.summaryInTheWay(acceptedFile(id)));
+  if (there !== "missing" && there !== "own") throw new ModelError(words.summaryInTheWay(acceptedFile(id)));
   writeIfNew(fileOf(dir, id), text);
   return clean;
 }

@@ -49,7 +49,7 @@ export const listShows = (d: Pick<DigestsResponse, "rows" | "problem">): boolean
 
 /** What a build did stands above the list as long as the digests stand as they did after it: `after` is the first look since, `now` the last. */
 export const sameStand = (after: Pick<DigestsResponse, "rows" | "map" | "problem">, now: Pick<DigestsResponse, "rows" | "map" | "problem">): boolean => {
-  const of = (d: typeof now): string => JSON.stringify([d.problem ?? null, d.map.state, d.rows.map((r) => [r.id, r.state, r.why, r.built])]);
+  const of = (d: typeof now): string => JSON.stringify([d.problem ?? null, d.map.state, d.rows.map((r) => [r.id, r.state, r.why, r.built, r.textProblem, r.hiddenSummary?.why])]);
   return of(after) === of(now);
 };
 

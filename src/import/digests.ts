@@ -868,6 +868,8 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
   const standings = new Map<string, Standing>();
   let map: DigestMapState = { state: "not-checked", why: "" };
   let gone: GoneDigest[] = [];
+  let rows: DigestRow[] = [];
+  const rowAt = (id: string): DigestRow => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true);
   try {
     if (problem === null) {
       const involved = new Set(asked.flatMap((id) => [id, ...parts.all.get(id)!.inside]));
@@ -877,20 +879,27 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
       if (o.listing && !o.ids && look && !("problem" in look)) o.listing.listed = look.listed;
       problem = !look ? words.NO_CODE_HERE : "problem" in look ? look.problem : null;
       const files = look && !("problem" in look) ? look : null;
-      const rows = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
-      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? "", rows));
+      const now = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
+      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? "", now));
       for (const id of asked) {
         const part = parts.all.get(id)!;
         if (part.inside.length) standings.set(id, together(shelf, part, standings));
       }
       if (!o.ids) map = mapState(shelf, files, [...standings.values()]);
+      // Each row reads the text of its digest.
+      const made: DigestRow[] = [];
+      for (const id of asked) {
+        made.push(rowAt(id));
+        await slices.breathe();
+      }
+      rows = made;
     }
   } catch (e) {
     // A look has no answer to give when nobody waits, and one sentence when something on the disk is not as it should be.
     problem = e instanceof ModelError ? e.message : words.cannotRead(codeOf(e));
     if (!(e instanceof ModelError)) logError("dp could not look at the digests", e);
   }
-  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true));
+  if (rows.length < asked.length) rows = asked.map(rowAt);
   return {
     rows,
     map: map.why || map.state !== "not-checked" ? map : { ...map, why: problem ?? words.MAP_NOT_ASKED },
@@ -991,7 +1000,9 @@ async function hiddenOnes(shelf: DigestShelf, ids: Iterable<string>, slices: Sli
 interface Look {
   listed: Listed;
   facts: ReadonlyMap<string, DigestFact[]> | null;
-  /** What the digests name, is still there, and is ignored by git by now. */
+  /** What the digests name, is still on the disk, and is not among the files listed. */
+  there: ReadonlySet<string>;
+  /** Of these, what git ignores by now. */
   ignored: ReadonlySet<string>;
 }
 
@@ -1022,7 +1033,7 @@ async function lookAtCode(shelf: DigestShelf, involved: ReadonlySet<string>, onl
       there.push(...withRealpathMemo(() => all.slice(at, at + PATHS_AT_ONCE).filter((p) => source.kind(p) !== null)));
       await slices.breathe();
     }
-    return { listed, facts, ignored: await ignoredOf(project, there, slices) };
+    return { listed, facts, there: new Set(there), ignored: await ignoredOf(project, there, slices) };
   } catch (e) {
     if (e instanceof DigestsRefused && e.message !== words.NOBODY_WAITS) return { problem: e.message };
     throw e;
@@ -1105,7 +1116,9 @@ async function recordStands(shelf: DigestShelf, part: Part, look: Look | null, n
   if (codeIsElsewhere(shelf, part, record, look.listed)) return { state: "not-checked", why: words.NOT_HERE };
   const { code, others } = look.listed.owned.get(part.id) ?? NOTHING;
   const files = compareFiles(record, await rows.of(code, look.listed.stamps));
-  const there = files.gone.filter((f) => hasBelow(look.listed.names, f));
+  // A disk that ignores letter case still finds a file under its old name after a renaming in case only: the old name is gone all the same.
+  const renamed = new Set(files.added.map((f) => f.toLowerCase()));
+  const there = files.gone.filter((f) => hasBelow(look.listed.names, f) || (look.there.has(f) && !renamed.has(f.toLowerCase())));
   const moved = there.filter((f) => shelf.ownersOf(f).length && !shelf.ownersOf(f).some((o) => o.id === part.id)).length;
   const change: DigestChange = {
     ...SAME,

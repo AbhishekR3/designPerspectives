@@ -36,6 +36,7 @@ import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { sightOf } from "../../src/core/visibleModel.js";
 import { withMark } from "../../src/import/digestFacts.js";
+import { digestStatusText } from "../../src/import/digestText.js";
 import { DigestShelf } from "../../src/import/digests.js";
 import { plainSummary, readAccepted, readProposal, SUMMARY_MAX_CHARS, summaryHash, writeAccepted, writeProposal, type AcceptedSummary } from "../../src/import/digestSummaries.js";
 import { writeIntake } from "../../src/import/intake.js";
@@ -502,6 +503,41 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect(fs.readFileSync(resultFile(project), "utf-8")).toBe(REPLY);
     });
 
+    it("a file of the prompt was closed, and the digest was built again without it: the reply is not read, and nothing says which file", async () => {
+      const { project, c } = await written();
+      writeIntake(project.root, { mustNotOpen: ["src/api/orders/place.ts"] });
+      await build(new Project(project.root));
+      for (const how of ["file", "pasted"]) {
+        const no = await read(c, how);
+        expect([no.status, no.json().detail], how).toEqual([422, words.PROMPT_HOLDS_CLOSED]);
+      }
+      expect(words.PROMPT_HOLDS_CLOSED).not.toMatch(/place/);
+      expect(fs.readFileSync(resultFile(project), "utf-8")).toBe(REPLY);
+    });
+
+    it("of a part with very many lines is kept whole too: a long text is written down once, however many objects it names", async () => {
+      const project = await built();
+      const n = 400;
+      project.edit((ws) => {
+        for (let i = 0; i < n; i++) {
+          ops.createElement(ws, { kind: "softwareSystem", id: `far-${i}`, name: `Far ${i}` });
+          ops.createRelationship(ws, { sourceId: "orders", destinationId: `far-${i}`, description: `Asks number ${i} for the state of every order of the day` });
+        }
+      });
+      const c = client(project.root);
+      const pv = (await ok(c.post("/api/bmo/preview", { ...ASK, route: "handoff" }))) as BmoPreview;
+      await ok(c.post("/api/bmo/handoff", { ...ASK, hash: pv.hash }));
+      const { objects } = readWrittenPrompt(project.root)!.prompt.pack.index;
+      expect(objects.size).toBeGreaterThan(n);
+      const prompt = Buffer.byteLength(pv.user);
+      expect(fs.statSync(path.join(bmoHandoffDir(project.root), "digests.json")).size).toBeLessThan(10 * prompt);
+      // The same objects with the same words as in the prompt that is built here.
+      expect(objects.get("far-7")!.text).toContain("Asks number 7 for the state of every order of the day");
+      fs.writeFileSync(resultFile(project), REPLY);
+      change(project.root);
+      expect((await ok(read(c, "file"))).summary.hash).toEqual(expect.any(String));
+    });
+
     it("what is kept of the prompt counts only as this computer sealed it, and for that part", async () => {
       const { project, c } = await written();
       const file = path.join(bmoHandoffDir(project.root), "digests.json");
@@ -510,8 +546,13 @@ describe("who may keep one, and the ways an answer comes in", () => {
       fs.writeFileSync(file, sealed.replace("chargeCard(money(1))", "chargeCard(money(2))"));
       expect(readWrittenPrompt(project.root)).toBeNull();
       fs.writeFileSync(file, sealed);
-      const other = await c.post("/api/bmo/handoff/result", { ...ASK, element: "billing" });
-      expect([other.status, other.json().stale]).toEqual([409, true]);
+      const other = (): Promise<Res> => c.post("/api/bmo/handoff/result", { ...ASK, element: "billing" });
+      const first = await other();
+      expect([first.status, first.json().stale]).toEqual([409, true]);
+      // Also when the digest of that other part is out of date: the prompt there was never about it.
+      write(project.root, { "src/api/billing/charge.ts": "export function chargeCard() {}\n" });
+      const then = await other();
+      expect([then.status, then.json().stale]).toEqual([409, true]);
     });
   });
 
@@ -774,6 +815,13 @@ describe("accepting and discarding", () => {
     const one = (await ok(c.get("/api/digests/orders"))) as DigestResponse;
     expect([one.state, one.accepted, one.summary, one.hiddenSummary]).toEqual(["current", null, null, { why: closed, hash }]);
     expect(JSON.stringify([one, await row()])).not.toMatch(/ACCEPTED|loose/);
+    // The terminal names the command that removes it, unless a proposal waits: that one would be asked about.
+    const status = async (): Promise<string> => digestStatusText(await ok(c.get("/api/digests")));
+    expect(await status()).toContain(`${closed} ${words.removeWith("orders")}`);
+    propose(project);
+    expect(await status()).toContain(closed);
+    expect(await status()).not.toContain(words.removeWith("orders"));
+    fs.rmSync(proposalFile(project.root));
     const after = (await ok(decide(c, { do: "discard", hash }))) as DigestResponse;
     expect([after.hiddenSummary, fs.existsSync(summaryFile(project.root))]).toEqual([undefined, false]);
   });
@@ -918,9 +966,9 @@ describe("reading what the project's files say", () => {
     expect((await ok(c.get("/api/digests/orders"))).accepted).toBeNull();
     expect((await decide(c, { do: "discard", hash: summaryHash("accepted", good) })).status).toBe(422);
     expect(fs.lstatSync(summaryFile(project.root)).isSymbolicLink()).toBe(true);
-    // The file takes the link's place, and what it pointed at stays.
-    await ok(decide(c, { do: "accept", hash: propose(project) }));
-    expect(fs.lstatSync(summaryFile(project.root)).isFile()).toBe(true);
+    // dp says that it leaves the link, and so it does.
+    expect((await decide(c, { do: "accept", hash: propose(project) })).json().detail).toBe(words.summaryInTheWay("orders.summary.md"));
+    expect(fs.lstatSync(summaryFile(project.root)).isSymbolicLink()).toBe(true);
     expect(holds(away, true)).toEqual(before);
     // A folder in its place is no summary.
     fs.rmSync(summaryFile(project.root));
