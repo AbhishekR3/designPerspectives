@@ -113,7 +113,7 @@ export const RULES = {
     class: "computed",
     means: "A person, system, container or component has no line to or from anything outside it.",
     explain:
-      "A reader cannot tell what a box on its own has to do with the rest. Draw the line that is missing, take the box out, or acknowledge the finding when the box is on its own on purpose. A line of something inside the box counts, and so does a step of a pipeline that the box or something inside it does; a line between two parts of the box does not. Not checked while the model has no line at all, nor in the shared catalog of a hub.",
+      "A reader cannot tell what a box on its own has to do with the rest. Draw the line that is missing, take the box out, or acknowledge the finding when the box is on its own on purpose. A line of something inside the box counts, and so does a step of a pipeline that the box or something inside it does; a line between two parts of the box does not. Not checked while the model has no line at all, in the shared catalog of a hub, or for a person whose role does not show everything.",
   },
   // Target: the flow. Key facts: (none).
   "c4/mixed-levels": {

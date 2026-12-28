@@ -1426,7 +1426,8 @@ hub, and not against a draft.
     inside that box side by side. "TBD" counts as filled in.
     - **Every box has a line** warns about a person, system, container or component with no line to anything else. A line of
       something inside the box counts, and so does a step of a pipeline that the box does. A line between two parts of the
-      box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub.
+      box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub, nor for
+      a person whose role does not show everything.
     - This warning counts in the number of findings to look at, and it fails `dp check --strict` and `--fail-on warn`. A
       project from before this rule can get it when you update dp. Then draw the line that is missing, or take the box out.
       When the box is on its own on purpose, press **Acknowledge** and say why. To stop the check for the whole project,

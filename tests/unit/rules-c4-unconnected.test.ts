@@ -295,30 +295,29 @@ describe("a person who cannot see some of the model", () => {
     return saidBy(modelRun(sightOf(project, SECRET).see(project)).run, RULE);
   }
 
-  it("a box whose only line goes to a hidden part is not called alone, and one with no line at all is", () => {
-    expect(seen(beside({ systems: [box("bank"), box("mail"), secret("vault")], lines: [says("bank", "vault")] })).targets).toEqual(["mail"]);
+  // A box that looks alone to this person and has no finding would tell of a line to something hidden, or of something hidden in it.
+  it.each<[string, Parts]>([
+    ["a box with no line at all", beside({ systems: [box("bank")] })],
+    ["a box whose only line goes to a hidden part", beside({ systems: [box("bank"), secret("vault")], lines: [says("bank", "vault")] })],
+    ["a box with a hidden part in it that has the line", beside({ systems: [box("bank", {}, { containers: [secret("keys")] })], lines: [says("keys", "west")] })],
+    ["a box that does a step of a hidden line", beside({ systems: [box("bank"), secret("vault")], lines: [line("vault", "west", {}, {}, steps("bank"))] })],
+    ["a hidden box with no line", beside({ systems: [box("bank"), secret("vault")], lines: [says("bank", "east")] })],
+    ["a model with nothing hidden in which each box has a line", PAIR],
+    ["a model in which every line is hidden", { systems: [box("bank"), box("mail"), secret("vault"), secret("keys")], lines: [says("keys", "vault")] }],
+    ["a model with no line", { systems: [box("bank"), box("mail")] }],
+  ])("gets the same answer for %s: not checked, and no finding", (_, parts) => {
+    expect(seen(parts)).toEqual({ ...NONE, notChecked: [HIDDEN_NOT_CHECKED] });
   });
 
-  it("is told nothing of a hidden box that has no line", () => {
-    expect(seen(beside({ systems: [secret("vault")] }))).toEqual(NONE);
-  });
-
-  it("a hidden step connects as a seen one does", () => {
-    expect(seen(beside({ systems: [box("mask"), secret("vault")], lines: [line("vault", "west", {}, {}, steps("mask"))] })).targets).toEqual([]);
-  });
-
-  it("a finding is the same whether the box has a hidden part in it or none", () => {
-    const [withPart, without] = [[secret("keys")], []].map((containers) => seen(beside({ systems: [box("bank", {}, { containers })] })));
-    expect(withPart!.targets).toEqual(["bank"]);
-    expect(withPart).toEqual(without);
-  });
-
-  it("who sees no line gets one answer, whether there are hidden ones or none, and no reason that would tell them apart", () => {
-    const answer: Said = { ...NONE, notChecked: [HIDDEN_NOT_CHECKED] };
-    const two = [box("bank"), box("mail")];
-    expect(seen({ systems: two })).toEqual(answer);
-    expect(seen({ systems: [...two, secret("vault")], lines: [says("bank", "vault")] })).toEqual(answer);
-    expect(seen({ systems: [...two, secret("vault"), secret("keys")], lines: [says("keys", "vault")] })).toEqual(answer);
+  it("is not told that an acknowledgement no longer holds, because that would tell of a line they cannot see", () => {
+    const project = new Project(projectOf(beside({ systems: [box("bank"), secret("vault")] })));
+    project.edit((_ws, sc) => void sc.tagGroups.push({ name: "Access", values: [{ name: "Secret", color: "#aabbcc" }] }));
+    const finding = ruleOf(check(project.root).findings).find((f) => f.target.type === "element" && f.target.id === "bank")!;
+    acknowledge(project.root, [finding], "On its own on purpose.");
+    new Project(project.root).edit((ws) => void createRelationship(ws, { sourceId: "bank", destinationId: "vault", description: "Pays" }));
+    const now = new Project(project.root);
+    expect(saidBy(modelRun(now).run, RULE).stale).toHaveLength(1);
+    expect(saidBy(modelRun(sightOf(now, SECRET).see(now)).run, RULE)).toEqual({ ...NONE, notChecked: [HIDDEN_NOT_CHECKED] });
   });
 });
 

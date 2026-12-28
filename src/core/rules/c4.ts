@@ -125,13 +125,15 @@ const NO_LINE_YET = "The model has no line yet, so no box was checked for one.";
 /** Why no box of a hub's shared catalog is looked at (`RuleContext.noLinesExpected`): the same whatever is in it, a line that somebody drew there too. */
 export const CATALOG_NO_LINES = "The shared catalog lists parts on their own, and the projects draw the lines, so no box was checked for one.";
 
-/** What is said of a box says nothing of what is inside it or around it: it would tell a person of something that their role hides. */
+/**
+ * Not for a person whose role has a "Cannot see" list, whether or not something is hidden: where a box looks alone to them, no finding, or an
+ * acknowledgement that no longer holds, would tell that it has a line to something hidden, or holds something hidden (SEC-04).
+ */
 function unconnected({ hides, noLinesExpected }: RuleContext, idx: Index): ProducerResult {
   const rules = ["c4/unconnected"] as const;
   if (noLinesExpected) return notRun(rules, noLinesExpected);
+  if (hides) return notRun(rules, HIDDEN_NOT_CHECKED);
   const lines = [...idx.relationships.values()];
-  // That a person sees no line says nothing of the whole model, and dp says so whether or not there is a hidden one.
-  if (hides && lines.every((r) => hides.any([r.id]))) return notRun(rules, HIDDEN_NOT_CHECKED);
   if (!lines.length && idx.elements.size) return notRun(rules, NO_LINE_YET);
   const alone = withoutLine(idx).map((id) => ({ rule: "c4/unconnected" as const, target: { type: "element" as const, id }, facts: [] }));
   // Each of them may do a step of a pipeline whose stages cannot be read: neither found nor gone. findingChecks.ts (`unreadLists`) says why.

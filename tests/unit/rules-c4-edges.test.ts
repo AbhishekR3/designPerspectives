@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
-import { checkLines, finish, SHARED_ID, statesOf, type FindingsRun } from "../../src/core/findings.js";
+import { checkLines, finish, hidesIn, SHARED_ID, statesOf, type FindingsRun } from "../../src/core/findings.js";
 import { buildIndex, CATALOG_KEY, createElement, createRelationship, type Index } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
@@ -27,7 +27,8 @@ function run(ws: Workspace, hidden?: ReadonlySet<string>): FindingsRun {
   } catch {
     /* two objects share an ID */
   }
-  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) }));
+  const hides = hidden ? hidesIn(ws, index, hidden) : null;
+  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES), hides }));
   return finish(results, { workspace: ws, index, hidden });
 }
 const findingsOf = (r: FindingsRun): Finding[] => r.items.map((i) => i.finding);
@@ -114,7 +115,8 @@ function expected(file: Json, hidden: readonly string[] = []): Record<C4Rule, st
         return text(l.technology) === "" && from !== undefined && to !== undefined && from !== to;
       })
       .map(id),
-    "c4/unconnected": boxes.map((b) => id(b.raw)).filter((x) => looked && !joined(x) && seen(x)),
+    // dp does not say it to a person from whom something can be hidden: that nothing is said would tell of what is hidden.
+    "c4/unconnected": hidden.length ? [] : boxes.map((b) => id(b.raw)).filter((x) => looked && !joined(x)),
     "c4/mixed-levels": ((file.views as Json).dynamicViews as Json[]).filter(mixed).map((f) => f.key as string),
   };
 }
