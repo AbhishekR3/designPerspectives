@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { expect, node, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
+import { expect, node, openDiagram, outsideWindow, sizeTo, test, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const ANSWER = citedAnswer([{ text: "The Internet Banking System lets customers bank online.", cites: [{ kind: "model", ref: "internet-banking-system" }] }]);
@@ -209,7 +209,7 @@ test.describe("the context window in the settings", () => {
     await sizeTo(page, 360, 700);
     await expect(page.getByTestId("bmo-custom-endpoint")).toBeVisible();
     expect(await page.getByTestId("bmo-settings").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await outsideWindow(page)).x).toBeLessThanOrEqual(0);
   });
 });
 

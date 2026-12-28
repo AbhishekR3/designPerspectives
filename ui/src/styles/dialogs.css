@@ -396,6 +396,7 @@ kbd {
   padding: var(--pad-y) var(--pad-x);
   width: min(460px, calc(100vw - 2 * var(--space-5)));
   max-height: calc(100vh - 2 * var(--space-5));
+  position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding: 48px 0 64px; /* what the focus moves to is not left behind the title or the buttons, which stay in view */
@@ -652,6 +653,7 @@ kbd {
 }
 .backtrack-steps,
 .backtrack-detail {
+  position: relative;
   overflow-y: auto;
   padding-block: var(--space-4);
 }
