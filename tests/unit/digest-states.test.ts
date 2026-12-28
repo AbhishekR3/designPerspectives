@@ -399,3 +399,48 @@ describe("code that is not on this computer", () => {
     await expect(build(project)).rejects.toThrow("No code folder here.");
   });
 });
+
+describe("the map of the code, while some parts have no digest", () => {
+  const mapOf = (project: Project): string => fs.readFileSync(path.join(digestsDir(project.root), "MAP.md"), "utf-8");
+  /** The lines of the parts, without their code paths. */
+  const partsIn = (map: string): string[] =>
+    map
+      .split("\n")
+      .filter((l) => /^ +- `/.test(l))
+      .map((l) => l.trim().replace(/ in `.*?`(?=,? without|, and|$)/, ""));
+
+  it("says so of each, and never that such a part has 0 code files", async () => {
+    const project = shop();
+    await build(project, { ids: ["orders"] });
+    expect(partsIn(mapOf(project))).toEqual([
+      "- `The api`: 2 code files, and code of its own that has no digest",
+      "- `The billing`: no digest",
+      "- `The kit`: no digest",
+      "- `The orders`: 2 code files",
+      "- `The web`: no digest",
+    ]);
+    await build(project); // everything
+    expect(mapOf(project)).not.toContain("no digest");
+    project.edit((ws, sc) => {
+      ops.createElement(ws, { kind: "component", id: "stock", name: "The stock", parentId: "api" });
+      ops.updateElement(ws, sc, "stock", { codePaths: ["tools"] });
+    });
+    await build(project, { ids: ["web"] });
+    expect(partsIn(mapOf(project)).slice(0, 5)).toEqual([
+      "- `The api`: 6 code files, without 1 part that has no digest",
+      "- `The billing`: 3 code files",
+      "- `The kit`: 1 code file",
+      "- `The orders`: 2 code files",
+      "- `The stock`: no digest",
+    ]);
+  });
+
+  it("is out of date once a part gets code and has no digest yet, and a container with nothing to digest still has 0 files", async () => {
+    const project = shop({ paths: { kit: [], web: [] } });
+    await build(project);
+    expect(partsIn(mapOf(project)).join("\n")).not.toContain("no digest");
+    expect((await look(project)).res.map).toMatchObject({ state: "current" });
+    project.edit((ws, sc) => ops.updateElement(ws, sc, "kit", { codePaths: ["src/api/examples/kit"] }));
+    expect((await look(project)).res.map).toMatchObject({ state: "changed" });
+  });
+});

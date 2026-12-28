@@ -741,13 +741,10 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
       containers: [...s.containers].sort(cmp).map((id) => {
         const part = parts.all.get(id)!;
         const record = shown(id);
-        const inside = [...part.inside].sort(cmp).flatMap((x) => {
-          const of = shown(x);
-          if (!of) missing++;
-          return of ? [{ part: shelf.live(parts.all.get(x)!), record: of }] : [];
-        });
-        if (!record && ownRecordDue(part, listed)) missing++;
-        return { part: shelf.live(part), record, inside };
+        const inside = [...part.inside].sort(cmp).map((x) => ({ part: shelf.live(parts.all.get(x)!), record: shown(x) }));
+        const due = !record && ownRecordDue(part, listed);
+        missing += inside.filter((x) => !x.record).length + Number(due);
+        return { part: shelf.live(part), record, due, inside };
       }),
     }));
   const folders = new Map<string, { code: number; other: number }>();

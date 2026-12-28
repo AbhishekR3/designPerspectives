@@ -846,8 +846,14 @@ export interface MapInput {
 export interface MapPart {
   part: LivePart;
   record: DigestRecord | null;
-  inside: readonly { part: LivePart; record: DigestRecord }[];
+  /** The part has code of its own and no digest that may be shown. */
+  due: boolean;
+  /** The parts inside, all of them. Null: no digest that may be shown. */
+  inside: readonly { part: LivePart; record: DigestRecord | null }[];
 }
+
+/** What the map says of a part with code and no digest. */
+const NO_DIGEST = "no digest";
 
 /** How deep the folders of the map go. */
 export const MAP_DEPTH = 2;
@@ -873,11 +879,14 @@ export function mapMarkdown(m: MapInput, bare = false): string {
   const parts = m.systems.flatMap((s) => [
     `- ${bare ? span(s.id) : span(s.name, 80)}`,
     ...s.containers.flatMap((c) => {
-      const records = [...(c.record ? [c.record] : []), ...c.inside.map((x) => x.record)];
+      const records = [c.record, ...c.inside.map((x) => x.record)].filter((r) => r !== null);
       const where = c.record ? ` in ${codePathsText(c.record.paths, 4)}` : "";
+      // Files are counted from the digests, so what has none is said and never counted as nothing.
+      const without = Number(c.due) + c.inside.filter((x) => !x.record).length;
+      const notCounted = !without ? "" : c.due ? ", and code of its own that has no digest" : `, without ${counted(without, "part")} that ${without === 1 ? "has" : "have"} no digest`;
       return [
-        `  - ${said(c.part)}: ${counted(fileCount(records), "code file")}${where}`,
-        ...c.inside.map((x) => `    - ${said(x.part)}: ${counted(fileCount([x.record]), "code file")} in ${codePathsText(x.record.paths, 3)}`),
+        `  - ${said(c.part)}: ${records.length || !without ? `${counted(fileCount(records), "code file")}${where}${notCounted}` : NO_DIGEST}`,
+        ...c.inside.map((x) => `    - ${said(x.part)}: ${x.record ? `${counted(fileCount([x.record]), "code file")} in ${codePathsText(x.record.paths, 3)}` : NO_DIGEST}`),
       ];
     }),
   ]);
