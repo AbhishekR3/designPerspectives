@@ -160,11 +160,22 @@ export function BmoHandoffSteps({
       setBusy(null);
     }
   };
+  const steps = useRef<HTMLDivElement>(null);
+  /** The button of a kept answer goes when the files are written, so the keyboard goes on to the one of the steps (or to the paste box). */
+  const goOn = useRef(false);
+  useEffect(() => {
+    if (!offer || !goOn.current) return;
+    goOn.current = false;
+    steps.current?.querySelector<HTMLElement>(".handoff-offer button.primary, .handoff-offer textarea")?.focus();
+  }, [offer]);
   const readKept = async () => {
-    if (await write(true)) await read("", true);
+    goOn.current = true;
+    if (await write(true)) return read("", true);
+    goOn.current = false;
+    steps.current?.querySelector("button")?.focus();
   };
   return (
-    <div className="bmo-handoff" data-testid={t("handoff")}>
+    <div className="bmo-handoff" ref={steps} data-testid={t("handoff")}>
       {request.turn !== undefined && preview.turn?.part && preview.turn.part.of > 1 && (
         <p className="muted small" data-testid="bmo-turns-one-at-a-time">
           Several {request.task === "ask" ? "turns" : "parts"}: write, answer and read one at a time.

@@ -169,10 +169,10 @@ export async function planWritten(env: BmoEnv, sel: Selectors, options: PlanOpti
   return (found && withFound(env, sel, opts, found)) ?? plain;
 }
 
-/** Whether a file of the prompt was closed since it was written; also when dp cannot tell. */
+/** Whether a file of the prompt was closed since it was written. When dp cannot tell, it says so: the answer is still wanted once it can. */
 function holdsClosed(env: BmoEnv, prompt: WrittenPrompt): boolean {
   const rules = fileGate(env);
-  if ("problem" in rules) return true;
+  if ("problem" in rules) throw new ModelError(`The answer was not read: ${rules.problem}`);
   const { file } = closedNow(env.view.code, rules);
   return withRealpathMemo(() => prompt.attachments.some((a) => file(a.path)));
 }

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Backend, BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer, fakeBackend, talkAnswer, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { ConversationStore, type StoredTurn } from "../../src/assistant/conversations.js";
+import { clearBmoHandoff } from "../../src/assistant/handoffBackend.js";
 import { NOT_SHOWN_ROUND, TALK_CHANGED } from "../../src/assistant/talkStore.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import type { Project } from "../../src/core/project.js";
@@ -791,19 +792,22 @@ describe("while a round waits for its answer", () => {
     expect(await waits()).toMatchObject({ written: [["answered", undefined]] });
   });
 
-  it("writes no files for a round that was opened anew meanwhile: its answer could not be read", async () => {
+  const ANEW: Record<string, (t: StoredTurn, first: StoredTurn) => StoredTurn> = {
+    "opened anew": (t) => ({ ...t, selectors: { ...t.selectors, talk: { ...t.selectors.talk!, cap: 3 } } }),
+    answered: (t, first) => ({ ...first, n: t.n, selectors: t.selectors, about: t.about! }),
+  };
+  it.each(Object.entries(ANEW))("writes no files for a round that was %s meanwhile: its answer could not be read", async (_what, meanwhile) => {
     const { c, dir } = start({ answer: asking() });
     await round(c, SYSTEM);
     const body = await open(c, API);
     const { hash } = await preview(c, { ...body, route: "handoff" });
     const store = new ConversationStore({ projectRoot: dir, owner: "local" });
-    // Another window opens it anew once this request has read it.
+    // Another window, or its answer, comes in between once this request has read it.
     const get = ConversationStore.prototype.get;
     const spy = vi.spyOn(ConversationStore.prototype, "get").mockImplementationOnce(function (this: ConversationStore, id: string) {
       const was = get.call(this, id);
       queueMicrotask(() => {
-        const anew = (t: StoredTurn): StoredTurn => (t.n === body.turn ? { ...t, selectors: { ...t.selectors, talk: { ...t.selectors.talk!, cap: 3 } } } : t);
-        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map(anew) }));
+        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === body.turn ? meanwhile(t, conv.turns[0]!) : t)) }));
       });
       return was;
     });
@@ -813,7 +817,21 @@ describe("while a round waits for its answer", () => {
       spy.mockRestore();
     }
     expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(false);
-    expect(roundOf(await talk(c), API).turns.map((t) => [t.state, t.written])).toEqual([["waiting", undefined]]);
+    expect(roundOf(await talk(c), API).turns.map((t) => t.written)).toEqual([undefined]);
+  });
+
+  it("the files of a round are taken away only by who has the prompt with its tag, and dp knows whether they are gone", async () => {
+    const { c, dir } = start({ answer: asking() });
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    const { hash, tag } = JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8"));
+    // A run of the person's own program that ended before it wrote anything asks without the tag.
+    expect(clearBmoHandoff(dir, hash)).toBe(false);
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(true);
+    expect(clearBmoHandoff(dir, hash, tag)).toBe(true);
+    expect(fs.readdirSync(folder(dir))).toEqual([]);
+    expect(clearBmoHandoff(dir, hash, tag)).toBe(false);
   });
 
   it("says no more that the files are there when dp took them away and the round still waits", async () => {

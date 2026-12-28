@@ -741,12 +741,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const clearFolder = (asked: Asked, hash: string, tag?: string): void => {
     if (ctx.readOnly) return; // it changes no file of the project
     try {
-      clearBmoHandoff(project.root, hash, tag);
+      // A round that still waits (its answer could not be stored, or the run failed) has no files any more.
+      if (clearBmoHandoff(project.root, hash, tag)) chats.inFiles(asked, false);
     } catch (e) {
-      return logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
+      logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
     }
-    // A round that still waits (its answer could not be stored, or the run failed) has no files any more.
-    chats.inFiles(asked, false);
   };
 
   /**

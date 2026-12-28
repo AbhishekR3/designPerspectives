@@ -380,6 +380,13 @@ describe("dp digest build --summary", { timeout: 60_000 }, () => {
     expect([read.status, read.stdout.includes(TEXT)], read.stderr).toEqual([done, true]);
     expect(read.stderr).toContain(`${words.SUMMARY_KEPT} ${words.lookAndAccept(`dp digest accept api ${root}`)}\n`);
     expect([readProposal(root, "api")!.text, readProposal(root, "orders")]).toEqual([TEXT, null]);
+
+    // An answer that dp cannot tell to be the agent's own, as after the project was moved: the same command reads it.
+    const at = path.join(bmoHandoffDir(root), "handoff.json");
+    const { taken: _, ...manifest } = JSON.parse(fs.readFileSync(at, "utf-8"));
+    fs.writeFileSync(at, JSON.stringify({ ...manifest, seal: "0".repeat(64) }));
+    const asked = await digest("build", root, "--container", "api", "--summary", "--yes-send");
+    expect([asked.status, asked.stderr.includes(`Read it with dp ${command}, or delete the file.`)], asked.stderr).toEqual([refused, true]);
   });
 
   it("a reply that is read when the code has changed is kept, and what is shown before it is accepted says that it is out of date", async () => {

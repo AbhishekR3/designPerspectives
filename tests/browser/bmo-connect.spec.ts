@@ -210,7 +210,14 @@ test.describe("the handoff steps", () => {
     await expect(dialog).toContainText("You can keep it and read it. Writing over it deletes it.");
     await dialog.getByTestId("dialog-cancel").click();
     await expect(page.getByTestId("bmo-handoff-kept")).toHaveText("Nothing was written, and the answer is still there. Read it only if you trust where it came from.");
-    await page.getByTestId("bmo-handoff-read-kept").click();
+    // One that does not pass: the files are there now, and the keyboard is where the next try starts.
+    fs.writeFileSync(path.join(folder(server), "result.json"), '{"statements": [');
+    await page.getByTestId("bmo-handoff-read-kept").press("Enter");
+    await expect(page.getByTestId("bmo-handoff-problems")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-handoff-read")).toBeFocused();
+    fs.writeFileSync(path.join(folder(server), "result.json"), GOOD);
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("bmo-result")).toBeVisible();
   });
 

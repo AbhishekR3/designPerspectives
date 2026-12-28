@@ -157,7 +157,7 @@ export interface Chats {
   reserve(c: Context, b: Obj): () => void;
   /** The selectors of a request body; `extra`: fields the route reads itself. */
   asked(c: Context, b: Obj, extra: readonly string[]): Asked;
-  /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. And one of a round that was opened anew meanwhile, whose answer could not be read. */
+  /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. And one of a round that was opened anew or answered meanwhile, whose answer could not be read. */
   stillThere(c: Context, asked: Asked): void;
   /** Note at a round of a talk that waits whether its prompt is in files now, so that its person finds the way to the answer in every browser. */
   inFiles(asked: Asked, written: boolean): void;
@@ -583,7 +583,7 @@ export function chatsOf(ctx: Ctx): Chats {
       if (ownerNow(ctx.who(c)) !== chat.owner) throw new HttpError(401, SIGN_IN);
       if (chat.id === null) return;
       const conv = conversationOf(chat.store, chat.id);
-      if (chat.turn?.kind === "round" && !conv.turns.some((t) => sameRound(t, chat.turn!))) throw new HttpError(409, CHANGED);
+      if (chat.turn?.kind === "round" && !conv.turns.some((t) => t.state === "waiting" && sameRound(t, chat.turn!))) throw new HttpError(409, CHANGED);
     },
     inFiles({ chat }, written) {
       const turn = chat?.turn;

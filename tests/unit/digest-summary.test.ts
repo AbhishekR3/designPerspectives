@@ -520,6 +520,22 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect(fs.existsSync(resultFile(project))).toBe(false);
     });
 
+    it("dp cannot tell for now which files are closed: it says so, and the answer is still wanted", async () => {
+      const { project, c } = await written();
+      const intake = path.join(project.root, "architecture", "import", "intake.json");
+      fs.mkdirSync(path.dirname(intake), { recursive: true });
+      const was = fs.existsSync(intake) ? fs.readFileSync(intake) : null;
+      const body = { task: "explain", element: "orders", lens: "architect" };
+      const { hash } = (await ok(c.post("/api/bmo/preview", { ...body, route: "handoff" }))) as { hash: string };
+      fs.writeFileSync(intake, "<<<<<<< HEAD");
+      const no = await read(c, "file");
+      expect([no.status, no.json().detail]).toEqual([422, expect.stringMatching(/^The answer was not read: the import intake or ignore list has problems/)]);
+      if (was) fs.writeFileSync(intake, was);
+      else fs.rmSync(intake);
+      expect((await c.post("/api/bmo/handoff", { ...body, hash })).status).toBe(409);
+      expect((await ok(read(c, "file"))).answer.shown).toHaveLength(1);
+    });
+
     it("of a part with very many lines is kept whole too: a long text is written down once, however many objects it names", async () => {
       const project = await built();
       const n = 400;

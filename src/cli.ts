@@ -1803,7 +1803,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const unread = unreadAnswer(project.root, built);
       if (unread === "same")
         die(
-          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dp cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. Read it with the same command and --read-result, or delete the file. Then run this command again.`,
+          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dp cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. ${role?.rule ? "Look at the file, and delete it" : `Read it with ${run ? `${terminalLine(run)} --read-result` : "the same command and --read-result"}, or delete the file`}. Then run this command again.`,
         );
       if (unread)
         die(

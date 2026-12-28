@@ -244,17 +244,19 @@ export const writtenHere = (projectDir: string, manifest: HandoffManifest | null
  * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash and tag: a prompt someone else
  * wrote there meanwhile stays, and so does an answer that names another prompt. The manifest goes last, so an interrupted removal can be done again.
  * Beside an answer that stays it gives way to one that names no prompt: what says that the folder is this computer's (`answerThere`).
+ * Whether the prompt was there, and is gone now.
  */
-export function clearBmoHandoff(projectDir: string, hash: string, tag?: string): void {
+export function clearBmoHandoff(projectDir: string, hash: string, tag?: string): boolean {
   const dir = openBmoHandoffDir(projectDir, false);
   const manifest = dir ? readManifestAt(dir) : null;
-  if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return;
+  if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return false;
   const stays = namesAnother(dir, manifest);
   for (const name of HANDOFF_FILES) if (name !== MANIFEST_FILE && !(stays && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
   const { task, promptVersion, output } = manifest;
   const seal = stays && writtenHere(projectDir, manifest) ? sealFor(projectDir, { hash: "" }) : undefined;
   if (seal === undefined) fs.rmSync(path.join(dir, MANIFEST_FILE), { force: true });
   else atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ task, promptVersion, output, hash: "", seal, files: [RESULT_FILE] }), HANDOFF_FILE_MODE);
+  return true;
 }
 
 /** Whether the answer in the folder says that it is for another prompt: an agent can finish after a new prompt took the place of its own. */
