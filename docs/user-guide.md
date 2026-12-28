@@ -1258,9 +1258,9 @@ the diagram starts with. Pick it at the top. Five are built in:
   day is in it.
 - These stay out of the picture: comments, sticky notes, "3 inside" and "open" on a box, the frame of a selected box, and
   the marks of System Testing.
-- An SVG is sharp at any size, and its texts stay texts. It holds only what you see in it: no tooltips, no code paths, and
-  of a description that ends in "…" only the part before the dots. Take the PNG for a program that does not show the SVG
-  well. A PNG of a very large diagram is less sharp, and dp says so.
+- An SVG is sharp at any size, and its texts stay texts. Its diagram holds only the texts you see: no tooltips, no code paths,
+  no mark that a box has no room for, and of a description that ends in "…" only the part before the dots. Take the PNG
+  for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and dp says so.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#using-the-app) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.

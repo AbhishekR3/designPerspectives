@@ -76,7 +76,9 @@ export function ContextMenu({ x, y, items, onClose, keyboard = false }: { x: num
   const before = useRef(document.activeElement);
   const leave = () => {
     onClose();
-    if (before.current instanceof HTMLElement) before.current.focus({ preventScroll: true });
+    // A line of the diagram is an SVG element. What is gone by now cannot take the focus: the diagram does.
+    const to = before.current?.isConnected ? before.current : document.querySelector(".canvas");
+    if (to instanceof HTMLElement || to instanceof SVGElement) to.focus({ preventScroll: true });
   };
   return <MenuList items={items} anchor={anchor} onDone={onClose} onLeave={leave} keyboard={keyboard} testId="context-menu" />;
 }

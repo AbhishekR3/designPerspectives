@@ -124,7 +124,7 @@ export function Dock({
     // Not for a press on a chip: its click opens another chip's menu, or closes this one.
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".dock-chip") && setMenu(null);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       e.stopPropagation();
       e.preventDefault();
       setMenu(null);

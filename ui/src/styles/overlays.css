@@ -320,9 +320,14 @@
   min-height: 0;
   max-width: min(340px, 100%);
 }
-/* But not all of them: one row is left to scroll. */
+/* But not all of them: one row is left to scroll. In a very low window even that gives way, so that the button stays in the window
+   (52px: the closed palette and two gaps). */
 .diagram-key:has(.diagram-key-card) {
-  min-height: min(112px, 100%);
+  min-height: min(112px, 100% - 52px);
+}
+/* The open palette, which scrolls, leaves room for that row and for the values of the dock (74px). */
+.left-stack:has(.diagram-key-card) > .palette:not(.closed) {
+  min-height: clamp(36px, 100% - 202px, 120px);
 }
 .diagram-key > .float-btn {
   flex: none;

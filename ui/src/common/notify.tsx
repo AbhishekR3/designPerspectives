@@ -81,7 +81,8 @@ export const notify = {
   report: (message: string, action?: ErrorAction) => set({ report: { message, action: action ?? null }, ...logged("info", message.replaceAll("\n", " ")) }),
   /** The short messages on screen are no longer true ("Applied …", of an apply that is undone now). */
   clearShort: () => snap.successes.length > 0 && set({ successes: [] }),
-  clearReport: () => snap.report && set({ report: null }),
+  /** `only`: when it is this one. Another report may stand there by now. */
+  clearReport: (only?: string) => snap.report && (only === undefined || snap.report.message === only) && set({ report: null }),
   clearError: () => setError(null),
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */

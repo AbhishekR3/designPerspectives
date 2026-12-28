@@ -1,6 +1,7 @@
 import { plural } from "../common/plural";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Icon, iconFor } from "../common/icons";
+import { useDismiss } from "../common/useDismiss";
 import type { AppState, Diagram, Flow } from "../types";
 import { baseName, stepInfo } from "../panels/flowStepInfo";
 import { compareWithLabel, variantGroups } from "../../../src/shared/variants";
@@ -43,13 +44,11 @@ export function FlowCard({
 }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(true);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
+  const button = useRef<HTMLButtonElement>(null);
+  const ref = useDismiss<HTMLDivElement>(open, (why) => {
+    setOpen(false);
+    if (why === "escape") button.current?.focus();
+  });
 
   const menuGroups = variantGroups(state.flows);
   /** The person's role leaves steps of this flow out. */
@@ -118,6 +117,7 @@ export function FlowCard({
     <div className="flowbox" ref={ref}>
       <div className="row">
         <button
+          ref={button}
           className={`float-btn${flow ? " on" : ""}`}
           onClick={() => setOpen(!open)}
           aria-haspopup="menu"

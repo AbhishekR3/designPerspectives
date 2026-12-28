@@ -127,13 +127,16 @@ const BLANKS = "\u00a0".repeat(200);
 /** Where a line breaks inside a word: a place to break that takes no room. After a space it would keep the space, which the end of a line drops. */
 const breakAfter = (drawn: string): string => (/\S$/.test(drawn) ? "\u200b" : "");
 
-/** Where the part of a text begins that is not drawn, because its element cuts it: the length of the text when all of it is. */
-function drawnLength(text: Text, box: DOMRect): number {
+/**
+ * Where the part of a text begins that is not drawn, because an element cuts it: the length of the text when all of it is.
+ * `lines`: the element cuts between two lines. Otherwise it can go through one, whose upper part is drawn.
+ */
+function drawnLength(text: Text, box: DOMRect, lines: boolean): number {
   const rest = document.createRange();
   rest.setEnd(text, text.length);
   const gone = (from: number) => {
     rest.setStart(text, from);
-    return [...rest.getClientRects()].every((r) => (r.top + r.bottom) / 2 >= box.bottom || r.left >= box.right || r.right <= box.left);
+    return [...rest.getClientRects()].every((r) => (lines ? (r.top + r.bottom) / 2 : r.top) >= box.bottom || r.left >= box.right || r.right <= box.left);
   };
   let [shown, cut] = [0, text.length];
   while (shown < cut) {
@@ -146,33 +149,58 @@ function drawnLength(text: Text, box: DOMRect): number {
   return cut;
 }
 
+/** The element around a text that has a size of its own (one in the middle of a line has none). */
+function sizedAround(text: Text, within: HTMLElement): HTMLElement | null {
+  let el = text.parentElement;
+  while (el && el !== within && getComputedStyle(el).width === "auto") el = el.parentElement;
+  return el === within ? null : el;
+}
+
 /**
  * A long text ends in "…" on the screen, but the element holds all of it, and so would the file. While the picture is taken, blanks stand where the
- * text goes on, so that the browser still cuts it in the same place. Returns what puts the texts back. The page does not draw in between: the browser
- * copies the diagram without a break.
+ * text goes on, so that the browser still cuts it in the same place. A box also cuts what it has no room for, such as its last marks: a text of which
+ * nothing is drawn is taken out, and its element keeps its size, so that nothing moves up into view. Returns what puts all of it back. The page does
+ * not draw in between: the browser copies the diagram without a break.
  */
 function cutTexts(viewport: HTMLElement): () => void {
-  const cut: { text: Text; whole: string; short: string }[] = [];
+  /** How much of a text is drawn, and what stands for the rest. */
+  const cut = new Map<Text, { n: number; rest: string }>();
+  const sized = new Map<HTMLElement, { style: string | null; width: string; height: string }>();
+  // A box comes before what is in it.
   for (const el of viewport.querySelectorAll<HTMLElement>("*")) {
     // Asked first, because it is quick: something in it is larger than the element.
     if (!(el instanceof HTMLElement) || (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)) continue;
     const style = getComputedStyle(el);
-    if (style.textOverflow !== "ellipsis" && !/^\d/.test(style.webkitLineClamp)) continue;
+    const lines = style.textOverflow === "ellipsis" || /^\d/.test(style.webkitLineClamp);
+    if (!lines && !el.classList.contains("c4-content")) continue;
     const box = el.getBoundingClientRect();
     const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let blanks = BLANKS;
     while (texts.nextNode()) {
       const text = texts.currentNode as Text;
-      const n = drawnLength(text, box);
-      if (n >= text.length) continue;
-      const drawn = text.data.slice(0, n);
-      cut.push({ text, whole: text.data, short: `${drawn}${breakAfter(drawn)}${blanks}` });
-      blanks = "";
+      const n = drawnLength(text, box, lines);
+      if (n >= Math.min(text.length, cut.get(text)?.n ?? Infinity)) continue;
+      const around = !lines && n === 0 ? sizedAround(text, el) : null;
+      if (around && !sized.has(around)) {
+        const { width, height } = getComputedStyle(around);
+        sized.set(around, { style: around.getAttribute("style"), width, height });
+      }
+      cut.set(text, { n, rest: around ? "" : blanks });
+      if (lines) blanks = "";
     }
   }
-  for (const c of cut) c.text.data = c.short;
+  for (const [el, { width, height }] of sized) Object.assign(el.style, { width, height });
+  const texts = [...cut].map(([text, { n, rest }]) => {
+    const drawn = text.data.slice(0, n);
+    return { text, whole: text.data, short: `${drawn}${breakAfter(drawn)}${rest}` };
+  });
+  for (const t of texts) t.text.data = t.short;
   return () => {
-    for (const c of cut) if (c.text.data === c.short) c.text.data = c.whole;
+    for (const t of texts) if (t.text.data === t.short) t.text.data = t.whole;
+    for (const [el, { style }] of sized) {
+      if (style === null) el.removeAttribute("style");
+      else el.setAttribute("style", style);
+    }
   };
 }
 

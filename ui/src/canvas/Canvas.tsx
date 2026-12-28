@@ -167,6 +167,9 @@ function fitOptions(canvas: HTMLElement | null, duration: number) {
   return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, maxZoom: FIT_MAX_ZOOM, duration: motion(duration) };
 }
 
+/** What dp last said of a download and still stands there. Not of one canvas: another diagram has a canvas of its own. */
+let toldOfPicture: string | null = null;
+
 /** Two frames: what was changed is laid out and painted then. A page in the background paints no frames, and a picture is taken there all the same. */
 const painted = () =>
   new Promise<void>((resolve) => {
@@ -996,8 +999,14 @@ export function Canvas({
         return { target: { type: "pane", at: rf.screenToFlowPosition(client) }, client };
       },
       exportImage(format) {
+        // It stays until it is dismissed, or until the next download, whose result it is not.
+        const tell = (message: string) => {
+          toldOfPicture = message;
+          notify.report(message);
+        };
         const take = async () => {
-          if (!nodes.length) return notify.report("There is nothing to download: the diagram shows no boxes.");
+          if (toldOfPicture) notify.clearReport(toldOfPicture);
+          if (!nodes.length) return tell("There is nothing to download: the diagram shows no boxes.");
           let picture;
           flushSync(() => setCapturing(true));
           try {
@@ -1006,7 +1015,7 @@ export function Canvas({
             const now = drawnNow.current;
             // Another diagram or version came in between: not the picture that was asked for. Another diagram has a canvas of its own, and this one is gone then.
             if (!viewport || !now.pictured || now.diagram.key !== diagram.key || now.version !== version)
-              return notify.report("No picture was made: another diagram or version was opened before it was ready. Download it again.");
+              return tell("No picture was made: another diagram or version was opened before it was ready. Download it again.");
             const frame = now.pictureFrame();
             const boxes = now.nodes.map((n) => ({ ...n.position, w: n.width ?? NODE_W, h: n.height ?? NODE_H }));
             const { routes, labels } = lineGeometry.current;
@@ -1025,7 +1034,7 @@ export function Canvas({
           const file = await pictureFile(picture, format);
           if (!file) return notify.error("This browser could not draw the diagram as a PNG: it is too large. Download it as SVG instead.");
           saveBlob(file.blob, `${diagram.key}.${format}`);
-          if (format === "png" && file.ratio < 2) notify.report("The diagram is too large for a PNG in full sharpness, so this one is less sharp. An SVG is sharp at any size.");
+          if (format === "png" && file.ratio < 2) tell("The diagram is too large for a PNG in full sharpness, so this one is less sharp. An SVG is sharp at any size.");
         };
         const said = (e: unknown) => {
           throw new Error(`The picture could not be made: ${errorMessage(e)}`);

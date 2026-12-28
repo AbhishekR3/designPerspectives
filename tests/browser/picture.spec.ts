@@ -86,6 +86,10 @@ test.describe("nothing in the file that the picture does not show", () => {
         return {
           tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
           whole: all.filter(cut).map((e) => e.textContent!),
+          // The marks that their box has no room for: all of them is below its edge.
+          noRoom: all
+            .filter((e) => e.matches(".c4-badges .badge") && e.getBoundingClientRect().top >= e.closest(".c4-content")!.getBoundingClientRect().bottom)
+            .map((e) => ({ box: e.closest(".react-flow__node")!.getAttribute("data-id")!, text: e.textContent! })),
         };
       });
       expect(onScreen.tooltips.length).toBeGreaterThan(5);
@@ -94,6 +98,8 @@ test.describe("nothing in the file that the picture does not show", () => {
       if (key !== "code-payments-controller") expect(onScreen.whole.length).toBeGreaterThan(2);
       expect(svg.texts.filter((t) => onScreen.whole.includes(t))).toEqual([]);
       for (const whole of onScreen.whole) expect(whole).not.toContain("\u00a0\u00a0");
+      if (key === PAY) expect(onScreen.noRoom).toContainEqual({ box: "session-cache", text: "Sensitive: restricted" });
+      expect(onScreen.noRoom.filter((m) => svg.boxes[m.box]!.text.includes(m.text))).toEqual([]);
 
       const { elements, relationships } = (await api(server, "/state")) as { elements: { id: string; codePaths?: string[] }[]; relationships: { id: string }[] };
       // An ID of one word, such as "database", is a word of the diagram too.
@@ -693,8 +699,13 @@ test("a picture that waited for the one before it is not made of another diagram
     await expect(page.getByTestId("toast-report")).toHaveText(/No picture was made: another diagram or version was opened before it was ready\. Download it again\./);
     await expect.poll(() => saved).toEqual([`${PAY}.png`, `${KEY}.png`].slice(0, i + 1));
     await expect(page.locator("[data-picture]")).toHaveCount(0);
-    await page.getByTestId("toast-report").getByRole("button", { name: "Dismiss" }).click();
+    // The next download is another matter: what is said of this one goes, also on the canvas of another diagram.
+    const next = page.waitForEvent("download");
+    await page.getByTestId("export").click();
+    await page.getByTestId("export-svg").click();
+    await next;
     await expect(page.getByTestId("toast-report")).toHaveCount(0);
+    saved.pop();
   }
 });
 

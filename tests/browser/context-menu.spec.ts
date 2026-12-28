@@ -152,6 +152,14 @@ test("the menu names the row the arrows are on, and a setting changes once for e
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await expect(box).toBeFocused();
+  // A line is drawn as SVG, and has the focus like a box.
+  const line = page.locator(".react-flow__edge").first();
+  await line.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(line).toBeFocused();
 
   await page.getByTestId("canvas").click({ button: "right", position: { x: (await page.getByTestId("canvas").boundingBox())!.width - 40, y: 300 } });
   await expect(menu(page)).not.toHaveAttribute("aria-activedescendant");

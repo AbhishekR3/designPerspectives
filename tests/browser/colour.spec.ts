@@ -161,15 +161,64 @@ test("Escape closes a menu or a page that is open beside the Key first, and the 
   await expect(button).toBeFocused();
 });
 
-test("in a low window a row of the Key is left to scroll beside the values of the dock", async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 400 }); // a window of 1280 x 800 with the browser at 200%
+test("one Escape closes one thing: the help, a value's menu and the list of flows, each opened beside the Key with the keyboard", async ({ page }) => {
   await openDiagram(page, "containers-internet-banking-system");
-  await page.getByTestId("dock-cost").click();
-  await page.getByTestId("key-toggle").click();
-  expect((await page.getByTestId("key-rows").boundingBox())!.height).toBeGreaterThanOrEqual(24);
-  await expect(page.locator(".dock-panel")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("key-toggle")).toBeInViewport({ ratio: 1 });
+  const button = page.getByTestId("key-toggle");
+  const rows = page.getByTestId("key-rows");
+  const help = page.getByTestId("help-card");
+  const escape = () => page.keyboard.press("Escape");
+  await button.press("Enter");
+  await page.keyboard.press("?");
+  await expect(help).toBeVisible();
+  await escape();
+  // The two are open side by side: one of them is left, and goes with the next one.
+  expect((await help.count()) + (await rows.count())).toBe(1);
+  await escape();
+  await expect(help).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+
+  // From the menu of a value on to the Key, with the menu still open.
+  await page.getByTestId("dock-tags").click();
+  await page.getByTestId("overlay-Tier").click();
+  await page.getByTestId("chip-Tier 1").press("Enter");
+  await expect(page.getByTestId("filter-focus")).toBeVisible();
+  await button.press("Enter");
+  await expect(rows).toBeVisible();
+  await escape();
+  expect((await page.getByTestId("filter-focus").count()) + (await rows.count())).toBe(1);
+  await escape();
+  await expect(page.getByTestId("filter-focus")).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+
+  await button.press("Enter");
+  const flows = page.getByTestId("flows-menu");
+  await flows.press("Enter");
+  await expect(page.getByTestId("flow-list")).toBeVisible();
+  await expect(rows).toBeVisible();
+  await escape();
+  await expect(page.getByTestId("flow-list")).toHaveCount(0);
+  await expect(flows).toBeFocused();
+  await expect(rows).toBeVisible();
 });
+
+for (const palette of ["closed", "open"])
+  test(`in a low window with the palette ${palette} a row of the Key is left to scroll, and nothing covers the values of the dock or leaves the window`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 400 }); // a window of 1280 x 800 with the browser at 200%
+    await openDiagram(page, "containers-internet-banking-system");
+    if (palette === "open") await page.getByTestId("palette-toggle").click();
+    await expect(page.locator(".palette.closed")).toHaveCount(palette === "closed" ? 1 : 0);
+    await page.getByTestId("dock-cost").click();
+    await page.getByTestId("key-toggle").click();
+    expect((await page.getByTestId("key-rows").boundingBox())!.height).toBeGreaterThanOrEqual(24);
+    await expect(page.locator(".dock-panel")).toBeInViewport({ ratio: 1 });
+    const [above, card] = [await page.locator(".dock-panel").boundingBox(), await page.locator(".diagram-key-card").boundingBox()];
+    expect(above!.height).toBeGreaterThanOrEqual(32);
+    expect(above!.y + above!.height).toBeLessThanOrEqual(card!.y);
+    for (const height of [400, 340, 300]) {
+      await page.setViewportSize({ width: 640, height });
+      await expect(page.getByTestId("key-toggle")).toBeInViewport({ ratio: 1 });
+    }
+  });
 
 test("where the system sets the colours the dots of the Key and of the dock keep theirs", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });

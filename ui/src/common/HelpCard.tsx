@@ -166,8 +166,9 @@ export function HelpCard({
   }, [q]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector('[aria-modal="true"]')) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       e.stopPropagation();
+      e.preventDefault(); // one Escape closes one thing (`useDismiss`)
       onClose();
     };
     window.addEventListener("keydown", onKey, true);
