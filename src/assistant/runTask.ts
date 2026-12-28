@@ -172,6 +172,7 @@ import {
 import type { AskedEntry } from "./reviewRows.js";
 import { codeSeenIn, draftWords, needWhole, shownKey, viewIn, visibilityOf } from "./sight.js";
 import { STORED_KEYS, STORED_PART, STORED_SAID, STORED_TALK, TALK_SAID_MAX, TALK_TEXT_MAX } from "./storedSelectors.js";
+import { closesNow } from "../import/digests.js";
 import { closedNow } from "./openNow.js";
 import { personContext } from "./personContext.js";
 import { roundItem, saidBlocks } from "./talkBlocks.js";
@@ -266,6 +267,11 @@ export interface TalkCited {
   /** The question or the statement, word for word. */
   text: string;
   files: string[];
+  /**
+   * It cites a line of a digest, which does not say from which files it was made: what the project closed when BMO got that digest
+   * (`closesNow`). Since something was closed or opened after that, dp cannot tell whether the text is about code that is closed now.
+   */
+  closes?: string;
 }
 
 /** What a client may say about a task. Everything else (the prompt, the endpoint, the model, the files) is the server's. */
@@ -532,8 +538,12 @@ function parseTalk(v: unknown): TalkSelector {
   const cited = list(v.cited, "cited", 2 * TALK_SAID_MAX).map((x, i): TalkCited => {
     const at = `"cited" ${i + 1}`;
     if (!isObject(x)) throw bad(`${at} must be an object`);
-    only(x, { must: ["text", "files"], may: [] }, at);
-    return { text: text(x.text, TALK_TEXT_MAX.kept, `${at}: "text"`), files: list(x.files, `${at}: "files"`).map((f) => text(f, TALK_TEXT_MAX.file, `${at}: a file`)) };
+    only(x, { must: ["text", "files"], may: ["closes"] }, at);
+    return {
+      text: text(x.text, TALK_TEXT_MAX.kept, `${at}: "text"`),
+      files: list(x.files, `${at}: "files"`).map((f) => text(f, TALK_TEXT_MAX.file, `${at}: a file`)),
+      ...(x.closes === undefined ? {} : { closes: text(x.closes, 128, `${at}: "closes"`) }),
+    };
   });
   return { cap, ...(more ? { more: true as const } : {}), told, kept, asked, ...(cited.length ? { cited } : {}) };
 }
@@ -2450,7 +2460,7 @@ function planTalkRound(
     : [];
   // BMO's stored words can name a path that was closed since, or be made from such a file; when dp cannot tell what is closed, none of them is sent.
   const rules = fileGate(env);
-  const said = saidBlocks(talk, "problem" in rules ? "all" : closedNow(env.view.code, rules));
+  const said = saidBlocks(talk, "problem" in rules ? "all" : { ...closedNow(env.view.code, rules), closes: closesNow(env.project, env.view.code) });
   const wrote = importContext(env, idx, id, rules, extras.code ?? []);
   const inputs: TalkInput = {
     subject: part.subject,

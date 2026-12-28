@@ -1578,7 +1578,7 @@ round for any other part of your system: under **Go deeper** in the round of the
 1. Press **Ask BMO about this part**. The usual window shows what will be sent. Send it, or give it to your own agent.
 2. Read what BMO sees. A chip leads to what it cites. **Keep** beside a statement tells it to BMO again in later rounds.
 3. Answer the questions. Beside each stands why BMO asks. Pick an answer or use your own words, or press **Skip** or **I don't know**. You can change an answer later. An answer is saved
-   when you press **Save answer** (or Ctrl/Cmd+S).
+   when you press **Save answer** (or Ctrl/Cmd+S). dp asks before **Skip** or **I don't know** drops what you typed.
 4. Go on with **Next part**, or press **More questions** to ask about the same part again.
 
 BMO may ask 3 to 8 questions in a round, more about a large or tangled part. **More questions** gives up to 4 at a time, at most 16 for one part.
@@ -1604,7 +1604,7 @@ encrypted, so a person who can read that folder can read it. What you put into t
 
 **What BMO is told.** The part with what is in it, its lines, open findings, decisions, notes and comments, what people wrote in general in the [guided import](#bring-in-an-existing-codebase),
 [digests](#digests-of-the-code) and parts of the code. Then what you said in earlier rounds, and apart from it what BMO said and asked itself. The newest goes first when there is too much, and the window says what was left out. If you close a file for BMO later,
-BMO's own sentences that name it are not told again.
+BMO's own sentences that name it, or that come from it, are not told again.
 
 **Good to know.**
 

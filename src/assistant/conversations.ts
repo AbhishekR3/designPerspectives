@@ -90,6 +90,8 @@ export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs
   asked?: BmoTalkAsked;
   replies?: Record<string, StoredReply>;
   kept?: number[];
+  /** An answered round whose prompt had digests of the code: what the project closed then (`closesNow`, a hash). */
+  closes?: string;
 }
 
 /** What the person said to a question of a round, and when. */
@@ -250,7 +252,7 @@ export const CONVERSATION_FILE = {
       // `file` is an import file, as `IMPORT_SCHEMA` has it.
       may: [
         ...["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem", "sight"],
-        ...["about", "asked", "replies", "kept"],
+        ...["about", "asked", "replies", "kept", "closes"],
       ],
     },
     // A round of a talk (Wave 20): `replies` has the number of a question for each key.
@@ -543,7 +545,7 @@ function readTurnAbout(v: unknown): NonNullable<StoredTurn["about"]> {
 const ONLY_IN: Readonly<Record<ConversationKind, readonly (keyof StoredTurn)[]>> = {
   ask: ["answer", "split"],
   import: ["file", "warnings", "rests", "split"],
-  talk: ["answer", "about", "asked", "replies", "kept"],
+  talk: ["answer", "about", "asked", "replies", "kept", "closes"],
 };
 const ONLY_IN_ONE = [...new Set(Object.values(ONLY_IN).flat())];
 
@@ -574,6 +576,7 @@ function readTurn(v: unknown): StoredTurn {
     ...asked,
     ...opt(o, "replies", (x) => readReplies(x, asked.asked)),
     ...opt(o, "kept", (x) => readKept(x, answer.answer)),
+    ...opt(o, "closes", (x) => matching(x, /^[0-9a-f]{1,128}$/)),
     ...opt(o, "file", readFile),
     ...opt(o, "warnings", (x) => list(x, readWarning)),
     ...opt(o, "rests", (x) => list(x, readRest, LIMITS.parts)),

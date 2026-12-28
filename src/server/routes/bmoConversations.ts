@@ -470,13 +470,14 @@ export function chatsOf(ctx: Ctx): Chats {
     try {
       const sent = plan.context.redaction?.sentValues() ?? { values: [], complete: true };
       const round = chat.turn && kindOf(chat.turn) === "talk" ? chat.turn : null;
-      let given: Pick<StoredTurn, "answer" | "asked" | "file" | "warnings" | "rests"> & Partial<Pick<StoredTurn, "selectors">>;
+      let given: Pick<StoredTurn, "answer" | "asked" | "closes" | "file" | "warnings" | "rests"> & Partial<Pick<StoredTurn, "selectors">>;
       if (result.output === "text") {
         const answer = answerToStore(result.answer, sent);
         const questions = round && askedToStore(result.asked ?? { questions: [], heldBack: [], leftOut: { over: 0, repeated: 0 } }, sent);
         if (!answer || (round && !questions)) return no(NOT_STORED_AS_IS);
         // What the round was told stands in the turns before it, so it is not kept twice.
-        given = { answer, ...(round && questions ? { asked: questions, selectors: selectorsAnswered(round.selectors) } : {}) };
+        const closes = plan.digests?.closes;
+        given = { answer, ...(round && questions ? { asked: questions, selectors: selectorsAnswered(round.selectors), ...(closes ? { closes } : {}) } : {}) };
       } else {
         const file = importToStore(part![0], part![1], sent);
         if ("why" in file) return no(file.why);

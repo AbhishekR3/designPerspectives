@@ -269,7 +269,7 @@ export interface HandoffOptions {
   found?: Found | undefined;
   /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
   digests?: KeptDigests | undefined;
-  /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
+  /** Keep `result.json` when the folder was written for the same prompt before (same hash), unless dp could not use it (`noteRefused`): the evaluation's preview or the turn of a conversation, written again. */
   keepResult?: boolean;
 }
 
@@ -343,12 +343,30 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
   const there = opts.keepResult === true ? readManifestAt(dir) : null;
-  const keep = there?.hash === manifest.hash && there.tag === manifest.tag;
+  const keep = there?.hash === manifest.hash && there.tag === manifest.tag && !isRefused(dir, there);
   files.set(MANIFEST_FILE, stableJson(manifest));
   fs.mkdirSync(dir, { recursive: true });
   for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
   for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text, HANDOFF_FILE_MODE);
   return manifest;
+}
+
+const resultHash = (raw: string): string => createHash("sha256").update(raw, "utf-8").digest("hex");
+
+/** Whether the answer in the folder is one that dp read and could not use, or cannot even read. */
+function isRefused(dir: string, manifest: HandoffManifest): boolean {
+  try {
+    const there = readHandoffResultAt(dir);
+    return there !== null && resultHash(there.raw) === manifest.refused;
+  } catch {
+    return true;
+  }
+}
+
+/** Note that dp could not use this answer: it stays for the person to look at or to correct, and goes when the prompt is written again. */
+export function noteRefused(dir: string, raw: string): void {
+  const manifest = readManifestAt(dir);
+  if (manifest) atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ ...manifest, refused: resultHash(raw) }), HANDOFF_FILE_MODE);
 }
 
 /** The manifest of the handoff folder, or null when there is none (or it is not one dp wrote, or the folder is not a plain one). */
@@ -387,6 +405,7 @@ export function readManifestAt(dir: string): HandoffManifest | null {
       hash: v.hash,
       ...(typeof v.tag === "string" ? { tag: v.tag } : {}),
       ...(typeof v.conversation === "string" ? { conversation: v.conversation } : {}),
+      ...(typeof v.refused === "string" ? { refused: v.refused } : {}),
       files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [],
     };
   } catch {

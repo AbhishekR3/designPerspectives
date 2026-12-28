@@ -106,6 +106,7 @@ import {
   clearBmoHandoff,
   handoffBackendAt,
   handoffPrompt,
+  noteRefused,
   openBmoHandoffDir,
   testHandoffRoute,
   pastedBackendAt,
@@ -825,6 +826,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES)
       return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.`, suggestedWindow: null } satisfies BmoTooLongFailure, 413);
     let release = () => {};
+    /** An answer in the folder that cannot be used: noted there, so that "Write the files again" makes room for another. */
+    let unusable = () => {};
     try {
       release = chats.reserve(c, b);
       const { asked, s, plan } = await prepare(c, b, ["reply"], { write: false });
@@ -841,6 +844,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (reply === undefined && !file) {
         throw new BmoError("off", `There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json, or paste its reply.`);
       }
+      if (file && !ctx.readOnly)
+        unusable = () => {
+          try {
+            noteRefused(dir, file.raw);
+          } catch (e) {
+            logError("designPerspectives: the answer of a BMO handoff could not be marked as read:", e);
+          }
+        };
       // A pasted reply is checked for one JSON answer first (cut off, no JSON, invalid JSON ...), in words the person can paste back.
       let json: string | undefined;
       let notes: string[] = [];
@@ -865,7 +876,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const w = who(c);
       const tagged = tag === undefined ? ({ tag: "none", text: "" } as const) : takeTag(json ?? file!.raw, tag);
       const from = json === undefined ? "The answer in result.json" : "This reply";
-      if (tagged.tag === "wrong")
+      if (tagged.tag === "wrong") {
+        unusable();
         return c.json(
           {
             detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`,
@@ -874,11 +886,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
           } satisfies BmoStaleFailure,
           409,
         );
-      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined)
+      }
+      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined) {
+        unusable();
         throw new HttpError(
           409,
           `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tag}" at the top level of its answer, or paste its reply.`,
         );
+      }
       if (tagged.tag === "right") json = tagged.text;
       const backend = json === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, json);
       const dest = destinationOf(s, backend);
@@ -898,6 +913,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (asked.chat && !wanted) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
+      if (e instanceof BmoInvalid) unusable();
       return fail(c, e);
     } finally {
       release();

@@ -7,6 +7,7 @@
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { TALK_NO_EVIDENCE, TALK_OWN_ANSWER } from "../../../src/shared/talkWords";
+import { confirmDialog } from "../common/dialogs";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { formOf, questionHead, replyLine, replyOf, sameForm, type TalkForm } from "../common/talkText";
 import { BMO_TALK_LIMITS, type BmoTalkQuestion, type BmoTalkReply } from "../types";
@@ -85,6 +86,16 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
       say("Saved.");
       if (here) change.current?.focus();
     } else if (card.current) saved(card.current, here);
+  };
+  /** An answer without what is typed in the box: asked first, because the text is nowhere else. */
+  const sendWithout = async (next: BmoTalkReply | null) => {
+    if (
+      dirty &&
+      form.text.trim() &&
+      !(await confirmDialog({ title: "Leave out what you typed?", message: "The text in the box is not saved, and this deletes it.", confirmLabel: "Leave it out", danger: true }))
+    )
+      return;
+    await send(next);
   };
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -195,15 +206,15 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
             <button aria-describedby={qid} type="submit" className="primary" data-testid="talk-save">
               Save answer
             </button>
-            <button aria-describedby={qid} type="button" onClick={() => void send({ skip: true })} data-testid="talk-skip">
+            <button aria-describedby={qid} type="button" onClick={() => void sendWithout({ skip: true })} data-testid="talk-skip">
               Skip
             </button>
-            <button aria-describedby={qid} type="button" onClick={() => void send({ unknown: true })} data-testid="talk-unknown">
+            <button aria-describedby={qid} type="button" onClick={() => void sendWithout({ unknown: true })} data-testid="talk-unknown">
               I don't know
             </button>
             {reply && (
               <>
-                <button type="button" className="ghost" onClick={() => void send(null)} data-testid="talk-take-back">
+                <button type="button" className="ghost" onClick={() => void sendWithout(null)} data-testid="talk-take-back">
                   Take the answer back
                 </button>
                 <button

@@ -346,6 +346,35 @@ describe("what is said, and what is stored of it", () => {
   });
 });
 
+describe("a round whose prompt has a digest of the code", () => {
+  it("tells later rounds what BMO made of it only while the project closes what it closed then", async () => {
+    const PAY = "payments-service";
+    const said = (req: BmoRequest) => {
+      const [line] = /digest:payments-service:\d+/.exec(block(req.user, "digests"))!;
+      const cites = [{ kind: "fact" as const, ref: line }];
+      return talkAnswer([{ text: "It keeps two lists.", cites }], [{ text: "Which list comes first?", why: { text: "dp noted both.", cites } }]);
+    };
+    const { c, dir } = start({ answer: said });
+    await ok(c.post("/api/digests/build", { ids: [PAY] }));
+    const n = await round(c, PAY);
+    expect(roundOf(await talk(c), PAY).turns[0]!.asked!.questions.map((q) => q.evidence)).toEqual(["cited"]);
+    await ok(reply(c, n, 1, { text: "The short one." }));
+    await ok(change(c, { do: "keep", turn: n, statement: 0, keep: true }));
+    const body = await open(c, API);
+    const before = (await preview(c, body)).user;
+    expect(before).toContain("It keeps two lists.");
+    expect(before).toContain("Which list comes first?");
+
+    // Neither text names a file, and the digest says of none that it was made from it.
+    fs.mkdirSync(path.dirname(intakePath(dir)), { recursive: true });
+    fs.writeFileSync(intakePath(dir), JSON.stringify({ schemaVersion: 1, mustNotOpen: ["sample_code/payments/publisher.ts"] }));
+    const pv = await preview(c, body);
+    expect(pv.user).not.toMatch(/It keeps two lists|Which list comes first/);
+    expect(block(pv.user, "told")).toContain('The person said: "The short one."');
+    expect(pv.pack.leftOut).toContainEqual(expect.objectContaining({ what: "2 of BMO's earlier texts" }));
+  });
+});
+
 /** A backend that answers only when it is told to; `waiting` resolves when a prompt has come in. */
 function held(): Backend & { waiting: Promise<void>; answer: () => void } {
   let [arrived, finish] = [() => {}, () => {}];
@@ -455,6 +484,29 @@ describe("while a round waits for its answer", () => {
     answered(dir, pv, say);
     await write("payments-service");
     expect(fs.existsSync(path.join(folder(dir), "result.json"))).toBe(false);
+  });
+
+  it("an answer that dp read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {
+    const say = asking();
+    const { c, dir } = start({ answer: say });
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    const write = () => ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    const read = () => c.post("/api/bmo/handoff/result", body);
+    const result = path.join(folder(dir), "result.json");
+    await write();
+    fs.writeFileSync(result, '{"statements": [');
+    expect((await read()).status).toBe(422);
+    // It stays until then: the person can look at it, or have it corrected.
+    expect(fs.existsSync(result)).toBe(true);
+    await write();
+    await refused(read(), 409, /^There is no result yet/);
+
+    fs.writeFileSync(result, '{"statements": [');
+    expect((await read()).status).toBe(422);
+    answered(dir, pv, say);
+    await write();
+    expect((await ok(read())).conversation).toEqual({ stored: true, ...body });
   });
 
   it("a prompt that was written for an agent goes with the talk, and another conversation's stays", async () => {

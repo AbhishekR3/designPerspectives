@@ -112,6 +112,7 @@ test("leaving a typed answer asks first, and a part can be skipped, finished and
   await expect(roundName(page)).toHaveText("Internet Banking System");
   await expect(questions(page).nth(1).getByTestId("talk-text")).toHaveValue("Half a thought");
   await questions(page).nth(1).getByTestId("talk-unknown").click();
+  await confirmDialog(page);
   await expect(questions(page).nth(1).getByTestId("talk-reply")).toContainText("do not know");
 
   await page.getByTestId("talk-done-round").click();
@@ -124,6 +125,37 @@ test("leaving a typed answer asks first, and a part can be skipped, finished and
   await page.getByTestId(`talk-item-${SYSTEM}`).click();
   await page.getByRole("button", { name: "Go deeper: Database" }).click();
   await expect(roundName(page)).toHaveText("Database");
+});
+
+test("a button that leaves out a typed answer asks first, and one with nothing typed does not", async ({ page }) => {
+  await openTalk(page);
+  await ask(page);
+  const [box, reply] = [questions(page).nth(1).getByTestId("talk-text"), questions(page).nth(1).getByTestId("talk-reply")];
+  await box.fill("The sign-in is new next year.");
+  for (const button of ["talk-skip", "talk-unknown"]) {
+    await questions(page).nth(1).getByTestId(button).click();
+    await page.getByTestId("dialog-cancel").click();
+    await expect(box).toHaveValue("The sign-in is new next year.");
+    await expect(reply).toHaveCount(0);
+  }
+  await questions(page).nth(1).getByTestId("talk-unknown").click();
+  await confirmDialog(page);
+  await expect(reply).toHaveText("You said you do not know.");
+  await questions(page).nth(2).getByTestId("talk-unknown").click();
+  await expect(questions(page).nth(2).getByTestId("talk-reply")).toHaveText("You said you do not know.");
+});
+
+test("a talk whose file was changed outside dp is said to be unreadable, and a new one starts", async ({ page, server }) => {
+  await openTalk(page);
+  await ask(page);
+  await expect(page.getByTestId("talk-not-read")).toHaveCount(0);
+  const root = path.join(server.root, ".dp", "bmo", "conversations");
+  const [file] = (fs.readdirSync(root, { recursive: true, encoding: "utf-8" }) as string[]).filter((f) => path.basename(f).startsWith("talk-"));
+  fs.writeFileSync(path.join(root, file!), fs.readFileSync(path.join(root, file!), "utf-8").replace("one of the systems", "one of the best systems"));
+  await page.reload();
+  await expect(page.getByTestId("talk-not-read")).toContainText("dp cannot read what you said here before");
+  await ask(page);
+  await expect(page.getByTestId("talk-not-read")).toHaveCount(0);
 });
 
 test("the right-click menu opens the round of a part", async ({ page }) => {

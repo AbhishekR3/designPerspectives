@@ -3643,6 +3643,8 @@ export interface HandoffManifest {
   tag?: string;
   /** Wave 20, a turn of a stored conversation: its ID, so that the prompt goes when the conversation is deleted. */
   conversation?: string;
+  /** Wave 20: the hash of the `result.json` that dp read and could not use, so that writing the same prompt again does not keep it. */
+  refused?: string;
   files: string[];
 }
 

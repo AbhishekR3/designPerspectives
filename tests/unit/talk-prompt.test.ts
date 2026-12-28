@@ -19,7 +19,7 @@ import { SECRET, shop } from "./visibleFixture.js";
 const PAY = "payments-service";
 const talk = (over: Partial<TalkSelector> = {}): TalkSelector => ({ cap: 3, told: [], kept: [], asked: [], ...over });
 const said = (question: string, more: Partial<TalkSaid>): TalkSaid => ({ round: "The API", question, ...more });
-const open = { text: () => false, file: () => false };
+const open = { text: () => false, file: () => false, closes: "as-now" };
 const texts = (items: { text: string }[]): string => items.map((i) => i.text).join("\n");
 
 /** The prompt of a round, as its preview shows it. */
@@ -65,12 +65,12 @@ describe("what was said before", () => {
       said("Which?", { picked: "src/vault" }),
       said("And src/vault now?", { unknown: true }),
     ];
-    const b = saidBlocks(talk({ told, kept: [{ round: "The API", text: "src/vault is large." }], asked: ["Is src/vault used?"] }), { text: (t) => t.includes("vault"), file: () => false });
+    const b = saidBlocks(talk({ told, kept: [{ round: "The API", text: "src/vault is large." }], asked: ["Is src/vault used?"] }), { ...open, text: (t) => t.includes("vault") });
     expect(texts(b.told)).toContain('(a question of BMO\'s that is not shown here)\nThe person said: "It is old."');
     expect(b.told).toHaveLength(1);
     expect(b.earlier).toEqual([]);
     expect(JSON.stringify(b)).not.toContain("vault");
-    expect(b.leftOut).toEqual([{ what: "6 of BMO's earlier texts", reason: "not opened: they are about code that is closed now", block: "bmo-earlier" }]);
+    expect(b.leftOut).toEqual([{ what: "6 of BMO's earlier texts", reason: "not opened: they are, or may be, about code that is closed now", block: "bmo-earlier" }]);
   });
 
   it("drops the same for a text that names nothing of it, when BMO gave a file that is closed now as its reason", () => {
@@ -85,12 +85,25 @@ describe("what was said before", () => {
         asked: ["Who turns the key?", "How often?", "Is there a second key?"],
         cited: [...["Who turns the key?", "How often?", "The key is turned by hand.", "Is there a second key?"].map((text) => ({ text, files })), { text: "The app is small.", files: ["src/app.ts"] }],
       }),
-      { text: () => false, file: (f) => f.includes("vault") },
+      { ...open, file: (f) => f.includes("vault") },
     );
     expect(texts(b.told)).toBe('### About "The API"\n(a question of BMO\'s that is not shown here)\nThe person said: "Nobody."\n');
     expect(texts(b.earlier)).toBe('- About "The API", BMO said, and the person kept it: "The app is small."\n');
-    expect(b.leftOut).toEqual([{ what: "4 of BMO's earlier texts", reason: "not opened: they are about code that is closed now", block: "bmo-earlier" }]);
+    expect(b.leftOut).toEqual([{ what: "4 of BMO's earlier texts", reason: "not opened: they are, or may be, about code that is closed now", block: "bmo-earlier" }]);
     expect(JSON.stringify(b)).not.toContain("src/");
+  });
+
+  it("drops one that came from a digest, which does not say its files, as soon as something else is closed than was then", () => {
+    const kept = ["As it was.", "Before that.", "Not known.", "A file's."].map((text) => ({ round: "The API", text }));
+    const cited = [
+      { text: "As it was.", files: [], closes: "as-now" },
+      { text: "Before that.", files: ["src/app.ts"], closes: "as-then" },
+      { text: "Not known.", files: [], closes: "unknown" },
+      { text: "A file's.", files: ["src/app.ts"] },
+    ];
+    const left = (closes: string | null) => [...texts(saidBlocks(talk({ kept, cited }), { ...open, closes }).earlier).matchAll(/kept it: "(.*?)"/g)].map((m) => m[1]);
+    expect(left("as-now")).toEqual(["As it was.", "A file's."]);
+    expect(left(null)).toEqual(["A file's."]);
   });
 
   it("sends nothing that BMO wrote when dp cannot tell what is closed, and what the person typed all the same", () => {

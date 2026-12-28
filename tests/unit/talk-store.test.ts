@@ -140,7 +140,21 @@ describe("a talk that is changed", () => {
       { text: "Who runs it?", files: ["src/run.ts", "src/who.ts"] },
       { text: "It runs at night.", files: ["src/run.ts"] },
     ]);
-    const stored = { task: "talk", element: "web", talk: told };
+    // A line of a digest does not say its files: what was closed at that time is told instead, and when that is not known, that it is not.
+    const line = { ...from("It has two queues."), cites: [{ kind: "fact" as const, ref: "digest:shop:2", ok: true }] };
+    for (const [closes, as] of [
+      ["ab12", "ab12"],
+      [undefined, "unknown"],
+    ] as const) {
+      t.do({ do: "open", round: "web", more: true });
+      const { n } = t.held!.turns.find((x) => x.state === "waiting" && x.selectors.element === "web")!;
+      t.answer(n, askedOf(), { ...answerOf(), shown: [line] });
+      if (closes) t.held!.turns.find((x) => x.n === n)!.closes = closes;
+      t.do({ do: "keep", turn: n, statement: 0, keep: true });
+      t.do({ do: "open", round: "api" });
+      expect(t.told("api").cited!.at(-1)).toEqual({ text: "It has two queues.", files: [], closes: as });
+    }
+    const stored = { task: "talk", element: "web", talk: t.told("api") };
     expect(parseStoredSelectors(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
     expect(() => parseStoredSelectors({ ...stored, talk: { ...told, cited: [{ text: "x", files: [1] }] } })).toThrow(/"cited" 1: a file must be text/);
   });

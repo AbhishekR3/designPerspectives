@@ -32,10 +32,14 @@ export interface SaidBlocks {
   leftOut: LeftOut[];
 }
 
-/** `closed`: what is closed now; "all": dp cannot tell, so nothing that BMO wrote is sent. */
-export function saidBlocks(talk: Pick<TalkSelector, "told" | "kept" | "asked" | "cited">, closed: ClosedNow | "all"): SaidBlocks {
-  const files = new Map(talk.cited?.map((c) => [c.text, c.files]));
-  const gone = (text: string): boolean => closed === "all" || closed.text(text) || (files.get(text)?.some(closed.file) ?? false);
+/** `closed`: what is closed now, with the hash of it (`closesNow`); "all": dp cannot tell, so nothing that BMO wrote is sent. */
+export function saidBlocks(talk: Pick<TalkSelector, "told" | "kept" | "asked" | "cited">, closed: (ClosedNow & { closes: string | null }) | "all"): SaidBlocks {
+  const from = new Map(talk.cited?.map((c) => [c.text, c]));
+  const gone = (text: string): boolean => {
+    if (closed === "all" || closed.text(text)) return true;
+    const cited = from.get(text);
+    return !!cited && (cited.files.some(closed.file) || (cited.closes !== undefined && cited.closes !== closed.closes));
+  };
   let dropped = 0;
   const told: PackItem[] = [];
   const picks: string[] = [];
@@ -93,7 +97,7 @@ export function saidBlocks(talk: Pick<TalkSelector, "told" | "kept" | "asked" | 
         ? [
             {
               what: `${dropped} of BMO's earlier texts`,
-              reason: closed === "all" ? "not opened: dp cannot tell which files are closed, so it cannot tell what they name" : "not opened: they are about code that is closed now",
+              reason: closed === "all" ? "not opened: dp cannot tell which files are closed, so it cannot tell what they name" : "not opened: they are, or may be, about code that is closed now",
               block: "bmo-earlier" as const,
             },
           ]

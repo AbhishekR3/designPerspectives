@@ -19,6 +19,7 @@ import { isObj, type Obj } from "../core/util.js";
 import { BMO_TALK_LIMITS, type BmoStatement, type BmoTalk, type BmoTalkChange, type BmoTalkReply, type BmoTalkRound, type BmoTalkTurn } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { textToStore, type MayRead, type StoredReply, type StoredTalk, type StoredTurn } from "./conversations.js";
+import { DIGEST_REF } from "./contextPack.js";
 import { secretIn } from "./redact.js";
 import type { Selectors, TalkSaid, TalkSelector } from "./runTask.js";
 import { TALK_SAID_MAX, TALK_TEXT_MAX } from "./storedSelectors.js";
@@ -240,19 +241,25 @@ const nameToStore = (name: string): string => {
   return clean.length > NAME_MAX ? `${clean.slice(0, NAME_MAX - 1)}…` : clean;
 };
 
+/** What was closed when BMO got a digest is not known: no hash is this, so the text is not sent again. */
+const UNKNOWN = "unknown";
+
 /**
  * What a round opened now is told of the ones before it, in the order it was asked: what the person said, the statements they keep, and
  * every question that they got from BMO (one that dp held back was not asked). A turn that they may not read now gives nothing. `nameNow`: what a part is called now, when it is there.
  */
 export function saidSoFar(turns: readonly StoredTurn[], mayRead: MayRead, nameNow: (id: string) => string | undefined): Omit<TalkSelector, "cap" | "more"> {
   const [told, kept, asked]: [TalkSaid[], TalkSelector["kept"], string[]] = [[], [], []];
-  /** By the text, so that one that was said twice has the files of both. */
-  const from = new Map<string, Set<string>>();
-  const cites = (text: string, why: BmoStatement | undefined): string => {
+  /** By the text, so that one that was said twice has the files of both, and is not sent again when either was made from a digest that dp cannot judge. */
+  const from = new Map<string, { files: Set<string>; closes?: string }>();
+  const cites = (text: string, why: BmoStatement | undefined, t: StoredTurn): string => {
+    const at = from.get(text) ?? { files: new Set<string>() };
     for (const c of why?.cites ?? []) {
       const files = [...(c.kind === "file" ? [c.ref] : []), ...(c.target?.to === "file" ? [c.target.path] : [])];
-      for (const f of files) if (f.trim() && f.length <= TALK_TEXT_MAX.file) from.set(text, (from.get(text) ?? new Set()).add(f));
+      for (const f of files) if (f.trim() && f.length <= TALK_TEXT_MAX.file) at.files.add(f);
+      if (c.kind === "fact" && c.ref.startsWith(DIGEST_REF)) at.closes = at.closes === undefined || at.closes === t.closes ? (t.closes ?? UNKNOWN) : UNKNOWN;
     }
+    if (at.files.size || at.closes !== undefined) from.set(text, at);
     return text;
   };
   // By the time of the answer: a round that was opened early can have been asked last.
@@ -262,17 +269,17 @@ export function saidSoFar(turns: readonly StoredTurn[], mayRead: MayRead, nameNo
     const now = nameNow(elementOf(t));
     const round = now === undefined ? t.about!.name : nameToStore(now);
     for (const q of t.asked.questions) {
-      asked.push(cites(q.text, q.why));
+      asked.push(cites(q.text, q.why, t));
       const said = saidTo(t.replies?.[q.n]);
       if (said) told.push({ round, question: q.text, ...said });
     }
-    for (const s of t.answer.shown) if (t.kept?.includes(s.index)) kept.push({ round, text: cites(s.text, s) });
+    for (const s of t.answer.shown) if (t.kept?.includes(s.index)) kept.push({ round, text: cites(s.text, s, t) });
   }
   // Far more than any prompt has room for, so the oldest ones only go here where they would go anyway.
   const last = <T>(list: T[]): T[] => list.slice(-TALK_SAID_MAX);
   const said = { told: last(told), kept: last(kept), asked: last(asked) };
   const there = new Set([...said.told.map((x) => x.question), ...said.kept.map((x) => x.text), ...said.asked]);
-  const cited = [...from].flatMap(([text, files]) => (there.has(text) ? [{ text, files: [...files] }] : []));
+  const cited = [...from].flatMap(([text, { files, closes }]) => (there.has(text) ? [{ text, files: [...files], ...(closes === undefined ? {} : { closes }) }] : []));
   return { ...said, ...(cited.length ? { cited } : {}) };
 }
 
