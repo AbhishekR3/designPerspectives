@@ -5273,7 +5273,7 @@ export interface BmoStaleFailure {
 export interface BmoUnreadAnswer {
   detail: string;
   unread: true;
-  /** It lies beside this very prompt, which dp cannot tell to be its own: `POST /api/bmo/handoff/result` reads it as it is. */
+  /** It is an answer to this very prompt, and dp cannot tell that the person's own agent wrote it: the same request with `"keep": true` keeps it, to be read. */
   same?: true;
 }
 

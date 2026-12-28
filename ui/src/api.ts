@@ -662,8 +662,9 @@ export const api = {
   bmoRun: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) =>
     request<BmoRunResult>("POST", "/bmo/run", body, { signal, main: aboutMain(body) }),
   /** Wave 25a: write the previewed prompt for the person's own agent or chat app (the preview was made with route "handoff"). */
-  /** Refused with 409 `BmoUnreadAnswer` when it would delete an answer nobody has read; `replace` writes all the same. */
-  bmoHandoff: (body: { task: BmoTaskId; hash: string; into?: "cards"; replace?: true } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body, { main: aboutMain(body) }),
+  /** Refused with 409 `BmoUnreadAnswer` when it would delete an answer nobody has read; `replace` writes all the same, `keep` keeps one to this same prompt. */
+  bmoHandoff: (body: { task: BmoTaskId; hash: string; into?: "cards"; replace?: true; keep?: true } & Record<string, unknown>) =>
+    request<HandoffOffer>("POST", "/bmo/handoff", body, { main: aboutMain(body) }),
   /** Read the answer back (result.json, or a pasted `reply`); checked as a direct answer is. */
   bmoHandoffResult: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body, { main: aboutMain(body) }),
   /** Wave 20: "Talk it through". Always about main, whatever version is on screen. */

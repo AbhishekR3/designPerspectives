@@ -117,13 +117,16 @@ import {
   BMO_HANDOFF_INSTRUCTION,
   bmoHandoffDir,
   handoffBackendAt,
+  noteGivenUp,
   noteRefused,
   noteTaken,
   openBmoHandoffDir,
   readHandoffResultAt,
   readManifestAt,
   unreadAnswer,
+  UNSEALED_READ,
   writeBmoHandoff,
+  writtenHere,
 } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
@@ -1715,7 +1718,11 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       );
       if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
     };
-    const plan = o.readResult ? await planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
+    const givenUp = (e: unknown): never => {
+      if (e instanceof ModelError && e.message === digestWords.PROMPT_HOLDS_CLOSED) noteGivenUp(project.root);
+      throw e;
+    };
+    const plan = o.readResult ? await planWritten(env, selectors, options).catch(givenUp) : await planWithSearch(env, selectors, options, { save: true, again });
     if (plan.look && !o.readResult) again();
     const handoffAt = bmoHandoffDir(project.root);
     const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
@@ -1773,6 +1780,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         );
       if (!file) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
       const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
+      if (!writtenHere(project.root, manifest)) err(UNSEALED_READ);
       /** What became of the answer, so that it makes room for another. That of a conversation is taken in the app. */
       const noted = (as: typeof noteTaken): void => {
         if (manifest!.tag !== undefined) return;
@@ -1795,7 +1803,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const unread = unreadAnswer(project.root, built);
       if (unread === "same")
         die(
-          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, and dp cannot tell that it wrote the prompt beside it: the project was moved here, or somebody put both files there. Nothing was written, because that would delete the answer. Read it with the same command and --read-result, or delete the file. Then run this command again.`,
+          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dp cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. Read it with the same command and --read-result, or delete the file. Then run this command again.`,
         );
       if (unread)
         die(

@@ -102,12 +102,13 @@ export function BmoHandoffSteps({
   }, [kept, of, pasted]);
 
   const tooLarge = isTooLarge(preview);
-  const write = async () => {
-    if (busy !== null || tooLarge) return;
+  /** `keep`: with an answer to this same prompt that dp cannot tell to be the agent's own. Whether the files are there now. */
+  const write = async (keep = false): Promise<boolean> => {
+    if (busy !== null || tooLarge) return false;
     setBusy("write");
     setFailure(null);
     setKeptAnswer(null);
-    const body = { ...handoffBody(request), hash: preview.hash };
+    const body = { ...handoffBody(request), hash: preview.hash, ...(keep ? { keep: true as const } : {}) };
     try {
       let made: HandoffOffer;
       try {
@@ -123,13 +124,18 @@ export function BmoHandoffSteps({
           danger: true,
           startOnCancel: true,
         });
-        if (!anyway) return setKeptAnswer(unread.same ? "here" : "elsewhere");
+        if (!anyway) {
+          setKeptAnswer(unread.same ? "here" : "elsewhere");
+          return false;
+        }
         made = await api.bmoHandoff({ ...body, replace: true });
       }
       setOffer(made);
+      return true;
     } catch (e) {
       setOffer(null);
       setFailure(failureOf(e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -153,6 +159,9 @@ export function BmoHandoffSteps({
       reading.current = false;
       setBusy(null);
     }
+  };
+  const readKept = async () => {
+    if (await write(true)) await read("", true);
   };
   return (
     <div className="bmo-handoff" data-testid={t("handoff")}>
@@ -189,7 +198,7 @@ export function BmoHandoffSteps({
       )}
       {keptAnswer === "here" && (
         <div className="row wrap">
-          <button onClick={() => busy === null && void read("", true)} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read-kept")}>
+          <button onClick={() => busy === null && void readKept()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read-kept")}>
             Read the answer
           </button>
         </div>
@@ -285,7 +294,7 @@ export function BmoHandoffSteps({
           )}
           {failure.stale && !failure.otherPrompt && (
             <p className="muted small">
-              The model or the code changed since the preview.{" "}
+              The model or the code changed since the preview, or the files of another prompt were written meanwhile.{" "}
               <button className="ghost small" onClick={onPreviewAgain} data-testid={t("handoff-preview-again")}>
                 Show the preview again
               </button>

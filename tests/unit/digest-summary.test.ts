@@ -513,6 +513,11 @@ describe("who may keep one, and the ways an answer comes in", () => {
       }
       expect(words.PROMPT_HOLDS_CLOSED).not.toMatch(/place/);
       expect(fs.readFileSync(resultFile(project), "utf-8")).toBe(REPLY);
+      // dp said that it does not read it, so it stands in the way of no other prompt.
+      const body = { task: "explain", element: "orders", lens: "architect" };
+      const { hash } = (await ok(c.post("/api/bmo/preview", { ...body, route: "handoff" }))) as { hash: string };
+      await ok(c.post("/api/bmo/handoff", { ...body, hash }));
+      expect(fs.existsSync(resultFile(project))).toBe(false);
     });
 
     it("of a part with very many lines is kept whole too: a long text is written down once, however many objects it names", async () => {

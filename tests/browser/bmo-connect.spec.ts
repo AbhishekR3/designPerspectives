@@ -207,7 +207,7 @@ test.describe("the handoff steps", () => {
     await openExplain(page);
     await write.click();
     const dialog = page.getByTestId("dialog");
-    await expect(dialog).toContainText("You can read the answer as it is; writing the files again deletes it.");
+    await expect(dialog).toContainText("You can keep it and read it. Writing over it deletes it.");
     await dialog.getByTestId("dialog-cancel").click();
     await expect(page.getByTestId("bmo-handoff-kept")).toHaveText("Nothing was written, and the answer is still there. Read it only if you trust where it came from.");
     await page.getByTestId("bmo-handoff-read-kept").click();

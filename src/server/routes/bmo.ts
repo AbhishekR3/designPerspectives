@@ -109,6 +109,7 @@ import {
   handoffBackendAt,
   handoffPrompt,
   holdsAnswer,
+  noteGivenUp,
   noteRefused,
   noteTaken,
   openBmoHandoffDir,
@@ -177,6 +178,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import { NotFound } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
 import { sightOf, type Sight } from "../../core/visibleModel.js";
+import { PROMPT_HOLDS_CLOSED } from "../../shared/digestWords.js";
 import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
 import { TALK_ONLY_MAIN } from "../../shared/talkWords.js";
 import { asTag } from "../../shared/text.js";
@@ -799,7 +801,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task with "route": "handoff" first and send the hash it returned.');
     if (b.replace !== undefined && typeof b.replace !== "boolean")
       throw new HttpError(422, '"replace" must be true or false: whether to write although that deletes an answer to another prompt that nobody has read.');
-    const { asked, s, plan } = await prepare(c, b, ["hash", "replace"], { write: true });
+    if (b.keep !== undefined && typeof b.keep !== "boolean")
+      throw new HttpError(422, '"keep" must be true or false: whether an answer to this same prompt stays although dp cannot tell who wrote it.');
+    const { asked, s, plan } = await prepare(c, b, ["hash", "replace", "keep"], { write: true });
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
       if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
@@ -814,13 +818,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         digests: plan.digests,
         ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner), ...(asked.chat.id !== null ? { conversation: asked.chat.id } : {}) } : {}),
         // Whoever comes back to a prompt writes the same one again to read the answer that the agent wrote meanwhile.
-        keepResult: true,
+        keepResult: b.keep === true ? ("unsealed" as const) : true,
       };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => {
         chats.stillThere(c, asked);
         const unread = b.replace === true ? null : unreadAnswer(project.root, built, how.tag);
-        return Promise.resolve(unread ?? writeBmoHandoff(project.root, plan.task, built, how));
+        return Promise.resolve((unread === "same" && b.keep === true ? null : unread) ?? writeBmoHandoff(project.root, plan.task, built, how));
       });
       // The server reads no answer from the folder for a person whose role leaves something out, so it does not offer that either.
       if (manifest === "same" && !sel().sight) return c.json({ detail: UNSEALED_ANSWER, unread: true, same: true } satisfies BmoUnreadAnswer, 409);
@@ -942,6 +946,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       if (e instanceof BmoInvalid) unusable();
+      if (e instanceof ModelError && e.message === PROMPT_HOLDS_CLOSED && !ctx.readOnly) {
+        try {
+          noteGivenUp(project.root);
+        } catch (err) {
+          logError("designPerspectives: the answer of a BMO handoff could not be marked as refused:", err);
+        }
+      }
       return fail(c, e);
     } finally {
       release();

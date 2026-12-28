@@ -512,14 +512,14 @@ describe("while a round waits for its answer", () => {
       const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
       return { base, c, dir, say, a, b, result, tag, files };
     }
-    /** The refusal: what lies there and what writing does, and nothing of whose it is or what it says. `same`: beside this very prompt, so it can be read as it is. */
+    /** The refusal: what lies there and what writing does, and nothing of whose it is or what it says. `same`: to this very prompt, so it can be kept and read. */
     async function asks(r: Promise<Res>, files: () => object, same?: "same"): Promise<void> {
       const before = files();
       const res = await r;
       expect(res.status, res.text).toBe(409);
       expect(res.json()).toEqual(
         same
-          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dp cannot tell that it wrote the prompt beside it/), unread: true, same: true }
+          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dp cannot tell that your own agent wrote it/), unread: true, same: true }
           : { detail: expect.stringMatching(/answer still lies in BMO's hand-off folder \(architecture\/import\/handoff\/bmo\/\).* writing this prompt deletes it/), unread: true },
       );
       expect(res.text).not.toMatch(/internet-banking|Internet Banking|api-application|engineer|Seen in run/i);
@@ -591,6 +591,21 @@ describe("while a round waits for its answer", () => {
       expect(fs.readFileSync(result, "utf-8")).toBe(text);
       // Nothing that was half written is lost: the agent goes on in the same file.
       fs.writeFileSync(result, JSON.stringify({ dp: JSON.parse(files()["handoff.json"]!).tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+    });
+
+    it("that comes after another one was read, when the folder is empty, can be kept and read where it was asked for", async () => {
+      const { dir, a, b, say, result, tag, files } = await two();
+      await ok(a.write());
+      const mine = tag();
+      await ok(b.write());
+      answered(dir, b.pv, say);
+      await ok(b.read());
+      expect(files()).toEqual({});
+      // The agent finishes the first one only now.
+      fs.writeFileSync(result, JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await asks(a.write(), files, "same");
+      await ok(a.write({ keep: true }));
       expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
     });
 
@@ -704,17 +719,19 @@ describe("while a round waits for its answer", () => {
       const named = (tag: string): void => fs.writeFileSync(result, JSON.stringify({ dp: tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
       await ok(a.write());
       const { tag } = JSON.parse(fs.readFileSync(at, "utf-8"));
-      for (const [plant, same] of [[() => from({}), "same"], [() => fs.rmSync(at)]] as const) {
+      for (const plant of [() => from({}), () => fs.rmSync(at)]) {
         named(tag);
         plant();
-        await asks(a.write(), files, same);
+        await asks(a.write(), files, "same");
         await ok(a.write({ replace: true }));
         expect(fs.existsSync(result)).toBe(false);
       }
-      // One that names another prompt cannot be read as the answer to this one, whatever it lies beside.
+      // One that names another prompt is not the answer to this one, whatever it lies beside, and "keep" does not take it for that.
       named("0123456789ab");
       from({});
       await asks(a.write(), files);
+      await asks(a.write({ keep: true }), files);
+      await refused(a.write({ keep: "yes" }), 422, /"keep" must be true or false/);
     });
 
     it("is asked about too where dp cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
@@ -732,7 +749,8 @@ describe("while a round waits for its answer", () => {
         fs.writeFileSync(result, citedAnswer([{ text: "It takes requests.", cites: [{ kind: "model", ref: API }] }]));
         const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
         await asks(write(), files, "same");
-        // It is no dead end: the answer is read without writing anything, and then there is room.
+        // It is no dead end: the person keeps the answer and reads it, and then there is room.
+        await ok(write({ keep: true }));
         expect((await ok(c.post("/api/bmo/handoff/result", explain))).answer.shown[0].text).toBe("It takes requests.");
         await ok(write());
         expect(fs.existsSync(result)).toBe(false);

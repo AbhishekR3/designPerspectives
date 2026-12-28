@@ -938,14 +938,17 @@ describe("dp bmo run: the reviews", () => {
     fs.writeFileSync(beside, JSON.stringify({ ...JSON.parse(manifest), seal: "0".repeat(64) }));
     const moved = await send(loop);
     expect([moved.status, moved.stdout]).toEqual([1, ""]);
-    expect(moved.stderr).toContain("holds an answer to this same prompt, and dp cannot tell that it wrote the prompt beside it");
+    expect(moved.stderr).toContain("holds an answer to this same prompt, but dp cannot tell that your own agent wrote it");
     expect(moved.stderr).toContain("Read it with the same command and --read-result, or delete the file.");
+    const trusted = await read(loop);
+    expect([trusted.status, trusted.stderr]).toEqual([0, expect.stringContaining("Trust it only as far as you trust where it came from.")]);
     fs.writeFileSync(beside, manifest);
     // Read with another command: which way out there is, and that writing again is not the first step.
     expect((await read(owner)).stderr).toContain("read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete");
     const same = await send(loop);
     expect(same.stderr).toContain("An answer to this same prompt already lies there and was kept");
-    expect((await read(loop)).status).toBe(0);
+    const own = await read(loop);
+    expect([own.status, own.stderr]).toEqual([0, expect.not.stringContaining("Trust it only")]);
     expect((await send(owner)).status).toBe(0);
     expect(fs.existsSync(result)).toBe(false);
     // One that dp could not use makes room as well.
