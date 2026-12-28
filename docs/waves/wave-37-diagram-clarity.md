@@ -2,7 +2,7 @@
 
 |                |                                                                                                                                  |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**     | Planned, needed for 1.0.0. OQ-CAN-1 is open; its recommendations hold until it is answered                                        |
+| **Status**     | Planned, needed for 1.0.0                                                                                                        |
 | **Branch**     | `feat/w37-diagram-clarity`, from `main`                                                                                          |
 | **Size**       | M (37a exported pictures and the key; 37b the rule and the review list)                                                           |
 | **Release**    | 0.14.0 (with Waves 21b, 29 and 36). Runs first in its group                                                                       |
@@ -39,7 +39,7 @@ The note in c4-model-brown.md says the checklist "is implemented as automated ch
 
 1. **One function says what a diagram draws.** A pure function in `ui/src/common/` takes the diagram as it is drawn (boxes, lines, the lens, the overlay, changes of a draft) and returns the key's rows: box kinds and "external", symbols, line colours, line styles (dashed for a line that stands for lower-level lines, and each style set by hand), arrowheads, overlay colours, and the marks of added, changed and removed. A row is there only if the diagram draws it.
 2. **The key on screen** shows the same rows. The "Colour" button becomes **Key**, and keeps the switch "Colour by kind".
-3. **Exported PNG and SVG** carry a title (the diagram's name, its C4 level and what it is of) above the diagram and the key below it. A draft or an older version is named in the title. Both are always there (OQ-CAN-1, point 1).
+3. **Exported PNG and SVG** carry a title (the diagram's name, its C4 level and what it is of) above the diagram and the key below it. A draft or an older version is named in the title. Both are there unless the person leaves them off: the Download menu and the right-click menu have a switch **Title and key**, on by default and kept in the browser.
 4. **A colour or size set by hand** has no meaning dp knows. The key does not invent one; the review list asks about it.
 5. **The static export** shows the same title and key, and its downloads carry them.
 
@@ -47,7 +47,7 @@ The key is computed from what the person sees, so a part hidden by a role adds n
 
 ### 37b: A rule and a review list
 
-6. **Rule `c4/unconnected`** in the preset `c4-basics`: a person, system, container or component with no line. Target the element, no key facts, class computed, severity warning, not a gap (OQ-CAN-1, point 2). An element counts as connected when it, or anything inside it, has a line to something that is not inside it. A line to a hidden part counts, so nothing is said that would tell a role about one.
+6. **Rule `c4/unconnected`** in the preset `c4-basics`: a person, system, container or component with no line. Target the element, no key facts, class computed, severity warning, not a gap. An element counts as connected when it, or anything inside it, has a line to something that is not inside it. A line to a hidden part counts, so nothing is said that would tell a role about one.
 7. **A starter list "Diagram review"** with the questions dp cannot answer: is the type and scope of each diagram clear to a reader; does each description say what the thing does, in words of the domain and not "business logic"; are acronyms explained; does each label match the direction of its line; does a colour, border or size set by hand mean something a reader is told; can the diagrams be read in order from the context down. No item of it has a rule.
 
 The rule ID, the preset and the starter's ID and keys are stored in people's files and never change once released.
@@ -69,7 +69,7 @@ The rule ID, the preset and the starter's ID and keys are stored in people's fil
 ## Tests
 
 - The key function: one case per kind of row, and no row for what is not drawn.
-- A browser test downloads an SVG and finds the title and every key row in it; one for a draft; one in the static export.
+- A browser test downloads an SVG and finds the title and every key row in it; one with **Title and key** off, which has neither; one for a draft; one in the static export.
 - A role with a "Cannot see" list gets no key row from a hidden part.
 - `c4/unconnected`: a box with no line, a system whose only lines are its containers', a parent with lines only between its own children, a line to a hidden part, the rule switched off, an acknowledgement.
 - The starter list adds once, and adding it beside another list repeats nothing.
@@ -88,10 +88,13 @@ MOD-20 and MOD-16 (the new rule), MOD-15 (the key), the downloads (no entry hold
 
 ## Questions, options and answers
 
-**OQ-CAN-1** ([../open_questions.md](../open_questions.md#oq-can-1-title-and-key-on-exported-pictures-and-the-warning-for-a-box-with-no-lines)) is open.
+Answered by the owner on 2026-12-27. The id was OQ-CAN-1.
+
+1. **Can a person leave the title and key off a downloaded picture?** Recommended: no, always both, because a picture is read away from dp, and a bare one can be cropped or edited. The other choice: a switch, which is less surprising for someone who pastes the picture under a heading of their own. **Answer:** "You can leave title/key to be left off": a switch, on by default.
+2. **Is the warning for a box with no lines on by default?** Recommended: yes, in "C4 basics", as the C4 model lists missing relationships among the common problems; it gives existing projects new warnings on upgrade. The other choice: the preset "Structure", which a team has to choose. **Answer:** "Yes go with best decision on this": on by default, in "C4 basics".
 
 ## Start prompt
 
 ```
-Run Wave 37 (docs/waves/wave-37-diagram-clarity.md). Read docs/waves/README.md and the wave file first, check OQ-CAN-1 in docs/open_questions.md, and follow the rules for every wave agent. Close the wave as "Closing a wave" says. Never push or merge without my go.
+Run Wave 37 (docs/waves/wave-37-diagram-clarity.md). Read docs/waves/README.md and the wave file first, and follow the rules for every wave agent. Close the wave as "Closing a wave" says. Never push or merge without my go.
 ```

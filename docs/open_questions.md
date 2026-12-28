@@ -54,14 +54,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **Roles.** A local agent does not sign in. Recommended: as `dp context`, `--as ROLE` is required once a role has a "Cannot see" list, and the hidden parts stay hidden in reading and in drafts.
   6. **A protocol library or our own code?** Recommended: decide after reading the current protocol specification. A library is less upkeep and adds a runtime dependency to the three the server has.
 
-### OQ-CAN-1: title and key on exported pictures, and the warning for a box with no lines
-
-- **What is settled:** the work is needed before 1.0.0 (the owner, 2026-12-27) and is [Wave 37](waves/wave-37-diagram-clarity.md).
-- **Affects:** [Wave 37](waves/wave-37-diagram-clarity.md), MOD-16, MOD-20, `ui/src/canvas/Canvas.tsx`, `src/shared/rules.ts`.
-- **Question:** two points, each with a recommendation [Proposal]:
-  1. **Can a person leave the title and key off a downloaded picture?** Recommended: no, always both. A picture is read away from dp, and a person who wants it bare can crop it or edit the SVG. A switch is less surprising for someone who pastes the picture under a heading of their own.
-  2. **Is the warning for a box with no lines on by default?** Recommended: yes, in "C4 basics", as the C4 model lists missing relationships among the common problems. It gives existing projects new warnings on upgrade; the other choice is the preset "Structure", which a team has to choose.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.
