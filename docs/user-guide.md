@@ -1240,9 +1240,9 @@ the diagram starts with. Pick it at the top. Five are built in:
 
 - **Key** (bottom left) is the legend of the diagram you see. Every diagram has it, flows and the code level too. It
   explains the kinds of boxes, their symbols, the colours of the overlay, the lines with their colours, patterns and
-  arrowheads, the steps of a flow, what a draft changes, and the marks on boxes and lines, such as a condition, sensitive
-  data or cost. Only what is drawn now has a row. The number beside a kind of line, or beside a value of the overlay,
-  says how many there are.
+  arrowheads, the steps of a flow, what a draft changes, why a box is faded, and the marks on boxes and lines, such as a
+  condition, sensitive data or cost. Only what is drawn now has a row. The number beside a kind of line, or beside a value
+  of the overlay, says how many there are.
 - dp colours lines by their kind of connection, gives each pipeline a colour of its own and tints the boxes a little by
   their kind. The switch **Colour by kind**, in the key, turns that off and on. This browser remembers it.
 - A colour, a border or a size that you set by hand is not in the key, because dp does not know what you mean by it. When
@@ -1258,8 +1258,9 @@ the diagram starts with. Pick it at the top. Five are built in:
   day is in it.
 - These stay out of the picture: comments, sticky notes, "3 inside" and "open" on a box, the frame of a selected box, and
   the marks of System Testing.
-- An SVG is sharp at any size. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is
-  less sharp, and dp says so.
+- An SVG is sharp at any size, and its texts stay texts. It holds only what you see in it: no tooltips, no code paths, and
+  of a description that ends in "…" only the part before the dots. Take the PNG for a program that does not show the SVG
+  well. A PNG of a very large diagram is less sharp, and dp says so.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#using-the-app) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.

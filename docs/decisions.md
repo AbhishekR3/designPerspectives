@@ -153,6 +153,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - These stay out: comment counts, comment notes and sticky notes that stand on the diagram, "N inside" and "open", the frame and handles of a selected box, and the marks of System Testing. The marks about the design stay, and the key explains them.
   - The picture is as large as everything it draws, with the lines that run outside the boxes. A PNG has two pixels for each unit; a very large diagram gets fewer, and dp says so. When the browser cannot draw it at all, dp says to take the SVG.
   - The title and the key are made from what the person was sent, so neither names or counts a part that their role cannot see (SEC-04).
+  - The file holds nothing that the picture does not show, because a picture is passed on. The tooltips, IDs and words for a screen reader that the page has on its boxes are taken off, and a text that ends in "…" is in the file only as far as it is drawn. A stored colour that is no colour (`colourOf` in `looks.ts`), such as an address in a file that somebody edited by hand, is drawn as if none was set.
   - The switch is in the Download menu and in the right-click menu of the canvas, and is kept in the browser (`dp.pictureKey`). The file is named after the diagram's key, for example `containers-internet-banking-system.svg`.
   - A static export (PRO-18) gives the same pictures. Its title also says that it comes from a read-only snapshot, with the commit, the date and the role where there are any.
 - Non-Technical Notes:

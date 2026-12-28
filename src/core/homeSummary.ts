@@ -28,7 +28,6 @@ import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject, type CheckResult } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { ModelSource, Project } from "./project.js";
-import { CATALOG_NO_LINES } from "./rules/c4.js";
 import { readRules } from "./rules/settings.js";
 import { SeenPlaces } from "./seenPlaces.js";
 import type { Sight } from "./visibleModel.js";
@@ -46,8 +45,8 @@ export interface HomeProject {
   root: string;
   /** The person's role there has a rule: why a project cannot be read is then not said, since the reason can name any part of it. */
   inPart?: boolean;
-  /** `seen`: with `inPart`, what they see of it. `contracts`: the code and the gate its contract files are read through, asked for when the checks run; left out: they are not looked at. */
-  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null; contracts?: () => NonNullable<FindingsInput["contracts"]> };
+  /** `seen`: with `inPart`, what they see of it. `contracts`: the code and the gate its contract files are read through, asked for when the checks run; left out: they are not looked at. `noLinesExpected`: as in `FindingsInput`. */
+  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null; contracts?: () => NonNullable<FindingsInput["contracts"]>; noLinesExpected?: string };
 }
 
 /** What a person with a rule sees of a project, as its server knows it. */
@@ -218,8 +217,9 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   let drafts: Drafts;
   let seen: SeenAtHome | null | undefined;
   let contracts: ReturnType<HomeProject["load"]>["contracts"];
+  let noLinesExpected: string | undefined;
   try {
-    ({ project, drafts, seen, contracts } = p.load());
+    ({ project, drafts, seen, contracts, noLinesExpected } = p.load());
     project.reloadIfChanged();
   } catch (e) {
     const { message } = e as Error;
@@ -253,7 +253,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const given = { contracts: contracts?.(), noLinesExpected: p.catalog ? CATALOG_NO_LINES : undefined };
+  const given = { contracts: contracts?.(), noLinesExpected };
   const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, given) : checkProject(project, given);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));

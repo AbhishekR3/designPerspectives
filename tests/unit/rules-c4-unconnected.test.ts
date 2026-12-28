@@ -269,6 +269,14 @@ describe("the shared catalog of a hub", () => {
     expect(ruleOf(check(catalog).findings).map((f) => f.target)).toContainEqual({ type: "element", id: "lone-one" });
   });
 
+  it("the home page of dp serve on its folder says what its Findings page says", async () => {
+    const { catalog } = hub();
+    const c = client(catalog, { noLinesExpected: noLinesIn(catalog) });
+    const { projects } = (await ok(c.get("/api/home"))) as HomeSummary;
+    const { findings } = (await ok(c.get("/api/findings"))) as FindingsResponse;
+    expect([projects.map((p) => p.problems!.warnings), findings.filter((f) => inTheNumber(f))]).toEqual([[0], []]);
+  });
+
   it("dp check, a static export and BMO's look at the model say the same of its folder on its own", async () => {
     const { dir, catalog } = hub();
     expect([noLinesIn(catalog), noLinesIn(path.join(dir, "payments")), noLinesIn(tmpDir())]).toEqual([CATALOG_NO_LINES, undefined, undefined]);

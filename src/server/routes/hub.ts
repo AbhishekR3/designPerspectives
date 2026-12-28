@@ -336,7 +336,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
           const x = e.ctx();
           const sight = x.sightFor(who);
           const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
-          return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project) };
+          return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project), noLinesExpected: x.noLinesExpected };
         },
       };
     });
