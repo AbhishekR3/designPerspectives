@@ -58,6 +58,7 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 | 13  | [Contracts and consumer notices](wave-13-review.md)                                    | A contract on what a service sends, fingerprints, consumers, breaking changes by direction, notices through Wave 34, `dp contracts`                                                                                                                                                                                                                                                                                         | F                                                | 4, 6, 19, 34                            | M–L               | 0.13.0                       | Built: [review](wave-13-review.md) (PR #107) |
 | 22  | [Digests for large codebases](wave-22-review.md)                                       | A text per container and component on what its code holds, made with no LLM, which says when it is out of date; digests of the parts around a question in BMO's prompts; a summary by BMO that a person accepts; `dp digest`; `dp context --write`, the model as one file for coding agents                                                                                                                                 | L                                                | 5, 15, 14a, 14b, 19, 33                 | M–L (22a, 22b)    | 0.13.0                       | Built: [review](wave-22-review.md) (PR #110, #111) |
 | 20  | [A real back-and-forth about an existing system](wave-20-review.md)                     | **Talk it through:** rounds planned by dp from the size of the model and the code; BMO says what it sees and asks what the code cannot say; the person's answers carry into later rounds and become a note, a decision, a draft or a task when they press for it; private per person. A comparison of three models by BMO task | H, L                                             | 1, 5, 15, 19, 33 (14b, 22 better first) | L (20a, 20b)      | 0.13.0                       | Built: [review](wave-20-review.md) (PR #113) |
+| 37  | [Diagrams a reader can understand](wave-37-diagram-clarity.md) | A title and a full key on screen and on exported PNG and SVG; a warning for a box with no lines; a "Diagram review" starter list for what only a person can judge | A, E | 8, 31 | M (37a, 37b) | 0.14.0 | Planned; runs first in its group |
 | 21b | [Static HTML export, part b](wave-21-static-export.md)                                 | The export as a single file for an e-mail attachment, CI examples, `--with attachments`                                                                                                                                                                                                                                                                                                                                                          | —                                                | 21a                                     | S–M               | 0.14.0                       | Planned                         |
 | 29  | [System Testing, basic, on by default](wave-29-system-testing-basic.md)                | Testing of calls between services finished for 1.0.0: never "debug", who paused or changed a call, about 1,000 calls in memory, an optional metadata-only log, paused-call cap 50, presence 30 s, "Send this call to BMO"; basic trace files stay; the demo tour chapter                                                                                                                                                    | none (inside the vision's line as basic testing) | 26, 1 (27, 33 better first)             | S–M               | 0.14.0                       | Planned                         |
 | 36  | [MCP server](wave-36-mcp.md) | A person's coding agent reads the model over MCP and proposes changes as drafts, for one project or a hub, on the same computer | L, C | 13, 22, 20 | not sized | 0.14.0 | Needs analysis (OQ-PRO-3) |
@@ -69,7 +70,7 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 
 **After 1.0.0, not in a wave:** linked work with other tools (removed from the product before the waves, item C-9), architecture drift, risk storming and other architecture beyond software, anti-patterns from telemetry, detailed trace analysis (more formats, a live collector, durations and critical path, backtracking from a trace, trace data as BMO evidence; basic trace files are in 1.0.0), deployment diagrams, hosted accounts and online collaboration. Each is a planned feature in [../planned_features.md](../planned_features.md) or an entry in the ideas list (`local/ideas.md`, git-ignored).
 
-**Size.** 34 wave files; with their parts, about 40 runs. **Safety valve:** if time runs out before 1.0.0, Waves 20 and 22 are the first to move after it (in that order of preference); nothing else depends on them for 1.0.0.
+**Size.** 35 wave files; with their parts, about 42 runs. **Safety valve:** if time runs out before 1.0.0, Waves 20 and 22 are the first to move after it (in that order of preference); nothing else depends on them for 1.0.0.
 
 ## Run order
 
@@ -82,7 +83,7 @@ In run order, grouped by release. Sizes compare the waves with each other; a wav
 - **0.11.0:** 6, 7, 8, 31 (31 last).
 - **0.12.0:** 9, 11, 18, 17 (17a, then 17b, then 17c), 19 (18 before 17).
 - **0.13.0:** 14b, 13, 22, 20 (14b before 22, 22 before 20).
-- **0.14.0:** 21b, 29, 36.
+- **0.14.0:** 37, 21b, 29, 36 (37 first).
 - **0.15.0:** 32b, 35, 28b (28b last).
 - **1.0.0:** the [release checklist](../release-1.0.0-checklist.md): the decisions renumbered 1 to N once, with an old-to-new table in the audit history; the decisions PDF attached to the release, not committed; `docs/architecture.md` re-read against the code; the comparison with similar tools; a real run per provider; BMO's right answers raised (OQ-COD-5, no wave yet); Structurizr's own tools run once on dp's files (manual test plan section 30) and the README worded by the result; the benchmark numbers from Wave 35 in the README, each with its N, method and date.
 
@@ -118,6 +119,7 @@ graph LR
   W1 & W5 & W15 & W33 --> W20
   W22 -.better first.-> W20
   W21a --> W21b
+  W8 & W31 --> W37 --> W28b
   W21a -.later waves add rows.-> W2 & W3 & W6 & W8 & W13 & W16 & W27
   W26 --> W29
   W32a --> W32b --> W28b
@@ -145,7 +147,7 @@ Releases follow SemVer as `X.Y.Z` (PRO-11). Before 1.0.0 every release is `0.X.Y
 | 0.11.0  | Waves 6, 7, 8, 31                        | Findings, model metrics, rules and presets, design review by hand                                                                                                                         |
 | 0.12.0  | Waves 9, 11, 18, 17, 19                  | The characteristics table, BMO reviews, drafts that keep up, project history with push, lenses that hide data                                                                             |
 | 0.13.0  | Waves 14b, 13, 22, 20                    | The word index, contracts, digests, the back-and-forth about an existing system                                                                                                           |
-| 0.14.0  | Waves 21b, 29, 36                        | The single-file export, System Testing finished for 1.0.0, the MCP server                                                                                                                 |
+| 0.14.0  | Waves 37, 21b, 29, 36                    | Diagrams with a title and a key, the single-file export, System Testing finished for 1.0.0, the MCP server                                                                                                                 |
 | 0.15.0  | Waves 32b, 35, 28b                       | The polish pass, the benchmarks, the accessibility audit, the stable-surface promise: the 1.0.0 candidate                                                                                 |
 | 1.0.0   | the release checklist                    | The twelve features                                                                                                                                                                       |
 
