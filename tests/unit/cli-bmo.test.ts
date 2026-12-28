@@ -917,6 +917,40 @@ describe("dp bmo run: the reviews", () => {
     expect(r.stderr).toContain("! A container has no owner: No answer.");
   });
 
+  it("does not write over an answer to another prompt that nobody has read, keeps one to the same prompt, and makes room once it was read", async () => {
+    const dir = demoDir();
+    const loop = ["--element", "api-application", "--entries", "list:loop"];
+    const owner = ["--element", "api-application", "--entries", "list:no-owner"];
+    const result = path.join(dir, "architecture", "import", "handoff", "bmo", "result.json");
+    const send = (args: string[]) => run(dir, "antipattern-review", ...args, "--yes-send");
+    const read = (args: string[]) => run(dir, "antipattern-review", ...args, "--read-result");
+    expect((await send(loop)).stderr).not.toContain("already lies there");
+    answerIn(dir, { results: [{ entry: "list:loop", verdict: "not-found", statements: [] }], unknowns: [] });
+    const prompt = promptIn(dir);
+    const r = await send(owner);
+    expect([r.status, r.stdout]).toEqual([1, ""]);
+    expect(r.stderr).toContain("architecture/import/handoff/bmo/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written.");
+    expect(r.stderr).toContain("or delete the file");
+    expect([promptIn(dir), fs.existsSync(result)]).toEqual([prompt, true]);
+    const same = await send(loop);
+    expect(same.stderr).toContain("An answer to this same prompt already lies there and was kept");
+    expect((await read(loop)).status).toBe(0);
+    expect((await send(owner)).status).toBe(0);
+    expect(fs.existsSync(result)).toBe(false);
+    // One that dp could not use makes room as well.
+    answerIn(dir, { nothing: true });
+    expect((await read(owner)).status).toBe(1);
+    expect((await send(loop)).status).toBe(0);
+    expect(fs.existsSync(result)).toBe(false);
+    // The answer to a question of the app is asked about in the same way, and deleting the file makes room.
+    const at = path.join(path.dirname(result), "handoff.json");
+    fs.writeFileSync(at, JSON.stringify({ ...JSON.parse(fs.readFileSync(at, "utf-8")), tag: "0123456789ab", conversation: "talk-1" }));
+    answerIn(dir, { dp: "0123456789ab" });
+    expect((await send(loop)).stderr).toContain("holds an agent's answer to another prompt");
+    fs.rmSync(result);
+    expect((await send(loop)).status).toBe(0);
+  });
+
   it("asks about the decisions chosen, and refuses a note and a flag it cannot use", async () => {
     const dir = demoDir();
     expect((await run(dir, "check-decisions", "--element", "api-application", "--decisions", "7", "--yes-send")).status).toBe(0);

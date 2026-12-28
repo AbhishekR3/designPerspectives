@@ -34,6 +34,7 @@ vi.mock("../../src/assistant/retrieval/store.js", async (orig) => {
 });
 
 import { citedAnswer, fakeBackend, type FakeBackend } from "../../src/assistant/fakeBackend.js";
+import { ConversationStore } from "../../src/assistant/conversations.js";
 import { bmoHandoffDir, readFound, writeBmoHandoff } from "../../src/assistant/handoffBackend.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
 import { planWithSearch, planWritten } from "../../src/assistant/retrieval/forPrompt.js";
@@ -176,6 +177,21 @@ describe("the hand-off", () => {
       const r = await result(s.c);
       expect([r.status, r.json().stale]).toEqual([409, true]);
     }
+  });
+
+  it("a question whose conversation is deleted while dp searches writes no prompt, as nobody would take it away again", async () => {
+    const { root, c } = start();
+    const first = { ...ask(), conversation: "new" };
+    const id: string = (await ok(c.post("/api/bmo/run", { ...first, hash: (await preview(c, first)).hash }))).conversation.conversation;
+    const body = { ...ask(), conversation: id };
+    const { hash } = await preview(c, { ...body, route: "handoff" });
+    write(root, { "src/new.ts": "export const nothing = 1;\n" });
+    let gone = false;
+    search.building = () => (gone = new ConversationStore({ projectRoot: root, owner: "local" }).delete(id));
+    const r = await c.post("/api/bmo/handoff", { ...body, hash });
+    expect(gone).toBe(true);
+    expect([r.status, r.json()]).toEqual([404, { detail: "There is no such conversation." }]);
+    expect(fs.existsSync(path.join(bmoHandoffDir(root), "prompt.md"))).toBe(false);
   });
 
   it("the next hand-off without found code takes the old list away", async () => {

@@ -146,7 +146,22 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { checkPaste, pasteExpectedOf, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, ownerWords, parentChain, unlabelledRelationships, withoutMarks } from "./modelText.js";
+import {
+  accessPhrase,
+  asLines,
+  changesText,
+  conditionPhrase,
+  diagramText,
+  modelText,
+  objectText,
+  overviewText,
+  ownerWords,
+  parentChain,
+  relationshipLine,
+  stepsPhrase,
+  unlabelledRelationships,
+  withoutMarks,
+} from "./modelText.js";
 import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { noteKey, templateFor, TEMPLATES, withDigests, type BlockName, type Template, type Variant } from "./prompts.js";
@@ -2047,6 +2062,8 @@ function reviewElement(idx: Index, id: string): string {
   return id;
 }
 
+const lineItem = (src: ModelSource, id: string): PackItem => modelItem(`object:${id}`, `the details of the line ${id}`, relationshipText(src, id, SECTIONS), [id]);
+
 /** The text of an element that has no owner of its own, with whose it counts as: without that line nothing tells "nobody" from "not told". */
 function withOwner(idx: Index, id: string, text: string): string {
   const owner = elementSummary(idx, id).owner.trim() ? "" : ownerWords(idx, id);
@@ -2067,7 +2084,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
     const text = objectText(ws, sc, id, SECTIONS, "details");
     return text ? [modelItem(`object:${id}`, `the details of ${id}`, text, [id])] : [];
   };
-  const line = (id: string): PackItem => modelItem(`object:${id}`, `the details of the line ${id}`, relationshipText(src, id, SECTIONS), [id]);
+  const line = (id: string): PackItem => lineItem(src, id);
   /** Lines that have more to say than their text beside the boxes does. */
   const lineDetails = (ids: readonly string[]): PackItem[] =>
     ids
@@ -2353,20 +2370,41 @@ function talkKindOf(env: BmoEnv, sel: Selectors): BmoTalkKind {
   return kind === "container" || kind === "component" ? kind : "system";
 }
 
+/** A part of a round with the lines between others of which it does a step: their details, and what is said about them. `listed`: the text of the part has the lines themselves. */
+function withStepLines(src: ModelSource, idx: Index, id: string, part: ReviewPart, listed: boolean): ReviewPart {
+  const here = new Set([id, ...idx.descendants(id)]);
+  const found = [...idx.relationships.values()].filter((r) => !here.has(r.sourceId) && !here.has(r.destinationId) && stepsPhrase(idx, r, id));
+  if (!found.length) return part;
+  const ids = found.map((r) => r.id);
+  const { scope, people } = part;
+  const text = asLines([
+    "Lines between others, of which it does a step (ID: source -> target, what flows [technology]):",
+    ...found.map((r) => `- ${relationshipLine(r, true)}${stepsPhrase(idx, r, id)}`),
+  ]);
+  return {
+    ...part,
+    scope: { ...scope, lines: [...scope.lines, ...ids] },
+    subject: listed ? part.subject : [...part.subject, modelItem("subject:steps", "the lines of which it does a step", text)],
+    objects: [...part.objects, ...ids.map((x) => lineItem(src, x))],
+    ...(people && { people: { ...people, noteIds: [...people.noteIds, ...ids], stickyOn: [...people.stickyOn, ...ids], threadIds: [...people.threadIds, ...ids] } }),
+  };
+}
+
 /**
  * The part a round is about. A system with containers is told as its container diagram, with the fields of the system itself: what is inside a
- * container has a round of its own. Any other part is told as a review tells it, with all that is in it.
+ * container has a round of its own. Any other part is told as a review tells it, with all that is in it. A line between others of which the
+ * part does a step is one of its lines, as in the plan (`linesOf`).
  */
 function talkPart(env: BmoEnv, idx: Index, id: string): ReviewPart & { code: Pick<ReviewScope, "elements" | "lines"> } {
   const inside = insideOf(env.view.src, id);
   if (inside !== "container") {
-    const part = reviewPart(env, { task: "talk", element: id }, SECTIONS);
+    const part = withStepLines(env.view.src, idx, id, reviewPart(env, { task: "talk", element: id }, SECTIONS), inside !== null);
     const { elements, lines } = part.scope;
     // What sticks to the diagram of its components is about them too.
     const people = { noteIds: [...elements, ...lines], stickyOn: [...elements, ...lines], threadIds: [...elements, ...lines], ...(inside ? { diagram: `components-${id}` } : {}) };
     return { ...part, people, code: part.scope };
   }
-  const part = reviewPart(env, { task: "talk", diagram: `containers-${id}` }, SECTIONS);
+  const part = withStepLines(env.view.src, idx, id, reviewPart(env, { task: "talk", diagram: `containers-${id}` }, SECTIONS), false);
   const { workspace, sidecar } = env.view.src;
   const own = modelItem("subject:self", "the fields of the system", withOwner(idx, id, objectText(workspace, sidecar, id, SECTIONS, "fields")), [id]);
   const { scope } = part;

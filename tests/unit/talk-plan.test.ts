@@ -3,10 +3,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { BmoEnv } from "../../src/assistant/runTask.js";
 import { envSeenBy } from "../../src/assistant/sight.js";
 import { capOf, nextCap, planTalk, talkFacts, UNREAD_MAX, type TalkFacts, type TalkPart } from "../../src/assistant/talkPlan.js";
 import { updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { sightOf } from "../../src/core/visibleModel.js";
+import type { Workspace } from "../../src/core/workspace.js";
 import { defaultIntake, writeIntake } from "../../src/import/intake.js";
 import { intakePath } from "../../src/import/intake.js";
 import { scanRepo, writeEvidence } from "../../src/import/scan.js";
@@ -128,6 +130,8 @@ describe("how many questions", () => {
 });
 
 describe("the facts, from a project", () => {
+  const factOf = (facts: TalkFacts, id: string): TalkPart => facts.parts.find((p) => p.id === id)!;
+
   it("plans the demo: the same rounds each time, a reason for each, and nothing about an outside system", () => {
     const dir = demo();
     const e = env(dir);
@@ -151,6 +155,37 @@ describe("the facts, from a project", () => {
     expect(ids(facts.parts as TalkPart[])).not.toContain("monitoring-platform");
   });
 
+  it("counts a line between others for a part that does a step of it, once, and for nobody who has both ends or one of them", () => {
+    const lines = (e: BmoEnv): Record<string, number> => Object.fromEntries(talkFacts(e).parts.map((p) => [p.id, p.lines]));
+    // Ten components of the Statement Job do the steps of the line from the mainframe to the store, three of the Pipeline Worker those of the line into the warehouse.
+    expect(lines(env())).toMatchObject({
+      "statement-job": 1,
+      "batch-fetcher": 1,
+      "store-uploader": 1,
+      "statement-store": 2,
+      "pipeline-worker": 1,
+      "pii-masker": 1,
+      "data-warehouse": 1,
+      "analytics-platform": 1,
+    });
+    expect(planTalk(talkFacts(env())).rounds.find((r) => r.id === "statement-job")!.counts.lines).toBe(1);
+
+    const step =
+      (id: string, ...by: string[]) =>
+      (ws: Workspace) =>
+        updateRelationship(ws, id, { description: "Uses", stages: by.map((elementId, i) => ({ name: `Step ${i}`, elementId })) });
+    const [without, one] = [lines(env(shop().root)), talkFacts(env(shop(step("page--orders", "payments", "payments")).root))];
+    expect([without.payments, factOf(one, "payments").lines]).toEqual([3, 4]);
+    expect(["web", "api", "shop"].map((id) => factOf(one, id).lines)).toEqual(["web", "api", "shop"].map((id) => without[id]));
+    // Its round looks at the line, so a line that says nothing is one of its riddles too.
+    expect([factOf(one, "payments").unlabelled, factOf(one, "payments").tangles.includes("unlabelled-lines")]).toEqual([1, true]);
+
+    // A line to a part that this person cannot see is not there for them, and a step of it says nothing.
+    const hidden = env(shop(step("orders--vault", "page")).root);
+    expect(factOf(talkFacts(hidden), "page").lines).toBe(3);
+    expect(factOf(talkFacts(envSeenBy(hidden, sightOf(hidden.project, SECRET))), "page").lines).toBe(2);
+  });
+
   it("is about the main model only", () => {
     const e = env();
     expect(() => talkFacts({ ...e, view: { ...e.view, ref: "ref:HEAD" } })).toThrow(TALK_ONLY_MAIN);
@@ -170,8 +205,6 @@ describe("the facts, from a project", () => {
     writeEvidence(project.root, scanRepo(e.disk, defaultIntake()));
     return env(project.root);
   };
-  const factOf = (facts: TalkFacts, id: string): TalkPart => facts.parts.find((p) => p.id === id)!;
-
   it("counts the source files of a part with those of what is in it, says what no part has, and what is tangled", () => {
     const facts = talkFacts(withCode());
     expect(facts.scan).toBe("used");
@@ -192,6 +225,12 @@ describe("the facts, from a project", () => {
     fs.writeFileSync(intakePath(e.project.root), "not JSON");
     const facts = talkFacts(e);
     expect([facts.scan, facts.unread, facts.parts.every((p) => p.files === null)]).toEqual(["none", null, true]);
+  });
+
+  it("names a file by itself when some part has other files of its folder", () => {
+    const e = withCode();
+    e.project.edit((ws, sc) => updateElement(ws, sc, "api", { codePaths: ["src/orders"] }));
+    expect(talkFacts(env(e.project.root)).unread).toEqual(["tools", "private", "src/loose.ts"]);
   });
 
   it("names at most a few folders that no part has", () => {

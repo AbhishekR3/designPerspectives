@@ -14,6 +14,7 @@
  */
 
 import { measureModel } from "../core/metrics.js";
+import { stepsDone } from "../core/connectors.js";
 import { keyCodeEntriesOf } from "../core/keyCode.js";
 import { buildIndex, ModelError, storedCodePaths, type Index } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
@@ -144,8 +145,9 @@ function cyclesOf(idx: Index): Map<string, number> {
 }
 
 /**
- * For each element: the relationships that leave it (one end is it or in it, and the other is not), each once; and those that say
- * nothing about what flows, of the ones its round looks at: a line inside one of its own parts belongs to the round of that part.
+ * For each element: the relationships that leave it (one end is it or in it, and the other is not) and those between others of which
+ * it does a step, each once; and those that say nothing about what flows, of the ones its round looks at: a line inside one of its own
+ * parts belongs to the round of that part.
  */
 function linesOf(idx: Index): { crossing: Map<string, number>; unlabelled: Map<string, number> } {
   const crossing = new Map<string, number>();
@@ -155,7 +157,7 @@ function linesOf(idx: Index): { crossing: Map<string, number>; unlabelled: Map<s
     if (!idx.elements.has(r.sourceId) || !idx.elements.has(r.destinationId)) continue;
     const [a, b] = [idx.ancestors(r.sourceId), idx.ancestors(r.destinationId)];
     const both = a.filter((id) => b.includes(id));
-    const one = [...a, ...b].filter((id) => !both.includes(id));
+    const one = new Set([...a, ...b, ...stepsDone(idx, r).flatMap((s) => idx.ancestors(s.by))].filter((id) => !both.includes(id)));
     for (const id of one) count(crossing, id);
     // The nearest part that holds both ends draws the line between its own parts.
     if (saysNothing(r.description)) for (const id of [...one, ...nearest(idx, both)]) count(unlabelled, id);

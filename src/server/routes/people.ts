@@ -11,7 +11,8 @@
  *   - PATCH  /api/people/:name             a role in a project: people.manage there; the role everywhere (hub): hub.admin
  *   - PUT    /api/people/:name/hub         hub.admin: the person's hub permissions (a route of its own, so its rule is
  *                                          hub.admin and a hub.admin holder without people.manage can use it)
- *   - DELETE /api/people/:name             hub.admin; also deletes the person's stored BMO conversations in every project here
+ *   - DELETE /api/people/:name             hub.admin; also deletes the person's stored BMO conversations in every project here,
+ *                                          and a prompt of theirs that waits there for their own agent
  *   - POST   /api/people/:name/password    hub.admin: a new one-time password, in this answer only; signs the person out
  * - **Roles** (`registerRoles`): one project's definitions, so they live in the project's app (X-DP-Project in a hub).
  *   - GET    /api/roles                    anyone who can open the project: the roles used, the permissions in groups and
@@ -48,7 +49,7 @@ import {
 import { isObj, type Obj } from "../../core/util.js";
 import { lensesOf } from "../../core/designPerspectivesFile.js";
 import { tagsIn } from "../../core/visibility.js";
-import { logError } from "../../core/logContext.js";
+import { logError, logLine } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
 import { effectivePermissions, withheld } from "../../shared/permissions.js";
@@ -255,8 +256,14 @@ export function registerPeople(app: Hono, hub: HubCtx): void {
     const name = nameParam(c);
     const gone = usersCall(() => removeUser(hub.auth.file, name, scopesOf(hub)));
     // The account is gone whatever happens to its conversations (Wave 33): what could not be deleted is logged, and nobody can open it.
-    for (const f of removeConversationsOfPerson(places(hub), gone, hub.auth.file))
-      logError(`designPerspectives: the BMO conversations of ${gone.name} in "${f.project}" could not be deleted: ${f.why}`);
+    const { failed, elsewhere } = removeConversationsOfPerson(
+      places(hub).map((p) => ({ ...p, name: `"${p.name}"` })),
+      gone,
+      hub.auth.file,
+      hub.mode === "hub",
+    );
+    for (const why of failed) logError(`designPerspectives: ${why}`);
+    if (elsewhere) logLine(`designPerspectives: ${gone.name} was removed. ${elsewhere}`);
     return c.json({ ok: true });
   });
 

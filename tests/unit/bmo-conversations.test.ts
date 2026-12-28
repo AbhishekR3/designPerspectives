@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BmoError } from "../../src/assistant/backend.js";
 import {
   answerToStore,
@@ -22,6 +22,9 @@ import {
   type StoredConversation,
   type StoredTurn,
 } from "../../src/assistant/conversations.js";
+import { bmoHandoffDir, tagOf, writeBmoHandoff } from "../../src/assistant/handoffBackend.js";
+import { promptHash } from "../../src/assistant/backend.js";
+import { TASKS } from "../../src/assistant/tasks.js";
 import { buildWithRedaction, redactItem, RedactionScope, type SentValues } from "../../src/assistant/redact.js";
 import { addUser, changeUser, initUsers, parseUsers, readUsers, removeUser, setPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import { BMO_ASK_LIMITS, BMO_CONVERSATION_LIMITS, type BmoCheckedCite, type BmoCitedAnswer, type ImportFile } from "../../src/shared/types.js";
@@ -342,6 +345,52 @@ describe("whose conversations", () => {
   });
 });
 
+/** Write a prompt with what `owner` typed into BMO's hand-off folder of `dir`, as a turn of `conversation` (none: a first question). Gives whether its files are there. */
+function waits(dir: string, owner: string, conversation?: string): () => boolean {
+  const built: any = { template: "ask@1", system: "Answer.", user: `Typed by ${owner} in ${conversation ?? "a new one"}` };
+  writeBmoHandoff(dir, TASKS.ask, built, { tag: tagOf(promptHash(built.system, built.user), owner), ...(conversation ? { conversation } : {}) });
+  return () => fs.existsSync(path.join(bmoHandoffDir(dir), "prompt.md")) && fs.readFileSync(path.join(bmoHandoffDir(dir), "prompt.md"), "utf-8").includes(built.user);
+}
+
+describe("a prompt that waits for the person's own agent", () => {
+  it("goes with a conversation that is pruned, and not with one that stays or that dp cannot read", () => {
+    const s = store();
+    const first = s.create(NEW("The first"));
+    const there = waits(root, A, first.id);
+    for (let i = 2; i <= BMO_CONVERSATION_LIMITS.kept; i++) s.create(NEW(`Number ${i}`));
+    expect(there()).toBe(true);
+    s.create(NEW("One too many"));
+    expect(s.get(first.id)).toBeNull();
+    expect(there()).toBe(false);
+
+    // A file with another seal is skipped, and stays with its prompt.
+    const [kept, other] = [s.list().conversations[0]!, s.list().conversations[1]!];
+    const file = fileOf(A, kept.id);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("Number", "Changed").replace("One too many", "Changed"));
+    expect(s.get(kept.id)).toBeNull();
+    const skipped = waits(root, A, kept.id);
+    s.delete(other.id);
+    expect([fs.existsSync(file), skipped()]).toEqual([true, true]);
+  });
+
+  it("goes with the next conversation that goes when a read-only server left it, and another person's never does", () => {
+    const [s, still] = [store(), store(A, { readOnly: true })];
+    const [one, two] = [s.create(NEW("One")), s.create(NEW("Two"))];
+    const there = waits(root, A, one.id);
+    expect(still.delete(one.id)).toBe(true);
+    expect(there()).toBe(true);
+    s.delete(two.id);
+    expect(there()).toBe(false);
+    const theirs = waits(root, B, "gone");
+    s.delete(s.create(NEW("Three")).id);
+    expect(theirs()).toBe(true);
+    // Nor does the person's own first question, which is stored with its answer.
+    const question = waits(root, A);
+    s.delete(s.create(NEW("Four")).id);
+    expect(question()).toBe(true);
+  });
+});
+
 describe("removing a person", () => {
   /** A conversation of the signed-in `name` in `project`, stored with the key folder the server uses (XDG_CONFIG_HOME). */
   const chatOf = (project: string, usersFile: string, name: string) => {
@@ -389,6 +438,87 @@ describe("removing a person", () => {
     expect(r.stdout).toContain("Removed engineer (engineer).");
     expect(r.stderr).toContain("The BMO conversations of engineer");
     expect(r.stderr).toContain("could not be deleted: .dp/bmo must be a plain folder");
+  });
+
+  it("takes the prompt that waits for their agent out of each project's hand-off folder, whatever is left of their conversations", async () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    const file = writeTestUsers(dir, ROLE_USERS);
+    addUser(file, "sam", "engineer", "sam-password", TEST_HASH);
+    const owner = (name: string) => ownerOf({ loginRequired: true, user: readUsers(file)!.find((u) => u.name === name)!, usersFile: file })!;
+    const own = tmpDir();
+    const extra = (id: string) => {
+      const p = path.join(dir, id);
+      fs.cpSync(path.join(dir, "payments"), p, { recursive: true });
+      const hub = JSON.parse(fs.readFileSync(path.join(dir, "hub.json"), "utf-8"));
+      hub.projects.push({ id, name: id, path: id });
+      fs.writeFileSync(path.join(dir, "hub.json"), JSON.stringify(hub));
+      return p;
+    };
+    // Their folder is there; it is gone; it cannot be reached; it holds only a first question; the prompt is somebody else's; the way is a link.
+    const [there, gone, linked, question, others, outside, unlisted] = ["there", "gone", "linked", "question", "others", "outside", "unlisted"].map(extra) as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    chatOf(there, file, "sam");
+    const waiting = [waits(there, owner("sam"), "talk-1"), waits(gone, owner("sam"), "talk-2"), waits(linked, owner("sam"), "talk-3"), waits(question, owner("sam"))];
+    chatOf(linked, file, "sam");
+    fs.renameSync(path.join(linked, ".dp"), path.join(own, "dp"));
+    fs.symlinkSync(path.join(own, "dp"), path.join(linked, ".dp"));
+    chatOf(others, file, "sam");
+    const theirs = waits(others, owner("engineer"), "talk-4");
+    const behind = waits(outside, owner("sam"), "talk-5");
+    fs.renameSync(bmoHandoffDir(outside), path.join(own, "bmo"));
+    fs.symlinkSync(path.join(own, "bmo"), bmoHandoffDir(outside));
+    const left = waits(unlisted, owner("sam"), "talk-6");
+    const hub = JSON.parse(fs.readFileSync(path.join(dir, "hub.json"), "utf-8"));
+    fs.writeFileSync(path.join(dir, "hub.json"), JSON.stringify({ ...hub, projects: hub.projects.filter((p: { id: string }) => p.id !== "unlisted") }));
+    const name = owner("sam");
+
+    const said: string[] = [];
+    const log = vi.spyOn(console, "error").mockImplementation((m: string) => void said.push(m));
+    try {
+      await ok((await new Client("", {}, createHubApp(dir).app).as("architect")).delete("/api/people/sam"));
+    } finally {
+      log.mockRestore();
+    }
+    expect(waiting.map((w) => w())).toEqual([false, false, false, false]);
+    expect([theirs(), behind(), left()]).toEqual([true, true, true]);
+    const text = said.join("\n");
+    expect(text).toContain('The BMO conversations of sam in "linked" could not be deleted: .dp must be a plain folder');
+    expect(text).toContain('A prompt of sam in "outside", written for their own agent, could not be looked for or deleted: architecture/import/handoff/bmo must be a plain folder');
+    expect(text).toContain(
+      `dp looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of sam, in .dp/bmo/conversations/${name}/`,
+    );
+    expect(text.split("\n").filter((l) => /could not be/.test(l))).toHaveLength(2);
+  });
+
+  it("does so with dp users remove, for an account made before IDs too, and says in a hub which projects it did not look at", () => {
+    const remove = (...args: string[]) => spawnSync(path.resolve("node_modules", ".bin", "tsx"), ["src/cli.ts", "users", "remove", ...args], { encoding: "utf-8" });
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    const file = writeTestUsers(dir, ROLE_USERS);
+    const viewer = readUsers(file)!.find((u) => u.name === "viewer")!;
+    expect(viewer.id).toBeUndefined();
+    const project = path.join(dir, "payments");
+    const there = waits(project, ownerOf({ loginRequired: true, user: viewer, usersFile: file })!, "talk-1");
+    const r = remove("viewer", dir);
+    expect(r.status, r.stderr).toBe(0);
+    expect(there()).toBe(false);
+    expect(r.stdout).toContain("A project that was taken off the list with its files kept can still hold BMO conversations of viewer");
+    expect(r.stderr).toBe("");
+
+    const alone = demoDir();
+    const users = writeTestUsers(alone, ROLE_USERS);
+    const own = waits(alone, ownerOf({ loginRequired: true, user: readUsers(users)!.find((u) => u.name === "viewer")!, usersFile: users })!, "talk-1");
+    const one = remove("viewer", alone);
+    expect(one.stdout).toBe("Removed viewer (viewer).\n");
+    expect(own()).toBe(false);
   });
 });
 

@@ -1007,6 +1007,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 19): a prompt is built for the person's role. For a role with a "Cannot see" list the command backend, an answer read from the hand-off folder, a file of this computer and the facts of the code scan are closed. The preview says who can read each block (SEC-08). |
 | 2026-12-27 | Changed (Wave 22): a 15th task, `digest-summary` (COD-13). An answer is not shown to a person whose account or access to the project was taken away while BMO answered. |
 | 2026-12-27 | Changed (Wave 20): a 16th task, `talk` (COD-13). "Send as it is" for every value at once is not taken for a round of a stored talk. |
+| 2026-12-27 | Changed (0.13.0): an answer in BMO's hand-off folder that nobody has read is kept when the same prompt is written again, for every task, and another prompt takes its place only after the person was asked (`dp bmo run`: is refused). |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1028,6 +1029,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 14b): a question that names no object also gets code, found by its words; where the code of the named objects does not all go in, the pieces that fit the question are added (COD-19). |
 | 2026-12-27 | Changed (Wave 22): a question also gets the digests of the code around it, where dp has built some (COD-13). A written prompt keeps which digests it holds (`digests.json`), so its reply is still read when code around the question changed meanwhile. |
 | 2026-12-27 | Changed (Wave 20): a person's "Talk it through" is stored as a conversation of its own, outside the 50 and outside the list. A written prompt names the conversation it belongs to, so deleting the conversation empties the hand-off folder of it. Writing the same prompt of a stored turn again keeps an answer that lies beside it. |
+| 2026-12-27 | Changed (0.13.0): removing a person also deletes the prompt of theirs that waits in BMO's hand-off folder. Where deleting a conversation leaves its prompt there, as on a read-only server, dp says so. What happens to an answer that lies there is in COD-08. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -1231,6 +1233,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): the answers of an import in parts can also go beside the questions of the guided import, instead of into one draft. |
 | 2026-12-27 | Built (Wave 22): the digests of the code and the map, the summaries that BMO writes of them, and digests in BMO's prompts. Changed, settled by the owner: digests go into a prompt beside the code and not instead of it (the code around a part was never sent, so nothing is saved); there is one record per part and no index file; candidates of a scan get none, and the demo ships none; import prompts get none; a role with a "Cannot see" list gets none; an accepted summary has one mark, "accepted", and does not become a description by way of a draft. Proposed summaries are kept in `.dp/`, sealed, not in a git-ignored file of `architecture/`. |
 | 2026-12-27 | Built (Wave 20): the rounds, as "Talk it through". Changed, decided by the owner on this day: a talk is private to the person who has it and is stored like the other conversations with BMO, outside the model and git (the entry had said that the state of the rounds lives in `architecture/import/`, in one file for the whole team). What the team should have, a person puts into the project with one of four actions. Settled in the wave: the number of questions is computed (3 to 8, more on request, at most 16 in a round); only typed words count as the person's; a round is one turn and is not split; "More questions" uses the same templates, with no template of its own; dp does not tick the item of the checklist by itself. Changed in words only: a prompt of an explanation or a question with digests has a template of its own, a round has not. |
+| 2026-12-27 | Changed (0.13.0): a line between others of which a part does a step (`dp.stages`) is a line of that part, in the plan, the number of its connections and what BMO is told. A question that stands twice in one answer is no longer counted as asked before. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
