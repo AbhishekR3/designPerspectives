@@ -6,6 +6,7 @@ import { appearsInIndex } from "../../src/shared/appearsIn";
 import { METRIC_OVERLAY } from "../../src/shared/metricFigures";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
@@ -343,7 +344,13 @@ export default function App({
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
   const [bmoMenuOpen, setBmoMenuOpen] = useState(false);
-  const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
+  const exportButton = useRef<HTMLButtonElement>(null);
+  /** The row that has the focus goes with the menu: the button takes it. */
+  const leaveExport = () => {
+    setExportOpen(false);
+    exportButton.current?.focus();
+  };
+  const exportRef = useDismiss<HTMLSpanElement>(exportOpen, (why) => (why === "escape" ? leaveExport() : setExportOpen(false)));
   const bmoMenuRef = useDismiss<HTMLSpanElement>(bmoMenuOpen, () => setBmoMenuOpen(false));
   const [bmoSheet, setBmoSheet] = useState<BmoOpen | null>(null);
   // BMO's reviews (Wave 11): its answers about started reviews, what the way into the review form chose, and what was selected
@@ -1604,8 +1611,9 @@ export default function App({
           )}
         </span>
       )}
-      <span className="export-wrap" ref={exportRef} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setExportOpen(false)}>
+      <span className="export-wrap" ref={exportRef} onKeyDown={menuArrows} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setExportOpen(false)}>
         <button
+          ref={exportButton}
           className="ghost icon"
           onClick={() => setExportOpen(!exportOpen)}
           aria-haspopup="menu"
@@ -1624,7 +1632,7 @@ export default function App({
                 role="menuitem"
                 data-testid={`export-${f}`}
                 onClick={() => {
-                  setExportOpen(false);
+                  leaveExport();
                   canvasRef.current?.exportImage(f);
                 }}
               >
@@ -1640,7 +1648,7 @@ export default function App({
               role="menuitem"
               data-testid="export-csv"
               onClick={() => {
-                setExportOpen(false);
+                leaveExport();
                 downloadElementsCsv();
               }}
             >

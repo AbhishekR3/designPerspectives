@@ -335,6 +335,11 @@ kbd {
 .ctx-item.on:not(:disabled) {
   background: var(--raise);
 }
+/* The menu has the focus and the row the arrows are on shows it. Its ground alone is too faint to see, and gone where the system sets the colours. */
+.ctx-menu:focus > .ctx-item.on.key {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .ctx-item:disabled {
   color: var(--muted);
   opacity: 0.55;

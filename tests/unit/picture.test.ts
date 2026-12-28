@@ -235,7 +235,7 @@ describe("one SVG file", () => {
   test("background and title before the captured part, the key after it, and the name escaped", () => {
     const svg = composeSvg({ capture: capture("<div>,A &amp; B</div>"), title: "Shop <1> & Co", defs: "<defs/>", before: "<g>title</g>", after: "<g>key</g>" });
     expect(svg).toBe(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" role="img"><title>Shop &lt;1&gt; &amp; Co</title><defs/><rect width="100%" height="100%" fill="#121417"/>' +
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" role="graphics-document document"><title>Shop &lt;1&gt; &amp; Co</title><defs/><rect width="100%" height="100%" fill="#121417"/>' +
         "<g>title</g><foreignObject><div>,A &amp; B</div></foreignObject><g>key</g></svg>",
     );
   });

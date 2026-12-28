@@ -997,7 +997,7 @@ export function Canvas({
       },
       exportImage(format) {
         const take = async () => {
-          if (!nodes.length) return notify.info("There is nothing to download: the diagram shows no boxes.");
+          if (!nodes.length) return notify.report("There is nothing to download: the diagram shows no boxes.");
           let picture;
           flushSync(() => setCapturing(true));
           try {
@@ -1006,7 +1006,7 @@ export function Canvas({
             const now = drawnNow.current;
             // Another diagram or version came in between: not the picture that was asked for. Another diagram has a canvas of its own, and this one is gone then.
             if (!viewport || !now.pictured || now.diagram.key !== diagram.key || now.version !== version)
-              return notify.info("No picture was made: another diagram or version was opened before it was ready. Download it again.");
+              return notify.report("No picture was made: another diagram or version was opened before it was ready. Download it again.");
             const frame = now.pictureFrame();
             const boxes = now.nodes.map((n) => ({ ...n.position, w: n.width ?? NODE_W, h: n.height ?? NODE_H }));
             const { routes, labels } = lineGeometry.current;
@@ -1025,7 +1025,7 @@ export function Canvas({
           const file = await pictureFile(picture, format);
           if (!file) return notify.error("This browser could not draw the diagram as a PNG: it is too large. Download it as SVG instead.");
           saveBlob(file.blob, `${diagram.key}.${format}`);
-          if (format === "png" && file.ratio < 2) notify.info("The diagram is too large for a PNG in full sharpness, so this one is less sharp. An SVG is sharp at any size.");
+          if (format === "png" && file.ratio < 2) notify.report("The diagram is too large for a PNG in full sharpness, so this one is less sharp. An SVG is sharp at any size.");
         };
         const said = (e: unknown) => {
           throw new Error(`The picture could not be made: ${errorMessage(e)}`);

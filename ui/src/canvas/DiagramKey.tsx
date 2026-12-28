@@ -1,11 +1,16 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { keyDots } from "../common/diagramKey";
-import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyRow } from "../common/keyTypes";
+import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyRow } from "../common/keyTypes";
 import { useDismiss } from "../common/useDismiss";
+import { typingNow } from "../panels/formParts";
 import { KeySample } from "./KeySample";
 
 /** The keys that scroll the rows. They stay here: a selected box would move with the arrows. */
 const SCROLLS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+/** What the number beside a row counts, for one and for more: said to a screen reader. */
+const COUNTED: Partial<Record<KeyGroup, [string, string]>> = { colours: ["box", "boxes"], lines: ["line", "lines"], changes: ["box or line", "boxes and lines"] };
+/** What can be open beside the card or over it, and closes with Escape. */
+const OTHERS = '[role="menu"], [role="dialog"], .page, .overlay-page';
 
 /**
  * Bottom left of the canvas, on every diagram: what the boxes, lines, colours and marks that are drawn mean (`diagramKey`), and the switch
@@ -14,15 +19,18 @@ const SCROLLS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 export function DiagramKey({ rows, colourful, setColourful }: { rows: readonly KeyRow[]; colourful: boolean; setColourful(v: boolean): void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const inside = (): boolean => !!ref.current?.contains(document.activeElement);
   // The dock and the palette stand above the card: were it to close when one of them is pressed, they would move away from under the click.
   const ref = useDismiss<HTMLDivElement>(
     open,
     (why) => {
       // Escape inside the card would take the focus with it.
-      if (why === "escape" && ref.current?.contains(document.activeElement)) button.current?.focus();
+      if (why === "escape" && (inside() || document.activeElement === document.body)) button.current?.focus();
       setOpen(false);
     },
     ".left-stack",
+    // Escape is for what the person is in: a text field (the name of a box just added), else a menu, a dialog or a page that is open.
+    (e): boolean => !inside() && (e.defaultPrevented || typingNow() || [...document.querySelectorAll(OTHERS)].some((o) => !ref.current?.contains(o))),
   );
   const id = useId();
   const dots = colourful ? keyDots(rows).slice(0, 4) : [];
@@ -64,12 +72,18 @@ export function DiagramKey({ rows, colourful, setColourful }: { rows: readonly K
                 <h3 className="diagram-key-head" id={`${id}-${g}`}>
                   {KEY_GROUP_TITLE[g]}
                 </h3>
-                <ul className="diagram-key-list" aria-labelledby={`${id}-${g}`}>
+                <ul className="diagram-key-list" role="list" aria-labelledby={`${id}-${g}`}>
                   {list.map((r) => (
                     <li className="diagram-key-row" key={r.id} data-testid={`key-row-${r.id}`}>
                       <KeySample sample={r.sample} />
                       <span>
-                        {r.label} {r.n !== undefined && <span className="n">{r.n}</span>}
+                        {r.label}{" "}
+                        {r.n !== undefined && (
+                          <span className="n">
+                            {r.n}
+                            <span className="visually-hidden"> {COUNTED[g]?.[r.n === 1 ? 0 : 1]}</span>
+                          </span>
+                        )}
                       </span>
                     </li>
                   ))}

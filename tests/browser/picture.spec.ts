@@ -273,6 +273,39 @@ test("Title and key: on until it is switched off in either menu, which stays ope
   await expect(toolbar).toBeChecked();
 });
 
+test("the Download menu with the keyboard: arrows go through it and move no box, Space switches, and the button has the focus after it", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, "api-application").click();
+  const place = () => page.locator('.react-flow__node[data-id="api-application"]').evaluate((n: HTMLElement) => n.style.transform);
+  const before = await place();
+  const sent: string[] = [];
+  page.on("request", (r) => r.method() !== "GET" && sent.push(r.url()));
+  const button = page.getByTestId("export");
+  const setting = page.getByTestId("picture-key");
+  await button.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("export-png")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("export-csv")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(setting).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press(" ");
+  await expect(setting).not.toBeChecked();
+  await expect(setting).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("export-csv")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(setting).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("export-svg").focus();
+  await downloaded(page, () => page.keyboard.press("Enter"));
+  await expect(button).toBeFocused();
+  expect(await place()).toBe(before);
+  expect(sent).toEqual([]);
+});
+
 test.describe("the heading and the key say what is shown", () => {
   test("a draft with the Changes overlay: its name and what it is compared with, and a row for each kind of change", async ({ page, server }) => {
     const { id } = await call(server, "POST", "/drafts", { title: "Fewer parts" });
@@ -588,7 +621,7 @@ test.describe("the PNG and the screen", () => {
 
     await widest(svg.w * 1.6);
     const png = await readPng(page, await take(page, "png"), [svg.titleArea!, svg.keyArea!], 1.5);
-    await expect(page.getByTestId("toast-info")).toContainText("less sharp. An SVG is sharp at any size.");
+    await expect(page.getByTestId("toast-report")).toContainText("less sharp. An SVG is sharp at any size.");
     expect([png.w, png.h]).toEqual([Math.floor(svg.w * 1.5), Math.floor(svg.h * 1.5)]);
     for (const colours of png.colours) expect(colours).toBeGreaterThan(20);
 
@@ -617,7 +650,8 @@ test.describe("the PNG and the screen", () => {
     await openDiagram(page, "containers-atm");
     await page.getByTestId("export").click();
     await page.getByTestId("export-svg").click();
-    await expect(page.getByTestId("toast-info")).toHaveText(/There is nothing to download: the diagram shows no boxes\./);
+    // No file came: that stays until it is dismissed.
+    await expect(page.getByTestId("toast-report")).toHaveText(/There is nothing to download: the diagram shows no boxes\./);
     expect(saved).toHaveLength(2);
   });
 });
@@ -656,10 +690,11 @@ test("a picture that waited for the one before it is not made of another diagram
     await expect.poll(held).toBe(i + 1);
     await away();
     await page.evaluate((i) => (window as any).__held[i](), i);
-    await expect(page.getByTestId("toast-info")).toHaveText(/No picture was made: another diagram or version was opened before it was ready\. Download it again\./);
+    await expect(page.getByTestId("toast-report")).toHaveText(/No picture was made: another diagram or version was opened before it was ready\. Download it again\./);
     await expect.poll(() => saved).toEqual([`${PAY}.png`, `${KEY}.png`].slice(0, i + 1));
     await expect(page.locator("[data-picture]")).toHaveCount(0);
-    await expect(page.getByTestId("toast-info")).toHaveCount(0, { timeout: 15_000 });
+    await page.getByTestId("toast-report").getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByTestId("toast-report")).toHaveCount(0);
   }
 });
 

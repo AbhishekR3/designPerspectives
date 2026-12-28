@@ -132,6 +132,49 @@ test("menu keys: arrows, Escape; canvas shortcuts stay off while it is open", as
   await expect(menu(page)).toHaveCount(0);
 });
 
+test("the menu names the row the arrows are on, and a setting changes once for each press; Escape gives the focus back", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, "api-application").click();
+  const box = page.locator('.react-flow__node[data-id="api-application"]');
+  await box.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu(page)).toBeFocused();
+  /** The row that a screen reader is told, of the menu that has the focus. */
+  const named = async () => {
+    const id = await page.evaluate(() => document.activeElement!.getAttribute("aria-activedescendant"));
+    return page.locator(`[id="${id}"]`);
+  };
+  await expect(await named()).toHaveText(/^Open/);
+  // It is the one that can be seen: with a frame, because its ground is hardly lighter. Not the row the mouse is on.
+  await expect(await named()).toHaveCSS("outline-style", "solid");
+  await page.getByTestId("ctx-copy").hover();
+  await expect(page.getByTestId("ctx-copy")).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(box).toBeFocused();
+
+  await page.getByTestId("canvas").click({ button: "right", position: { x: (await page.getByTestId("canvas").boundingBox())!.width - 40, y: 300 } });
+  await expect(menu(page)).not.toHaveAttribute("aria-activedescendant");
+  for (let i = 0; i < 30 && !(await page.getByTestId("ctx-download").evaluate((b) => b.classList.contains("on"))); i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("menu", { name: "Download" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  const setting = page.getByTestId("ctx-picture-key");
+  await expect(await named()).toHaveAttribute("data-testid", "ctx-picture-key");
+  await expect(setting).toBeChecked();
+  await page.keyboard.press(" ");
+  await expect(setting).not.toBeChecked();
+  // Held down: the browser sends the key again and again.
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(setting).toBeChecked();
+  await expect(await named()).toHaveAttribute("data-testid", "ctx-picture-key");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.getByTestId("canvas")).toBeFocused();
+});
+
 test("Space held down on Delete in the menu does not answer the question; a new Space does", async ({ page, server }) => {
   await openDiagram(page, KEY);
   const there = async () => (await elements(server)).some((e) => e.id === "mobile-app");

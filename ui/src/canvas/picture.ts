@@ -378,6 +378,8 @@ const cleanCapture = (svg: string): string =>
  *
  * The background and the title come before the captured part and the key after it. The capture must have no background of its own, else it covers
  * the title, and in Safari the key too, which paints a captured part over what comes after it.
+ *
+ * To a screen reader it is a document with a name, not an image: of an image it would say the name only, and none of the texts.
  */
 export function composeSvg(o: { capture: string; title: string; defs: string; before: string; after: string }): string {
   const svg = decodeURIComponent(o.capture.slice(o.capture.indexOf(",") + 1));
@@ -387,7 +389,7 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
   return cleanXml(
     [
       svg.slice(0, open),
-      ` role="img"><title>${escapeXml(o.title)}</title>`,
+      ` role="graphics-document document"><title>${escapeXml(o.title)}</title>`,
       o.defs,
       `<rect width="100%" height="100%" fill="${PICTURE_COLORS.background}"/>`,
       o.before,

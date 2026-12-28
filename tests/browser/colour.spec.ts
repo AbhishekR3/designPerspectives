@@ -1,6 +1,6 @@
-/** Colours a diagram has by itself: lines coloured by connection kind (or technology), a pipeline's own hue inside it, the Key that says what is drawn (on every level), and the switch that turns the colours off. */
+/** Colours a diagram has by itself: lines coloured by connection kind (or technology), a pipeline's own hue inside it, the Key that says what is drawn (on every level), and the switch that turns the colours off, and what Escape closes while it is open. */
 
-import { clickEmptyCanvas, expect, node, openDiagram, test } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openDiagram, test } from "./fixtures.js";
 
 const strokeOf = (page: import("@playwright/test").Page, selector: string) =>
   page
@@ -82,6 +82,107 @@ test("the Key opens and closes with the keyboard, and gives the focus back to it
   await page.keyboard.press("Escape");
   await expect(rows).toHaveCount(0);
   await expect(button).toBeFocused();
+});
+
+test("the number beside a row says what it counts, and the switch is large enough to press", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const frame = page.getByTestId("canvas").locator("xpath=..");
+  const higher = () => frame.evaluate((el) => el.scrollHeight - el.clientHeight);
+  const before = await higher();
+  await page.getByTestId("dock-tags").click();
+  await page.getByTestId("overlay-Tier").click();
+  await page.getByTestId("key-toggle").click();
+  await expect(page.getByTestId("key-row-line-sync-api")).toHaveText(/^Synchronous API \d+ lines$/);
+  await expect(page.getByTestId("key-row-line-pipeline")).toHaveText(/ 1 line$/);
+  await expect(page.getByTestId("key-row-overlay-Tier 1")).toHaveText(/^Tier: Tier 1 \d+ boxes$/);
+  // The words are for a screen reader only, and make nothing of the page longer than it was.
+  expect((await page.getByTestId("key-row-line-sync-api").locator(".visually-hidden").boundingBox())!.width).toBeLessThanOrEqual(1);
+  expect(await higher()).toBe(before);
+  // Safari takes a list with no bullets for no list, unless it says that it is one.
+  for (const list of await page.getByTestId("key-rows").locator("ul").all()) await expect(list).toHaveAttribute("role", "list");
+  expect((await page.getByTestId("diagram-key").locator("label").boundingBox())!.height).toBeGreaterThanOrEqual(24);
+});
+
+test("Escape in the name of a box just added is for the name, and the Key stays open", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const names = async () => ((await api(server, "/state")).elements as { name: string }[]).map((e) => e.name).filter((n) => /foo|New container/.test(n));
+  await page.getByTestId("key-toggle").click();
+  await page.getByTestId("add-container").click();
+  const field = page.getByTestId("inline-name");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("foo");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(page.getByTestId("key-rows")).toBeVisible();
+  await clickEmptyCanvas(page);
+  await expect(page.getByTestId("key-rows")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await names()).toEqual(["New container"]);
+});
+
+test("Escape closes a menu or a page that is open beside the Key first, and the Key with the next one", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const button = page.getByTestId("key-toggle");
+  const rows = page.getByTestId("key-rows");
+  const escape = () => page.keyboard.press("Escape");
+  await page.getByTestId("dock-tags").click();
+  await page.getByTestId("overlay-Tier").click();
+  await button.click();
+  // The menu of a value: the focus is on the value, not in the menu. Whichever of the two was opened first.
+  const menu = page.getByTestId("filter-focus");
+  await page.getByTestId("chip-Tier 1").click();
+  await expect(menu).toBeVisible();
+  await escape();
+  await expect(menu).toHaveCount(0);
+  await expect(rows).toBeVisible();
+  await escape();
+  await expect(rows).toHaveCount(0);
+  await page.getByTestId("chip-Tier 1").click();
+  await button.press("Enter");
+  await page.getByTestId("chip-Tier 1").focus();
+  await escape();
+  await expect(menu).toHaveCount(0);
+  await expect(rows).toBeVisible();
+  // A page over the diagram and the right-click menu, both opened with the keyboard.
+  await page.getByTestId("open-decisions").press("Enter");
+  await expect(page.locator(".page h1")).toBeFocused();
+  await escape();
+  await expect(page.locator(".page")).toHaveCount(0);
+  await expect(rows).toBeVisible();
+  await page.keyboard.press("Shift+F10");
+  await expect(page.getByTestId("context-menu")).toBeFocused();
+  await escape();
+  await expect(page.getByTestId("context-menu")).toHaveCount(0);
+  await expect(rows).toBeVisible();
+  // With the focus on nothing the key is for the Key, whose button takes the focus.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await escape();
+  await expect(rows).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
+
+test("in a low window a row of the Key is left to scroll beside the values of the dock", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 }); // a window of 1280 x 800 with the browser at 200%
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("dock-cost").click();
+  await page.getByTestId("key-toggle").click();
+  expect((await page.getByTestId("key-rows").boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  await expect(page.locator(".dock-panel")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId("key-toggle")).toBeInViewport({ ratio: 1 });
+});
+
+test("where the system sets the colours the dots of the Key and of the dock keep theirs", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("dock-tags").click();
+  await page.getByTestId("overlay-Tier").click();
+  const painted = (within: string) =>
+    page
+      .getByTestId(within)
+      .locator(".dot:not(.none)")
+      .evaluateAll((all) => new Set(all.map((d) => getComputedStyle(d).backgroundColor)).size);
+  expect(await painted("key-toggle")).toBe(4);
+  expect(await painted("dock")).toBe(3);
 });
 
 test("the Key of a flow says which step is shown and what is faded, only while a step is played", async ({ page }) => {
