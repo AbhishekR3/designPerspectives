@@ -445,11 +445,25 @@ describe("a summary beside a digest", () => {
     accept(project);
     const pv = await preview(env, EXPLAIN);
     expect(pv.user).not.toContain("PROPOSED");
-    expect(summaryIn(pv).trimEnd()).toBe(`### A summary of the component \`The orders\` (\`orders\`)\nThe project's files say Ada accepted this on ${DAY}:\n> ${TEXT}`);
+    expect(summaryIn(pv).trimEnd()).toBe(`### A summary of the component \`The orders\` (\`orders\`)\nAn LLM wrote this summary. The project's files say Ada accepted this on ${DAY}:\n> ${TEXT}`);
     expect(citable(summaryIn(pv))).toEqual([]);
     // Beside another part too.
     expect(summaryIn(await preview(env, { ...EXPLAIN, element: "billing" }))).toContain(TEXT);
     expect(pv.pack.hash).not.toBe("");
+  });
+
+  it("the block says with it, in a prompt and in dp context, that an LLM wrote it and no fixed rule; without one it says what it always did", async () => {
+    const project = await placed();
+    const env = envOf(project);
+    const target: ResolvedTarget = { type: "element", id: "orders", name: "The orders", kind: "component" };
+    const context = async (): Promise<string> => contextOf(env, target, { for: "code", passBudgetTokens: S.passBudgetTokens, digests: await digestsForContext(env, target, "code") }).markdown;
+    const texts = async (): Promise<string[]> => [block(await preview(env, EXPLAIN)), await context()];
+    for (const text of await texts()) expect([text.includes(`${words.DIGESTS_HEAD} ${words.CITE_A_LINE}\n`), /LLM wrote/.test(text)]).toEqual([true, false]);
+    accept(project);
+    for (const text of await texts()) {
+      expect(text).toContain(`${words.DIGESTS_HEAD} ${words.HEAD_WITH_SUMMARY} ${words.CITE_A_LINE}\n`);
+      expect(text).toContain(`${words.BY_AN_LLM} `);
+    }
   });
 
   it("it is out of date when the digest is another one, and when that is out of date itself", async () => {

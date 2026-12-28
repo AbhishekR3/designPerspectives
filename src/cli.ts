@@ -1345,21 +1345,21 @@ function digestCommands(p: Command): void {
       if (o.yes !== undefined && o.yes.length < digestWords.HASH_LEAST) return refuse(digestWords.HASH_SHORT);
       const project = openProject(dir, undefined, false, false, DIGEST_EXIT.refused);
       try {
-        const { name, one, proposal, accepted } = await summariesNow(project, id);
-        if (what === "accept" && !proposal) return refuse(digestWords.nothingToAccept(one));
-        if (o.yes !== undefined && !one.hash.startsWith(o.yes)) throw new SummaryStale();
+        const { name, state, one, hash, proposal, accepted, hiddenSummary } = await summariesNow(project, id);
+        if (what === "accept" && !proposal) return refuse(one ? digestWords.nothingToAccept(one) : (hiddenSummary?.why ?? digestWords.SUMMARY_NONE));
+        if (o.yes !== undefined && !hash.startsWith(o.yes)) throw new SummaryStale();
         if (o.yes === undefined) {
-          process.stdout.write(summaryText({ id, name, one, proposal, accepted }, what));
+          process.stdout.write(summaryText({ id, name, state, one, proposal, accepted, hiddenSummary }, what));
           // Not asked when the text went to a file or another program: then nobody saw it.
           const yes = process.stdin.isTTY && process.stdout.isTTY && (await agrees(what === "accept" ? digestWords.ACCEPT_IT : digestWords.discardIt(proposal !== null)));
-          if (!yes) return refuse(digestWords.notDecided(what, dpCommand("digest", what, id, dir, "--yes", one.hash.slice(0, digestWords.HASH_LEAST))));
+          if (!yes) return refuse(digestWords.notDecided(what, dpCommand("digest", what, id, dir, "--yes", hash.slice(0, digestWords.HASH_LEAST))));
         }
         const file = acceptedFile(id);
         if (what === "accept") {
           const by = gitUserName(project.dir);
-          await acceptSummary(project, id, one.hash, { by, today: isoDay() });
+          await acceptSummary(project, id, hash, { by, today: isoDay() });
           console.log(terminalLine(digestWords.summaryAccepted(file, by)));
-        } else console.log(terminalLine(digestWords.summaryDiscarded(await discardSummary(project, id, one.hash), file)));
+        } else console.log(terminalLine(digestWords.summaryDiscarded(await discardSummary(project, id, hash), file)));
       } catch (e) {
         if (!(e instanceof ModelError || e instanceof NotFound)) throw e;
         refuse(e.message);
@@ -1715,7 +1715,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       err("dp runs this program with the prompt on its standard input; no shell.");
     } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
     if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
-    if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
+    if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (${run === undefined ? "" : `${terminalLine(run)} `}--show-prompt shows the manifest).`);
     const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
     err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
     for (const f of pv.files)
@@ -1908,7 +1908,8 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       die(`The program said: ${terminalLine(e.programSaid)}`);
     }
     // The text can hold words of the server that answered.
-    if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(terminalSafe(e.message));
+    if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound)
+      die(terminalSafe(e.message.includes(digestWords.SUMMARY_FROM) ? `${e.message} ${digestWords.DIGEST_COMMANDS}` : e.message));
     throw e;
   }
 }

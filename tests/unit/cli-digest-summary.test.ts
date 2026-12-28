@@ -197,11 +197,29 @@ describe("dp digest accept and discard", { timeout: 60_000 }, () => {
     const outs = [shown, status];
     for (const what of ["accept", "discard"]) {
       const r = await digest(what, "orders", project.root);
-      expect([r.status, r.stderr]).toEqual([refused, `${words.SUMMARY_NONE}\n`]);
+      expect([r.status, r.stderr]).toEqual([refused, `${words.hiddenSummaries(false, ["orders.summary.md"])}\n`]);
       outs.push(r);
     }
     // eslint-disable-next-line no-control-regex
     for (const r of outs) expect(r.stdout + r.stderr).not.toMatch(/[\u001b\u202e]|PLANTED/);
+  });
+
+  it("an accepted summary that names a path closed since: status and the build say so, and discard removes it without showing it", async () => {
+    const project = await built();
+    const hash = accept(project, "It starts tools/loose.ts first.");
+    writeIntake(project.root, { mustNotOpen: ["tools/**"] });
+    const why = words.hiddenSummaries(true, ["orders.summary.md"]);
+    const build = await digest("build", project.root);
+    expect([build.status, build.stdout.split("\n").includes(why)]).toEqual([done, true]);
+    expect(await lineOf(project.root)).toBe(`  The orders (orders): up to date (2 files, built ${DAY}). ${why} To remove it: dp digest discard orders`);
+    const not = await digest("accept", "orders", project.root);
+    expect([not.status, not.stdout, not.stderr]).toEqual([refused, "", `${why}\n`]);
+    const shown = await digest("discard", "orders", project.root);
+    expect([shown.status, shown.stdout]).toEqual([refused, `Summary of The orders (orders):\n  ${why}\n`]);
+    for (const r of [build, not, shown]) expect(r.stdout + r.stderr).not.toContain("loose");
+    expect((await digest("discard", "orders", project.root, "--yes", "0".repeat(64))).stderr).toBe(`${words.SUMMARY_OTHER}\n`);
+    const gone = await digest("discard", "orders", project.root, "--yes", short(hash));
+    expect([gone.status, gone.stdout, fs.existsSync(summaryFile(project.root))]).toEqual([done, `${words.summaryDiscarded("accepted", "orders.summary.md")}\n`, false]);
   });
 
   it("no such part, no summary, a digest that cannot be shown: a sentence and 1; no model: 2", async () => {
@@ -335,8 +353,9 @@ describe("dp digest build --summary", { timeout: 60_000 }, () => {
     const same = await dp("bmo", "run", "digest-summary", root, "--element", "orders");
     expect(r.stderr).toContain("BMO task digest-summary (template digest-summary@1");
     expect(same.stderr).toContain("Nothing was written. Run the same command with --yes-send");
-    // The digest was written, so only the prompt was not.
-    expect(r.stderr).toBe(same.stderr.replace("Nothing was written.", "No prompt was written."));
+    // The digest was written, so only the prompt was not. And this command has no --show-prompt.
+    const other = `(dp bmo run digest-summary ${root} --element orders --show-prompt`;
+    expect(r.stderr).toBe(same.stderr.replace("Nothing was written.", "No prompt was written.").replace("(--show-prompt", other));
   });
 
   it("with a container it asks about that container alone, and a hand-off is written, read and kept", async () => {
@@ -363,11 +382,35 @@ describe("dp digest build --summary", { timeout: 60_000 }, () => {
     expect([readProposal(root, "api")!.text, readProposal(root, "orders")]).toEqual([TEXT, null]);
   });
 
+  it("a reply that is read when the code has changed is kept, and what is shown before it is accepted says that it is out of date", async () => {
+    const { root } = shop();
+    const args = ["bmo", "run", "digest-summary", root, "--element", "orders"];
+    expect((await digest("build", root, "--component", "orders", "--summary", "--yes-send")).status).toBe(done);
+    fs.writeFileSync(path.join(bmoHandoffDir(root), "result.json"), says(TEXT, "orders"));
+    write(root, { "src/api/orders/place.ts": "export function placeOrder() {}\n" });
+    const read = await dp(...args, "--read-result");
+    expect([read.status, read.stdout.includes(TEXT), read.stderr.includes(words.SUMMARY_KEPT)], read.stderr).toEqual([done, true, true]);
+    expect((await digest("accept", "orders", root)).stdout).toContain(`${words.SUMMARY_OLD_CODE}\n`);
+    // A new one is refused, with what to type.
+    const no = await dp(...args);
+    expect([no.status, no.stderr]).toEqual([1, `${words.notToSummarise("The orders", "changed")} ${words.DIGEST_COMMANDS}\n`]);
+  });
+
   it("the command that reads the reply names the code folder that was given", async () => {
     const project = shop({ apart: true });
     const code = project.codeRoot!;
     const r = await digest("build", project.root, "--component", "orders", "--summary", "--yes-send", "--code-root", code);
     expect(r.stderr, r.stdout).toContain(`dp bmo run digest-summary ${project.root} --element orders --code-root ${code} --read-result\n`);
+  });
+
+  it("names a command that has the option which shows what was left out, and that command does", async () => {
+    const { root } = shop();
+    const r = await digest("build", root, "--component", "orders", "--summary");
+    const [, command] = /^Left out of the prompt: \d+ \(dp (.*) shows the manifest\)\.$/m.exec(r.stderr) ?? [];
+    expect(command, r.stderr).toBe(`bmo run digest-summary ${root} --element orders --show-prompt`);
+    const shown = await dp(...command!.split(" "));
+    expect(shown.stderr).toContain("--- user ---");
+    expect(shown.stderr).toMatch(/^Left out of the prompt: \d+ \(--show-prompt shows the manifest\)\.$/m);
   });
 
   it("makes no prompt when the build of that part was refused, also when an older digest would do", async () => {

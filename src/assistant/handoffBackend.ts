@@ -17,7 +17,8 @@
  *   reply is read, so a change in some other file, which could change what the search finds, does not make the reply one to another prompt.
  * - `digests.json` (Wave 22): which digests of the code the prompt has, how they stood and what they were made from, and the text of the map. The seal of this
  *   computer (`localKey.ts`) covers it with the prompt's hash, so one that came with a copied folder says nothing. `readDigests` gives it back when
- *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt.
+ *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt. Beside the digest that BMO was to
+ *   summarise it also has what the reply is checked against (`readWrittenPrompt`): the code in that prompt can be another one by then.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
@@ -150,14 +151,27 @@ export function readFound(projectDir: string): Found | null {
   }
 }
 
-const DIGESTS_MAX_BYTES = 1_000_000;
+/** More than the largest prompt takes, with what its cites are checked against. */
+const DIGESTS_MAX_BYTES = 16 * 1024 * 1024;
 const DIGEST_KEY_WORDS = { not: "dp does not keep which digests a prompt had", gone: "the reply to a prompt that is written now may then have to be asked for again" };
 const digestsPurpose = (projectDir: string): string => ["dp-bmo-handoff-digests", "1", realLoose(projectDir)].join("\u0000");
 
-/** `DIGESTS_FILE` for a prompt, or null when this computer can seal nothing: the digests then count as they stand when the reply is read. */
-function digestsFile(projectDir: string, hash: string, digests: KeptDigests): string | null {
+/** What of a prompt its reply is checked against. The rest of the prompt is the same whenever it is built. */
+export interface WrittenPrompt extends Pick<BuiltPrompt, "user" | "attachments" | "estTokens"> {
+  pack: Pick<BuiltPrompt["pack"], "index" | "info" | "placed">;
+}
+/** The maps and sets of a cite index as JSON, and back. */
+const toJson = (_: string, v: unknown): unknown => (v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v);
+const fromJson = (_: string, v: unknown): unknown =>
+  // The seal says that `toJson` made these lists.
+  !isObj(v) ? v : Array.isArray(v.$map) ? new Map(v.$map as [unknown, unknown][]) : Array.isArray(v.$set) ? new Set(v.$set) : v;
+
+/** `DIGESTS_FILE` for a prompt, or null when this computer can seal nothing: the digests then count as they stand when the reply is read. `prompt`: for the reply to a summary. */
+function digestsFile(projectDir: string, hash: string, digests: KeptDigests, prompt: WrittenPrompt | null): string | null {
   try {
-    return sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests })).toString("utf-8");
+    const make = (more: object): string => sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests, ...more }, toJson)).toString("utf-8");
+    const all = prompt && make({ prompt });
+    return all !== null && Buffer.byteLength(all, "utf-8") <= DIGESTS_MAX_BYTES ? all : make({});
   } catch (e) {
     if (e instanceof StoreProblem) return null;
     throw e;
@@ -165,15 +179,24 @@ function digestsFile(projectDir: string, hash: string, digests: KeptDigests): st
 }
 
 /** Which digests the prompt in BMO's handoff folder has, as they stood when this computer wrote it; null: it says none, or nothing that counts here. */
-export function readDigests(projectDir: string): KeptDigests | null {
+export const readDigests = (projectDir: string): KeptDigests | null => readSealedDigests(projectDir)?.digests ?? null;
+
+/** The prompt there that asks for the summary of a digest, as it was written; null: another one, or nothing that counts here. */
+export function readWrittenPrompt(projectDir: string): { digests: KeptDigests; prompt: WrittenPrompt } | null {
+  const { digests, prompt } = readSealedDigests(projectDir) ?? {};
+  return digests && prompt ? { digests, prompt } : null;
+}
+
+function readSealedDigests(projectDir: string): { digests: KeptDigests; prompt?: WrittenPrompt } | null {
   try {
     const dir = openBmoHandoffDir(projectDir, false);
     const bytes = dir && readPlain(path.join(dir, DIGESTS_FILE), DIGESTS_MAX_BYTES);
     if (!dir || !Buffer.isBuffer(bytes)) return null;
     const key = readKey(keyDir(), DIGEST_KEY_WORDS);
     if (!key || !isSealed(key, digestsPurpose(projectDir), bytes)) return null;
-    const v = JSON.parse(bytes.toString("utf-8")) as { hash: string; digests: KeptDigests };
-    return v.hash === readManifestAt(dir)?.hash ? v.digests : null;
+    // The seal says that `digestsFile` wrote these bytes here.
+    const v = JSON.parse(bytes.toString("utf-8"), fromJson) as { hash: string; digests: KeptDigests; prompt?: WrittenPrompt };
+    return v.hash === readManifestAt(dir)?.hash ? v : null;
   } catch {
     return null;
   }
@@ -182,7 +205,9 @@ export function readDigests(projectDir: string): KeptDigests | null {
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
-  const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, built.user), opts.digests) : null;
+  const { user, attachments, estTokens, pack } = built;
+  const prompt = task.id === "digest-summary" ? { user, attachments, estTokens, pack: { index: pack.index, info: pack.info, placed: pack.placed } } : null;
+  const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, user), opts.digests, prompt) : null;
   return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests });
 }
 

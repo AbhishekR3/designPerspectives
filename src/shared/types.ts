@@ -3721,17 +3721,20 @@ export type DigestState = "none" | "current" | "changed" | "closed" | "unreadabl
 
 /** What is different since a digest was built. */
 export interface DigestChange {
-  /** Files whose text changed, that are new, and that are gone. */
+  /** Files whose text changed, that are new in this part, and that are gone from the code folder. */
   changed: number;
   added: number;
   gone: number;
+  /** Files that are still there: those that belong to another part now, and those that are not among the code of any, or count as no code here any more. */
+  moved: number;
+  left: number;
   /** The first of them, in path order. */
   paths: string[];
   /** False: dp did not compare every file, so there can be more. */
   counted: boolean;
   /** Something changed among the files that a digest of very many files counts and does not name. */
   unnamed: boolean;
-  /** The number of docs, data files, or tests and samples there changed. */
+  /** The number of docs, data files, tests and samples, or files of types dp does not know there changed. */
   others: boolean;
   /** The part has other code paths now. */
   codePaths: boolean;
@@ -3755,6 +3758,21 @@ export interface DigestSummary {
   outOfDate?: boolean;
 }
 
+/** An accepted summary that is there and is not shown. */
+export interface DigestHiddenSummary {
+  /** Why, with the name of the file, in words; never what the summary says, nor the path that it names. */
+  why: string;
+  /** What `discard` takes to remove it. Not set: it is a file that dp did not write, or that somebody changed, and dp leaves it. */
+  hash?: string;
+}
+
+/** Files of types that dp does not know, below the code paths of a part: dp neither reads them nor calls them data. */
+export interface UnknownFiles {
+  files: number;
+  /** Their endings (".vue") with how many files have each, the most first. A file whose ending is no plain one, or that has no room here, is only in `files`. */
+  endings: readonly (readonly [ending: string, files: number])[];
+}
+
 /** One part of the model and its digest. A container's is put together from its own and those of the parts inside. */
 export interface DigestRow {
   id: string;
@@ -3766,6 +3784,8 @@ export interface DigestRow {
   paths: string[];
   /** How many code files the digest was made from; null without one. */
   files: number | null;
+  /** And how many files of types that dp does not know lie beside them. Not there when there are none. */
+  unknown?: UnknownFiles;
   /** The day it was built (YYYY-MM-DD; of a container: the oldest of those it is put together from); null without one. */
   built: string | null;
   /** It was built on this computer: only then can an answer of BMO cite it as a fact. */
@@ -3775,7 +3795,10 @@ export interface DigestRow {
   why: string;
   /** With the state `changed`. */
   changed?: DigestChange;
+  /** The file with its text for people is missing, or it is not as dp wrote it: a sentence. The page and BMO do not go by that file. */
+  textProblem?: string;
   summary: DigestSummary | null;
+  hiddenSummary?: DigestHiddenSummary;
 }
 
 /** Where `MAP.md` stands. */
@@ -5174,6 +5197,8 @@ export interface BmoSummaryMade {
   hash?: string;
   /** The summary in the project's files that accepting this one would take the place of; null: there is none, or this one is not kept. */
   accepted: DigestSummaryText | null;
+  /** The same, when dp does not show that one. */
+  hiddenSummary?: DigestHiddenSummary;
   /** It is not kept, and why, in a sentence. */
   notKept?: string;
 }

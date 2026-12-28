@@ -542,7 +542,7 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "explain-object-digests@1": "3236f2ce603185de9c8ca7ab66d9ddad30803fe0",
   "ask-digests@1": "b62ada5d0b4f2b369c302b603722da33ed28b76b",
   "ask-part-digests@1": "e492abedcdbf47c22a778f23d654a0f50e6fbb2f",
-  "digest-summary@1": "b8c7fb5c132abbd05df96555347e383109dc099f",
+  "digest-summary@1": "18698c1b2755d00fdbfe6c1ef86876782b4db728",
   "talk-system@1": "0431bf8e56c7c1956d06947405f95a4613968e55",
   "talk-container@1": "6ab4fd6dad5a8c54ce416eea13ef03a262c97a0c",
   "talk-component@1": "da6145857273137e2cbbc8d5a44891b77fdd21ad",
@@ -601,6 +601,14 @@ describe("the template registry", () => {
     expect(templateFor("import-level").id).toBe("import-level");
     expect(templateFor("import-level", { part: {} }).id).toBe("import-level-part");
     for (const kind of ["system", "container", "component"] as const) expect(templateFor("talk", { kind }).id).toBe(`talk-${kind}`);
+  });
+
+  it("asks for the summary of a digest in plain text, and nothing in that prompt says that Markdown is fine", () => {
+    for (const variant of ["direct", "handoff"] as const) {
+      expect(TEMPLATES["digest-summary"].system(variant)).toContain("Plain text: no Markdown, no list, no heading, no link, no HTML.");
+      expect(TEMPLATES["digest-summary"].system(variant)).not.toMatch(/Markdown[^.]* is fine/);
+      expect(TEMPLATES["ask"].system(variant)).toMatch(/Markdown[^.]* is fine/);
+    }
   });
 
   it("the system text of a template changes only with its version (the table is the version guard)", () => {

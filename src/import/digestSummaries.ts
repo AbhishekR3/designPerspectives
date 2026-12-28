@@ -114,20 +114,27 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 /** The accepted summary of a part, as the project's files have it; null: none, or none in the form that dp writes. */
 export function readAccepted(dir: string, id: string): AcceptedSummary | null {
+  const got = acceptedIn(dir, id);
+  return typeof got === "string" ? null : got;
+}
+
+/** What is there under the name of a part's accepted summary: the summary, nothing, or something that is not in the form that dp writes. */
+export function acceptedIn(dir: string, id: string): AcceptedSummary | "none" | "not dp's" {
   let bytes: ReturnType<typeof readPlain>;
   try {
     bytes = readPlain(fileOf(dir, id), FILE_MAX_BYTES);
   } catch {
-    return null;
+    return "not dp's";
   }
-  if (!Buffer.isBuffer(bytes)) return null;
+  if (bytes === null) return "none";
+  if (!Buffer.isBuffer(bytes)) return "not dp's";
   const file = bytes.toString("utf-8");
   const lines = file.split("\n");
   const after = (n: number, start: string): string => (lines[n]?.startsWith(start) ? lines[n].slice(start.length) : "");
   const [by, at, fingerprint, text] = [after(2, "- Accepted by: "), after(3, "- Accepted on: "), after(4, "- Made from the digest: "), lines[7] ?? ""];
-  if ((by !== NOBODY && cleanName(by) !== by) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || !FINGERPRINT.test(fingerprint) || !isPlain(text)) return null;
+  if ((by !== NOBODY && cleanName(by) !== by) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || !FINGERPRINT.test(fingerprint) || !isPlain(text)) return "not dp's";
   // Written again from what was read, with the mark: whatever else the file holds makes it another one.
-  if (acceptedText(id, { text, by: by === NOBODY ? null : by, at, fingerprint }) !== file) return null;
+  if (acceptedText(id, { text, by: by === NOBODY ? null : by, at, fingerprint }) !== file) return "not dp's";
   return { text, by: by === NOBODY ? null : by, at, fingerprint };
 }
 
@@ -145,7 +152,8 @@ export function writeAccepted(root: string, id: string, s: AcceptedSummary): Acc
     if (e instanceof ModelError) throw e;
     throw new ModelError(words.cannotMake(codeOf(e)));
   }
-  if (textInPlace(fileOf(dir, id), markName(id)) !== "free") throw new ModelError(words.SUMMARY_NOT_DPS);
+  const there = textInPlace(fileOf(dir, id), markName(id));
+  if (there === "changed" || there === "other") throw new ModelError(words.summaryInTheWay(acceptedFile(id)));
   writeIfNew(fileOf(dir, id), text);
   return clean;
 }

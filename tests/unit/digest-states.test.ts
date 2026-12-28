@@ -8,6 +8,7 @@ import * as ops from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { fingerprintOf, parseRecord, recordText, withMark, type DigestRecord } from "../../src/import/digestFacts.js";
 import { DigestShelf, mapText, partLines, partMarkdown, readPartDigest } from "../../src/import/digests.js";
+import { digestStatusText } from "../../src/import/digestText.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { evidencePath } from "../../src/import/scan.js";
 import * as words from "../../src/shared/digestWords.js";
@@ -25,11 +26,11 @@ function rewrite(root: string, id: string, change: (r: DigestRecord) => Partial<
   fs.writeFileSync(file, recordText({ ...next, fingerprint: fingerprintOf(next) }));
 }
 
+const edit = (p: Project, rel: string): void => write(p.codeRoot!, { [rel]: `${CODE[rel] ?? ""}export function added() {}\n` });
 const current = { web: "current", api: "current", orders: "current", billing: "current", kit: "current" };
 
 describe("what makes a digest out of date", () => {
   type Change = [string, (p: Project) => void, Record<string, Partial<DigestChange>>];
-  const edit = (p: Project, rel: string): void => write(p.codeRoot!, { [rel]: `${CODE[rel] ?? ""}export function added() {}\n` });
   const changes: Change[] = [
     ["a file of one part", (p) => edit(p, "src/api/orders/place.ts"), { orders: { changed: 1, paths: ["src/api/orders/place.ts"] }, api: { inside: 1 } }],
     ["a file two parts name", (p) => edit(p, "src/api/shared.ts"), { orders: { changed: 1, paths: ["src/api/shared.ts"] }, billing: { changed: 1, paths: ["src/api/shared.ts"] }, api: { inside: 2 } }],
@@ -42,7 +43,7 @@ describe("what makes a digest out of date", () => {
     [
       "another code path",
       (p) => p.edit((ws, sc) => void ops.updateElement(ws, sc, "orders", { codePaths: ["src/api/orders"] })),
-      { orders: { codePaths: true, gone: 1, paths: ["src/api/shared.ts"] }, api: { inside: 1 } },
+      { orders: { codePaths: true, moved: 1, paths: ["src/api/shared.ts"] }, api: { inside: 1 } },
     ],
     ["another scan fact", (p) => fs.writeFileSync(evidencePath(p.root), fs.readFileSync(evidencePath(p.root), "utf-8").replace("2 source files", "3 source files")), { api: { facts: true } }],
     ["a digest of an older version of the patterns", (p) => rewrite(p.root, "web", (r) => ({ reader: r.reader - 1 })), { web: { reader: true } }],
@@ -74,9 +75,31 @@ describe("what makes a digest out of date", () => {
     change(project);
     const { res, rows, states } = await look(project);
     expect(states).toEqual({ ...current, ...Object.fromEntries(Object.keys(expected).map((id) => [id, "changed"])) });
-    for (const [id, c] of Object.entries(expected)) expect(rows[id]!.changed, id).toEqual(expect.objectContaining({ changed: 0, added: 0, gone: 0, inside: 0, others: false, facts: false, ...c }));
+    for (const [id, c] of Object.entries(expected))
+      expect(rows[id]!.changed, id).toEqual(expect.objectContaining({ changed: 0, added: 0, gone: 0, moved: 0, left: 0, inside: 0, others: false, facts: false, ...c }));
     expect(res.changed).toBe(Object.keys(expected).length);
     expect(res.map.state).toBe(res.changed ? "changed" : "current");
+  });
+
+  it("a file that another part has now is not said to be gone, and one that a part gets back is not said to be new", async () => {
+    const project = await built({ files: { ...CODE, "src/api/helper.ts": "export function help() {}\n" } });
+    const map = (paths: string[]) => project.edit((ws, sc) => void ops.updateElement(ws, sc, "kit", { codePaths: paths }));
+    const why = async (id: string): Promise<string> => (await look(project)).rows[id]!.why;
+    map(["src/api/examples/kit", "src/api/helper.ts"]);
+    expect(await why("api")).toBe("1 file belongs to another part now: src/api/helper.ts. 1 part inside is out of date.");
+    expect(await why("kit")).toBe("1 file is new in this part: src/api/helper.ts. Its code paths changed.");
+    await build(project);
+    project.edit((ws) => void ops.deleteElement(ws, "kit"));
+    expect(await why("api")).toBe("1 file is new in this part: src/api/helper.ts. The number of other files beside its code changed: docs, data, tests, or types dp does not read.");
+  });
+
+  it("a file that is there and belongs to no part any more is not said to be gone either, and one that was removed is", async () => {
+    const project = await built({ files: { ...CODE, "src/web/more.ts": "export function more() {}\n" } });
+    project.edit((ws, sc) => void ops.updateElement(ws, sc, "web", { codePaths: ["src/web/app.ts"] }));
+    const { rows } = await look(project);
+    expect(rows.web).toMatchObject({ why: "1 file is not part of its code any more: src/web/more.ts. Its code paths changed.", changed: { left: 1, moved: 0, gone: 0 } });
+    fs.rmSync(path.join(project.root, "src/web/more.ts"));
+    expect((await look(project)).rows.web).toMatchObject({ why: "1 file is gone: src/web/more.ts. Its code paths changed.", changed: { left: 0, moved: 0, gone: 1 } });
   });
 
   it("and building the changed part again brings all back, with the others' bytes left alone", async () => {
@@ -122,6 +145,74 @@ describe("a look writes nothing", () => {
     const before = state(project);
     await everything(project);
     expect(state(project)).toEqual(before);
+  });
+});
+
+describe("a code path that leads to nothing", () => {
+  it("is named, on the page and by the command, also when the digest is up to date with it", async () => {
+    const project = shop({ paths: { web: ["src/nope"], kit: ["src/api/examples/kit", "src/no", "src/nor"] } });
+    const [web, kit] = ["dp finds no file at its code path src/nope.", "dp finds no file at these of its code paths: src/no, src/nor."];
+    expect((await look(project)).rows.web).toMatchObject({ state: "none", why: `${words.NOT_BUILT} ${web}` });
+    await build(project);
+    const { res, rows, states } = await look(project);
+    expect(states).toEqual(current);
+    expect([rows.web!.why, rows.kit!.why, rows.api!.why, rows.orders!.why]).toEqual([web, kit, "", ""]);
+    expect(digestStatusText(res)).toContain(`The web (web): up to date (0 files, built 2026-12-01). ${web}\n`);
+    write(project.root, { "src/nope/a.ts": "export {};\n" });
+    expect((await look(project)).rows.web!.why).toBe("1 file is new in this part: src/nope/a.ts.");
+  });
+
+  it("is named for a container beside what its parts say, and not where the whole code is not here", async () => {
+    const project = await built({ paths: { api: ["src/api", "src/gone"] } });
+    edit(project, "src/api/orders/place.ts");
+    expect((await look(project)).rows.api!.why).toBe("1 part inside is out of date. dp finds no file at its code path src/gone.");
+    fs.rmSync(path.join(project.root, "src"), { recursive: true });
+    expect((await look(project)).rows.web!.why).toBe(words.NOT_HERE);
+  });
+});
+
+describe("the file with the text of a digest", () => {
+  const at = (project: Project, name: string): string => path.join(digestsDir(project.root), name);
+  const text = (project: Project, name: string): string => fs.readFileSync(at(project, name), "utf-8");
+
+  it("is said to be missing, changed or not dp's, on the page and by the command, and the digest itself stands as it did", async () => {
+    const project = await built();
+    expect((await look(project)).res.rows.filter((r) => r.textProblem !== undefined)).toEqual([]);
+    fs.rmSync(at(project, "web.md"));
+    fs.writeFileSync(at(project, "api.md"), text(project, "api.md").replace("# ", "# My "));
+    fs.writeFileSync(at(project, "orders.md"), "# My notes\n");
+    const { res, rows, states } = await look(project);
+    expect(states).toEqual(current);
+    const said = {
+      web: "web.md, the file to read it in, is missing. Build it again.",
+      api: "Somebody changed api.md, the file to read it in, since dp wrote it. Build it again, and dp writes the file anew.",
+      orders: "dp did not write orders.md, the file to read it in, so it leaves that as it is. Move it away, then build again.",
+    };
+    for (const [id, why] of Object.entries(said)) {
+      expect(rows[id]!.textProblem).toBe(why);
+      expect(digestStatusText(res)).toMatch(new RegExp(`\\(${id}\\): up to date \\([^)]*\\)\\. ${why.replaceAll(".", "\\.")}\n`));
+    }
+    expect(rows.billing).not.toHaveProperty("textProblem");
+    // What it says to do puts it right.
+    fs.rmSync(at(project, "orders.md"));
+    expect((await build(project)).built.sort()).toEqual(["api", "orders", "web"]);
+    expect((await look(project)).res.rows.filter((r) => r.textProblem !== undefined)).toEqual([]);
+  });
+
+  it("is due for a container that all its parts tell, and not for a part with no digest", async () => {
+    const project = shop({ paths: { api: [] } });
+    await build(project, { ids: ["orders"] });
+    expect((await look(project)).rows.api).not.toHaveProperty("textProblem");
+    fs.rmSync(at(project, "api.md"));
+    const { rows } = await look(project);
+    expect(rows.api!.textProblem).toBe(words.textProblem("missing", "api.md"));
+    for (const id of ["web", "billing", "kit"]) expect(rows[id]).not.toHaveProperty("textProblem");
+  });
+
+  it("the map's too: a file that dp did not write in its place is not said to be an old map", async () => {
+    const project = await built();
+    fs.writeFileSync(at(project, "MAP.md"), "# My map\n");
+    expect((await look(project)).res.map).toEqual({ state: "changed", why: words.textProblem("other", "MAP.md") });
   });
 });
 

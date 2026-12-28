@@ -14,7 +14,7 @@ import { Markdown } from "../common/Markdown";
 import { plainPermissions } from "../common/permissionText";
 import { useDigest, type DigestApi, type SummaryDecision } from "../hooks/useDigest";
 import { Modal } from "../panels/formParts";
-import { LLM_OFF, type AppState, type BmoStatus, type BmoSummaryMade, type DigestResponse, type DigestRow, type DigestState, type DigestSummaryText } from "../types";
+import { LLM_OFF, type AppState, type BmoStatus, type BmoSummaryMade, type DigestHiddenSummary, type DigestResponse, type DigestRow, type DigestState, type DigestSummaryText } from "../types";
 import { NEEDS_LLM_BADGE } from "./importBadges";
 import { canDecideSummary, needsText } from "./importPermissions";
 
@@ -121,13 +121,14 @@ function Summaries({
   after,
 }: {
   name: string;
-  of: { accepted: DigestSummaryText | null; proposal: Waiting | null };
+  of: { accepted: DigestSummaryText | null; proposal: Waiting | null; hiddenSummary?: DigestHiddenSummary };
   digestState: DigestState;
   digest: DigestApi;
   state: AppState;
   after?: RefObject<HTMLElement | null>;
 }) {
-  const { accepted, proposal } = of;
+  const { accepted, proposal, hiddenSummary: hidden } = of;
+  const hiddenHash = hidden?.hash;
   const { busy, decide, refused } = digest;
   const may = canDecideSummary(state);
   const box = useRef<HTMLDivElement>(null);
@@ -177,6 +178,17 @@ function Summaries({
           <p className="muted small">{words.acceptedWords(accepted.by, accepted.at)}.</p>
         </OneSummary>
       )}
+      {hidden && (
+        <section key={`hidden ${hiddenHash ?? ""}`} className="import-digest-about" aria-label="Accepted summary" data-testid="digest-summary-hidden">
+          <h3>Accepted summary</h3>
+          <p>{hidden.why}</p>
+          {may && !proposal && hiddenHash !== undefined && (
+            <div className="row wrap">
+              <DecideButtons busy={busy} buttons={[{ what: "remove", label: "Remove…" }]} onPress={() => void remove(hiddenHash)} />
+            </div>
+          )}
+        </section>
+      )}
       {proposal && (
         <OneSummary
           key={`proposal ${proposal.hash}`}
@@ -200,7 +212,7 @@ function Summaries({
           {!proposal.fresh && <p className="muted small">{text.askedText(proposal, when(proposal.at))}</p>}
           <p className="small">
             {words.SUMMARY_KEPT}
-            {accepted && ` ${text.REPLACES}`}
+            {(accepted || hiddenHash !== undefined) && ` ${text.REPLACES}`}
           </p>
           {!may && (
             <p className="muted small" data-testid="digest-summary-not-yours">
@@ -351,7 +363,11 @@ function KeptAnswer({ made, row, state, onDecided, after }: { made: BmoSummaryMa
   // The person decides about the answer, and is told with it what it would replace. What is there now shows once that is done, or was refused because
   // it is another one.
   const settled = busy === null && (done !== null || refused !== null) ? got : null;
-  const of = settled ?? { accepted: made.accepted, proposal: { text: made.text, hash: made.hash, by: null, at: "", outOfDate: false, model: null, fresh: true as const } };
+  const of = settled ?? {
+    accepted: made.accepted,
+    ...(made.hiddenSummary ? { hiddenSummary: made.hiddenSummary } : {}),
+    proposal: { text: made.text, hash: made.hash, by: null, at: "", outOfDate: false, model: null, fresh: true as const },
+  };
   const now = settled && (settled.proposal ?? settled.accepted);
   return (
     <>

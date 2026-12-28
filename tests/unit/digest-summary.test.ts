@@ -24,7 +24,7 @@ vi.mock("../../src/import/digests.js", async (original) => {
 import { keepSummary, type KeepHow } from "../../src/assistant/digestKeep.js";
 import { loadDigests } from "../../src/assistant/digestPack.js";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
-import { bmoHandoffDir } from "../../src/assistant/handoffBackend.js";
+import { bmoHandoffDir, readWrittenPrompt } from "../../src/assistant/handoffBackend.js";
 import { DIGESTS_RULE, SUMMARY_ASKED } from "../../src/assistant/prompts.js";
 import { planWithSearch } from "../../src/assistant/retrieval/forPrompt.js";
 import { parseSelectors, planOptionsOf, planTask, previewOf, type BmoEnv, type SummaryAnswer } from "../../src/assistant/runTask.js";
@@ -93,7 +93,7 @@ describe("asking for one", () => {
     const broken = await built();
     fs.writeFileSync(recordFile(broken.root, "orders"), "{}");
     await refused(envOf(new Project(broken.root)), ASK, words.notToSummarise(name, "unreadable"));
-    for (const state of ["none", "changed", "closed", "unreadable"] as const) expect(words.notToSummarise(name, state)).toContain("dp digest build");
+    for (const state of ["none", "changed", "closed", "unreadable"] as const) expect(words.notToSummarise(name, state)).toMatch(/Build it (again )?first: /);
   });
 
   it("not where dp cannot look, and not from a prompt that brings no digest", async () => {
@@ -349,7 +349,7 @@ describe("what happens while BMO answers, or while dp looks at the digest again"
       saveRoles(project.root, roles(), null);
       when();
       const m = await made(run(engineer));
-      expect(m.notKept).toMatch(/^The summary was not kept: .*import/i);
+      expect(m.notKept).toBe(NOT_YOURS);
       expect(m.text).toBe(TEXT);
       expect(readProposal(project.root, "orders")).toBeNull();
       fake.before = undefined;
@@ -371,6 +371,9 @@ describe("what happens while BMO answers, or while dp looks at the digest again"
   });
 });
 
+/** The permission is told by what it lets a person do: no key of it, and one colon less. */
+const NOT_YOURS = "The summary was not kept. That needs the permission “Scan code, fill the intake, check an import file, make an import draft”.";
+
 /** The answer of a run that says `text`, as `runBmo` hands it over. */
 async function answerOf(project: Project, text = TEXT, over: Partial<SummaryAnswer> = {}): Promise<SummaryAnswer> {
   const plan = await planWithSearch(envOf(project), parseSelectors({ ...ASK }), planOptionsOf(S));
@@ -391,7 +394,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
     expect(looked).not.toHaveBeenCalled();
     during.look = null;
     expect([m.text, m.hash]).toEqual([TEXT, undefined]);
-    expect(m.notKept).toMatch(/^The summary was not kept: /);
+    expect(m.notKept).toBe(NOT_YOURS);
     expect(readProposal(project.root, "orders")).toBeNull();
 
     propose(project);
@@ -442,6 +445,74 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect(m.hash, how).toBe(summaryHash("proposed", readProposal(project.root, "orders")!));
       expect(readProposal(project.root, "orders")!.by, how).toBe("architect");
     }
+  });
+
+  describe("a hand-off whose digest moved on before the reply is read", () => {
+    /** The code is cited too: a line that is not there any more when the reply is read. */
+    const REPLY = citedAnswer([{ text: TEXT, cites: [CITE, { kind: "file", ref: "src/api/orders/place.ts", quote: "return chargeCard(money(1))" }] }]);
+    const change = (root: string): void => write(root, { "src/api/orders/place.ts": "export function placeOrder() {}\n" });
+    const resultFile = (project: Project): string => path.join(bmoHandoffDir(project.root), "result.json");
+    async function written(): Promise<{ project: Project; c: Client }> {
+      const project = await built();
+      const c = client(project.root);
+      const pv = (await ok(c.post("/api/bmo/preview", { ...ASK, route: "handoff" }))) as BmoPreview;
+      await ok(c.post("/api/bmo/handoff", { ...ASK, hash: pv.hash }));
+      fs.writeFileSync(resultFile(project), REPLY);
+      return { project, c };
+    }
+    const read = (c: Client, how: string): Promise<Res> => c.post("/api/bmo/handoff/result", how === "file" ? ASK : { ...ASK, reply: REPLY });
+
+    it.each(["file", "pasted"])("the code changed (%s): the answer is checked against the prompt that was sent, shown and kept, and stands as out of date", async (how) => {
+      const { project, c } = await written();
+      change(project.root);
+      const r = await ok(read(c, how));
+      expect([r.answer.shown.length, r.answer.shown[0].cites.map((x: { ok: boolean }) => x.ok), r.answer.heldBack]).toEqual([1, [true, true], []]);
+      expect([r.summary.hash, r.summary.notKept]).toEqual([summaryHash("proposed", readProposal(project.root, "orders")!), undefined]);
+      const one = (await ok(c.get("/api/digests/orders"))) as DigestResponse;
+      expect([one.state, one.proposal!.text, one.proposal!.outOfDate]).toEqual(["changed", TEXT, false]);
+    });
+
+    it.each(["file", "pasted"])("the digest was built again (%s): the answer is still checked and shown, and not kept, with the reason", async (how) => {
+      const { project, c } = await written();
+      change(project.root);
+      await build(new Project(project.root));
+      const r = await ok(read(c, how));
+      expect([r.answer.shown.length, r.answer.heldBack, r.summary.notKept]).toEqual([1, [], words.SUMMARY_MOVED_ON]);
+      expect([r.summary.text, readProposal(project.root, "orders")]).toEqual([TEXT, null]);
+    });
+
+    it("a path of it was closed: it has to be built again first, and that loses nothing", async () => {
+      const { project, c } = await written();
+      writeIntake(project.root, { mustNotOpen: ["src/api/billing/**"] });
+      const no = await read(c, "file");
+      expect([no.status, no.json().detail]).toEqual([422, words.notToSummarise("The orders", "closed")]);
+      await build(new Project(project.root));
+      // Its own files are as they were, and the summary names nothing that is closed.
+      const r = await ok(read(c, "file"));
+      expect([r.answer.shown.length, r.summary.notKept, r.summary.hash]).toEqual([1, undefined, expect.any(String)]);
+    });
+
+    it("dp has nothing of that prompt any more: it says so and where the answer is, and never to build the digest again", async () => {
+      const { project, c } = await written();
+      change(project.root);
+      fs.rmSync(path.join(bmoHandoffDir(project.root), "digests.json"));
+      const no = await read(c, "file");
+      expect([no.status, no.json().detail]).toEqual([422, words.REPLY_NOT_CHECKED]);
+      expect(words.REPLY_NOT_CHECKED).not.toMatch(/build/i);
+      expect(fs.readFileSync(resultFile(project), "utf-8")).toBe(REPLY);
+    });
+
+    it("what is kept of the prompt counts only as this computer sealed it, and for that part", async () => {
+      const { project, c } = await written();
+      const file = path.join(bmoHandoffDir(project.root), "digests.json");
+      const sealed = fs.readFileSync(file, "utf-8");
+      expect(readWrittenPrompt(project.root)!.prompt.pack.index.facts.has("digest:orders:1")).toBe(true);
+      fs.writeFileSync(file, sealed.replace("chargeCard(money(1))", "chargeCard(money(2))"));
+      expect(readWrittenPrompt(project.root)).toBeNull();
+      fs.writeFileSync(file, sealed);
+      const other = await c.post("/api/bmo/handoff/result", { ...ASK, element: "billing" });
+      expect([other.status, other.json().stale]).toEqual([409, true]);
+    });
   });
 
   it("dp bmo run keeps it too, and says where it is", async () => {
@@ -667,13 +738,56 @@ describe("accepting and discarding", () => {
     for (const text of [fs.readFileSync(summaryFile(project.root), "utf-8").replace("charges", "steals"), "# My own notes\n"]) {
       fs.writeFileSync(summaryFile(project.root), text);
       expect((await ok(c.get("/api/digests/orders"))).accepted).toBeNull();
-      expect((await decide(c, { do: "discard", hash })).status).toBe(422);
+      const no = await decide(c, { do: "discard", hash });
+      expect([no.status, no.json().detail]).toEqual([422, words.hiddenSummaries(false, ["orders.summary.md"])]);
       const r = await decide(c, { do: "accept", hash: propose(project) });
-      expect([r.status, r.json().detail]).toEqual([422, words.SUMMARY_NOT_DPS]);
+      expect([r.status, r.json().detail]).toEqual([422, words.summaryInTheWay("orders.summary.md")]);
       expect(fs.readFileSync(summaryFile(project.root), "utf-8")).toBe(text);
       expect(readProposal(project.root, "orders")).not.toBeNull();
       fs.rmSync(proposalFile(project.root));
     }
+  });
+
+  it("an accepted one that is not shown is spoken of in the list, in the digest and in the build, by the name of its file alone", async () => {
+    const project = await built();
+    const c = client(project.root);
+    const row = async (): Promise<DigestsResponse["rows"][number]> => ((await ok(c.get("/api/digests"))) as DigestsResponse).rows.find((r) => r.id === "orders")!;
+    accept(project);
+    expect((await row()).hiddenSummary).toBeUndefined();
+    expect((await build(project)).notes).toEqual([]);
+
+    // Somebody changed it: it is named and left.
+    fs.writeFileSync(summaryFile(project.root), fs.readFileSync(summaryFile(project.root), "utf-8").replace("charges", "STEALS"));
+    const changed = words.hiddenSummaries(false, ["orders.summary.md"]);
+    expect(changed).toContain("architecture/import/digests/orders.summary.md");
+    expect([(await row()).summary, (await row()).hiddenSummary]).toEqual([null, { why: changed }]);
+    expect((await ok(c.get("/api/digests/orders"))).hiddenSummary).toEqual({ why: changed });
+    expect((await build(project)).notes).toEqual([changed]);
+    expect((await build(project, { ids: ["billing"] })).notes).toEqual([]);
+
+    // A path that it names was closed: it can be removed.
+    fs.rmSync(summaryFile(project.root));
+    const hash = accept(project, { text: "ACCEPTED, see tools/loose.ts for it." });
+    writeIntake(project.root, { mustNotOpen: ["tools/**"] });
+    const closed = words.hiddenSummaries(true, ["orders.summary.md"]);
+    expect((await build(project)).notes).toEqual([closed]);
+    const one = (await ok(c.get("/api/digests/orders"))) as DigestResponse;
+    expect([one.state, one.accepted, one.summary, one.hiddenSummary]).toEqual(["current", null, null, { why: closed, hash }]);
+    expect(JSON.stringify([one, await row()])).not.toMatch(/ACCEPTED|loose/);
+    const after = (await ok(decide(c, { do: "discard", hash }))) as DigestResponse;
+    expect([after.hiddenSummary, fs.existsSync(summaryFile(project.root))]).toEqual([undefined, false]);
+  });
+
+  it("who accepts an answer that takes the place of one that is not shown is told of that one with it", async () => {
+    const project = await built();
+    const old = accept(project, { text: "It starts tools/loose.ts first." });
+    writeIntake(project.root, { mustNotOpen: ["tools/**"] });
+    await build(project);
+    const { c } = start(project);
+    const m = await made(run(c));
+    expect([m.accepted, m.hiddenSummary]).toEqual([null, { why: words.hiddenSummaries(true, ["orders.summary.md"]), hash: old }]);
+    const one = (await ok(decide(c, { do: "accept", hash: m.hash }))) as DigestResponse;
+    expect([one.accepted!.text, one.hiddenSummary]).toEqual([TEXT, undefined]);
   });
 
   it("needs `edit` on main, whatever version is shown, and asks again when dp has looked", async () => {

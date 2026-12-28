@@ -64,6 +64,8 @@ test("a summary is asked for in BMO's sheet, kept, accepted, and seen in the lis
   await button(page, "accept").click();
   await expect(made(page).getByTestId("digest-summary-said")).toHaveText(text.DECIDED.accept);
   await expect(made(page).getByTestId("digest-accepted")).toContainText(said("api-application"));
+  // What the sheet said of the answer stays there for a screen reader, and has to stay true.
+  await expect(page.getByTestId("bmo-review-said")).toHaveText("BMO answered. dp kept this summary on this computer. It goes into a file of the project only when a person accepts it.");
   await expect(button(page, "accept")).toHaveCount(0);
   expect(fs.readFileSync(summaryFile(server, "api-application"), "utf-8")).toContain(said("api-application"));
   await expect(mark(page, "api-application")).toHaveText("summary accepted");
@@ -481,7 +483,7 @@ test.describe("roles", () => {
     // Nothing stands above the answer that has a heading: its own is right below the title of the sheet.
     await expect(sheet(page).getByRole("heading").nth(1)).toHaveText("BMO's answer, sentence by sentence");
     await expect(sheet(page).getByRole("heading", { level: 3 })).toHaveCount(1);
-    await expect(page.getByTestId("digest-not-kept")).toHaveText("The summary was not kept: You need the permission import here: the Viewer role does not hold it.");
+    await expect(page.getByTestId("digest-not-kept")).toHaveText("The summary was not kept. That needs the permission “Scan code, fill the intake, check an import file, make an import draft”.");
     await expect(made(page)).not.toContainText(words.SUMMARY_KEPT);
     for (const what of ["accept", "discard", "next"] as const) await expect(button(page, what)).toHaveCount(0);
     await expect(page.getByTestId("digest-none-left")).toHaveCount(0);

@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { sameStand } from "../common/digestsText";
 import { errorMessage } from "../common/notify";
 import type { DigestBuildRequest, DigestBuildResult, DigestsResponse } from "../types";
 
@@ -17,7 +18,7 @@ export interface DigestsApi {
   looking: boolean;
   /** What a build that runs was asked for (the `what` of `build`). It runs until the list says what it did. */
   building: string | null;
-  /** What the last build did, or why there was none; both null while one runs. */
+  /** What the last build did, or why there was none; both null while one runs. The first goes when the digests stand otherwise than right after it. */
   built: DigestBuildResult | null;
   refused: string | null;
   /** Look again. While a look runs no second one starts. Null: no answer. */
@@ -39,6 +40,8 @@ export function useDigests(version: string, on: boolean): DigestsApi {
   const underWay = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const alive = useRef(false);
+  /** The first answer since the last build; "due" until it is there. */
+  const after = useRef<DigestsResponse | "due" | null>(null);
 
   /** The one that runs is of an older state of the code or the model: the server stops it. */
   const lookNow = useCallback(async (): Promise<DigestsResponse | null> => {
@@ -52,6 +55,11 @@ export function useDigests(version: string, on: boolean): DigestsApi {
       if (!mine.signal.aborted) {
         got = answer;
         setData(answer);
+        if (after.current === "due") after.current = answer;
+        else if (after.current && !sameStand(after.current, answer)) {
+          after.current = null;
+          setBuilt(null);
+        }
         setError(null);
       }
     } catch (e) {
@@ -83,8 +91,10 @@ export function useDigests(version: string, on: boolean): DigestsApi {
       setBuilding(what);
       setBuilt(null);
       setRefused(null);
+      after.current = null;
       try {
         setBuilt(await api.digestsBuild(body));
+        after.current = "due";
       } catch (e) {
         setRefused(errorMessage(e));
       }
