@@ -22,7 +22,7 @@
 import { cleanRel } from "../../core/codeFiles.js";
 import { pathsOf } from "../../core/codeSearch.js";
 import { gitIgnored } from "../../core/gitIgnored.js";
-import { logError } from "../../core/logContext.js";
+import { logWentOn } from "../../core/logContext.js";
 import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
 import { closesNow } from "../../import/digests.js";
 import { NOT_SEARCHED } from "../../shared/foundWords.js";
@@ -205,7 +205,7 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
         if (docs.length && !left.length) return notSearched("git ignores all of its files.");
         docs = left;
       } catch (e) {
-        logError("Git could not say which files it ignores, so no code was searched for a BMO prompt", e);
+        logWentOn("Git could not say which files it ignores", ", so no code was searched for a BMO prompt", e);
         return failed("git could not say which files it ignores.");
       }
     }

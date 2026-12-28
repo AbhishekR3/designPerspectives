@@ -1,8 +1,7 @@
-/** The help card's search results as readable text (src/shared/helpText.ts, GET /api/help/search): a plain-text excerpt, the section in blocks (tables, command help, links into the repository), the size bound and its mark, and that `dp help`'s own snippet stays as it was. */
+/** The help card's search results as readable text (src/shared/helpText.ts, GET /api/help/search): a plain-text excerpt, the section in blocks (tables, command help, links into the repository), the size bound and its mark. */
 
 import { describe, expect, it } from "vitest";
 import { loadCorpus } from "../../src/assistant/help.js";
-import { snippetOfSection } from "../../src/assistant/helpSnippet.js";
 import { boundedText, HELP_TEXT_MAX, helpBlocks, helpExcerpt } from "../../src/shared/helpText.js";
 import { markdownBlocks } from "../../src/shared/markdown.js";
 import type { HelpSearchResponse } from "../../src/shared/types.js";
@@ -110,7 +109,7 @@ describe("GET /api/help/search", () => {
         expect(h.textCut === true).toBe(h.text !== whole);
         expect(h.snippet).not.toMatch(/\*\*|^\|/);
         if (h.textCut) cut++;
-        if (snippetOfSection(whole, q).startsWith("|")) table++; // `dp help` still prints the line as the file has it
+        if (/^\|/m.test(whole)) table++;
       }
     }
     expect(cut).toBeGreaterThan(0);

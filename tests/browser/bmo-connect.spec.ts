@@ -52,6 +52,34 @@ test.describe("the Connect an LLM card", () => {
     expect(await choice(page)).toBe("handoff");
   });
 
+  test("in the chat, choosing the own agent from the card leaves the keyboard in the question field", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    await page.getByTestId("bmo-chat-connect").focus();
+    await page.keyboard.press("Enter");
+    const use = page.getByTestId("bmo-connect-use-handoff");
+    for (let i = 0; i < 8 && !(await use.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(use).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-connect")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-chat-input")).toBeFocused();
+  });
+
+  test("the settings name the provider's default model and how long a direct run waits", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
+    await page.getByTestId("bmo-backend-direct").check();
+    for (const [provider, model] of [
+      ["anthropic", "claude-sonnet-5-6"],
+      ["openai", "gpt-6-astra"],
+    ] as const) {
+      await page.getByTestId("bmo-provider").selectOption(provider);
+      await expect(page.getByTestId("bmo-model")).toHaveAttribute("placeholder", `Leave empty for the default, ${model}`);
+    }
+    await expect(page.getByTestId("bmo-run-timeout")).toHaveText('dp waits 280 seconds for an answer; "timeoutSeconds" in .dp/bmo.json sets another time.');
+  });
+
   test("Not now closes the sheet and is remembered as later", async ({ page }) => {
     await openExplain(page);
     await page.getByTestId("bmo-connect-not-now").focus();

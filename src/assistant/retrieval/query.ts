@@ -73,6 +73,12 @@ export function formsOf(word: string): string[] {
 /** The forms of a word as it was typed: `IDs` and `APIs` are looked up as their singular too, which no rule tells from the lower-case letters. */
 const formsAsTyped = (typed: string, word: string): string[] => (/^\p{Lu}{2,}s$/u.test(typed) ? [...new Set([word, word.slice(0, -1), ...formsOf(word.slice(0, -1))])] : formsOf(word));
 
+/** A word of a question: `wordsOf` leaves out one that is longer than `IDENTIFIER_MAX`. */
+const QUESTION_WORD = /[\p{L}\p{N}_$]+/gu;
+
+/** Whether a question has a word that is too long to be searched for. */
+export const hasTooLongWord = (question: string): boolean => (foldAccents(question).match(QUESTION_WORD) ?? []).some((w) => w.length > IDENTIFIER_MAX);
+
 export function queryWords(question: string): QueryWord[] {
   const words = wordsOf(question, (w) => !ASKING.has(w) && !ASKING_BESIDE.has(w));
   // Good enough to look for, not to send code for that nobody asked for.
@@ -89,7 +95,7 @@ function wordsOf(question: string, says: (word: string) => boolean): QueryWord[]
   // A pair is two words with only a space or a hyphen between them, both worth something.
   let before: { word: string; end: number } | null = null;
   const text = foldAccents(question);
-  for (const m of text.matchAll(/[\p{L}\p{N}_$]+/gu)) {
+  for (const m of text.matchAll(QUESTION_WORD)) {
     if (out.size >= QUERY_WORDS_MAX) break;
     const typed = m[0];
     if (typed.length > IDENTIFIER_MAX) continue;
