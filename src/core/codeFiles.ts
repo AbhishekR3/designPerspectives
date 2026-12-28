@@ -777,7 +777,7 @@ export class CodePlan {
 /** The code folder with a draft's planned edits on top. A plan never holds a dot path, so the base answers for one, by its rule. */
 export class OverlayCode implements CodeSource {
   readonly hasRoot: boolean;
-  readonly label = "the draft's planned code";
+  readonly label = "the code folder with the draft's planned code edits";
   readonly off?: string;
   readonly dots: DotRule;
   private planned: Map<string, PlannedFile>;

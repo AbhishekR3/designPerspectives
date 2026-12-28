@@ -6,15 +6,16 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { readAcks } from "../../src/core/ackData.js";
-import { DiskCode, GitCode, MAX_BYTES, noCode, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
+import { CodePlan, DiskCode, GitCode, MAX_BYTES, noCode, OverlayCode, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { CONTRACT_KEY, CONTRACT_SEEN_KEY, storedMarks, writeMarks } from "../../src/core/contractData.js";
 import { ContractMemo, ContractReader, ContractText } from "../../src/core/contractReader.js";
-import { contractFilesIn, ContractMoved, contractsOf, contractStamp, GONE, idOf, itemText, markChecked, markPlan } from "../../src/core/contracts.js";
+import { contractFilesIn, ContractMoved, contractsOf, contractStamp, GONE, idOf, itemText, markChecked, markPlan, problemText } from "../../src/core/contracts.js";
 import { ACCESS_KEY, buildIndex, deleteRelationship, ENDPOINTS_KEY, EXAMPLE_KEY, ModelError } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { projectCodeGate } from "../../src/assistant/fileGate.js";
 import type { ContractRef } from "../../src/shared/types.js";
 import { byHand, writeIntake } from "./findingsFixture.js";
+import { tmpDir } from "./helpers.js";
 import { API, checkedShop, DAY, itemsOf, look, mark, openApi, ORDER, PAID, PAYMENTS, payShop, POST, problems, put, schema, states, write } from "./contractFixture.js";
 
 const line = (dir: string, id: string) => buildIndex(new Project(dir).workspace).rel(id);
@@ -110,6 +111,21 @@ describe("what each one who uses a contract is told", () => {
     expect(states(dir).slice(0, 2)).toEqual([`web--payments, ${POSTS}: unreadable`, `app--payments, ${POSTS}: breaking`]);
     expect(problems(dir)).toEqual([`unreadable: api/payments.json: it has no operation for ${POSTS}`]);
   });
+
+  it.each(["/paths//api/payments/post", "/paths/~1api~1payments", "/paths/api~1payments/post", "/paths//post", "/paths", "/info"])(
+    "a place in the file that is no operation's is named as it was typed, with how one looks: %s",
+    (pointer) => {
+      const dir = payShop();
+      put(dir, "web--payments", CONTRACT_KEY, [{ ...API, pointer }]);
+      const why = `api/payments.json: "${pointer}" is not the place of an operation. One looks like /paths/~1api~1payments/post, which is POST /api/payments: inside the path, write / as ~1`;
+      expect(states(dir)[0]).toBe(`web--payments, ${pointer}: unreadable`);
+      expect(problems(dir)).toEqual([`unreadable: ${why}`]);
+      expect(said(dir, "web--payments", pointer)).toBe(`dp cannot read it. ${why}.`);
+      // The same name when the file is not there yet.
+      fs.rmSync(path.join(dir, "api/payments.json"));
+      expect(states(dir)[0]).toBe(`web--payments, ${pointer}: unreadable`);
+    },
+  );
 
   it("an operation in another file is not called gone", () => {
     const dir = checkedShop();
@@ -209,6 +225,28 @@ describe("samples", () => {
     expect(states(dir)).toContain("stats--events, Order: unreadable");
   });
 
+  it("each reason that follows a full stop starts as a sentence does, and dp keeps its small letter", () => {
+    const dir = sampled();
+    const text = (over: Parameters<typeof look>[1] = {}): string[] => {
+      const found = look(dir, over).contracts.find((c) => c.ref.kind === "sample")!;
+      return [...found.items.map(itemText), ...found.problems.map((p) => problemText(found, p))];
+    };
+    put(dir, "orders--events", EXAMPLE_KEY, null);
+    expect(text()).toEqual(["dp cannot read it. There is no example data on the relationship.", "There is no example data on the relationship."]);
+    put(dir, "orders--events", EXAMPLE_KEY, "id=1");
+    const notJson = "The example data of the relationship cannot be used: it is not JSON.";
+    expect(text()).toEqual([`dp cannot read it. ${notJson}`, notJson]);
+    // The time is over before the contract is looked at.
+    const code = { ...gateOf(dir), budget: { ms: 0, bytes: 1_000_000, now: () => 1 } };
+    expect(text({ code })).toEqual(["dp stopped before it got to this."]);
+    // What it is of, where nothing says which data or endpoints: at the start of what a refused mark says.
+    put(dir, "app--payments", ENDPOINTS_KEY, null);
+    put(dir, "app--payments", CONTRACT_KEY, [SAMPLE]);
+    put(dir, "app--payments", EXAMPLE_KEY, '{"id": 1}');
+    const own = item(dir, "app--payments", "the example data");
+    expect(() => markPlan(look(dir), "app--payments", [{ id: own.id, hash: "1:other" }])).toThrow(/^The example data changed since you looked at it\./);
+  });
+
   it("a mark that does not say whose example it is of is one of the relationship it stands on", () => {
     const dir = payShop();
     put(dir, "app--payments", CONTRACT_KEY, [SAMPLE]);
@@ -295,6 +333,22 @@ describe("which files are read", () => {
     expect(problems(dir)).toEqual(["unreadable: schemas/order.json: it is not in the code folder"]);
     fs.mkdirSync(path.join(dir, "schemas/order.json"));
     expect(problems(dir)).toEqual(["unreadable: schemas/order.json: it is not in the code folder"]);
+  });
+
+  it("in a draft one that is missing, or that the draft removes, is not in the code folder with the draft's planned code edits, and one it adds is there", () => {
+    const dir = withFile("schemas/order.json");
+    const plan = new CodePlan(tmpDir());
+    const said = (): string[] => problems(dir, { code: projectCodeGate(new Project(dir), new OverlayCode(new DiskCode(dir), plan)) });
+    const missing = ["unreadable: schemas/order.json: it is not in the code folder with the draft's planned code edits"];
+    expect(said()).toEqual([]);
+    const text = fs.readFileSync(path.join(dir, "schemas/order.json"), "utf-8");
+    plan.remove("schemas/order.json", text);
+    expect(said()).toEqual(missing);
+    plan.revert("schemas/order.json");
+    fs.rmSync(path.join(dir, "schemas/order.json"));
+    expect(said()).toEqual(missing);
+    plan.write("schemas/order.json", text, null);
+    expect(said()).toEqual([]);
   });
 
   it("a pointer that leads nowhere is told apart from a file that is gone", () => {

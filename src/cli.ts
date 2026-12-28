@@ -710,12 +710,16 @@ export function program(): Command {
       for (const w of warnings) console.log(`! ${terminalLine(w)}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
       for (const i of infos) console.log(`i ${terminalLine(i)}`);
+      const count = (n: number, one: string): string[] => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+      const counts = [...count(errors.length, "problem"), ...count(warnings.length, "warning"), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
+      const inWords = counts.length ? ` (${counts.join(", ")})` : "";
       if (errors.length || (strict && warnings.length)) {
+        // Only a warning that fails needs a reason: without the option it does not.
+        console.log(`Failed${inWords}${errors.length ? "" : `: with ${o.failOn ? `--fail-on ${o.failOn}` : "--strict"} a warning fails the check`}`);
         process.exitCode = CHECK_EXIT.problems;
         return;
       }
-      const counts = [...(warnings.length ? [`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`] : []), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
-      console.log(counts.length ? `OK (${counts.join(", ")})` : "OK");
+      console.log(`OK${inWords}`);
     });
 
   p.command("checklist")

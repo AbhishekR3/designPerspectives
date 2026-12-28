@@ -712,7 +712,7 @@ describe("other versions of the code", () => {
     return { code: { source, own: ownFolderTest(project, source) }, keyCode: projectCodeGate(project, source) };
   };
 
-  it("a draft's planned code: what the plan adds is there, what it takes away is not, and a line names the plan", () => {
+  it("a draft's planned code: what the plan adds is there, what it takes away is not, and a line names the code folder with the plan", () => {
     const dir = brokenShop();
     const plan = new CodePlan(tmpDir());
     plan.write("src/none/new.ts", "export const n = 1;\n", null);
@@ -720,8 +720,8 @@ describe("other versions of the code", () => {
     const run = computeFindings(inputOf(dir, codeOf(dir, new OverlayCode(new DiskCode(dir), plan))));
     const findings = findingsOf(run);
     expect(byRule(findings, "code/path-missing").map((f) => f.target)).toEqual([LINE]);
-    expect(checkLines(run.items, "warning")).toContain('Relationship "API → Cards" points to "src/link", which does not exist in the draft\'s planned code.');
-    expect(byRule(findings, "code/path-missing")[0]!.detail).toContain("It is not in the draft's planned code");
+    expect(checkLines(run.items, "warning")).toContain('Relationship "API → Cards" points to "src/link", which does not exist in the code folder with the draft\'s planned code edits.');
+    expect(byRule(findings, "code/path-missing")[0]!.detail).toContain("It is not in the code folder with the draft's planned code edits, so the path maps nothing.");
     expect(byRule(findings, "key-code/name-missing").map((f) => f.evidence.at(-1)!.fact)).toEqual(["Name: run"]);
   });
 

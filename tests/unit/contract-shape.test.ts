@@ -786,6 +786,57 @@ describe("what breaks", () => {
     expect(inApi({ responses: { 200: json(str) } }, { responses: { 200: { content: { "text/plain": { schema: str } } } } })).toEqual(["removed-field response 200"]);
   });
 
+  test("a whole answer: the reason is true when it is gone, has no body now, and has one of another type", () => {
+    const reason = (a: Obj, b: Obj): string => {
+      const [x, y] = [a, b].map((op) => good(api({ openapi: "3.0.3", paths: { "/a": { get: op } } }).shape("/paths/~1a/get")).whole());
+      return contractChangesText(compareShapes(x!, y!)) || fieldsApartText(fieldsApart(x!, y!));
+    };
+    const as = (...types: string[]): Obj => ({ content: Object.fromEntries(types.map((type) => [type, { schema: str }])) });
+    const [ok, error] = [as("application/json"), as("application/json")];
+    const other = "application/vnd.bank.v2+json";
+    for (const now of [{ 404: error }, { 202: { description: "taken" }, 404: error }, { 202: as(other), 404: error }, { 202: as("*/*"), 404: error }]) {
+      expect(reason({ responses: { 202: ok, 404: error } }, { responses: now }), JSON.stringify(now)).toBe("response 202 is gone, or has no application/json body any more");
+    }
+    expect(reason({ responses: { 202: as(other) } }, { responses: { 202: ok } })).toBe(`response 202 is gone, or has no ${other} body any more`);
+    // One that breaks nobody: what is new or gone is said of its body too.
+    expect(reason({ responses: { 202: ok, 404: error } }, { responses: { 202: ok, 404: as(other) } })).toBe(`New: the body of response 404 (${other}). Gone: the body of response 404.`);
+  });
+
+  test("a name that is no plain one reads as a person writes it, and what is stored of it stays", () => {
+    const words = (name: string): string => {
+      const was = object({ items: { type: "array", items: object({ id: str, [name]: str }) } });
+      const [a, b] = [was, object({ items: { type: "array", items: object({ id: str }) } })].map((s) => schema(s, "", "message").whole());
+      const said = contractChangesText(compareShapes(a!, b!));
+      expect(fieldsApartText(fieldsApart(a!, b!))).toBe(`Gone: message ${/^"(.*)" is gone from the message$/.exec(said)![1]}.`);
+      return said;
+    };
+    const shown: [name: string, as: string][] = [
+      ["größe", "items[].größe"],
+      ["naïve name", "items[].naïve name"],
+      ["content-type/x", "items[].content-type/x"],
+      ["注文", "items[].注文"],
+      ["a.b", "items[].'a.b'"],
+      ["a[]", "items[].'a[]'"],
+      ['say "hi"', "items[].'say \"hi\"'"],
+      ['["x"]', "items[].'[\"x\"]'"],
+      ["", "items[].''"],
+      [" a", "items[].' a'"],
+      ["a\\b", "items[].'a\\\\b'"],
+      ["a\nb\u202ec\u0007", "items[].'a\\nb\\u202ec\\u0007'"],
+      ["a\u200bb", "items[].'a\u200bb'"],
+    ];
+    for (const [name, as] of shown) expect(words(name), JSON.stringify(name)).toBe(`"${as}" is gone from the message`);
+    expect(contractChangesText([{ kind: "removed-field", part: "message", path: '["größe"].x["a b"][]["ö"]' }])).toBe('"größe.x.a b[].ö" is gone from the message');
+    expect(contractChangesText([{ kind: "now-required", part: "request header", path: '["x-größe"]', after: "string" }])).toBe('"x-größe" in the request header is new and required');
+    expect(fieldsApartText({ added: ['sample ["größe"]', 'sample []["ö"]'], gone: [], changed: ['response 200 a["ü"]'] })).toBe("New: größe; [].ö. Of another type: response 200 a.ü.");
+    expect(Object.keys(schema(object({ größe: str }), "", "message").fields.message!)).toEqual(["", '["größe"]']);
+    // Text made to be slow is read once.
+    const start = performance.now();
+    for (const path of ['["'.repeat(100_000), `["${"\\".repeat(200_001)}`, '["x\\"'.repeat(50_000), `["${"a ".repeat(100_000)}"]`])
+      contractChangesText([{ kind: "removed-field", part: "message", path }]);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   test('nothing is said of what is under a "?", or of a type that is one', () => {
     const choice = { oneOf: [object({ x: str }), object({ y: str })] };
     expect(between(object({ a: object({ x: str }) }), object({ a: choice }))).toEqual([]);
