@@ -19,9 +19,9 @@ A diagram on a wiki page or in a slide is read by people who cannot ask dp what 
 
 1. **Key** (bottom left) replaces the legend "Colour", and every diagram has it, flows and the code level too. Its groups are boxes, symbols, colours of the overlay, lines, the steps of a flow, what a draft changes, and the marks about the design.
 2. **A row is there only if the diagram draws it.** After a filter, the rows and their numbers are those of what is left.
-3. **One place says how a box and a line look** (`looks.ts`). The canvas and the key both use it, so the key cannot say something else than the diagram shows. Nothing on the diagram changed by it.
-4. **What a person set by hand has no row:** dp does not know what such a colour or size means, and the key says so. A line with a colour of its own no longer counts under its kind.
-5. The switch in the key is now named **Colour by kind**. It does what it did before.
+3. **One place says how a box and a line look** (`looks.ts`). The canvas and the key both use it, so the key cannot say something else than the diagram shows. Nothing on the diagram changed by it, with one exception: a stored colour that is not a hex number, a word, `rgb()` or `hsl()`, such as an address in a file edited by hand, is now drawn as if none was set.
+4. **A colour, a border, a pattern or a size that a person set by hand has no row:** dp does not know what it means, and the key says so. An arrowhead set by hand (diamond, circle, bar) has a row that only names it. A line whose colour was set by hand no longer counts under its kind.
+5. The switch **Colour by kind** is in the key now. Its name and what it does are as before.
 
 ### 37a: downloaded pictures
 
@@ -33,16 +33,16 @@ A diagram on a wiki page or in a slide is read by people who cannot ask dp what 
 9. **Marks of the app stay out:** comment counts, "3 inside" and "open", the frame of a selected box, the marks of System Testing. Notes that stand on the diagram were left out before too.
 10. **The whole diagram is in the picture,** also a line that runs far outside the boxes, and the arrowheads diamond, circle and bar. Both were missing from a download before.
 11. **A large diagram** gives a PNG with fewer pixels, and dp says so. When the browser cannot draw it, dp says to take the SVG. Before, dp did not check what the browser gave it.
-12. **An SVG holds only what one sees in it:** no tooltips, code paths or IDs, and of a text that ends in "…" only the part before the dots.
+12. **The diagram in an SVG holds only the texts one sees:** no tooltips, code paths or IDs, no mark that a box has no room for, and of a text that ends in "…" only what is drawn, with the few letters under the dots. The name of the diagram, for a screen reader, is in the file also without a title.
 13. **A static export** gives the same pictures. Their title also says that they come from a snapshot, with its commit, date and role.
 
 ### 37b: the rule and the list
 
 `src/shared/rules.ts`, `src/core/rules/c4.ts`, `src/core/checklist.ts` (MOD-16, MOD-20, REC-05).
 
-14. **`c4/unconnected`**, "Every box has a line", in the preset "C4 basics", a warning, on by default. A box is connected when it, or anything inside it, has a line to something that is not inside it, or does a step of a pipeline.
-15. **Where dp says "not checked" instead:** in a model that has no line yet, in the shared catalog of a hub, when the steps of a pipeline cannot be read, and for a person whose role hides something.
-16. **BMO is told of such a box** when it challenges the design, so it can ask what is missing.
+14. **`c4/unconnected`**, "Every box has a line", in the preset "C4 basics", a warning, on by default. A box is connected when it, or anything inside it, has a line to something that is not inside it, or does a step of a pipeline. A line between a box and the box around it does not count.
+15. **Where dp says "not checked" instead:** in a model that has no line yet, in the shared catalog of a hub, when the steps of a pipeline cannot be read, and for a person whose role has a "Cannot see" list. It stands under **Not checked** on the Findings page and in `dp check --json`. `dp check` itself prints nothing of it.
+16. **BMO is told of such a box** when it challenges a diagram of the main model, when it reviews a part, and in a round of Talk it through, so it can ask what is missing. When it challenges a draft or an older version, it is not told.
 17. **The starter list "Clear diagrams"**, the third on the checklist, with six tasks. dp ticks none of them.
 
 ### The demo and the docs
@@ -54,7 +54,7 @@ Stop 5 of the tour downloads a diagram. The user guide says what the key and a p
 - **Nothing changed** in the routes, commands, flags, exit codes, permissions and `dp.*` keys (`npm run surface:check`).
 - **New names that people's files can hold, and that never change:** the rule `c4/unconnected`, the starter `clear-diagrams` and its items `clear-type`, `clear-descriptions`, `clear-abbreviations`, `clear-labels`, `clear-colours` and `clear-order`.
 
-**README:** one line under the ways to share says that a picture you send has a key. Five pictures were taken again (`overview`, `draft`, `flow`, `contract`, `ask`), because the button is now called **Key**. Six other lines are shorter, so that the page stays within its limit of 1,500 words.
+**README:** one line under the ways to share says that a picture you send has a key. Five pictures were taken again (`overview`, `draft`, `flow`, `contract`, `ask`), because the button is now called **Key**. Five other lines are shorter, so that the page stays within its limit of 1,500 words.
 
 ## How it was checked
 
@@ -80,14 +80,16 @@ Stop 5 of the tour downloads a diagram. The user guide says what the key and a p
 4. **`/code-review`, high:** two important findings, both fixed, with tests. With the key open, Escape closed the key and did not cancel the name of a new box. And the home page of a catalog that is served alone counted warnings that its Findings page did not have.
 5. **Accessibility** (`accessibility-tester`): nine findings, all fixed, with tests. The worst: the arrow keys in the Download menu moved the selected box behind it and saved that. Also: a screen reader was not told which row of a right-click menu it is on; at 200% zoom the list of the key could have no height; and two notices that no picture came were gone after three seconds.
 6. **A look at the repairs** (`code-reviewer`, `security-auditor`): nothing high or medium in security. One low finding was fixed: an SVG still held the text of a mark that its box had no room for. The code review found five small faults, all fixed, with tests: Escape closed the key and the help card at once; the list of flows did not close with Escape; a line of the diagram did not get the focus back after its right-click menu; "No picture was made" stayed after a download that worked; and in a very low window the key covered the values of the dock. A second look at these repairs found two side effects, fixed too: in a static export a line of a box could stay hidden after a download, and an open help card took the Escape that was meant for a page or a menu.
+7. **A check of this file and of the changed docs against the code** (`code-reviewer`): twelve sentences were not exact, and are corrected.
 
 ## Differences from the wave file
 
-1. **A person whose role hides something never gets the warning.** The wave file counts a line to a hidden part and judges the rest. The security review showed that a warning which is missing then tells such a person that the box has a line to something they cannot see. dp now says "not checked" to all of them.
+1. **A person whose role has a "Cannot see" list never gets the warning.** The wave file counts a line to a hidden part and judges the rest. The security review showed that a warning which is missing then tells such a person that the box has a line to something they cannot see. dp now says "not checked" to all of them.
 2. **"Not checked" also when a pipeline's steps cannot be read,** because dp would otherwise warn about boxes that do them.
-3. **BMO's `challenge` is told of the finding.** The wave file did not ask for it.
-4. **The larger model did most of the work** (Opus, where the wave file planned Sonnet), because taking a picture of a page behaves differently in each browser.
-5. **"Stop and ask if":** neither case came up.
+3. **BMO is told of the finding** (`challenge`, the reviews and Talk it through). The wave file did not ask for it.
+4. **The page of a static export has the key and no title.** The title is on the pictures downloaded from it.
+5. **The larger model did most of the work** (Opus, where the wave file planned Sonnet), because taking a picture of a page behaves differently in each browser.
+6. **"Stop and ask if":** neither case came up.
 
 ## Limits and not verified
 
@@ -112,7 +114,7 @@ Stop 5 of the tour downloads a diagram. The user guide says what the key and a p
 
 ### Older, seen on the way, not changed
 
-11. The arrowhead of an added line stays grey, and that of a step already played keeps the colour of its kind. "Solid", set by hand on a kind of line that is drawn dashed, stays dashed.
+11. The arrowhead of an added line, and that of a step already played, keeps the colour of its kind, grey when it has none. "Solid", set by hand on a kind of line that is drawn dashed, stays dashed.
 12. With the bell open, Escape in a text field closes the bell and takes the focus out of the field. The other small menus of the toolbar have no arrow keys. Both are in the plan of [Wave 28](wave-28-quality-for-1-0.md), whose accessibility audit comes before 1.0.0.
 
 **Not tried:** Firefox (it does not start on this computer), Safari itself (WebKit through Playwright was used), a screen reader, a picture that is really too large for the browser (a stand-in was used), an SVG in a vector editor, and a picture while a call is held in System Testing.
@@ -125,6 +127,8 @@ Stop 5 of the tour downloads a diagram. The user guide says what the key and a p
 - **Added:** the starter list "Clear diagrams" on the checklist.
 - **Fixed:** a downloaded picture had no diamond, circle and bar arrowheads and cut off lines that run far outside the boxes. For a PNG that is too large for the browser, dp now says so.
 - **Fixed:** with the Download menu open, the arrow keys moved the selected box. The right-click menu tells a screen reader which row it is on, and the list of flows closes with Escape.
+- **Fixed:** an address stored in place of a colour is no longer loaded by the browser.
+- **Changed:** the button **Colour** at the bottom left is now **Key**. The switch **Colour by kind** is in it.
 - **Changed:** comment counts, the frame of a selected box and other marks of the app are no longer in a downloaded picture.
 - **Say in the upgrade note:** "C4 basics" is on by default, so an existing project can get new warnings from `c4/unconnected`. A CI job with `dp check --strict` or `--fail-on warn` then fails. The rule can be switched off, and a finding acknowledged.
 

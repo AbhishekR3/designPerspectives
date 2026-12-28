@@ -1259,8 +1259,9 @@ the diagram starts with. Pick it at the top. Five are built in:
 - These stay out of the picture: comments, sticky notes, "3 inside" and "open" on a box, the frame of a selected box, and
   the marks of System Testing.
 - An SVG is sharp at any size, and its texts stay texts. Its diagram holds only the texts you see: no tooltips, no code paths,
-  no mark that a box has no room for, and of a description that ends in "…" only the part before the dots. Take the PNG
-  for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and dp says so.
+  no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
+  few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
+  dp says so.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#using-the-app) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
@@ -1427,8 +1428,8 @@ hub, and not against a draft.
     inside that box side by side. "TBD" counts as filled in.
     - **Every box has a line** warns about a person, system, container or component with no line to anything else. A line of
       something inside the box counts, and so does a step of a pipeline that the box does. A line between two parts of the
-      box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub, nor for
-      a person whose role does not show everything.
+      box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub, nor when
+      the steps of a pipeline cannot be read, nor for a person whose role has a "Cannot see" list.
     - This warning counts in the number of findings to look at, and it fails `dp check --strict` and `--fail-on warn`. A
       project from before this rule can get it when you update dp. Then draw the line that is missing, or take the box out.
       When the box is on its own on purpose, press **Acknowledge** and say why. To stop the check for the whole project,
