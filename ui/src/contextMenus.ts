@@ -100,6 +100,9 @@ export function relationshipToDelete(e: DiagramEdge, diagram: Diagram | null): s
   return e.relationshipIds[0] ?? null;
 }
 
+/** The setting of a downloaded picture, in both download menus. */
+export const PICTURE_KEY_LABEL = "Title and key";
+
 /** What the menus act on and with. */
 export interface MenuContext {
   state: AppState;
@@ -123,6 +126,9 @@ export interface MenuContext {
   addItem(item: PaletteItem, at?: Pt): Promise<string | null | undefined>;
   doHistory(dir: "undo" | "redo"): Promise<void>;
   canvasRef: RefObject<CanvasHandle | null>;
+  /** Whether a downloaded picture gets its title and its key. */
+  pictureKey: boolean;
+  setPictureKey(on: boolean): void;
   /** Select the object (or none: the diagram) and start a comment on it in the details panel. */
   comment(target: CommentTarget, selectAs: Selection): void;
   /** The server takes comments. */
@@ -149,7 +155,27 @@ export interface MenuContext {
 
 /** The items of the open menu (empty when none is open or its box or line is gone). */
 export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
-  const { state, diagram, key, mutate, open, select, setFocusName, setRenameId, setOpenFile, nodeActions, deleteRelationship, addItem, doHistory, canvasRef, selection, deleteMany, openMove } = c;
+  const {
+    state,
+    diagram,
+    key,
+    mutate,
+    open,
+    select,
+    setFocusName,
+    setRenameId,
+    setOpenFile,
+    nodeActions,
+    deleteRelationship,
+    addItem,
+    doHistory,
+    canvasRef,
+    pictureKey,
+    setPictureKey,
+    selection,
+    deleteMany,
+    openMove,
+  } = c;
   const { clipboard, styleClip, pasteFrom, pasteStyle } = c.clip;
   const frozen = !!diagram?.compare?.removed;
 
@@ -394,7 +420,11 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         label: "Download",
         icon: "download",
         testId: "ctx-download",
-        submenu: (["png", "svg"] as const).map((f) => ({ label: f.toUpperCase(), testId: `ctx-download-${f}`, onSelect: () => void canvasRef.current?.exportImage(f) })),
+        submenu: [
+          ...(["png", "svg"] as const).map((f) => ({ label: f.toUpperCase(), testId: `ctx-download-${f}`, onSelect: () => void canvasRef.current?.exportImage(f) })),
+          { sep: true },
+          { label: PICTURE_KEY_LABEL, testId: "ctx-picture-key", toggle: pictureKey, onSelect: () => setPictureKey(!pictureKey) },
+        ],
       },
     ]);
   };

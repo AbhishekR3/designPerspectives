@@ -252,6 +252,14 @@ describe("one SVG file", () => {
     expect(() => encodeURIComponent(svg)).not.toThrow();
   });
 
+  test("a text that is cut after some lines keeps its dots", () => {
+    const styled = (style: string) => composeSvg({ capture: capture(`<div style="${style}">Text</div>`), title: "x", defs: "", before: "", after: "" });
+    expect(styled("color: red; display: flow-root; width: 9px; -webkit-line-clamp: 2;")).toContain('style="color: red; display: -webkit-box; width: 9px; -webkit-line-clamp: 2;"');
+    expect(styled("color: red; display: -webkit-box; line-clamp: 2 -webkit-legacy;")).toContain('style="color: red; display: -webkit-box; -webkit-line-clamp: 2;"');
+    for (const other of ["color: red; display: flow-root; -webkit-line-clamp: none;", "color: red; display: flow-root;", "color: red; display: flex; -webkit-line-clamp: 2;"])
+      expect(styled(other)).toContain(`style="${other}"`);
+  });
+
   test("something else than a picture is refused", () => {
     expect(() => composeSvg({ capture: "data:,", title: "x", defs: "", before: "", after: "" })).toThrow("could not be captured");
   });

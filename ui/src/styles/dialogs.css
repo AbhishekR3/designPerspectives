@@ -298,6 +298,10 @@ kbd {
   position: relative;
   display: inline-block;
 }
+/* As wide as its longest row: the button it hangs under is small, and the rows would break. */
+.download-menu {
+  width: max-content;
+}
 .ctx-menu {
   position: fixed;
   z-index: var(--z-ctx-menu);
@@ -346,6 +350,18 @@ kbd {
 }
 .ctx-item.danger .ctx-icon {
   color: inherit;
+}
+/* A setting in a menu: an empty box when it is off, so that it does not look like an action. */
+.menu-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+  color: var(--text);
 }
 .ctx-label {
   flex: 1;

@@ -9,10 +9,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
+import { COLOUR_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
-import { inSnapshot, isExport } from "./exportMode";
+import { exportMeta, inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
@@ -47,7 +47,7 @@ import { findingMarks, openFindings as openOf, toLookAt } from "./common/finding
 import { FindingsPage } from "./pages/FindingsPage";
 import { useContracts } from "./hooks/useContracts";
 import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
-import { diagramKey, drawnParts } from "./common/diagramKey";
+import { diagramKey, drawnParts, localDay, pictureHeading } from "./common/diagramKey";
 import type { ContractsPanel } from "./panels/ContractSection";
 import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
@@ -66,7 +66,7 @@ import { useCharacteristics } from "./hooks/useCharacteristics";
 import { rateOne } from "./common/rateOne";
 import { metricMarks as marksOfMetrics } from "./common/metricsText";
 import { useNotices } from "./hooks/useNotices";
-import { ContextMenu, type MenuItem } from "./canvas/ContextMenu";
+import { ContextMenu, MenuCheck, type MenuItem } from "./canvas/ContextMenu";
 import { Dock } from "./canvas/OverlayDock";
 import { DiagramKey } from "./canvas/DiagramKey";
 import { relationshipKinds } from "./lineColours";
@@ -80,7 +80,7 @@ import { UserChip } from "./common/UserChip";
 import { VisibleOnly } from "./common/Visibility";
 import { peopleLink } from "./pages/PeoplePage";
 import type { LineShape } from "./canvas/lineShapes";
-import { canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
+import { PICTURE_KEY_LABEL, canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
 import { canMove, MoveDialog } from "./common/MoveDialog";
 import { Backtrack } from "./inspect/Backtrack";
 import type { BacktrackQuery } from "./api";
@@ -426,6 +426,12 @@ export default function App({
   const setColourful = (v: boolean) => {
     storage.set(COLOUR_KEY, v ? "on" : "off");
     setColourfulState(v);
+  };
+  const [pictureKey, setPictureKeyState] = useState(() => storage.get(PICTURE_KEY) !== "off");
+  const setPictureKey = (v: boolean) => {
+    if (v) storage.remove(PICTURE_KEY);
+    else storage.set(PICTURE_KEY, "off");
+    setPictureKeyState(v);
   };
   const relKinds = useMemo(() => relationshipKinds(state?.relationships ?? []), [state?.relationships]);
   const cw = !wrapSize ? "md" : canvasClass(wrapSize.w, limits);
@@ -790,6 +796,11 @@ export default function App({
     () => (diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : []),
     [diagram, drawn, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
   );
+  /** What stands around a downloaded picture. Worked out at the download: it says the day. */
+  const pictureFrame = () =>
+    pictureKey && diagram && drawn && state
+      ? { heading: pictureHeading({ diagram, drawn, state, filters, lineFilter, flowStep, day: localDay(new Date()), snapshot: exportMeta() }), rows: keyRows }
+      : null;
   /** Mark as checked: an edit of the model, after which the findings and the list are read again. */
   const markContracts = async (relationshipId: string, items: { id: string; hash: string | null }[]) => {
     const ok = await findings.after(async () => contracts.put(await api.contractsChecked(relationshipId, items)));
@@ -1283,6 +1294,8 @@ export default function App({
         addItem,
         doHistory,
         canvasRef,
+        pictureKey,
+        setPictureKey,
         comment: (target, selectAs) => showComments(target, selectAs, true),
         canComment: comments.can,
         ...(checklist.can
@@ -1603,7 +1616,7 @@ export default function App({
           <Icon name="download" />
         </button>
         {exportOpen && (
-          <div className="pop-menu right" role="menu">
+          <div className="pop-menu right download-menu" role="menu">
             {(["png", "svg"] as const).map((f) => (
               <button
                 key={f}
@@ -1617,6 +1630,11 @@ export default function App({
                 {f.toUpperCase()}
               </button>
             ))}
+            <button role="menuitemcheckbox" aria-checked={pictureKey} data-testid="picture-key" onClick={() => setPictureKey(!pictureKey)}>
+              <MenuCheck on={pictureKey} />
+              {PICTURE_KEY_LABEL}
+            </button>
+            <div className="ctx-sep" role="separator" />
             <button
               role="menuitem"
               data-testid="export-csv"
@@ -1799,6 +1817,7 @@ export default function App({
                     conditionTexts={conditionTexts}
                     onlyHereSteps={onlyHereSteps}
                     partial={state.partial}
+                    pictureFrame={pictureFrame}
                   >
                     <CanvasStickies diagram={diagram} />
                     <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />

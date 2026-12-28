@@ -14,6 +14,8 @@ export type MenuItem =
       danger?: boolean;
       /** Shows a tick: the current value in a choice submenu. */
       checked?: boolean;
+      /** A setting that is on or off: the row changes it and the menu stays open. */
+      toggle?: boolean;
       testId?: string;
       onSelect?: () => void;
       submenu?: MenuItem[];
@@ -34,6 +36,9 @@ export function tidy(items: (MenuItem | false | "" | null | undefined)[]): MenuI
   while (out.length && out[out.length - 1].sep) out.pop();
   return out;
 }
+
+/** The box of a setting in a menu, with a tick when it is on. The row says it to a screen reader (`aria-checked`). */
+export const MenuCheck = ({ on }: { on: boolean }) => <span className="menu-check">{on && <Icon name="check" size={12} />}</span>;
 
 const MARGIN = 8;
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -125,7 +130,7 @@ function MenuList({
     const m = items[i];
     if (!m || !usable(m)) return;
     if (m.submenu) return openSub(i, viaKey);
-    onDone();
+    if (m.toggle === undefined) onDone();
     m.onSelect?.();
   };
   const step = (dir: 1 | -1) => {
@@ -171,8 +176,8 @@ function MenuList({
               ref={(b) => {
                 rows.current[i] = b;
               }}
-              role={m.checked === undefined ? "menuitem" : "menuitemradio"}
-              aria-checked={m.checked}
+              role={m.toggle !== undefined ? "menuitemcheckbox" : m.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={m.toggle ?? m.checked}
               aria-haspopup={m.submenu ? "menu" : undefined}
               aria-expanded={m.submenu ? sub?.index === i : undefined}
               className={`ctx-item${i === cur ? " on" : ""}${m.danger ? " danger" : ""}`}
@@ -187,9 +192,11 @@ function MenuList({
                   ref.current?.focus();
                 }
               }}
+              // The menu keeps the keyboard: with it on the row, one press of Space would change a setting twice in some browsers.
+              onMouseDown={m.toggle === undefined ? undefined : (e) => e.preventDefault()}
               onClick={() => run(i)}
             >
-              <span className="ctx-icon">{m.checked ? <Icon name="check" size={14} /> : m.icon ? <Icon name={m.icon} size={14} /> : null}</span>
+              <span className="ctx-icon">{m.toggle !== undefined ? <MenuCheck on={m.toggle} /> : m.checked ? <Icon name="check" size={14} /> : m.icon ? <Icon name={m.icon} size={14} /> : null}</span>
               <span className="ctx-label">{m.label}</span>
               {m.shortcut && <span className="ctx-key">{m.shortcut}</span>}
               {m.submenu && <Icon name="chevron" size={12} className="ctx-more" />}

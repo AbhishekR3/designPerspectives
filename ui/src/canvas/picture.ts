@@ -327,6 +327,13 @@ export const pictureHeadId = (head: PictureHead["head"], color: string): string 
 const escapeXml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
+ * A text that is cut after some lines ends in "…" only when the browser reads two styles together, and each browser writes one of them in words
+ * that it does not read back: Safari the number of lines ("line-clamp: 2 -webkit-legacy"), Chrome the display ("flow-root").
+ */
+const cutWithDots = (svg: string): string =>
+  svg.replace(/ line-clamp: (\d+) -webkit-legacy;/g, " -webkit-line-clamp: $1;").replace(/( display: )flow-root(;[^"]* -webkit-line-clamp: \d)/g, "$1-webkit-box$2");
+
+/**
  * Puts a picture together. `capture` is the data URL of the diagram from html-to-image, as large as the whole picture; the other parts are SVG
  * markup. Text is put in and nothing is parsed, because a picture can be tens of megabytes.
  *
@@ -345,7 +352,7 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
       o.defs,
       `<rect width="100%" height="100%" fill="${PICTURE_COLORS.background}"/>`,
       o.before,
-      svg.slice(open + 1, close),
+      cutWithDots(svg.slice(open + 1, close)),
       o.after,
       svg.slice(close),
     ].join(""),

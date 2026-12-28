@@ -109,10 +109,18 @@ function browserMeasure(): Measure {
 }
 
 /**
- * The styles that are copied into a picture: all but the shape of corners. Safari writes the radius and the shape together in one property
- * (`corner`) that it cannot read back itself, and every box of the picture would have square corners. The app sets no shape of corners.
+ * The styles that are copied into a picture: what the page works out for an element, but for four things.
+ * - The shape of corners stays out. Safari writes the radius and the shape together in one property (`corner`) that it cannot read back itself,
+ *   and every box of the picture would have square corners. The app sets no shape of corners.
+ * - The app's own properties (`--space-2`) stay out: what they say is in the others already.
+ * - The size of the text is asked for as "Font-Size", which is the same to a browser. html-to-image makes a "font-size" up to a pixel smaller, and
+ *   the lines of a text would break in other places than on the screen.
+ * - Safari does not list the number of lines after which a text is cut.
  */
-const copiedStyles = (): string[] => [...getComputedStyle(document.documentElement)].filter((name) => !name.startsWith("corner-"));
+const copiedStyles = (): string[] => [
+  ...[...getComputedStyle(document.documentElement)].filter((name) => !/^(corner-|--)/.test(name)).map((name) => (name === "font-size" ? "Font-Size" : name)),
+  "-webkit-line-clamp",
+];
 
 export interface PictureRequest {
   /** The part of the page that holds the diagram (`.react-flow__viewport`). It must have no background. */
@@ -126,15 +134,16 @@ export interface PictureRequest {
   heads: readonly PictureHead[];
   /** The name of the picture for a screen reader when it has no heading. */
   fallbackTitle: string;
-  format: "svg" | "png";
-  /** In a static export: its page policy does not let the stylesheet be read back, and the app has no fonts of its own. */
-  skipFonts: boolean;
   /** What of the diagram goes into the picture. Not asked about anything inside an <svg>, which is copied whole. */
   keep: (el: HTMLElement) => boolean;
 }
 
-/** A picture, with the pixels for each unit of it. No blob: the browser could not draw the PNG at any size, and an SVG is the way out. */
-export type Picture = { blob: Blob; ratio: number } | { blob: null };
+/** A picture as SVG text, with its size. */
+export interface Picture {
+  svg: string;
+  width: number;
+  height: number;
+}
 
 /** Takes a picture of the diagram as it is on the page now. */
 export async function takePicture(o: PictureRequest): Promise<Picture> {
@@ -146,7 +155,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     height,
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${shift.x}px, ${shift.y}px) scale(1)` },
     includeStyleProperties: copiedStyles(),
-    skipFonts: o.skipFonts,
+    skipFonts: true, // The app has none of its own, and the page policy of a static export does not let a stylesheet be read back.
     filter: o.keep,
   });
   const [defs = "", before = "", after = ""] = markupOf(
@@ -154,7 +163,10 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     <PictureTitle title={plan.title} about={plan.about} />,
     plan.key && <PictureKey planned={plan.key} width={width} />,
   );
-  const svg = composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after });
-  if (o.format === "svg") return { blob: new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), ratio: 1 };
-  return (await drawPng(svg, width, height)) ?? { blob: null };
+  return { svg: composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after }), width, height };
+}
+
+/** The file of a picture, with the pixels for each unit of it. Null: the browser could not draw the PNG at any size, and an SVG is the way out. */
+export async function pictureFile({ svg, width, height }: Picture, format: "svg" | "png"): Promise<{ blob: Blob; ratio: number } | null> {
+  return format === "png" ? drawPng(svg, width, height) : { blob: new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), ratio: 1 };
 }

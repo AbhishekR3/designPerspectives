@@ -9,6 +9,7 @@ import {
   useNodeId,
   useReactFlow,
   useStore,
+  type Edge,
   type EdgeProps,
   type InternalNode,
   type Node,
@@ -681,6 +682,8 @@ export type C4EdgeData = {
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
   testing?: EdgeMark | null;
+  /** While the line has marks of the testing mode: the line without them, for a downloaded picture. */
+  untested?: Edge;
   /** It uses a contract that changed since it was checked; the badge is a button that opens the Contract section. */
   contract: ContractMarkKind | null;
   /** The two boxes of a line with a badge ("Web to Payments"), so that each badge has its own name. */
