@@ -807,7 +807,7 @@ model and some of it is not meant for them. It needs sign-in. Stop 34 of [the de
 **Set it.**
 
 1. Give the elements a tag: a value of a tag group, such as **Lifecycle: Planned**, or a plain tag.
-2. Open **People and permissions**, then **Roles**. The last rows of the table are what each role **Cannot see**.
+2. Open **People and permissions**, then **Roles**. The last row of the table is **Tags the role cannot see**.
 3. Type the tag in **Add a tag…** or pick it from the list, and press Enter. Write a value of a tag group as `Group: Value`. One word
    alone stands for a plain tag, and for that value in any tag group. The **×** takes a tag out again.
 4. Press **Save**. dp shows the change in words before it counts.
@@ -1210,6 +1210,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 | **Security** | The people who look for weak points | Landscape, context, containers, components | Technology, characteristics, details, notes, tradeoffs, usage, sensitive information, contracts | The Security stars, where the project's list of characteristics has Security |
 | **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
 
+- In every lens, whatever its levels, the list of diagrams also has the lines with stages inside, marked ⇢.
 - The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
   Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) counts as no choice. Your pick is remembered per project folder.
 - You can add your own (visible levels, default overlay, hidden tag groups, what each box
@@ -1318,7 +1319,7 @@ hub, and not against a draft.
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
 - **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
-  project, and lists them first in the version picker. It never opens one by itself.
+  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
