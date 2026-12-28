@@ -51,7 +51,7 @@ import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
-import { decisionPart, decisionRow, listRows, noteRow, reviewable, reviewChecker, reviewRules, reviewRuleState, rulesOfRow } from "../core/designReview.js";
+import { decisionPart, decisionRow, listRows, noteRow, reviewable, reviewChecker, reviewRules, reviewRuleState, rulesOfRow, type CheckScope } from "../core/designReview.js";
 import { measureModel } from "../core/metrics.js";
 import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary, type Index } from "../core/modelEdits.js";
 import { modelRun } from "../core/modelRun.js";
@@ -916,8 +916,7 @@ function diagramFor(env: BmoEnv, key: string): Diagram {
 }
 
 /** One relationship as text (the explain task's subject): its ends, label, technology, kind, code. Sensitive items are left out. */
-export function relationshipText(src: ModelSource, id: string, sections: readonly string[] = []): string {
-  const idx = buildIndex(src.workspace);
+export function relationshipText(src: ModelSource, id: string, sections: readonly string[] = [], idx = buildIndex(src.workspace)): string {
   const r = idx.relationships.get(id);
   if (!r) throw new NotFound(`No relationship ${id}`);
   const s = relationshipSummary(r);
@@ -2062,7 +2061,7 @@ function reviewElement(idx: Index, id: string): string {
   return id;
 }
 
-const lineItem = (src: ModelSource, id: string): PackItem => modelItem(`object:${id}`, `the details of the line ${id}`, relationshipText(src, id, SECTIONS), [id]);
+const lineItem = (src: ModelSource, idx: Index, id: string): PackItem => modelItem(`object:${id}`, `the details of the line ${id}`, relationshipText(src, id, SECTIONS, idx), [id]);
 
 /** The text of an element that has no owner of its own, with whose it counts as: without that line nothing tells "nobody" from "not told". */
 function withOwner(idx: Index, id: string, text: string): string {
@@ -2084,7 +2083,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
     const text = objectText(ws, sc, id, SECTIONS, "details");
     return text ? [modelItem(`object:${id}`, `the details of ${id}`, text, [id])] : [];
   };
-  const line = (id: string): PackItem => lineItem(src, id);
+  const line = (id: string): PackItem => lineItem(src, idx, id);
   /** Lines that have more to say than their text beside the boxes does. */
   const lineDetails = (ids: readonly string[]): PackItem[] =>
     ids
@@ -2370,22 +2369,24 @@ function talkKindOf(env: BmoEnv, sel: Selectors): BmoTalkKind {
   return kind === "container" || kind === "component" ? kind : "system";
 }
 
-/** A part of a round with the lines between others of which it does a step: their details, and what is said about them. `listed`: the text of the part has the lines themselves. */
+/** A part of a round with the lines between others of which it does a step: their details, what is said about them, and what dp's checks find of them. `listed`: the text of the part has the lines themselves. */
 function withStepLines(src: ModelSource, idx: Index, id: string, part: ReviewPart, listed: boolean): ReviewPart {
   const here = new Set([id, ...idx.descendants(id)]);
   const found = [...idx.relationships.values()].filter((r) => !here.has(r.sourceId) && !here.has(r.destinationId) && stepsPhrase(idx, r, id));
   if (!found.length) return part;
   const ids = found.map((r) => r.id);
   const { scope, people } = part;
+  const check: CheckScope =
+    scope.check.type === "parts" ? { ...scope.check, relationships: [...scope.check.relationships, ...ids] } : { type: "parts", within: [id], elements: [], relationships: ids };
   const text = asLines([
     "Lines between others, of which it does a step (ID: source -> target, what flows [technology]):",
     ...found.map((r) => `- ${relationshipLine(r, true)}${stepsPhrase(idx, r, id)}`),
   ]);
   return {
     ...part,
-    scope: { ...scope, lines: [...scope.lines, ...ids] },
+    scope: { ...scope, check, lines: [...scope.lines, ...ids] },
     subject: listed ? part.subject : [...part.subject, modelItem("subject:steps", "the lines of which it does a step", text)],
-    objects: [...part.objects, ...ids.map((x) => lineItem(src, x))],
+    objects: [...part.objects, ...ids.map((x) => lineItem(src, idx, x))],
     ...(people && { people: { ...people, noteIds: [...people.noteIds, ...ids], stickyOn: [...people.stickyOn, ...ids], threadIds: [...people.threadIds, ...ids] } }),
   };
 }

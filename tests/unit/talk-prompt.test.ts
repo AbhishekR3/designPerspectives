@@ -166,6 +166,14 @@ describe("the prompt of a round", () => {
     expect(job.objects).toContain(`Relationship: ${LINE}`);
     expect(job.notes).toContain(`Note on relationship ${LINE}`);
 
+    // What dp's checks find of the line is told too, and a part without a step of it does not hear of it.
+    const dir = demo();
+    env(dir).project.edit((ws) => updateRelationship(ws, LINE, { description: "Uses" }));
+    const vague = env(dir);
+    const finding = new RegExp(`- .*found by the check .*, about ${LINE}`);
+    for (const part of ["statement-job", "batch-fetcher"]) expect(round(vague, part).in.findings, part).toMatch(finding);
+    expect(round(vague, PAY).in.findings).not.toMatch(finding);
+
     // A component has no list of the model: the line stands by itself.
     const fetcher = round(e, "batch-fetcher").in;
     expect(fetcher.subject).toMatch(new RegExp(`Lines between others, of which it does a step .*:\n- ${LINE} .*\\(its steps in batch-fetcher: "Fetch batch file"\\)`));

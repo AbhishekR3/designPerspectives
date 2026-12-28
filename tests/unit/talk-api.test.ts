@@ -601,6 +601,30 @@ describe("while a round waits for its answer", () => {
       expect(fs.existsSync(result)).toBe(false);
     });
 
+    for (const how of ["is read as a paste", "is deleted"] as const)
+      it(`stays when the prompt of another person that lies beside it ${how}, and is then asked about and read`, async () => {
+        const users: TestUser[] = [...ROLE_USERS, { name: "engineer2", role: "engineer" }];
+        const { base, a, b, say, result, tag } = await two({ users });
+        await ok(a.write());
+        const mine = tag();
+        const other = await base.as("engineer2");
+        const body = await open(other, API);
+        const pv = await preview(other, { ...body, route: "handoff" });
+        await ok(other.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+        const [theirs, reply] = [tag(), JSON.parse(say(pv as unknown as BmoRequest))];
+        // The agent of the first one finishes only now.
+        const late = JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) });
+        fs.writeFileSync(result, late);
+        if (how === "is deleted") await ok(other.delete(`/api/bmo/conversations/${body.conversation}`));
+        else await ok(other.post("/api/bmo/handoff/result", { ...body, reply: JSON.stringify({ dp: theirs, ...reply }) }));
+        expect(fs.readdirSync(path.dirname(result))).toEqual(["result.json"]);
+        // With no prompt beside it, it still says that it answers one: another prompt asks, and its own finds it.
+        expect((await b.write()).status).toBe(409);
+        await ok(a.write());
+        expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+        await ok(b.write());
+      });
+
     it("of another person is asked about too, without a word of whose it is or what it says", async () => {
       const users: TestUser[] = [...ROLE_USERS, { name: "engineer2", role: "engineer" }];
       const { base, dir, say, a, files } = await two({ users });

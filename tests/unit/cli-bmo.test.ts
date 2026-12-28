@@ -932,6 +932,8 @@ describe("dp bmo run: the reviews", () => {
     expect(r.stderr).toContain("architecture/import/handoff/bmo/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written.");
     expect(r.stderr).toContain("or delete the file");
     expect([promptIn(dir), fs.existsSync(result)]).toEqual([prompt, true]);
+    // Read with another command: which way out there is, and that writing again is not the first step.
+    expect((await read(owner)).stderr).toContain("read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete");
     const same = await send(loop);
     expect(same.stderr).toContain("An answer to this same prompt already lies there and was kept");
     expect((await read(loop)).status).toBe(0);

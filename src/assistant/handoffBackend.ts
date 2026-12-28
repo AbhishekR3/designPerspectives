@@ -193,13 +193,25 @@ export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: Bui
 
 /**
  * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash and tag: a prompt someone else
- * wrote there meanwhile stays. The manifest goes last, so an interrupted removal can be done again.
+ * wrote there meanwhile stays, and so does an answer that names another prompt. The manifest goes last, so an interrupted removal can be done again.
  */
 export function clearBmoHandoff(projectDir: string, hash: string, tag?: string): void {
   const dir = openBmoHandoffDir(projectDir, false);
   const manifest = dir ? readManifestAt(dir) : null;
   if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return;
-  for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
+  const stays = namesAnother(dir, manifest);
+  for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE && !(stays && n === RESULT_FILE)), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
+}
+
+/** Whether the answer in the folder says that it is for another prompt: an agent can finish after a new prompt took the place of its own. */
+function namesAnother(dir: string, manifest: HandoffManifest): boolean {
+  try {
+    const there = readHandoffResultAt(dir);
+    const names = there && tagIn(there.raw);
+    return names !== null && names !== manifest.tag;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -406,8 +418,8 @@ const resultHash = (raw: string): string => createHash("sha256").update(raw.trim
  * - "names-it": its tag is this prompt's, whatever prompt the folder held last;
  * - "beside-it": the folder was written for this same prompt before, and nobody has read it;
  * - "unread": the same for another prompt. Half written, or no JSON at all, counts too: the agent may be writing it now. So does one that dp
- *   refused only because it names another prompt: it is still the answer to that one;
- * - "free": nothing that is missed: none is there, dp read it (`noteTaken`, `noteRefused`) or cannot read it, or no prompt of dp's is there.
+ *   refused only because it names another prompt: it is still the answer to that one, also when the prompt that lay beside it is gone;
+ * - "free": nothing that is missed: none is there, dp read it (`noteTaken`, `noteRefused`) or cannot read it, or nothing says that it answers a prompt of dp's.
  */
 function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">): "names-it" | "beside-it" | "unread" | "free" {
   let there: HandoffResult | null;
@@ -422,7 +434,8 @@ function answerThere(dir: string, now: Pick<HandoffManifest, "hash" | "tag">): "
   const same = manifest?.hash === now.hash && manifest.tag === now.tag;
   const refused = manifest?.refused === resultHash(raw);
   if (names !== null && names === now.tag) return same && refused ? "free" : "names-it";
-  if (!manifest || manifest.taken === resultHash(raw)) return "free";
+  if (!manifest) return names === null ? "free" : "unread";
+  if (manifest.taken === resultHash(raw)) return "free";
   if (refused) return names !== null && names !== manifest.tag ? "unread" : "free";
   return same ? "beside-it" : "unread";
 }

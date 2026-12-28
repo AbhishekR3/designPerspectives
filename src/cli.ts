@@ -1762,8 +1762,11 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
-      if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
       const file = readHandoffResultAt(dir!);
+      if (manifest!.hash !== built.hash)
+        die(
+          `The answer was written for another prompt: write the files again (the same command with --yes-send).${file ? ` Before that, read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete ${BMO_HANDOFF_FOLDER}/result.json.` : ""}`,
+        );
       if (!file) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
       const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
       /** What became of the answer, so that it makes room for another. That of a conversation is taken in the app. */
