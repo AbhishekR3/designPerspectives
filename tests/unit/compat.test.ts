@@ -76,6 +76,17 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
     missingCodePaths: 58,
   },
   "0.12.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.13.0/demo": {
+    errors: [],
+    // As in 0.12.0.
+    warnings: [
+      "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
+      'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+    ],
+    missingCodePaths: 58,
+  },
+  // It has contracts, one of them marked as checked, a digest of the code and the context file (Waves 13 and 22). The files they name are beside the model.
+  "0.13.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */
@@ -212,5 +223,32 @@ describe.each(draftFolders)("drafts of fixture %s", (folder) => {
       await ok(c.patch(`/api/drafts/${id}`, { title: `${was.title} (edited)` }));
       expect(JSON.parse(fs.readFileSync(file, "utf8")), id).toEqual({ ...was, title: `${was.title} (edited)` });
     }
+  });
+});
+
+/** Fixtures that hold digests of the code (from 0.13.0), with the code and the contract files that the model names beside `architecture/`. */
+const digestFolders = folders.filter((f) => fs.existsSync(path.join(FIXTURES, f, "architecture", "import", "digests")));
+
+describe.each(digestFolders)("files beside the model of fixture %s", (folder) => {
+  test("digests are up to date, marks still match their contracts, and neither the digests nor CONTEXT.md change", async () => {
+    const root = tmpDir();
+    fs.cpSync(path.join(FIXTURES, folder), root, { recursive: true });
+    const arch = path.join(root, "architecture");
+    const beside = () => [hashTree(path.join(arch, "import")), fs.readFileSync(path.join(arch, "CONTEXT.md"), "utf8")];
+    const was = beside();
+    const c = client(root);
+
+    const digests = await ok(c.get("/api/digests"));
+    const built = digests.rows.filter((r: { state: string }) => r.state !== "none");
+    expect(built.map((r: { state: string }) => r.state)).toEqual(["current"]);
+    expect(digests.map.state).toBe("current");
+
+    const { contracts } = await ok(c.get("/api/contracts"));
+    const marked = contracts.flatMap((x: { items: { checked: unknown; state: string }[] }) => x.items).filter((i: { checked: unknown }) => i.checked);
+    expect(marked.map((i: { state: string }) => i.state)).toEqual(["same"]);
+
+    const state = await ok(c.get("/api/state"));
+    await ok(c.patch(`/api/elements/${state.elements[0].id}`, { description: "Edited by the compatibility test" }));
+    expect(beside()).toEqual(was);
   });
 });

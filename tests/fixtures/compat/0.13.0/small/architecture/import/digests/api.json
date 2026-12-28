@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "reader": 3,
+  "id": "api",
+  "level": "c2",
+  "built": "2026-12-27",
+  "fingerprint": "dd917a056b80029d953f36e5a1feec9d4c7ece05e25dc812690035941c090047",
+  "factsHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "paths": [
+    "src/api"
+  ],
+  "languages": [
+    ["typescript",2]
+  ],
+  "others": {"docs":0,"data":0,"late":0},
+  "entryPoints": [],
+  "facts": [],
+  "imports": [],
+  "definitions": [
+    {"path":"src/api/total.ts","names":[["total","function",1]]},
+    {"path":"src/api/orders.ts","names":[["listOrders","function",3]]}
+  ],
+  "notRead": [],
+  "left": {"entryPoints":0,"facts":0,"imports":0,"definitions":0,"notRead":0,"odd":0},
+  "files": [
+    ["src/api/orders.ts","74908da9b54f00c6"],
+    ["src/api/total.ts","ab1198570e5136a6"]
+  ],
+  "rest": null
+}

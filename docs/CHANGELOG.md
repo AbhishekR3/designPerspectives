@@ -2,6 +2,40 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.13.0] - December - 28 - 2026
+
+### Added
+- **Contracts between services** (MOD-21): a relationship can name the file that says what a service sends or takes: an OpenAPI or JSON Schema file in JSON, or a sample. When that file changes, dp says so to each part that uses it, on the diagram, in Findings, on the home page and in the bell, until somebody presses **Mark as checked** or acknowledges it. dp tells a change that can break its users from one whose effect it does not know.
+- `dp contracts` lists them with who uses each. `--fail-on breaking` or `any` makes a CI job stop (MOD-21).
+- **Consumers to tell** (MOD-21): before a draft is applied or updated, in the list of its changes and in `dp diff`, dp names who uses the endpoint, message, data or contract that a change touches. It needs no contract.
+- While System Testing runs, Findings has a suggestion when a call does not look like the example data of its relationship (MOD-21).
+- **Digests of the code** (COD-13): a short text on what the code of each container and component holds, made with no LLM, on the Import code page and with `dp digest build`. dp says which are out of date and never builds one by itself.
+- BMO gets the digests of the parts around a question, when a team has built them. It can also write a summary of a digest, which counts for the project once a person accepts it (COD-13).
+- `dp context --write` writes the model as one Markdown file for coding agents (COD-13).
+- **Talk it through** (COD-13): BMO goes through your system with you, one part at a time. It says what it sees and asks what the code cannot say, and your answers go into its later questions. Only you see the talk. This needs an LLM or your own agent.
+- An answer in a talk can become a note, a proposed decision, a description to make a draft from, or a task on the checklist, when you press for it (COD-13).
+- `dp bmo run talk` asks one round in the terminal and stores nothing (COD-13).
+- **`find` looks into files too** (COD-19): it searches the code folder and the attached files by the words in them, in the BMO chat and with `dp find`, with no LLM. Each result opens the file where it fits best.
+- When a question to BMO names no object, or an object's code does not fit into the prompt, dp finds the parts of the code that share words with the question and adds them. The preview lists each part and why it is there. This search never adds a file that git ignores (COD-19).
+- The user guide says which of three Claude models did best for which BMO task, with the date and the number of runs.
+- The demo has contracts, a draft that breaks one, and two rounds of a talk with their replies. Its tour has three new stops, 35 to 37.
+
+### Fixed
+- Security: what the code scan had found in a path that you closed to BMO after the scan could still go into a prompt (COD-03).
+- Security: a person whose account or access was taken away while BMO answered still got the answer (SEC-04).
+- Security: after a change of roles, an answer of BMO about parts that a role cannot see could be shown to it (SEC-04).
+- Security: a dot folder that a project stopped reading was still named in BMO's prompts (SEC-02).
+- A review by BMO of a large part was slow to prepare (COD-18).
+
+### Changed
+- **The default model for the Claude API is Claude Sonnet 5.6** (COD-10). If your settings name no model, your next run goes to it and no longer to Opus 5.5. The preview says which model a run goes to. If you typed prices or a context window, type them again for the new model.
+- A run waits up to 280 seconds for an answer by default (it was 180), and the limit that dp sends to a cloud API leaves room for the model's thinking. An answer that never fits the required form is discarded, and dp says so (COD-08, COD-16).
+- A question to BMO that names no object sends code now, at most 12 parts of it, so its prompt is larger (COD-19).
+- `dp find` exits 0 when only files match. It keeps an index in `.dp/index/`, outside git, that holds words of your code in plain form (COD-19).
+- The lenses Engineer, Architect, DevOps and Security show the section Contract. In a lens that a project saved before, somebody ticks it (MOD-21).
+- `dp export html --without contracts` leaves contracts out. The option did nothing before (PRO-18).
+- `dp check --strict` and `--fail-on warn` can fail on three new checks once the model has a contract. A project can switch each off (MOD-20).
+
 ## [0.12.0] - December - 26 - 2026
 
 ### Added

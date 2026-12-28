@@ -1,0 +1,5 @@
+# Written by dp: excerpts of the code and what people typed. Do not commit.
+handoff/
+handoff-description.txt
+files/*.source.txt
+bmo-suggestions.json
