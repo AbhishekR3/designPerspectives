@@ -221,7 +221,48 @@ dp works with every model it can reach, and it checks each answer in the same wa
 many statements hold, how much a model sees at once (its context window), how long it takes and what it costs. To see how a model does before you rely on it, run
 `dp bmo eval` with it. The cases are about the demo, so read the result as a comparison between models, not as a promise for your own system.
 
-<!-- which-model table -->
+**Which model for which BMO task**, for the three Claude models of December 2026. In short:
+
+- **Sonnet 5.6 for most tasks.** It got as many answers fully right as Opus 5.6 and costs about 40 to 50% less.
+- **Opus 5.6 where a wrong verdict costs you:** BMO's reviews. It judged right a little more often (28 of 36 verdicts; Sonnet 27, Haiku 24), and the two readers mostly liked its reasons best.
+- **Haiku 5.5 where dp or you check every row anyway,** such as an import that could mean several files. It costs about a fifteenth of Sonnet. It misses more, says more that is not quite right, and asks things the code or you already answered.
+
+| BMO's task | Start with | Fully right (Haiku / Sonnet / Opus) | Two readers: is it right, 1 to 5 (Haiku / Sonnet / Opus) |
+| ---------- | ---------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| Ask a question | Sonnet | 14 / 21 / 22 of 27 | 4.0 / 5.0 / 4.8 |
+| Explain a part | Sonnet | 9 / 12 / 11 of 24 | 3.2 / 4.9 / 4.8 |
+| Import a level (C1 to C3) | Sonnet | 5 / 9 / 8 of 18 | 2.8 / 4.4 / 4.0 |
+| Draft a decision from a draft | Sonnet | 5 / 6 / 6 of 6 | 3.2 / 5.0 / 4.5 |
+| Propose key code | Sonnet | 0 / 2 / 0 of 6 | 3.0 / 4.5 / 4.8 |
+| Talk it through | Sonnet or Opus | 0 / 7 / 10 of 12 (*) | 2.9 / 4.5 / 4.6 |
+| Review a part for problems | Opus | 5 / 7 / 6 of 12 | 3.0 / 4.8 / 4.9 |
+| Check decisions | Opus | 6 / 7 / 9 of 9 | 4.2 / 4.8 / 4.5 |
+| Propose stars | Opus | 4 / 4 / 4 of 6 | 2.5 / 3.5 / 4.0 |
+| Say which file an import means | Haiku | 6 / 3 / 3 of 6 | 4.0 / 4.5 / 5.0 |
+| Describe the system in your words | Sonnet; no clear difference | 4 / 3 / 3 of 6 | 4.2 / 5.0 / 5.0 |
+| Sum up a draft | Sonnet; no clear difference | 3 / 0 / 2 of 6 | 4.0 / 4.8 / 4.5 |
+| Challenge a design | Sonnet; the cases do not tell | 2 / 0 / 0 of 6 | 2.0 / 4.8 / 5.0 |
+| Sum up a digest | Sonnet; the cases do not tell | 0 / 0 / 0 of 6 | 4.0 / 5.0 / 5.0 |
+| Suggest labels | Sonnet; the cases do not tell | 0 / 0 / 0 of 6 | 2.8 / 4.0 / 4.5 |
+| Help with dp | Sonnet; the cases do not tell | 0 / 0 / 0 of 9 | 3.3 / 5.0 / 4.5 |
+
+| All 51 cases, three times each | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
+| ------------------------------ | --------- | ---------- | -------- |
+| Fully right, of 153, when dp calls the API | 63 | 74 | 74 |
+| Fully right, of 153, by hand-off, paste or command | 48 | 69 | 73 |
+| Answers dp could not read, API / hand-off | 3 / 16 | 0 / 1 | 0 / 0 |
+| Statements held back, API | 82 of 1,064 | 46 of 967 | 56 of 1,076 |
+| Median time for one answer | 11 seconds | 11 seconds | 10 seconds |
+| List price of one answer | $0.003 | $0.047 | $0.076 |
+| A talk of nine rounds, on the demo / on dp's own code | $0.04 / $0.08 | $0.51 / $1.62 | $0.95 / $2.89 |
+
+**How to read this.** Measured on December 27 and 28, 2026, at the effort "medium", with the prompts of `dp bmo eval` and dp's own checks. "Fully right" is strict: every expected source cited, every
+expected gap named, nothing made up. An answer can miss it for one word and still be useful, and whether a verdict of a review is right is counted apart. With 6 answers for each model a difference of one or two means nothing. "Start with" is a judgement from both columns and the price. (*) Four cases of their own, by hand-off. In nine
+whole talks on the demo and nine on dp's own code, the readers saw Sonnet and Opus level and Haiku well behind. The two readers were an Opus and a Sonnet that did not know whose answer they read; they come from the same maker as what they
+judged. The prices are list prices of that month, and a subscription counts in its own way. Models change: run `dp bmo eval` for yours.
+
+When dp calls the Claude API itself, the API makes the model keep to the form of the answer. By hand-off, in a chat app or with a command nothing does, and one answer of Haiku in ten could not be read. A higher effort made Haiku
+a little better (68 of 153) and made it invent more sources.
 
 ## Digests of the code
 
