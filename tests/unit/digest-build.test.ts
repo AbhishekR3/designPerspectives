@@ -99,6 +99,30 @@ describe("what never gets into a digest", () => {
 
 const scanned = (project: Project) => readEvidence(project.root)!.facts;
 
+describe("files of types dp does not know", () => {
+  const OWN = Object.fromEntries(["a.vue", "b.vue", "c.vue", "lib.DART", "rates.csv", "app.csproj", "Dockerfile", "note.x9\u00e9"].map((f) => [`src/api/orders/${f}`, "x\n"]));
+
+  it("are counted apart from data and named by their endings, in the digest, the lines for BMO and the map", async () => {
+    const project = await built({ files: { ...CODE, ...OWN } });
+    const unknown = "5 files of types dp does not read (.vue, .dart and others)";
+    expect(partMarkdown(project, "orders")).toContain(`\n- 2 code files (TypeScript); beside them 1 doc, 4 data files, 1 test or sample and ${unknown}\n`);
+    expect(partLines(project, "orders")![0]!.text).toMatch(/ and 5 files of types dp does not read \(\.vue, \.dart and others\)$/);
+    expect(partMarkdown(project, "api")).toContain(`\n- \`The orders\`: 2 code files and ${unknown} in \`src/api/orders\`, `);
+    const map = (await mapText(project))!;
+    expect(map).toContain(`    - \`The orders\`: 2 code files and ${unknown} in `);
+    expect(map).toContain(`| \`src/api\` | 6 | 11, of them ${unknown} |`);
+    expect(map).toContain("| `src/web` | 1 | 0 |");
+  });
+
+  it("make a digest out of date by their number, and not by what is in them", async () => {
+    const project = await built({ files: { ...CODE, ...OWN } });
+    write(project.root, { "src/api/orders/a.vue": "another text\n" });
+    expect((await look(project)).states.orders).toBe("current");
+    fs.renameSync(path.join(project.root, "src/api/orders/a.vue"), path.join(project.root, "src/api/orders/a.svelte"));
+    expect((await look(project)).rows.orders).toMatchObject({ state: "changed", why: "The number of other files beside its code changed: docs, data, tests, or types dp does not read." });
+  });
+});
+
 describe("what the code scan found", () => {
   const service = (name: string): string => `services:\n  ${name}:\n    image: redis\n`;
   const file: Files = { "src/web/docker-compose.override.yml": service("zzhidden") };

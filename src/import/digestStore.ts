@@ -79,17 +79,17 @@ export function readText(file: string): string | null {
 }
 
 /**
- * What stands in the place of a text that a build is about to write. `free`: nothing, a link, or what dp wrote there. `changed`: a text of dp's
- * that somebody changed (above its last line, of the map nobody can tell), or that git put together from two, with the marks of a conflict in it.
- * `other`: a file that dp did not write.
+ * What stands in the place of a text that a build writes. `own`: what dp wrote there. `changed`: a text of dp's that somebody changed (above its last
+ * line, of the map nobody can tell), or that git put together from two, with the marks of a conflict in it. `other`: a file that dp did not write.
  */
-export function textInPlace(file: string, what: string): "free" | "changed" | "other" {
+export function textInPlace(file: string, what: string): "missing" | "link" | "own" | "changed" | "other" {
   const got = readHere(file, TEXT_MAX_BYTES);
-  if (got === null || got === "link") return "free";
+  if (got === null) return "missing";
+  if (got === "link") return "link";
   const text = Buffer.isBuffer(got) ? got.toString("utf-8") : "";
   const mark = markOf(text);
   if (mark?.what !== what) return markWithin(text, what) ? "changed" : "other";
-  return mark.holds || what === MAP_STEM ? "free" : "changed";
+  return mark.holds || what === MAP_STEM ? "own" : "changed";
 }
 
 /** Writes a file when it does not hold just this, and says whether it did. A link in its place gives way to the file. */

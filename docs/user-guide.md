@@ -282,17 +282,19 @@ A digest is a short text on what the code of one container or component holds: i
 
 **See where they stand.** The list on the page, and `dp digest status`, say for each one:
 
-- **up to date**, or **out of date** with the reason, such as "1 file changed: sample_code/payments/orchestrator.ts". A changed, new or gone file does that, and so do other code paths or a new scan.
+- **up to date**, or **out of date** with the reason, such as "1 file changed: sample_code/payments/orchestrator.ts". A changed, new or gone file does that, and so do a file that belongs to another part now, other code paths or a new scan.
 - **not built**.
 - **names a closed path**: you closed one of its files to BMO since, or git ignores it now. Nothing of it is shown or sent until you build it again.
 - **cannot be read**: its file is damaged, a link, or made by a newer dp.
-- **not checked**: dp did not get to all the files within 2 seconds, or the code is not on this computer. Press **Look again** to go on. `dp digest status` has no such limit.
+- **not checked**: dp did not get to all the files within 2 seconds, or the code is not on this computer. Press **Look again** to go on. `dp digest status` has no such limit. Without the code you can still open the digests that are there.
+
+The line of a digest says so too when its `.md` file is missing or was changed by hand, when a code path leads to no file, and when dp does not show its [summary](#a-summary-written-by-bmo).
 
 **Build the 2 out of date again** builds what needs it and nothing else. dp says when a digest is out of date, and tells BMO so, but it never repairs one without being asked. Press **Open** to read a digest.
 
 **The files.** Digests are text files in `architecture/import/digests/`. Commit them with the model: `dp commit` takes them along. `MAP.md` there is the map of the whole code: its folders, where programs start, which part imports which, and the code that belongs to no part. The same code gives the same files, so a build that finds nothing new changes nothing. Do not edit them, because the next build writes them again. A file there that dp did not write stays as it is, and dp says so. A digest that came with a clone was not built on your computer. The page and `dp digest status` say that, and BMO gets it as text that it cannot cite. Build it again to change that.
 
-**What is not in them.** Files that git ignores, files you closed on the Import code page, and values that look secret. Tests, samples, documents and data are only counted. dp finds imports and names by pattern, so some can be missing. A digest that is in git's history stays there when you close one of its files later.
+**What is not in them.** Files that git ignores, files you closed on the Import code page, files whose name says that they hold secrets (such as `credentials.ts` or `.env`), and values that look secret. Tests, samples, documents and data are only counted. So are files of types dp does not know, such as `.vue` or `.dart`: a digest names their endings, and dp neither reads them nor notices a change in them. dp finds imports and names by pattern, so some can be missing. A digest that is in git's history stays there when you close one of its files later.
 
 **What BMO gets.** When you ask about an object, or let BMO explain it: its digest and those of up to 12 parts beside it. When the question names no object: the map, and the digests of the boxes on the open diagram. They stand beside the code of the object itself, and take at most 5% of the prompt, from the room there is for code. The preview lists them under "What the prompt holds", as "Digests of the code", and in the prompt each says whether it is up to date. Imports, reviews and the other tasks get none. A request made in a draft gets the digests of the main model, one about an older version none. BMO can cite a line of a digest only when your computer read it in the code and it is up to date.
 
@@ -302,9 +304,9 @@ A digest lists what is there; it does not say what it is for. BMO can write that
 
 1. Open a digest and press **Summarise with BMO…**. This needs an LLM, or your own agent or chat app. The digest must be up to date and built on your computer. You see the prompt first, as always.
 2. The summary waits for you, on this computer only. Read it, then press **Accept** or **Discard**. **Next** goes on with the next part that has no summary.
-3. An accepted summary is a file beside the digest (`<id>.summary.md`), with your name and the date. From then on BMO gets it with the digest, marked as something an LLM wrote and a person accepted, and cannot cite it. **Remove…** takes it out again.
+3. An accepted summary is a file beside the digest (`<id>.summary.md`), with your name and the date. From then on BMO gets it with the digest, marked as something an LLM wrote and a person accepted, and cannot cite it. **Remove…** takes it out again. When you close a file that it names, dp neither shows nor sends it, and says so.
 
-BMO can be wrong, so check a summary before you accept it. It does not change the description of the object. dp does not keep one that holds what looks like a secret, or that names a closed file.
+BMO can be wrong, so check a summary before you accept it. It does not change the description of the object. dp does not keep one that holds what looks like a secret, or that names a closed file. When the code changed before BMO answered, the summary is kept and marked out of date. When the digest was built again meanwhile, you see the answer and dp does not keep it. Your own agent's reply is treated in the same way, however late you read it.
 
 In a terminal: `dp digest build --component payment-orchestrator --summary` builds that digest and shows what would be sent, and `--yes-send` sends it. `dp digest accept payment-orchestrator` shows the summary and asks.
 

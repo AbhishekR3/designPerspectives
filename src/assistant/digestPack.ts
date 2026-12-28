@@ -88,7 +88,10 @@ export interface LoadHow {
   signal?: AbortSignal | undefined;
   /** How many parts beside the ones asked about are read (default `NEAR_MAX`): more for a question that is to be split, whose parts each have their own. */
   nearMax?: number;
-  /** Only these, as they were when a prompt was written: what is another one now, or is closed, is left out, and the prompt is then another one too. */
+  /**
+   * Only these, as they were when a prompt was written: what is another one now, or is closed, is left out, and the prompt is then another one too.
+   * With `whole` the reply is checked against the prompt as it was written (`planWritten`), so where the digest stands by now is no reason to refuse it.
+   */
   kept?: KeptDigests | undefined;
 }
 
@@ -215,7 +218,7 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
   }
   const only = look.whole ? rows.find((r) => r.id === look.own[0]) : undefined;
   // From lists that came with a clone a summary would say what a stranger wrote.
-  if (only && (only.state !== "current" || !parts.has(only.id) || !only.here))
+  if (only && (!parts.has(only.id) || (!kept && (only.state !== "current" || !only.here))))
     return none(words.notToSummarise(only.name, only.state !== "current" ? only.state : parts.has(only.id) ? "not-here" : "unreadable"));
   if (!parts.size && !map.length) return null;
   const notes = [
@@ -278,13 +281,14 @@ function digestItem(d: LoadedDigest, most: number, rank: number): PackItem {
   return { key: `digest:${d.id}`, what: `the digest of ${d.id}`, text: [...shown, ...(more ? [moreLine(more)] : [])].join("\n"), kind: "digest", rank, cites, names: d.names };
 }
 
+const SUMMARY_KEY = "digest-summary:";
 /** The accepted summary of a digest. Not a source: what a person accepted is still what an LLM wrote, and who accepted it is what a file says. */
 function summaryItems(d: LoadedDigest, rank: number): PackItem[] {
   const { summary: s } = d;
   if (!s) return [];
   const old = s.outOfDate || d.state === "changed" ? `, ${words.PROMPT_STATE.changed}` : "";
-  const text = `### A summary of the ${titleOf(d)}${old}\n${words.acceptedWords(s.by, s.at)}:\n> ${s.text}`;
-  return [{ key: `digest-summary:${d.id}`, what: `the summary of the digest of ${d.id}`, text, kind: "digest", rank, names: [...namesOf(d.id, d.name), ...s.names] }];
+  const text = `### A summary of the ${titleOf(d)}${old}\n${words.BY_AN_LLM} ${words.acceptedWords(s.by, s.at)}:\n> ${s.text}`;
+  return [{ key: `${SUMMARY_KEY}${d.id}`, what: `the summary of the digest of ${d.id}`, text, kind: "digest", rank, names: [...namesOf(d.id, d.name), ...s.names] }];
 }
 
 /** The sections of the map that say most in the fewest words: what there is, and what leans on what. */
@@ -334,7 +338,8 @@ export function digestItems(d: Digests, look: DigestLook, room: number | null, o
     ...near.flatMap((x) => [digestItem(x, nearBytes, RANK.near), ...(look.whole ? [] : summaryItems(x, RANK.nearSummary))]),
   ];
   if (!items.length) return null;
-  const head = [words.DIGESTS_HEAD, ...(ofDraft ? [words.OF_MAIN] : []), ...(items.some((i) => i.cites?.length) ? [words.CITE_A_LINE] : [])].join(" ");
+  const summaries = items.some((i) => i.key.startsWith(SUMMARY_KEY));
+  const head = [words.DIGESTS_HEAD, ...(summaries ? [words.HEAD_WITH_SUMMARY] : []), ...(ofDraft ? [words.OF_MAIN] : []), ...(items.some((i) => i.cites?.length) ? [words.CITE_A_LINE] : [])].join(" ");
   const parts = [...own, ...near].map(({ id, fingerprint, state, here, summary: s }) => ({
     id,
     fingerprint,

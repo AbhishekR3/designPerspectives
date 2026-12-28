@@ -1,7 +1,8 @@
 /** What dp says of digests (COD-13), for the page, for `dp digest` and inside the digests themselves, so that all say the same. Pure. */
 
 import { nameInLine } from "./commitWords.js";
-import type { DigestChange, DigestLevel, DigestRow, DigestState, DigestSummary, GoneDigest } from "./types.js";
+import { PERMISSION_INFO } from "./permissions.js";
+import type { DigestChange, DigestLevel, DigestRow, DigestState, DigestSummary, GoneDigest, UnknownFiles } from "./types.js";
 
 export const count = (n: number): string => n.toLocaleString("en-US");
 /** "1 file", "1,200 files". */
@@ -40,10 +41,20 @@ export const NAMES_IGNORED = "It names a file that git ignores by now, so nothin
 export const NOT_HERE = "None of its files is in the code folder here, so dp cannot tell whether it is up to date.";
 export const NOT_HERE_KEPT = "None of its files is in the code folder here, so dp kept the digest that is there. If the code moved, change the code paths first.";
 export const NO_CODE_OF_PARTS = "No code of any part of the model is in the code folder here, so dp built nothing and kept the digests that are there.";
+/** Of a part whose code paths, or some of them, lead to nothing. */
+export const noFileAt = (paths: readonly string[]): string =>
+  `dp finds no file at ${paths.length === 1 ? "its code path" : "these of its code paths:"} ${paths.slice(0, 3).map(nameInLine).join(", ")}${paths.length > 3 ? ` and ${count(paths.length - 3)} more` : ""}.`;
 export const NOT_REACHED = "dp did not get to all of its files in time. Look again, and it goes on from there.";
 /** Of a container, about the parts inside. */
 export const INSIDE_NOT_CHECKED = "dp did not check all of the parts inside.";
 export const TEXT_NOT_MASKED = "dp could not mask the secrets in it, so its text is not shown.";
+
+/** The digest is there, and the file that a person reads is not as dp writes it. `file`: its name in the folder of the digests. */
+export function textProblem(place: "missing" | "link" | "changed" | "other", file: string): string {
+  if (place === "missing") return `${file}, the file to read it in, is missing. Build it again.`;
+  if (place === "other") return `dp did not write ${file}, the file to read it in, so it leaves that as it is. Move it away, then build again.`;
+  return `Somebody changed ${file}, the file to read it in, since dp wrote it. Build it again, and dp writes the file anew.`;
+}
 
 export const FILES_OF_GONE = "Files of parts that are gone";
 /** The files of one part that is gone. */
@@ -66,16 +77,18 @@ export const problemText = (p: RecordProblem): string => PROBLEMS[p];
 export function changedText(c: DigestChange): string {
   const kinds = [
     { n: c.changed, one: "changed", many: "changed" },
-    { n: c.added, one: "is new", many: "are new" },
+    { n: c.added, one: "is new in this part", many: "are new in this part" },
+    { n: c.moved, one: "belongs to another part now", many: "belong to another part now" },
+    { n: c.left, one: "is not part of its code any more", many: "are not part of its code any more" },
     { n: c.gone, one: "is gone", many: "are gone" },
   ].filter((k) => k.n);
   const files = kinds.map(({ n, one, many }, i) => `${i ? count(n) : counted(n, "file")} ${n === 1 ? one : many}`);
-  const all = c.changed + c.added + c.gone;
+  const all = kinds.reduce((sum, { n }) => sum + n, 0);
   const named = c.paths.length ? `: ${c.paths.map(nameInLine).join(", ")}${all > c.paths.length ? ` and ${count(all - c.paths.length)} more` : ""}` : "";
   return [
     ...(files.length ? [`${c.counted ? "" : "At least "}${joined(files)}${named}.`] : []),
     ...(c.unnamed ? ["Files that it does not name are new, or changed."] : []),
-    ...(c.others ? ["The number of docs, data files or tests beside the code changed."] : []),
+    ...(c.others ? ["The number of other files beside its code changed: docs, data, tests, or types dp does not read."] : []),
     ...(c.codePaths ? ["Its code paths changed."] : []),
     ...(c.facts ? ["The last code scan says something else about it."] : []),
     ...(c.reader ? ["Another version of dp made it."] : []),
@@ -151,6 +164,8 @@ export const PROMPT_STATE = {
 } as const;
 /** The first line of the block. */
 export const DIGESTS_HEAD = "What dp noted of the code, by fixed rules and with no LLM.";
+/** After it, in a block with a summary. */
+export const HEAD_WITH_SUMMARY = "A summary here is no such note: an LLM wrote it.";
 /** After it, for the draft of a model: digests are of the main model and the code folder. */
 export const OF_MAIN = "It is of the main model.";
 export const CITE_A_LINE = 'Cite a line that starts with an ID by that ID, kind "fact".';
@@ -160,10 +175,23 @@ export const MORE_LINES = (n: number): string => `${counted(n, "more line")} of 
 
 /** What dp can say of a summary in the project's files: they come with a clone, so it never says more than that. */
 export const acceptedWords = (by: string | null, at: string): string => `The project's files say ${by === null ? "somebody" : nameInLine(by)} accepted this on ${at}`;
+/** Above an accepted summary in a prompt, before `acceptedWords`. */
+export const BY_AN_LLM = "An LLM wrote this summary.";
 /** In the file itself. */
 export const SUMMARY_NOTE = "An LLM wrote it, and a person accepted it.";
 export const SUMMARY_NOT_PLAIN = "The summary cannot be kept: it is empty, too long, or holds more than plain text.";
-export const SUMMARY_NOT_DPS = "A file with the name of this summary is there that dp did not write, or that somebody changed, so dp left it as it is. Move it away, then accept again.";
+/** `file`: its name in the folder of the digests. */
+export const summaryInTheWay = (file: string): string => `${FOLDER}${file} is there, and dp did not write it, or somebody changed it. So dp left it as it is. Move it away, then accept again.`;
+/** Names of files, the first of them. */
+const FILES_NAMED = 10;
+const filesText = (files: readonly string[]): string => (files.length > FILES_NAMED ? `${files.slice(0, FILES_NAMED).join(", ")} and ${count(files.length - FILES_NAMED)} more` : joined(files));
+/** Accepted summaries that dp does not show: their files are named, and never what they say. `closed`: dp wrote them; else dp leaves them. */
+export function hiddenSummaries(closed: boolean, files: readonly string[]): string {
+  const [one, named] = [files.length === 1, filesText(files.map((f) => `${FOLDER}${nameInLine(f)}`))];
+  return closed
+    ? `${one ? "The accepted summary names" : "The accepted summaries name"} a path that dp may not open any more, so dp neither shows nor sends ${one ? "it" : "them"}: ${named}. Remove ${one ? "it" : "them"}, or accept ${one ? "a new one" : "new ones"}.`
+    : `dp cannot read ${one ? "this file as a summary" : "these files as summaries"} that it wrote, because dp did not write ${one ? "it" : "them"} or somebody changed ${one ? "it" : "them"}: ${named}. dp leaves ${one ? "it" : "them"} there and does not show ${one ? "it" : "them"}.`;
+}
 export const cannotRemove = (code: string): string => `dp cannot remove it (${code}).`;
 /** `code`: what the system said; "" when something else is in the folder's place. */
 export const proposalFolder = (folder: string, code: string): string => `${folder} ${code ? `cannot be used (${code})` : "is a link or a file, not a plain folder"}, so the summary was not kept.`;
@@ -175,30 +203,40 @@ export const WHICH_PART = 'Say which part to summarise ("element": the ID of a c
 export const notToSummarise = (name: string, state: Exclude<DigestState, "current"> | "not-here"): string =>
   `${
     {
-      none: `"${nameInLine(name)}" has no digest yet. Build it first (dp digest build)`,
-      changed: `The digest of "${nameInLine(name)}" is out of date. Build it again first (dp digest build)`,
-      closed: `The digest of "${nameInLine(name)}" names a path that dp may not open any more. Build it again first (dp digest build)`,
-      unreadable: `dp cannot read the digest of "${nameInLine(name)}". Build it again first (dp digest build)`,
-      "not-here": `The digest of "${nameInLine(name)}" was not built on this computer. Build it again first (dp digest build)`,
-      "not-checked": `dp did not check whether the digest of "${nameInLine(name)}" is up to date. Look at the digests first (dp digest status), then ask again`,
+      none: `"${nameInLine(name)}" has no digest yet. Build it first`,
+      changed: `The digest of "${nameInLine(name)}" is out of date. Build it again first`,
+      closed: `The digest of "${nameInLine(name)}" names a path that dp may not open any more. Build it again first`,
+      unreadable: `dp cannot read the digest of "${nameInLine(name)}". Build it again first`,
+      "not-here": `The digest of "${nameInLine(name)}" was not built on this computer. Build it again first`,
+      "not-checked": `dp did not check whether the digest of "${nameInLine(name)}" is up to date. Look at the digests first, then ask again`,
     }[state]
   }: ${SUMMARY_FROM}.`;
+/** After such a refusal on the command line, where no button is beside it. */
+export const DIGEST_COMMANDS = "dp digest build builds digests, and dp digest status says where they stand.";
+/** Of the reply to a prompt that dp has nothing of any more. */
+export const REPLY_NOT_CHECKED =
+  "dp cannot check this answer: the digest is not as it was when the prompt was written, and dp has not kept what the prompt was made of. The answer is still where it was written: read it there, or ask for a new one.";
 export const SUMMARY_OF_MAIN = "A digest is of the main model, and so is its summary: show the main model, then ask.";
 export const NO_DIGEST_TO_READ = "dp has read no digest for this request, so there is nothing to summarise. Ask again.";
 export const NO_SUMMARY_AS_IS = "A summary can end in files of the project that everybody has, so no value can be sent as it is. Leave them masked.";
 
-export const SUMMARY_KEPT = "dp keeps this summary on this computer. It is in no file of the project until a person accepts it.";
+/** It stands in BMO's sheet also when the person has decided by then. */
+export const SUMMARY_KEPT = "dp kept this summary on this computer. It goes into a file of the project only when a person accepts it.";
 
 /** Why a summary that BMO wrote was not kept. The person still sees it. */
 export const SUMMARY_EMPTY = "Nothing of the answer could be shown, so there is no summary to keep.";
 export const summaryTooLong = (chars: number, max: number): string => `The summary has ${count(chars)} characters, and dp keeps at most ${count(max)}. Ask again.`;
 export const SUMMARY_SECRET = "The summary holds what looks like a secret value, so it was not kept.";
 export const SUMMARY_NAMES_CLOSED = "The summary names a path that dp may not open, so it was not kept.";
-export const SUMMARY_MOVED_ON = "The digest is another one now than the summary was made from, or it names a path that dp may not open any more, so the summary was not kept. Ask again.";
+export const SUMMARY_MOVED_ON =
+  "This summary is about the digest as it was when BMO was asked. That digest is another one now, or it names a path that dp may not open any more, so the summary was not kept. Ask again.";
 export const SUMMARY_SAME = "The project has this very summary already, so there is nothing to accept.";
 export const SUMMARY_READ_ONLY = "This server is read-only, so the summary was not kept.";
-/** `why`: which permission is missing, a sentence. */
-export const summaryNotYours = (why: string): string => `The summary was not kept: ${why}`;
+/** `why`: the refusal of a permission, whose key says nothing to a person: it is named by what it lets them do, as on the page. Any other sentence stays as it is. */
+export function summaryNotYours(why: string): string {
+  const missing = PERMISSION_INFO.find((p) => why.startsWith(`You need \`${p.name}\` here`));
+  return `The summary was not kept. ${missing ? `That needs the permission “${missing.text.replace(/\.$/, "")}”.` : why}`;
+}
 
 /** What a person is told who accepts or discards. */
 export const SUMMARY_OTHER = "This is not the summary that is there now: it was written again, accepted or discarded meanwhile. Look at it again.";
@@ -212,6 +250,8 @@ export const SUMMARY_DO = 'Send "do": "accept" or "discard", with the "hash" of 
 export const summaryStands = (s: DigestSummary): string =>
   `${s.state === "proposed" ? "A summary waits for you" : `Summary: ${acceptedWords(s.by ?? null, s.at ?? "?")}`}${s.outOfDate ? ` (${STATE_LABEL.changed})` : ""}.`;
 
+export const removeWith = (id: string): string => `To remove it: dp digest discard ${nameInLine(id)}`;
+
 export const SEND_WHAT = "--yes-send goes with --summary: a build alone sends nothing.";
 export const SUMMARY_OF_ONE = "--summary asks for the summary of one part: say which with --container ID or --component ID.";
 export const NOT_ASKED = "The digest of this part was not built, so no summary was asked for.";
@@ -223,6 +263,8 @@ export const writtenBy = (model: string | null): string => (model === null ? "An
 /** `at`: a time in ISO 8601, in UTC. */
 export const askedFor = (by: string | null, at: string): string => `${by === null ? "Somebody" : nameInLine(by)} asked for it on ${at.replace(/T(\d\d:\d\d).*$/, " $1 UTC")}.`;
 export const SUMMARY_OLD = "It is out of date: it was written for an earlier state of the digest.";
+/** The same where the digest was not built again yet. */
+export const SUMMARY_OLD_CODE = "It is out of date, as its digest is: the code changed since.";
 export const TAKES_PLACE = "Accepted, it takes the place of the summary that is in the project's files now.";
 export const ACCEPT_IT = "Put it into the project's files?";
 export const discardIt = (proposed: boolean): string => (proposed ? "Discard it?" : "Remove it from the project's files?");
@@ -256,11 +298,21 @@ export const NOT_READ: Readonly<Record<NotReadWhy, string>> = {
 export const BY_PATTERN = "dp found these by pattern, not by running the code, so some can be missing.";
 export const andMore = (n: number): string => `and ${count(n)} more`;
 
-/** "3 docs, 1 data file and 12 tests or samples"; "" when there are none. */
-export function othersText(o: { docs: number; data: number; late: number }): string {
+/** How many endings of files are named at once. */
+const ENDINGS_NAMED = 5;
+/** "3 files of types dp does not read (.vue)". */
+export function unknownText(u: UnknownFiles): string {
+  const named = u.endings.slice(0, ENDINGS_NAMED);
+  const more = named.reduce((n, [, files]) => n + files, 0) < u.files;
+  return `${counted(u.files, "file")} of ${u.files === 1 ? "a type" : "types"} dp does not read${named.length ? ` (${named.map(([ending]) => ending).join(", ")}${more ? " and others" : ""})` : ""}`;
+}
+
+/** "3 docs, 1 data file, 12 tests or samples and 3 files of types dp does not read (.vue)"; "" when there are none. */
+export function othersText(o: { docs: number; data: number; late: number; unknown?: UnknownFiles }): string {
   return joined([
     ...(o.docs ? [counted(o.docs, "doc")] : []),
     ...(o.data ? [counted(o.data, "data file")] : []),
     ...(o.late ? [`${count(o.late)} ${o.late === 1 ? "test or sample" : "tests or samples"}`] : []),
+    ...(o.unknown ? [unknownText(o.unknown)] : []),
   ]);
 }

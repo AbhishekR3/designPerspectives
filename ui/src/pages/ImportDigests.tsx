@@ -88,6 +88,7 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
     (row?.querySelector("button") ?? box.current?.querySelector<HTMLElement>('[data-testid="digests-build-all"], [data-testid="digests-look"]'))?.focus();
   });
   const nothing = data !== null && data.problem === undefined && data.rows.length === 0;
+  const shows = data !== null && text.listShows(data);
   return (
     <div
       className="import-digests"
@@ -107,7 +108,7 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
           {text.LOOKING}
         </p>
       )}
-      {data && data.problem === undefined && !nothing && <Head data={data} mine={mine} />}
+      {shows && <Head data={data} mine={mine} />}
       <div className="row wrap">
         {can && data && data.problem === undefined && <BuildButtons data={data} digests={digests} />}
         {(data || error !== null) && (
@@ -134,7 +135,8 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
       )}
       {data?.problem !== undefined && <p data-testid="digests-problem">{data.problem}</p>}
       {nothing && <p data-testid="digests-problem">{words.NO_PARTS}</p>}
-      {data && data.problem === undefined && data.rows.length > 0 && <List rows={data.rows} digests={digests} can={can} mine={mine} used={used} onUse={use} onOpen={setOpened} />}
+      {/* Without a look at the code nothing can be built, and what is there can still be read. */}
+      {shows && <List rows={data.rows} problem={data.problem} digests={digests} can={can && data.problem === undefined} mine={mine} used={used} onUse={use} onOpen={setOpened} />}
       {data && data.noCode > 0 && (
         <p className="muted small" data-testid="digests-no-code">
           {text.withoutPathsText(data.noCode)}
@@ -271,6 +273,7 @@ function Built({ result, rows }: { result: DigestBuildResult; rows: readonly Dig
 /** `can`: this person may build. `mine`: they may accept a summary. */
 function List({
   rows,
+  problem,
   digests,
   can,
   mine,
@@ -279,6 +282,8 @@ function List({
   onOpen,
 }: {
   rows: readonly DigestRow[];
+  /** Why dp cannot look at the code: it stands above the list. */
+  problem: string | undefined;
   digests: DigestsApi;
   can: boolean;
   mine: boolean;
@@ -291,6 +296,7 @@ function List({
   const row = (r: DigestRow) => (
     <Row
       row={r}
+      problem={problem}
       digests={digests}
       can={can}
       mine={mine}
@@ -311,7 +317,7 @@ function List({
           </button>
         </div>
       )}
-      {rows.some(text.cameWithProject) && (
+      {problem === undefined && rows.some(text.cameWithProject) && (
         <p className="muted small" data-testid="digests-not-here">
           {text.NOT_HERE_SOME}
         </p>
@@ -334,8 +340,8 @@ function List({
   );
 }
 
-function Row({ row, digests, can, mine, onUse, onOpen }: { row: DigestRow; digests: DigestsApi; can: boolean; mine: boolean; onUse(): void; onOpen(): void }) {
-  const why = text.whyText(row);
+function Row({ row, problem, digests, can, mine, onUse, onOpen }: { row: DigestRow; problem: string | undefined; digests: DigestsApi; can: boolean; mine: boolean; onUse(): void; onOpen(): void }) {
+  const why = text.whyText(row, problem);
   const summary = text.summaryText(row, mine);
   const about = text.aboutText(row);
   const { building, build } = digests;
@@ -347,9 +353,19 @@ function Row({ row, digests, can, mine, onUse, onOpen }: { row: DigestRow; diges
         </p>
         {why && <p className="small">{why}</p>}
         {about && <p className="muted small">{about}</p>}
+        {row.textProblem && (
+          <p className="small" data-testid="digest-text-problem">
+            <Icon name="warning" size={12} /> {row.textProblem}
+          </p>
+        )}
         {row.summary && (
           <p className={`import-digest-state summary ${row.summary.state}`} data-testid="digest-summary-state">
             <Icon name={text.SUMMARY_ICON[row.summary.state]} size={12} /> {summary}
+          </p>
+        )}
+        {row.hiddenSummary && (
+          <p className="small" data-testid="digest-summary-hidden">
+            <Icon name="warning" size={12} /> {row.hiddenSummary.why}
           </p>
         )}
       </div>

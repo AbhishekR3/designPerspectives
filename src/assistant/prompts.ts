@@ -444,6 +444,8 @@ const CITE_KIND_RULES: readonly (readonly [SourceCiteKind, string])[] = [
   ["fact", '  - "fact": a scan fact, by its ID.'],
 ];
 
+const MARKDOWN_IS_FINE = " Simple Markdown inside a statement is fine (bold, code); no HTML and no links.";
+
 /**
  * How a text answer cites the material. Fixed text with placeholder IDs only: no repository or model data. `kinds`: the cite kinds
  * the template takes; `how` and `example`: what an answer is made of, where that is more than a list of statements (Wave 11);
@@ -452,7 +454,7 @@ const CITE_KIND_RULES: readonly (readonly [SourceCiteKind, string])[] = [
 const citeRules = (kinds: readonly SourceCiteKind[], how: string, example: string, missing = 'or ask for it in "unknowns"'): string =>
   [
     how,
-    "- Write short statements, one point each, in plain words. Simple Markdown inside a statement is fine (bold, code); no HTML and no links.",
+    `- Write short statements, one point each, in plain words.${MARKDOWN_IS_FINE}`,
     '- Cite only the material in the data blocks of this message. Each cite has a "kind" and a "ref":',
     ...CITE_KIND_RULES.filter(([kind]) => kinds.includes(kind)).map(([, rule], i, all) => (i === all.length - 1 ? rule.replace(/;$/, ".") : rule)),
     "- Every statement that names an object, a relationship, a file, a decision, a doc section, a number or a count must carry at least one cite that supports it. dp checks every cite against the material that was sent, and holds back a statement that names something without a valid cite.",
@@ -495,8 +497,8 @@ const TEXT_HANDOFF = [
 ].join("\n");
 
 /** The fixed parts every text template shares, around its own task text and rules. */
-function textSystem(variant: Variant, task: string, rules: string[], direct: string = TEXT_DIRECT): string {
-  return system([IDENTITY, task, DATA_RULE, MANIFEST_RULE, PEOPLE_TEXT_RULE, ["Rules for this task:", ...rules].join("\n"), CITE_RULES, variant === "handoff" ? TEXT_HANDOFF : direct]);
+function textSystem(variant: Variant, task: string, rules: string[], direct: string = TEXT_DIRECT, cites: string = CITE_RULES): string {
+  return system([IDENTITY, task, DATA_RULE, MANIFEST_RULE, PEOPLE_TEXT_RULE, ["Rules for this task:", ...rules].join("\n"), cites, variant === "handoff" ? TEXT_HANDOFF : direct]);
 }
 
 /** The schema on one line: the turns of a split question exist because the context window is small, and line breaks take room (Wave 33). */
@@ -742,10 +744,12 @@ export function digestSummarySystem(variant: Variant): string {
     ].join("\n"),
     [
       `- 2 to ${SUMMARY_ASKED.sentences} statements, each one sentence, at most ${SUMMARY_ASKED.chars} characters together. dp joins them, in the order you give them, to one paragraph: so they must read as one.`,
-      "- Plain text: no Markdown, no list, no heading, no HTML.",
+      "- Plain text: no Markdown, no list, no heading, no link, no HTML.",
       "- Say what the part is for before how it works. No list of files or functions: the digest has that already. Name a file only where the reader should start.",
       '- Only what the material shows. Do not judge the code, and do not guess at what is not shown: leave it out, or ask for it in "unknowns".',
     ],
+    TEXT_DIRECT,
+    CITE_RULES.replace(MARKDOWN_IS_FINE, ""),
   );
 }
 

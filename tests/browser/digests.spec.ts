@@ -6,8 +6,9 @@ import type { Page } from "@playwright/test";
 import { Project } from "../../src/core/project.js";
 import { buildDigests } from "../../src/import/digests.js";
 import * as words from "../../src/shared/digestWords.js";
+import type { DigestsResponse } from "../../src/shared/types.js";
 import * as text from "../../ui/src/common/digestsText.js";
-import { at, buildAll, codeFile, digestFile, folder, openDigests } from "./digestsHelpers.js";
+import { at, buildAll, codeFile, digestFile, folder, openDigest, openDigests } from "./digestsHelpers.js";
 import { openSite, test as onSite } from "./exportSite.js";
 import { callAs, expect, openAdvanced, ROLE_USERS, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
 import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
@@ -51,9 +52,9 @@ test("nothing is there yet; build all; a changed file shows after a look, and on
   await expect(publisher).toContainText("1 file changed: sample_code/payments/publisher.ts.");
   await expect(at.row(page, "payments-service")).toContainText("1 part inside is out of date.");
   await expect(at.head(page)).toHaveText("5 containers and 27 components: 30 up to date, 2 out of date.");
-  // The one that needs a look came to the containers; what the last build did still stands there.
+  // The one that needs a look came to the containers; what the last build did is not how they stand any more.
   await expect(at.rows(page)).toHaveCount(6);
-  await expect(at.built(page)).toHaveText("32 digests are new or changed.");
+  await expect(at.built(page)).toHaveCount(0);
 
   const asked = page.waitForRequest(isBuild);
   await expect(at.due(page)).toHaveText("Build the 2 out of date again");
@@ -161,6 +162,7 @@ test("code that is not here is not called up to date, and what dp refuses to bui
   await expect(page.getByTestId("digests-map")).toHaveText(`Map of the code: not checked. ${words.MAP_NOT_HERE}`);
   await expect(at.row(page, "payments-service")).toContainText("not built on this computer");
   await expect(page.getByTestId("digests-not-here")).toContainText("not as facts that it can cite");
+  await expect(at.row(page, "event-publisher").getByTestId("digest-text-problem")).toHaveText(words.textProblem("other", "event-publisher.md"));
   // Nothing dp could not check is offered as out of date.
   await expect(at.due(page)).toHaveCount(0);
 
@@ -279,6 +281,27 @@ test("why dp cannot look at the digests stands where the list would be, and Look
   await expect(at.rows(page)).toHaveCount(5);
   await expect(page.getByTestId("digests-problem")).toHaveCount(0);
   await expect(page.getByTestId("digests-said")).toHaveText("5 containers and 27 components: 32 not built.");
+});
+
+test("without the code the digests can still be read: the list says once that dp cannot check them, and offers no build", async ({ page, server }) => {
+  await buildAll(server);
+  await page.route(
+    (url) => url.pathname === "/api/digests",
+    async (route) => {
+      const answer = (await (await route.fetch()).json()) as DigestsResponse;
+      const rows = answer.rows.map((r) => ({ ...r, state: "not-checked", why: words.NO_CODE_HERE }));
+      await route.fulfill({ json: { ...answer, rows, map: { state: "not-checked", why: words.NO_CODE_HERE }, problem: words.NO_CODE_HERE } });
+    },
+  );
+  await openDigests(page);
+  await expect(page.getByTestId("digests-problem")).toHaveText(words.NO_CODE_HERE);
+  await expect(at.head(page)).toHaveText("5 containers and 27 components: 32 not checked.");
+  await expect(page.getByTestId("digests-map")).toHaveText("Map of the code: not checked.");
+  await expect(at.rows(page)).toHaveCount(5);
+  await expect(page.getByText(words.NO_CODE_HERE)).toHaveCount(1);
+  await expect(page.getByTestId("digests").getByRole("button", { name: /^Build/ })).toHaveCount(0);
+  await openDigest(page, "payments-service");
+  await expect(page.getByTestId("digest-markdown")).toContainText("sample_code/payments");
 });
 
 test("Look again says what it found while the page shows it: a build takes that away, and each look that fails says why", async ({ page }) => {
