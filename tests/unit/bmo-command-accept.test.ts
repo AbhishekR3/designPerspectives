@@ -180,7 +180,7 @@ describe("the acceptance file", () => {
     expect(isCommandAccepted(dir, { command: { argv: ["my-agent", "--all"] }, timeoutSeconds: now }, keys)).toBe(false);
     expect(isCommandAccepted(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: 600 }, keys)).toBe(false);
     expect(isCommandAccepted(dir, { command: { argv: ["my-agent"], timeoutSeconds: now }, timeoutSeconds: now }, keys)).toBe(false);
-    // An acceptance made with another time of its own is none for the default.
+    // An acceptance made with a time of its own other than the old default is none for the default.
     acceptCommand(dir, { command: { argv: ["my-agent"], timeoutSeconds: 600 }, timeoutSeconds: now }, keys);
     expect(isCommandAccepted(dir, { command: { argv: ["my-agent"] }, timeoutSeconds: now }, keys)).toBe(false);
   });

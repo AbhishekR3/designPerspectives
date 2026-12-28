@@ -269,8 +269,8 @@ a little better (68 of 153) and made it invent more sources.
 
 **How long an answer may get, and what that can cost.** Each task has a limit for its reply. When dp calls the Claude API, or an OpenAI model that it knows to think first, it adds room for the thinking, because the API counts that too. You pay for
 what the model writes and not for the limit: with Sonnet 5.6 a usual answer costs about $0.05, so $20 a month is some 400 answers, and one that uses all of its room $0.20 to $0.50 plus the prompt. To set a hard limit, put
-`"maxOutputTokens": 8000` in `.dp/bmo.json`; thinking counts toward it, so a low one cuts answers off. dp waits 280 seconds for an answer; `"timeoutSeconds"` in the same file sets another time, for
-example for a slow model on your own computer. The runs behind the table had no limit from dp.
+`"maxOutputTokens": 8000` in `.dp/bmo.json`; thinking counts toward it, so a low one cuts answers off. dp waits 280 seconds for an answer; `"timeoutSeconds"` in the same file sets another time.
+More than 290 seconds does not help on the page or with a model on your own computer, because the connection ends after five minutes: ask for less there. The runs behind the table had no limit from dp.
 
 ## Digests of the code
 

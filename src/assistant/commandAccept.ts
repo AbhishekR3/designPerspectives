@@ -12,7 +12,8 @@
  * The key is the real path of the folder holding `.dp/bmo.json` (the project, or the hub in a hub): a copy of a folder at
  * another path needs its own accept. The hash covers the canonical {argv, timeoutSeconds} (the command's own timeout, else
  * the settings'), so any change to the program, an argument or the timeout is a command nobody accepted. The one exception is dp's
- * own default time, which was 180 seconds before 2026-12-27: a command accepted under it stays accepted. One command per folder:
+ * own default time, which was 180 seconds before 2026-12-27: a command accepted with 180 seconds stays
+ * accepted when it names no time. One command per folder:
  * accepting another replaces it. How the file is read and written, and that one that cannot be used (a link, not a plain file,
  * readable by other accounts, another owner, damaged) accepts nothing and is never written over, is core/acceptRecord.ts.
  */
