@@ -54,51 +54,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **Roles.** A local agent does not sign in. Recommended: as `dp context`, `--as ROLE` is required once a role has a "Cannot see" list, and the hidden parts stay hidden in reading and in drafts.
   6. **A protocol library or our own code?** Recommended: decide after reading the current protocol specification. A library is less upkeep and adds a runtime dependency to the three the server has.
 
-### OQ-MOD-6: does a box that only does steps of a pipeline count as connected?
-
-- **What is settled:** a box with no lines is a warning, on by default, in "C4 basics" (the owner, 2026-12-27; [Wave 37](waves/wave-37-diagram-clarity.md)).
-- **Affects:** MOD-16, MOD-20, [Wave 37](waves/wave-37-diagram-clarity.md) (`c4/unconnected`), the demo.
-- **Fact:** as the wave is written, the rule warns about 15 boxes of the demo: Statement Job with its 10 components, and Pipeline Worker with its 3. No line touches them, but each does a step (a stage) of a line that is a pipeline (`dp.stages`). Counted from `demo/workspace.json` on 2026-12-27; with steps counted, the demo has none.
-- **Question:** does doing a step count as being connected? Recommended: yes, for the box that a pipeline names as a step and for what holds it. The other choice: every box needs a line of its own, and the demo gets 15 warnings or new lines.
-
-### OQ-MOD-7: does the warning for a box with no lines speak in a model that has no line at all, and in a hub's catalog?
-
-- **Affects:** MOD-20, HUB-06, [Wave 37](waves/wave-37-diagram-clarity.md).
-- **Fact:** a catalog holds shared parts and has no lines by nature. All 6 parts of the demo hub's catalog would be warned about, and so would the first box of every new project.
-- **Question:** three choices. Recommended: neither; dp says once, as "Not checked", that the model has no line yet. Or only the catalog is spared. Or the warning speaks everywhere.
-
-### OQ-CAN-2: which marks of the app stay out of a downloaded picture?
-
-- **Affects:** [Wave 37](waves/wave-37-diagram-clarity.md), `exportImage` in `ui/src/canvas/Canvas.tsx`.
-- **Fact:** a picture today also holds the number of open comments, "3 inside" and "open", the frame and handles of a selected box, and the marks of System Testing. Placed notes and sticky notes are left out already.
-- **Question:** three choices. Recommended: leave those four out, because they are controls of the app or talk inside the team; marks about the design stay and the key explains them (conditions, contract changed, sensitive data, cost, driving, notes). Or the picture stays as on screen. Or only boxes and lines, with no mark at all.
-
-### OQ-CAN-3: does the title on a downloaded picture carry a date?
-
-- **Affects:** [Wave 37](waves/wave-37-diagram-clarity.md), [determinism.md](determinism.md).
-- **Fact:** dp's outputs are the same for the same input; a static export takes its date from the person or the commit, never from the clock (PRO-18). A picture on a wiki page gets old without saying so.
-- **Question:** two choices. Recommended: the day of the download, in small type; the switch "Title and key" takes it away too. Or no date, so that the same diagram always gives the same file.
-
-### OQ-REC-1: the name and the items of the third starter list
-
-- **Affects:** REC-05, [Wave 37](waves/wave-37-diagram-clarity.md). The ID of the list and the keys of its items are stored in people's files and cannot change after the release; the words can.
-- **Fact:** the wave calls the list "Diagram review". The app already has "Design review" (Wave 31), which is something else.
-- **Question:** two points, each with a recommendation [Proposal]:
-  1. **The name.** Recommended: "Clear diagrams". Other choices: "Diagram review", or "Can others read it?".
-  2. **The items.** Recommended: these six. Shorter: without the first and the last.
-     - Look at each diagram as a newcomer: is it clear what kind of diagram it is, and of what?
-     - Does each description say what the thing does, in words of the business, and not "business logic"?
-     - Is every abbreviation explained, or known to everyone who will read it?
-     - Does each label fit the direction of its arrow?
-     - Where a colour, a border or a size was set by hand: is its meaning written down, or should it be a tag?
-     - Can the diagrams be read in order, from the context down to the components?
-
-### OQ-PRO-4: what is repaired before 0.13.0 is tagged?
-
-- **Affects:** the release 0.13.0, the run log of the [manual test plan](manual-test-plan.md).
-- **Fact:** the walk before 0.12.0 found about 80 faults, and its log leaves six older small ones for later.
-- **Question:** three choices. Recommended: as for 0.12.0, everything that is wrong in what 0.13.0 adds, and anything that loses data or leaks; older small faults are named in the log. Or the six older ones too. Or only what blocks: data loss, leaks and broken features.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.
