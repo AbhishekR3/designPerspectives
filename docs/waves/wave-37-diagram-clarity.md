@@ -32,7 +32,7 @@ Read in the code at `a9efc81d`; the app was not run.
 | Acronyms                                     | Not checked, on purpose (MOD-20)                                                                                          |
 | Questions only a person can answer           | Not asked: neither a starter list (`STARTERS`, `src/core/checklist.ts:127`) nor `REVIEW_LIST` (`src/core/designReview.ts:54`) has them |
 
-The note in c4-model-brown.md says the checklist "is implemented as automated checks plus a manual review step in every stage gate". That is not what is built; this wave corrects the sentence.
+The note in c4-model-brown.md said the checklist "is implemented as automated checks plus a manual review step in every stage gate". That is not what is built; since 2026-12-28 the note says what is checked today and names this wave for the rest.
 
 ## Design [Proposal]
 
@@ -91,6 +91,8 @@ The rule ID, the preset and the starter's ID and keys are stored in people's fil
 ## Docs
 
 MOD-20 and MOD-16 (the new rule), MOD-15 (the key), the downloads (no entry holds them yet: a new one), REC-05 (the third starter list "Clear diagrams"); the user guide; `docs/determinism.md`; the manual test plan; the sentence in c4-model-brown.md. The demo tour downloads one diagram.
+
+These places name this wave as planned or not built since 2026-12-28, and say what is built once it closes: "Decided, not built" and the entries MOD-15, MOD-20 and REC-05 in [../decisions.md](../decisions.md); features A and E in [../product-vision.md](../product-vision.md); section 27 of [../manual-test-plan.md](../manual-test-plan.md); [../release-1.0.0-checklist.md](../release-1.0.0-checklist.md); the feature table in [README.md](README.md).
 
 **Upgrade note for the release:** `c4-basics` is on by default, so a model with an unconnected box gets a new warning, and a CI job with `--strict` fails on it.
 

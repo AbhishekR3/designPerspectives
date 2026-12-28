@@ -207,7 +207,7 @@
 - Elements: name; type/level; what it does; technology; acronyms; meaning of colours, shapes, icons, border styles, sizes.
 - Relationships: every arrow labelled with intent; label matches direction; technology/protocol; acronyms; colours; arrowheads; line styles.
 
-**→ designPerspectives:** this checklist is implemented as automated checks (where computable) plus a manual review step in every stage gate.
+**→ designPerspectives:** dp checks the part that a model can answer: empty descriptions, technologies and labels, and flows that mix levels (the preset "C4 basics", MOD-20). [Wave 37](../waves/wave-37-diagram-clarity.md) is planned for the rest: a title and a key on what leaves dp, a warning for a box with no line, and a starter list, "Clear diagrams", with the questions only a person can answer.
 
 ---
 
