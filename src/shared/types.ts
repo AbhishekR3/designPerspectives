@@ -4458,6 +4458,8 @@ export interface BmoStatus {
   backend: "handoff" | "direct" | "command";
   provider: BmoProvider | null;
   model: string | null;
+  /** The model each provider uses when the settings name none; null: the provider has no default. */
+  defaultModels: Record<BmoProvider, string | null>;
   /** Host (and port) the prompt would go to, or null. */
   host: string | null;
   /** The stored credential's name, never its value or hint. */

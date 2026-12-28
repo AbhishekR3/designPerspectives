@@ -23,7 +23,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { keyDir } from "../../core/credentials.js";
-import { logError } from "../../core/logContext.js";
+import { logWentOn } from "../../core/logContext.js";
 import { CodeWords } from "../../core/nameWords.js";
 import { FolderProblem, privateFolder } from "../../core/privateFolder.js";
 import { ARCH_DIR, version } from "../../core/project.js";
@@ -287,7 +287,7 @@ export class WordStore {
       this.#take(read.words, read.files);
       for (const [k] of read.files) this.#saved.add(k);
     } catch (e) {
-      if (!(e instanceof StoreProblem || e instanceof FolderProblem)) logError("The stored word index could not be read; it is made again", e);
+      if (!(e instanceof StoreProblem || e instanceof FolderProblem)) logWentOn("The stored word index could not be read", "; it is made again", e);
     }
   }
 
@@ -323,7 +323,7 @@ export class WordStore {
       atomicWrite(path.join(dir, INDEX_FILE), bytes, 0o600);
       this.#saved = new Set(keys);
     } catch (e) {
-      if (!(e instanceof StoreProblem || e instanceof FolderProblem)) logError("The word index could not be stored", e);
+      if (!(e instanceof StoreProblem || e instanceof FolderProblem)) logWentOn("The word index could not be stored", "; the search went on without it", e);
     }
   }
 

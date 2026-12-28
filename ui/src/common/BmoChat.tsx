@@ -856,7 +856,17 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       )}
       {status && mode === "connect" && showConnect && (
         <div className="bmo-chat-card" data-testid="bmo-explainer">
-          <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => (setShowConnect(false), chose((n) => n + 1))} onNotNow={() => setShowConnect(false)} />
+          <ConnectLlm
+            status={status}
+            reason={status.canRun.reason ?? status.routeReady.reason}
+            onHandoff={() => {
+              setShowConnect(false);
+              chose((n) => n + 1);
+              // The card goes, with the button that had the focus: it goes to where the question is typed.
+              input.current?.focus();
+            }}
+            onNotNow={() => setShowConnect(false)}
+          />
         </div>
       )}
       {status && !blocked && <ConnectedLlm status={status} className="bmo-chat-card" onChange={rerouted} />}

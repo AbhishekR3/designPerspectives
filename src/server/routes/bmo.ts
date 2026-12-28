@@ -154,6 +154,7 @@ import {
   effectiveModel,
   LEGACY_KEYS,
   LLM_OFF,
+  DEFAULT_MODEL,
   legacyAllowedRoles,
   parseSettings,
   publicStatus,
@@ -236,6 +237,7 @@ function statusFor(
   if (fake && s.enabled && r.route === "none") r = { route: "direct", ready: { ok: true } };
   return {
     ...publicStatus(s, creds),
+    defaultModels: DEFAULT_MODEL,
     canRun: g.ok ? { ok: true } : { ok: false, reason: g.reason },
     route: r.route,
     routeReady: r.ready.ok ? { ok: true } : { ok: false, reason: r.ready.reason },

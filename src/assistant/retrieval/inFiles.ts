@@ -13,13 +13,14 @@ import { versionRefs, type RefSources } from "../../core/attachmentRefs.js";
 import type { ModelSource } from "../../core/project.js";
 import type { AttachmentStore } from "../../core/attachments.js";
 import { pathsOf } from "../../core/codeSearch.js";
+import { IDENTIFIER_MAX } from "../../core/nameWords.js";
 import { cleanRel, FILES_MAX, readFiles, type CodeGate, type CodeSource } from "../../core/codeFiles.js";
 import { ATTACHMENT_TYPE_INFO, type AttachmentType, type FindFile, type FindFiles } from "../../shared/types.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { plainText } from "../packAttachments.js";
 import { deniedName, redactText } from "../redact.js";
 import { isMarkdown } from "./files.js";
-import { queryWords, type QueryWord } from "./query.js";
+import { hasTooLongWord, queryWords, type QueryWord } from "./query.js";
 import {
   bringUpToDate,
   BUSY,
@@ -132,7 +133,8 @@ export async function findInFiles(query: string, s: FileSearch): Promise<FindFil
   const words = queryWords(query);
   if (!words.length) {
     const said = /[\p{L}\p{N}]/u.test(query);
-    return { files: [], cut: null, ...(said ? { problem: "The files were not searched: no word of this search tells one file from another." } : {}) };
+    const why = hasTooLongWord(query) ? `a word of this search is longer than ${IDENTIFIER_MAX} characters.` : "no word of this search tells one file from another.";
+    return { files: [], cut: null, ...(said ? { problem: `The files were not searched: ${why}` } : {}) };
   }
   const store = storeOf(s.place);
   const budgetMs = s.budgetMs === undefined ? FIND_BUDGET_MS : s.budgetMs;

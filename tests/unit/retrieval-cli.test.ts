@@ -132,6 +132,21 @@ describe("the stored index", () => {
     expect(fs.statSync(indexOf(dir)).size).toBeGreaterThan(1_000);
   });
 
+  it.skipIf(process.getuid?.() === 0)("an index that cannot be stored is said in one line without a stack or a path, and the search goes on", () => {
+    const dir = project();
+    expect(dp("find", "zebra", "--path", dir).status).toBe(0);
+    const folder = path.join(dir, INDEX_FOLDER);
+    write(dir, { [ZEBRA]: "def zebra_marker():\n    return wombat\n" });
+    fs.chmodSync(folder, 0o500);
+    try {
+      const r = dp("find", "wombat", "--path", dir);
+      expect([r.status, r.stderr]).toEqual([FIND_EXIT.found, "The word index could not be stored (no permission); the search went on without it.\n"]);
+      expect(r.stdout).toContain(`${ZEBRA}, line 2`);
+    } finally {
+      fs.chmodSync(folder, 0o700);
+    }
+  });
+
   it("--code, and a refused search, leave none", () => {
     const dir = project();
     expect(dp("find", "zebraMarker", "--code", "--path", dir).status).toBe(0);

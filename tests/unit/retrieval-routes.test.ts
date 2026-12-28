@@ -82,6 +82,17 @@ describe("GET /api/find", () => {
     expect((await c.get("/api/find", { q: "a".repeat(501) })).status).toBe(422);
   });
 
+  it("a search with nothing but a word that is too long says so and names the limit; beside other words it is left out as before", async () => {
+    const c = client(project());
+    const long = "z".repeat(81);
+    const problem = "The files were not searched: a word of this search is longer than 80 characters.";
+    for (const q of [long, `where is ${long}`]) expect((await find(c, q)).files, q).toEqual({ files: [], cut: null, problem });
+    const other = (await find(c, `zebraMarker ${long}`)).files;
+    expect(other.problem).toBeUndefined();
+    expect(other.files.map((f) => f.kind === "code" && f.path)).toContain(ZEBRA);
+    expect((await find(c, "z".repeat(80))).files.problem).toBeUndefined();
+  });
+
   it("words that JavaScript objects have too", async () => {
     const c = client(project());
     for (const q of ["constructor", "__proto__", "toString hasOwnProperty"])

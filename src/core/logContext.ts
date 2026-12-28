@@ -42,6 +42,19 @@ export function logError(message: string, err?: unknown): void {
   else console.error(prefix() + message, err);
 }
 
+/** Why the system refused, in a few words and without a path. */
+const WHY: Readonly<Record<string, string>> = { EACCES: "no permission", EPERM: "not permitted", EROFS: "the disk is read-only", ENOSPC: "the disk is full" };
+
+/**
+ * A problem that the work went on past: `what` could not be done, and `then` says how it went on (with its comma or semicolon). In a request
+ * this is `logError`, with the stack. At a terminal a person reads it, so it is one line: the reason in a few words, when the system gave one.
+ */
+export function logWentOn(what: string, then: string, err: unknown): void {
+  if (current.getStore()) return logError(what + then, err);
+  const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : null;
+  console.error(`${what}${code === null ? "" : ` (${WHY[code] ?? code})`}${then}.`);
+}
+
 /** Write a line that reports no error (such as who removed a project) on standard error, with the request's prefix. */
 export function logLine(message: string): void {
   console.error(prefix() + message);
