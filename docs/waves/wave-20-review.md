@@ -81,9 +81,8 @@ Stop 37 of the tour does two rounds with replies that come with the demo (`demo/
 
 ## How it was checked
 
-CI_PLACEHOLDER
-
-- **Tests.** 179 more than before the wave (127 unit, 30 API, 22 in the browser), 10,027 in all. New: nine unit test files (`tests/unit/talk-*.test.ts`, eight of them, and `open-now.test.ts`) and one in the browser (`tests/browser/talk.spec.ts`). One of them, `talk-promises.test.ts`, was written from this wave's promises by an agent that had not written the code.
+- **CI.** The full CI steps, run on this computer, passed on the last commit that changes code (`473ae29e`): 11,887 unit, API and command-line tests and 1,263 browser tests, with no failure. Only this file changed after it.
+- **Tests.** 179 more than before the wave (127 unit, 30 API, 22 in the browser), 10,027 in all in `tests/TESTS.csv`, where a test that runs over a list is one row. New: nine unit test files (`tests/unit/talk-*.test.ts`, eight of them, and `open-now.test.ts`) and one in the browser (`tests/browser/talk.spec.ts`). One of them, `talk-promises.test.ts`, was written from this wave's promises by an agent that had not written the code.
 - **The other tasks' prompts are the same as before:** the hash over the prompts of the 51 older evaluation cases did not change (`talk-promises.test.ts`).
 - **Speed,** on a generated model with 5,000 parts and 50,000 files: the plan takes about 0.14 seconds, and 26 seconds before a fix when all parts named the same code folder. A look at a talk with 40 answered rounds takes about 0.2 seconds, saving an answer the same.
 - **By hand,** on scratch copies: two rounds on a real server with the local model; two through a command; the demo's two rounds by hand-off and paste, as in stop 37; one on the command line; and a hub with sign-in, where two architects and a viewer each had their own talk.
