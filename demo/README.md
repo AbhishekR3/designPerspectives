@@ -117,6 +117,10 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
 
+Press **Key**, at the bottom left too. It says what the boxes, symbols, lines and marks of this diagram mean. The dashed lines of stop 1 are there, as "Stands for relationships of parts inside the boxes", and while **Tier** is on each tier has a row.
+
+Take the diagram with you: press the arrow **Download** in the toolbar at the top right, then **SVG**, and open `containers-internet-banking-system.svg` in your browser. Above the diagram stands "Container diagram of Internet Banking System", with the C4 level and today's date, and below it the key, so a colleague can read it without dp. Hide a tier and download it once more: the title now says how many boxes a filter hides. Untick **Title and key** in the same menu when you want the diagram alone.
+
 ### 6. Switch lenses
 
 A lens is a set of defaults for one audience: which levels it starts on, which overlay is on, which panel sections and tag groups show. Use the lens switcher (top right):
@@ -311,7 +315,7 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 
 1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
 2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
-3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot.
+3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
 4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
 
 The export is one project in one version, never a draft. Its folder holds no `.dp/` data, no credentials and no sign-in data. See [PRO-18](../docs/decisions.md) for the rules.

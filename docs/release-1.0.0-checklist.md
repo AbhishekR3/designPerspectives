@@ -23,7 +23,7 @@ _Fact:_ the twelve features A to L of [product-vision.md](product-vision.md), th
 - [ ] Waves of each group built, merged to `main`, with a review file `docs/waves/wave-NN-review.md` and the wave file deleted ([waves/README.md](waves/README.md#closing-a-wave)): 0.6.1 (23, 28a), 0.7.0 (26, 24, 21a), 0.8.0 (1, 30, 2, 25), 0.9.0 (3, 16, 4, 27, 32a, 34), 0.10.0 (5, 14a, 33, 15), 0.11.0 (6, 7, 8, 31), 0.12.0 (9, 11, 18, 17, 19), 0.13.0 (14b, 13, 22, 20), 0.14.0 (37, 21b, 29, 36), 0.15.0 (32b, 35, 28b). Wave 28a has no release of its own: it ships with the next release after it is merged.
 - [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order. Checked on 2026-12-28 for 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0 and 0.13.0: each has its tag on `main`, a GitHub release with the changelog section word for word, and the package attached.
 - [ ] Each feature, one line each, works end to end on the demo and on a real project:
-  - [ ] A C4 modelling (five levels, flows, conditions and variants; a key on every diagram, and a title and that key on a downloaded picture, [Wave 37](waves/wave-37-diagram-clarity.md))
+  - [ ] A C4 modelling (five levels, flows, conditions and variants; a key on every diagram, and a title and that key on a downloaded picture)
   - [ ] B Single source of truth (every diagram computed from the one model)
   - [ ] C Change proposals (drafts, apply, rebase and merge editor, coding plan)
   - [ ] D Lenses (Engineer, Architect, DevOps, Security, Business; a role's hidden tags are removed on the server from every read, diff, export and BMO prompt)
@@ -106,7 +106,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 - [ ] Open the demo on two machines and look at the diagrams: label sizes and line routing are estimates and fonts differ (U19).
 - [ ] **Before publishing:** open real diagrams, note what looks wrong in the lines, and decide whether line routing stage 2 is needed (CAN-06; the moment for it is the owner's real-diagram walk in [Wave 28](waves/wave-28-quality-for-1-0.md)).
 - [ ] The "0 projects" screen seen once is understood or confirmed gone (U22). The demo's checklist rule that fails on purpose is decided (U23).
-- [ ] **Starter checklists (REC-05).** Read every item of the two starter lists, _Starting a project_ and _Importing a codebase_ (27 distinct items), of the third, _Clear diagrams_ (six items), once [Wave 37](waves/wave-37-diagram-clarity.md) is built, and each of the 16 rules as a first-time user: the wording is clear, each item does what it says, and a rule's "done" matches its text. Review the permission rule: a person with the `checklist` permission can change the checklist and others only read it, on a signed-in server and in a hub. Run both lists on the demo and on one real project. Write the date and the result.
+- [ ] **Starter checklists (REC-05).** Read every item of the three starter lists, _Starting a project_, _Importing a codebase_ and _Clear diagrams_ (33 distinct items), and each of the 16 rules as a first-time user: the wording is clear, each item does what it says, and a rule's "done" matches its text. Review the permission rule: a person with the `checklist` permission can change the checklist and others only read it, on a signed-in server and in a hub. Run the three lists on the demo and on one real project. Write the date and the result.
 - [ ] **The general questions of the guided import (COD-17).** Read all 34 as a first-time user: 8 for people and systems, 12 for containers, 14 for the inside of a container. They stand word for word at the end of the [Wave 15 review](waves/wave-15-review.md#the-standing-questions-word-for-word), as they were when it was written; the current wording is in `src/import/interviewBank.ts`. For each: the question is clear, the reason below it helps, and the answers cover what a person would say. Write the date and what was changed.
 
 ## 7. Compatibility and upgrade
@@ -136,7 +136,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 The owner reviews these at the end, before 1.0.0 goes live.
 
 - [ ] Review the table of answered questions and where each answer went (now in [decisions-history.md](decisions-history.md)).
-- [ ] Review the checklist feature (REC-05) before 1.0.0 goes live: the starter lists (_Starting a project_, _Importing a codebase_, and _Clear diagrams_ from Wave 37) and the 16 rules, as a first-time user would read them (see also section 6).
+- [ ] Review the checklist feature (REC-05) before 1.0.0 goes live: the starter lists (_Starting a project_, _Importing a codebase_ and _Clear diagrams_) and the 16 rules, as a first-time user would read them (see also section 6).
 - [ ] Renumber every decision once, 1 to N per topic, before the first public release. This breaks the rule that a number is never reused, which is allowed once because nothing has been published. Put the table of old and new ids in the audit history ([decisions-history.md](decisions-history.md)) and update every reference (about 172 files cite ids today, code comments and tests included: `grep -rlE "\b(PRO|STK|MOD|CAN|DRF|SEC|REC|HUB|COD|RUN|WRK)-[0-9]{2}\b" src ui/src tests scripts docs .claude README.md demo`).
 - [ ] Export [decisions.md](decisions.md) as a PDF with formatted tables and page numbers, and attach it to the release. It is not committed.
 - [ ] No committed file cites an entry that lives only in a private file.
@@ -162,7 +162,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] Talk through dp's own system with BMO until you're satisfied ([Wave 20](waves/wave-20-review.md), built): every planned round of dp's own model is answered, skipped or marked enough.
 - [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-review.md) (by hand, built) and [Wave 11](waves/wave-11-review.md) (adds BMO, built).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).
-- [ ] A diagram that leaves dp can be read without dp, and dp checks or asks about the common diagramming problems of the C4 model: [Wave 37](waves/wave-37-diagram-clarity.md).
+- [ ] A diagram that leaves dp can be read without dp, and dp checks or asks about the common diagramming problems of the C4 model (Wave 37, built): the title and the key of a downloaded picture (PRO-25, MOD-15), the preset "C4 basics" (MOD-20) and the starter list _Clear diagrams_ (REC-05).
 - [x] Broken connections and structural bottleneck candidates: findings of [Wave 6](waves/wave-06-review.md); a bottleneck candidate is marked as a suggested risk, not a proven bug.
 - [x] Checks of the model that a team chooses: [Wave 8](waves/wave-08-review.md) has one table of rules, six presets (C4 basics is on by default) and detectors for known anti-patterns. They read the model only.
 - [ ] Look once more at the checklist's items and its checks (REC-05), and at whether C4 basics stays on by default (MOD-20), with what teams said since 0.11.0.

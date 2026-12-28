@@ -13,6 +13,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Plan a change in a draft.** Edit a copy of the model, see what was added, changed and removed,
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences: Engineer, Architect, DevOps, Security, Business, or one of your own.
+- **[A key on every diagram](#the-key-and-downloaded-pictures)** says what its boxes, symbols, colours and lines mean. A picture that you download has a title and that key, so people can read it without dp.
 - **[What a role cannot see](#what-a-role-cannot-see).** With sign-in on, a role can have a list of tags. dp leaves out the parts with such a tag for the people with that role, so a partner can work in your model without seeing all of it.
 - **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
@@ -24,8 +25,8 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Digests of the code.** dp can write a short text on the code of each container and component: its files, the names in them, what it imports. It says which are out of date, and BMO gets them for the parts around your question. No LLM is needed. BMO can add a summary, which counts after you accept it. [More](#digests-of-the-code).
 - **Code files** open in dp labelled as the original or as a planned change, with a compare view in a draft, and **Open in your editor** opens a source file in your own editor. dp changes code files only when a draft is applied.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
-- **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
-  check (labels, descriptions, the scan, the import review) tick themselves.
+- **A checklist beside the diagram** for starting a project, importing a codebase, or making diagrams that others can
+  read. Items that dp can check (labels, descriptions, the scan, the import review) tick themselves.
 - **Findings and rules.** dp checks the model against a list of rules and says what needs a look, with the evidence. Your team decides on
   the **Rules** page which rules run and how serious each one is. A rule never stops you from saving.
 - **Contracts.** A line can name the file that says what it carries: an OpenAPI or JSON Schema file from the code, or its example data. dp finds who uses each one, shows a change that can break them on the diagram, in the Findings and in the bell, and keeps saying so until someone marks the change as checked. No LLM is needed. [More](#contracts).
@@ -1004,8 +1005,8 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
     software system: draw the line to a container to see further.
   - An old `write` that has no letters shows as "legacy write, not yet narrowed" until you choose its
     letters.
-- Export a diagram as SVG or PNG, or the model's elements as a CSV file (**Elements as CSV**), from the
-  Download menu. `dp export csv` writes the same file.
+- Download a diagram as SVG or PNG, [with a title and a key](#the-key-and-downloaded-pictures), or the model's
+  elements as a CSV file (**Elements as CSV**), from the Download menu. `dp export csv` writes the same CSV file.
 
 ### Editing on the canvas
 
@@ -1226,7 +1227,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 - Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings** and **Coupling**
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
-  text badge.
+  text badge, and the [key](#the-key-and-downloaded-pictures) lists the values.
 - The **Characteristics** tab has a switch, **Current stars** or **Gap**. With **Gap** the boxes are sorted into **Met or above**, **Short by up to 1**,
   **Short by up to 2** and **Short by more than 2**.
 - Architecture characteristics ("-ilities"): rate a software system, container or component 1–5 (in steps of 0.25) on scalability, deployability,
@@ -1234,6 +1235,34 @@ the diagram starts with. Pick it at the top. Five are built in:
   _driving_ ones, and note why. See the [characteristics table](#drafts-and-review). The list is editable.
 - Cost: monthly cost lines per object; systems and containers show the total of everything inside them.
   Cost bands (Free to Very high) and the currency are editable.
+
+### The key and downloaded pictures
+
+- **Key** (bottom left) is the legend of the diagram you see. Every diagram has it, flows and the code level too. It
+  explains the kinds of boxes, their symbols, the colours of the overlay, the lines with their colours, patterns and
+  arrowheads, the steps of a flow, what a draft changes, and the marks on boxes and lines, such as a condition, sensitive
+  data or cost. Only what is drawn now has a row. The number beside a kind of line, or beside a value of the overlay,
+  says how many there are.
+- dp colours lines by their kind of connection, gives each pipeline a colour of its own and tints the boxes a little by
+  their kind. The switch **Colour by kind**, in the key, turns that off and on. This browser remembers it.
+- A colour, a border or a size that you set by hand is not in the key, because dp does not know what you mean by it. When
+  a colour should mean something, use a tag instead: the values of a tag group are in the key while its overlay is on.
+- **Download** saves the diagram as **PNG** or **SVG**. It is in the toolbar, and in the menu of a right-click on empty
+  canvas. The picture has a title above the diagram and the key below it, so that people can read it without dp.
+- The title says what kind of diagram it is and of what, for example "Container diagram of Internet Banking System". Under
+  it stand the C4 level and the day of the download. Where they apply, it also says which draft or older version it is and
+  what it is compared with, which step of a flow it shows, how many boxes or lines a filter hides, and "Visible parts only"
+  when your role does not show you everything.
+- Untick **Title and key** in the same menu to get the diagram alone, for example for a page that has a heading of its own.
+  This browser remembers that too. With the title, the same diagram downloaded on another day is another file, because the
+  day is in it.
+- These stay out of the picture: comments, sticky notes, "3 inside" and "open" on a box, the frame of a selected box, and
+  the marks of System Testing.
+- An SVG is sharp at any size. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is
+  less sharp, and dp says so.
+- Your browser makes the picture, and nothing is sent anywhere. A [static export](#using-the-app) has the key and the
+  downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
+  where there are any.
 
 ### Code level
 
@@ -1362,7 +1391,9 @@ hub, and not against a draft.
 - **Back returns to a page**: a link on a page that opens over the diagram (Findings, Review, Talk it through and the others) shows its part
   on the diagram, and the browser's Back brings you to the page again.
 - **Checklist**: **Checklist** in the top bar, or press **L**. Start from a list (_Starting a project_,
-  _Importing a codebase_) or add your own items. Tick, skip, answer, edit in place, link an item to the
+  _Importing a codebase_, _Clear diagrams_) or add your own items. _Clear diagrams_ has six things that dp cannot check
+  for you, such as whether every abbreviation is explained to those who will read the diagrams.
+  Tick, skip, answer, edit in place, link an item to the
   selected box or line, and clear done items. Items that dp checks itself (no line says "Uses", every
   container has a technology, the code is scanned, ...) tick themselves and can show what still fails, for
   the version on screen. Right-click a box, a line or the canvas and choose **Add to checklist…** to add an
@@ -1387,12 +1418,20 @@ hub, and not against a draft.
   - An acknowledged warning leaves the counts, the **Findings** overlay and `dp check --strict`. When the thing
     is fixed, the acknowledgement stays under "Acknowledgements with no finding" until someone clears it.
 - **Rules**: the **Rules** button on the Findings page (`p=rules`, and `p=rules/<rule>` for one of them) shows every rule
-  dp checks. dp has 66 rules in all, and 35 of them are on in a new project. Your team decides which of them run. A rule never stops you from saving. The page has three parts:
+  dp checks. dp has 67 rules in all, and 36 of them are on in a new project. Your team decides which of them run. A rule never stops you from saving. The page has three parts:
   - **Presets**: rules that are switched on and off together. **C4 basics** is on in every project until someone switches it
     off. It asks for a description on every person, system, container and component, a technology on every container and
     component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
     container to another. A line inside one container needs none. It also warns about a flow that shows a box and something
     inside that box side by side. "TBD" counts as filled in.
+    - **Every box has a line** warns about a person, system, container or component with no line to anything else. A line of
+      something inside the box counts, and so does a step of a pipeline that the box does. A line between two parts of the
+      box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub.
+    - This warning counts in the number of findings to look at, and it fails `dp check --strict` and `--fail-on warn`. A
+      project from before this rule can get it when you update dp. Then draw the line that is missing, or take the box out.
+      When the box is on its own on purpose, press **Acknowledge** and say why. To stop the check for the whole project,
+      switch the rule off on the Rules page.
+
     The five other presets are off until your team switches one on. A preset that is off shows its title only; press it to
     see its rules.
     - **Structure**: loops of dependencies; lines that go up instead of down the layers (choose the tag group that holds
@@ -1689,7 +1728,7 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
   writes only with `--yes`. A secret-looking value refuses the export (exit 1). When a role of the project has a "Cannot see" list, `--as ROLE` says
   [for which role](#for-one-role) the snapshot is, and it is refused without. The report then has **Who it is for**: the role, its list and how
   much was left out, and the banner of the page names the role. The page
-  shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/`, code files and the digests of the code are never in it.
+  shows a banner that it is a snapshot, and no control writes. The [key](#the-key-and-downloaded-pictures) and the picture downloads work there too. Drafts, sign-in data, `.dp/`, code files and the digests of the code are never in it.
   Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO. Contracts are in it as text (the file, the operation and the direction), with no state and no mark and no name of who checked one. Its Findings page says that contracts were not compared. `--without contracts` leaves them out, with their file names.
   The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
   lists those names. The export has no date unless you give one with `--date` (or export a git commit), and without it the ages in Vitality are not

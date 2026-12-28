@@ -117,8 +117,9 @@ _An example._
 
 A web browser on a computer is enough if a colleague has the app. They can:
 
-- **Send you a read-only copy.** It is a folder: open `index.html` in it. You can break nothing.
-- **Run the app for the team,** and send you the address and a sign-in. Then you can also comment.
+- **Send you a picture.** Its key says what colours and lines mean.
+- **Send you a read-only copy.** It is a folder: open its `index.html`. You can break nothing.
+- **Run the app for the team,** and send you the address and a sign-in. Then you can comment.
 
 Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
 
@@ -132,7 +133,7 @@ mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-Your browser opens your own copy of the bank:
+Your browser opens your copy of the bank:
 
 1. Click **Payments Service** to read about it. Double-click it to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
@@ -165,9 +166,9 @@ C1, C2 and C3 are the levels of the diagrams, the big picture first.
 
 ## Where to go next
 
-- [Demo tour](demo/README.md): the made-up bank, stop by stop. The first eight take 30 minutes.
+- [Demo tour](demo/README.md): the made-up bank, stop by stop.
 - [User guide](docs/user-guide.md): every feature, command and file.
-- [Changelog](docs/CHANGELOG.md): what is new in each version.
+- [Changelog](docs/CHANGELOG.md): what is new.
 - [Contributing](docs/CONTRIBUTING.md): how to help, and [how to report a security problem](docs/CONTRIBUTING.md#reporting-a-security-problem) in private.
 - [Licence](LICENSE): MIT.
 
