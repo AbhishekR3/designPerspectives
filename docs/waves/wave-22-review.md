@@ -141,7 +141,7 @@ The demo ships no digests: stop 36 of the tour builds them, changes a file and a
 
 ### Trust and closed files
 
-8. **Closing a path does not take it out of digests in git's history.** Close it before you build and commit. The text on the disk stays too, until the next build, but dp neither shows nor sends it.
+8. **Closing a path does not take it out of digests in git's history.** Close it before you build and commit. The text on the disk stays too, until the next build, but dp neither shows nor sends it. An accepted summary that names the path stays until somebody removes it; since 0.13.0 dp says so and offers that.
 9. **A digest that came with a clone can say what its author liked.** dp says that it was not built here, and cannot say whether it is right until somebody builds it again. In the same way the name in an accepted summary is no proof. A project that you copied or moved has to be built again too, before BMO can cite a digest or sum it up.
 10. **`architecture/CONTEXT.md` goes out of date,** and dp does not say so. It also outlives a "Cannot see" list that is made later: delete it, or write it again. When the lists of two roles hide different things, the file cannot be in the project for either.
 11. **The facts that dp puts into import prompts** still name files that the file rules close by their name (such as `.env`), on purpose, as "left out". This is older than the wave.

@@ -18,6 +18,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - **`find` looks into files too** (COD-19): it searches the code folder and the attached files by the words in them, in the BMO chat and with `dp find`, with no LLM. Each result opens the file where it fits best.
 - When a question to BMO names no object, or an object's code does not fit into the prompt, dp finds the parts of the code that share words with the question and adds them. The preview lists each part and why it is there. This search never adds a file that git ignores (COD-19).
 - The user guide says which of three Claude models did best for which BMO task, with the date and the number of runs.
+- The checklist "Importing a codebase" has one more item: talk the system through with BMO (REC-05).
 - The demo has contracts, a draft that breaks one, and two rounds of a talk with their replies. Its tour has three new stops, 35 to 37.
 
 ### Fixed
@@ -25,6 +26,10 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Security: a person whose account or access was taken away while BMO answered still got the answer (SEC-04).
 - Security: after a change of roles, an answer of BMO about parts that a role cannot see could be shown to it (SEC-04).
 - Security: a dot folder that a project stopped reading was still named in BMO's prompts (SEC-02).
+- Security: a prompt that waited in BMO's shared hand-off folder stayed there after its person was removed or deleted the chat (SEC-04).
+- Writing another prompt for your own agent deleted an answer that nobody had read. dp asks now (COD-08).
+- The window could go blank when you scrolled to the end of a panel or a page (CAN-05).
+- Back from a part of the diagram that a page over it had led to now returns to that page (CAN-11).
 - A review by BMO of a large part was slow to prepare (COD-18).
 
 ### Changed
@@ -34,6 +39,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - `dp find` exits 0 when only files match. It keeps an index in `.dp/index/`, outside git, that holds words of your code in plain form (COD-19).
 - The lenses Engineer, Architect, DevOps and Security show the section Contract. In a lens that a project saved before, somebody ticks it (MOD-21).
 - `dp export html --without contracts` leaves contracts out. The option did nothing before (PRO-18).
+- When `dp check` fails, its last line starts with "Failed", and says so when only a warning is the reason (MOD-19).
 - `dp check --strict` and `--fail-on warn` can fail on three new checks once the model has a contract. A project can switch each off (MOD-20).
 
 ## [0.12.0] - December - 26 - 2026
