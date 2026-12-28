@@ -150,6 +150,16 @@ test.describe("an exported page", () => {
     expect(png.corners).toEqual(Array(4).fill("#121417ff"));
     for (const colours of png.colours) expect(colours).toBeGreaterThan(20);
     await expect(page.getByTestId("error")).toHaveCount(0);
+
+    // A box with no room for its kind and its marks: their sizes are held while a picture is taken, and let go after it.
+    const inside = page.getByTestId("node-api-application").locator(".c4-content");
+    await inside.evaluate((e) => (e.style.bottom = "65%"));
+    expect(await inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom))).toBe(true);
+    const before = await inside.evaluate((e) => e.outerHTML);
+    const cut = await readSvg(page, await take(page, "svg"));
+    expect(cut.boxes["api-application"]!.text).not.toMatch(/Container|Sensitive/);
+    await expect(page.locator("[data-picture]")).toHaveCount(0);
+    expect(await inside.evaluate((e) => e.outerHTML)).toBe(before);
     expect(stopped).toEqual([]);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);

@@ -149,6 +149,8 @@ function drawnLength(text: Text, box: DOMRect, lines: boolean): number {
   return cut;
 }
 
+type Size = Pick<CSSStyleDeclaration, "width" | "height">;
+
 /** The element around a text that has a size of its own (one in the middle of a line has none). */
 function sizedAround(text: Text, within: HTMLElement): HTMLElement | null {
   let el = text.parentElement;
@@ -165,7 +167,7 @@ function sizedAround(text: Text, within: HTMLElement): HTMLElement | null {
 function cutTexts(viewport: HTMLElement): () => void {
   /** How much of a text is drawn, and what stands for the rest. */
   const cut = new Map<Text, { n: number; rest: string }>();
-  const sized = new Map<HTMLElement, { style: string | null; width: string; height: string }>();
+  const sized = new Map<HTMLElement, { bare: boolean; was: Size; size: Size }>();
   // A box comes before what is in it.
   for (const el of viewport.querySelectorAll<HTMLElement>("*")) {
     // Asked first, because it is quick: something in it is larger than the element.
@@ -178,18 +180,20 @@ function cutTexts(viewport: HTMLElement): () => void {
     let blanks = BLANKS;
     while (texts.nextNode()) {
       const text = texts.currentNode as Text;
-      const n = drawnLength(text, box, lines);
+      const length = drawnLength(text, box, lines);
+      // Of a text that is cut, a space before the first word is nothing.
+      const n = length === text.length || text.data.slice(0, length).trim() ? length : 0;
       if (n >= Math.min(text.length, cut.get(text)?.n ?? Infinity)) continue;
       const around = !lines && n === 0 ? sizedAround(text, el) : null;
       if (around && !sized.has(around)) {
         const { width, height } = getComputedStyle(around);
-        sized.set(around, { style: around.getAttribute("style"), width, height });
+        sized.set(around, { bare: !around.hasAttribute("style"), was: { width: around.style.width, height: around.style.height }, size: { width, height } });
       }
       cut.set(text, { n, rest: around ? "" : blanks });
       if (lines) blanks = "";
     }
   }
-  for (const [el, { width, height }] of sized) Object.assign(el.style, { width, height });
+  for (const [el, { size }] of sized) Object.assign(el.style, size);
   const texts = [...cut].map(([text, { n, rest }]) => {
     const drawn = text.data.slice(0, n);
     return { text, whole: text.data, short: `${drawn}${breakAfter(drawn)}${rest}` };
@@ -197,9 +201,10 @@ function cutTexts(viewport: HTMLElement): () => void {
   for (const t of texts) t.text.data = t.short;
   return () => {
     for (const t of texts) if (t.text.data === t.short) t.text.data = t.whole;
-    for (const [el, { style }] of sized) {
-      if (style === null) el.removeAttribute("style");
-      else el.setAttribute("style", style);
+    // Not by writing the attribute: the page policy of a static export does not let a page do that.
+    for (const [el, { bare, was }] of sized) {
+      Object.assign(el.style, was);
+      if (bare) el.removeAttribute("style");
     }
   };
 }

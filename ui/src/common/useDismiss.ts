@@ -1,6 +1,12 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 /**
+ * The help card and the Key of a diagram stay open while a person does other things. Is something open now whose Escape comes before theirs: a menu, a
+ * dialog, a page? (Between the two of them the help card goes first.)
+ */
+export const othersOpen = (): boolean => document.querySelector('[role="menu"], [role="dialog"]:not(.diagram-key-card), .page, .overlay-page, .bmo-conv-panel') !== null;
+
+/**
  * A small menu under a button: Escape and a press outside close it. Returns the ref for the element that holds the
  * button and the menu. Escape stops here, so it closes the menu and does nothing else (it would clear the selection, or close a second thing that is open:
  * each of them listens on the window, so the first one marks the key as used and the others leave it).

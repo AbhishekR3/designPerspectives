@@ -520,6 +520,7 @@ const onScreen = (page: Page) =>
       lines: of("path.react-flow__edge-path", attributes("id", "d", "class", "style", "marker-start", "marker-end")),
       boxes: of(".react-flow__node", attributes("data-id", "class", "style")),
       labels: of(".edge-label", attributes("data-testid", "class", "style")),
+      insides: of(".c4-content", (e) => e.innerHTML),
       marks: of(".drill-mark, .comment-pin, .edge-grip, .react-flow__resize-control, .quick-bar", (e) => [e.className, e.textContent]),
     };
   });

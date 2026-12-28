@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { keyDots } from "../common/diagramKey";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyRow } from "../common/keyTypes";
-import { useDismiss } from "../common/useDismiss";
+import { othersOpen, useDismiss } from "../common/useDismiss";
 import { typingNow } from "../panels/formParts";
 import { KeySample } from "./KeySample";
 
@@ -9,8 +9,6 @@ import { KeySample } from "./KeySample";
 const SCROLLS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 /** What the number beside a row counts, for one and for more: said to a screen reader. */
 const COUNTED: Partial<Record<KeyGroup, [string, string]>> = { colours: ["box", "boxes"], lines: ["line", "lines"], changes: ["box or line", "boxes and lines"] };
-/** What can be open beside the card or over it, and closes with Escape. */
-const OTHERS = '[role="menu"], [role="dialog"], .page, .overlay-page, .help-card, .bmo-conv-panel';
 
 /**
  * Bottom left of the canvas, on every diagram: what the boxes, lines, colours and marks that are drawn mean (`diagramKey`), and the switch
@@ -32,10 +30,12 @@ export function DiagramKey({ rows, colourful, setColourful }: { rows: readonly K
     // Escape is for what the person is in. For the card that is the card, nothing, or the diagram and what stands above the card: but not the name of a
     // box just added there, and not while something else is open.
     (): boolean => {
+      // The help card lies above the diagram and goes first.
+      if (document.querySelector(".help-card")) return true;
       const at = document.activeElement;
       if (inside()) return false;
       if (at && at !== document.body && (typingNow() || !at.closest(".canvas, .left-stack"))) return true;
-      return [...document.querySelectorAll(OTHERS)].some((o) => !ref.current?.contains(o));
+      return othersOpen();
     },
   );
   const id = useId();
