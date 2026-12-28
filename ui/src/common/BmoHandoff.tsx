@@ -9,7 +9,6 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
-import { writtenPrompts } from "../preferences";
 import { CopyButton } from "./CopyButton";
 import { confirmDialog } from "./dialogs";
 import { errorMessage } from "./notify";
@@ -126,7 +125,6 @@ export function BmoHandoffSteps({
         if (!anyway) return setKeptAnswer(true);
         made = await api.bmoHandoff({ ...body, replace: true });
       }
-      if (request.task === "talk" && request.conversation && request.turn !== undefined) writtenPrompts.add(request.conversation, request.turn);
       setOffer(made);
     } catch (e) {
       setOffer(null);

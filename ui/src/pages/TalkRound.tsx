@@ -37,7 +37,6 @@ import {
   WRITTEN_BEFORE,
   type TalkChange,
 } from "../common/talkText";
-import { writtenPrompts } from "../preferences";
 import { LLM_OFF, NEEDS_LLM, type AppState, type BmoStatement, type BmoTalk, type BmoTalkQuestion, type BmoTalkReply, type BmoTalkRound, type BmoTalkTurn } from "../types";
 import { TalkQuestion } from "./TalkQuestion";
 import { TalkUse, type TalkUses } from "./TalkUse";
@@ -79,7 +78,7 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
   const off = mode === "off" || mode === "blocked" ? status!.canRun.reason || status!.routeReady.reason || "BMO is not available." : null;
   const waiting = waitingTurn(round);
   // Its prompt is in files for the person's agent, whose answer can come later. One that was only looked at is made anew when BMO is asked.
-  const written = !!waiting && !!talk.conversation && writtenPrompts.has(talk.conversation, waiting.n);
+  const written = !!waiting?.written;
   const answered = hasAnswer(round);
   const after = nextRound(talk.rounds, round.id);
   const typed = typedAnswers(round);
@@ -103,7 +102,6 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
     const made = now?.rounds.find((r) => r.id === round.id);
     const turn = made && waitingTurn(made);
     if (!now?.conversation || !turn) return;
-    writtenPrompts.forget(now.conversation, turn.n);
     setSheet({ conversation: now.conversation, turn: turn.n });
   };
   const ask = (a: Ask) => {
@@ -164,7 +162,7 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
     </button>
   );
 
-  const how = roundState(round, written);
+  const how = roundState(round);
   // The sentence above says the first one already (of a component: the loop).
   const tangles = round.tangles.filter((t, i) => !(round.by === "plan" && i === 0 && (round.kind !== "component" || t === "cycle")));
   return (

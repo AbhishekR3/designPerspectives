@@ -118,11 +118,12 @@ export type StateIcon = "comment" | "restart" | "help" | "check" | "forward";
 
 /**
  * The state of a round in words, with a shape of its own, so that no state is told by colour alone; `short`: in the list of rounds.
- * `written`: its prompt is in files for the person's agent. One that was only looked at waits for nothing: it is made anew when BMO is asked.
+ * One that was only looked at, with no files written for the person's agent, waits for nothing: it is made anew when BMO is asked.
  */
-export function roundState(r: BmoTalkRound, written = false): { words: string; short?: string; icon: StateIcon } {
+export function roundState(r: BmoTalkRound): { words: string; short?: string; icon: StateIcon } {
+  const written = !!waitingTurn(r)?.written;
   // More questions for a part that has an answer: the part stands where its questions stand.
-  const also = written && waitingTurn(r) ? " · files written" : "";
+  const also = written ? " · files written" : "";
   if (r.state === "skipped") return { words: "Skipped", icon: "forward" };
   if (r.state === "done") return { words: `Done${also}`, icon: "check" };
   if (r.state === "waiting" && (written || waitingTurn(r)?.problem)) return { words: "Prepared, no answer yet", icon: "restart" };

@@ -157,6 +157,8 @@ export interface Chats {
   asked(c: Context, b: Obj, extra: readonly string[]): Asked;
   /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. */
   stillThere(c: Context, asked: Asked): void;
+  /** Note at a round of a talk that its prompt is in files now, so that its person finds the way to the answer in every browser. */
+  written(asked: Asked): void;
   /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. `run` is given what takes the file of a part of an import. */
   storing(
     c: Context,
@@ -536,7 +538,7 @@ export function chatsOf(ctx: Ctx): Chats {
           throw new BmoError("refused", CHANGED);
         // What the old answer of a turn asked again had is written over by `how`. What was hidden from the person when the turn was made is
         // no word on what this answer was made from: `how` says that, and says nothing for a person who sees the whole project.
-        const { problem: _problem, sight: _sight, split, ...rest } = was;
+        const { problem: _problem, sight: _sight, written: _written, split, ...rest } = was;
         const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
         const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
         const talk = round && conv.talk ? { talk: talkAnswered(conv.talk, round.selectors.element!) } : {};
@@ -578,6 +580,16 @@ export function chatsOf(ctx: Ctx): Chats {
       if (!chat) return;
       if (ownerNow(ctx.who(c)) !== chat.owner) throw new HttpError(401, SIGN_IN);
       if (chat.id !== null) conversationOf(chat.store, chat.id);
+    },
+    written({ chat }) {
+      const turn = chat?.turn;
+      if (!chat || chat.id === null || turn?.kind !== "round") return;
+      try {
+        chat.store.update(chat.id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === turn.n && t.state === "waiting" ? { ...t, written: true as const } : t)) }));
+      } catch (e) {
+        // The files are there, and that is what was asked for.
+        logError("designPerspectives: that the files of a round were written could not be noted in its talk:", e);
+      }
     },
     async storing(c, { selectors, chat }, plan, made, run) {
       let part: Parameters<NonNullable<RunDeps["onImportPart"]>> | null = null;

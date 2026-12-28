@@ -877,8 +877,15 @@ test.describe("by the person's own agent", () => {
     await questions(page).nth(0).getByTestId("talk-text").fill("MT-SINCE-2");
     await questions(page).nth(0).getByTestId("talk-save").click();
     await expect(questions(page).nth(0).getByTestId("talk-reply")).toBeVisible();
+    // Another browser, which remembers nothing of it, finds the same way to the answer.
+    await page.evaluate(() => {
+      window.localStorage.clear();
+      window.localStorage.setItem("dp.bmoConnect", "handoff");
+    });
     await page.reload();
     await page.getByTestId("talk-item-api-application").click();
+    await expect(page.getByTestId("talk-round-state")).toContainText("Prepared, no answer yet");
+    await expect(page.getByTestId("talk-ask")).toHaveText("Show what will be sent");
     await page.getByTestId("talk-ask").click();
     await expect(page.getByTestId("bmo-prompt-user")).toBeAttached();
     await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("MT-SINCE-2");

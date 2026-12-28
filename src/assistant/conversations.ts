@@ -91,6 +91,8 @@ export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs
   sight?: string;
   /** A round (Wave 20): the part it is about, as it was called when the round was opened. Its ID is `selectors.element`. */
   about?: { name: string; kind: BmoTalkKind };
+  /** A round that waits: its prompt is in files for the person's own agent. It is gone when the round is opened anew, with another prompt. */
+  written?: true;
   /** An answered round: the questions of the answer, what the person said to them (by question number), and the statements they keep (their `index`). */
   asked?: BmoTalkAsked;
   replies?: Record<string, StoredReply>;
@@ -257,7 +259,7 @@ export const CONVERSATION_FILE = {
       // `file` is an import file, as `IMPORT_SCHEMA` has it.
       may: [
         ...["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem", "sight"],
-        ...["about", "asked", "replies", "kept", "closes"],
+        ...["about", "written", "asked", "replies", "kept", "closes"],
       ],
     },
     // A round of a talk (Wave 20): `replies` has the number of a question for each key.
@@ -551,7 +553,7 @@ function readTurnAbout(v: unknown): NonNullable<StoredTurn["about"]> {
 const ONLY_IN: Readonly<Record<ConversationKind, readonly (keyof StoredTurn)[]>> = {
   ask: ["answer", "split"],
   import: ["file", "warnings", "rests", "split"],
-  talk: ["answer", "about", "asked", "replies", "kept", "closes"],
+  talk: ["answer", "about", "written", "asked", "replies", "kept", "closes"],
 };
 const ONLY_IN_ONE = [...new Set(Object.values(ONLY_IN).flat())];
 
@@ -567,6 +569,7 @@ function readTurn(v: unknown): StoredTurn {
   if (of === "talk" && (!selectors.talk || o.about === undefined)) throw new NotStored("a round says what it is told, and about which part");
   if ((state === "answered") !== ((of === "import" ? o.file : o.answer) !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
   if (of === "talk" && (o.answer === undefined) !== (o.asked === undefined)) throw new NotStored("the answer of a round has its questions");
+  if (o.written !== undefined && (o.written !== true || state === "answered")) throw new NotStored("only a round that waits has its prompt in files");
   if (ONLY_IN_ONE.some((k) => o[k] !== undefined && !ONLY_IN[of].includes(k))) throw new NotStored("the answer of another task");
   const answer = opt(o, "answer", readAnswer);
   const asked = opt(o, "asked", readAsked);
@@ -578,6 +581,7 @@ function readTurn(v: unknown): StoredTurn {
     ...opt(o, "split", readSplit),
     ...opt(o, "estTokens", whole),
     ...opt(o, "about", readTurnAbout),
+    ...(o.written ? { written: true as const } : {}),
     ...answer,
     ...asked,
     ...opt(o, "replies", (x) => readReplies(x, asked.asked)),

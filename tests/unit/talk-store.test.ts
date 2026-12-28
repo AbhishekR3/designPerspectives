@@ -505,6 +505,8 @@ describe("the file of a talk", () => {
     bad("a round that is told nothing", (c) => delete c.turns[1].selectors.talk);
     bad("a round that says it is a question", (c) => (c.turns[0].kind = "ask"));
     bad("a waiting round with an answer", (c) => (c.turns[1].answer = c.turns[0].answer));
+    bad("an answered round whose prompt is in files", (c) => (c.turns[0].written = true));
+    bad("files that are not written", (c) => (c.turns[1].written = false));
     bad("a field of an import", (c) => (c.turns[0].warnings = []));
     expect(fs.readFileSync(path.join(folder(), `${made.id}.json`), "utf-8")).toBe(text);
     // And a chat takes nothing of a talk.
@@ -512,6 +514,7 @@ describe("the file of a talk", () => {
     const inChat = (change: (c: any) => void) => expect(() => s.update(asked.id, (c) => (change((c = structuredClone(c))), c))).toThrow(BmoError);
     inChat((c) => (c.talk = made.talk));
     inChat((c) => c.turns.push(made.turns[1]));
+    inChat((c) => c.turns.push({ ...chat(2, false), written: true }));
     inChat((c) => (c.turns[0].replies = made.turns[0]!.replies));
     // What only a round has of its selectors is not written with a question.
     expect(s.update(asked.id, (c) => ({ ...c, turns: [{ ...c.turns[0]!, selectors: { ...c.turns[0]!.selectors, element: "api" } }] }))!.turns[0]!.selectors).toEqual({

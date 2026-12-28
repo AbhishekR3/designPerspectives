@@ -28,15 +28,13 @@ import {
   TALK_PRIVATE,
   talkOver,
   USE_OFF_SERVER,
-  waitingTurn,
 } from "../common/talkText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { writtenPrompts } from "../preferences";
 import { needsText } from "./importPermissions";
 import type { DescribeDraft } from "./describeDraft";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useTalk } from "../hooks/useTalk";
-import type { AppState, BmoTalk, BmoTalkQuestion, BmoTalkRound, Decision } from "../types";
+import type { AppState, BmoTalk, BmoTalkQuestion, Decision } from "../types";
 import { importPagePath, talkPath } from "./importRoute";
 import { TalkRound } from "./TalkRound";
 import type { TalkUses, Used } from "./TalkUse";
@@ -89,10 +87,6 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
   const main = state.model.ref === "main" ? "" : state.drafts.map((d) => d.behind).join(" ");
   const api = useTalk(`${state.version} ${main}`);
   const talk = api.data;
-  const written = (r: BmoTalkRound): boolean => {
-    const waiting = waitingTurn(r);
-    return !!waiting && !!talk?.conversation && writtenPrompts.has(talk.conversation, waiting.n);
-  };
   const mayRun = state.permissions.includes("bmo.run");
   const [said, setSaid] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -341,7 +335,7 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
       {!talk && !api.loadError && <p className="muted talk-note">Loading…</p>}
       {talk && (
         <div className="talk-body">
-          <Rounds talk={talk} written={written} shown={round?.id} mayRun={mayRun} show={show} add={(id) => void run(() => api.change({ do: "add", round: id })).then((t) => t && show(id))} />
+          <Rounds talk={talk} shown={round?.id} mayRun={mayRun} show={show} add={(id) => void run(() => api.change({ do: "add", round: id })).then((t) => t && show(id))} />
           <section className="talk-main" aria-label="Round">
             {round ? (
               <TalkRound
@@ -377,26 +371,12 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
   );
 }
 
-function Rounds({
-  talk,
-  written,
-  shown,
-  mayRun,
-  show,
-  add,
-}: {
-  talk: BmoTalk;
-  written(r: BmoTalkRound): boolean;
-  shown: string | undefined;
-  mayRun: boolean;
-  show(id: string): void;
-  add(id: string): void;
-}) {
+function Rounds({ talk, shown, mayRun, show, add }: { talk: BmoTalk; shown: string | undefined; mayRun: boolean; show(id: string): void; add(id: string): void }) {
   return (
     <nav className="talk-nav" aria-label="Rounds of the talk">
       <ul className="talk-rounds">
         {talk.rounds.map((r) => {
-          const how = roundState(r, written(r));
+          const how = roundState(r);
           return (
             <li key={r.id} className={`talk-depth-${depthOf(r.kind)}`}>
               <button type="button" className={`talk-item${r.id === shown ? " active" : ""}`} aria-current={r.id === shown || undefined} onClick={() => show(r.id)} data-testid={`talk-item-${r.id}`}>

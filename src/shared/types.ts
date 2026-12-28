@@ -5004,6 +5004,8 @@ export interface BmoTalkTurn {
   more?: true;
   /** How many questions BMO may ask in it. */
   cap: number;
+  /** It waits, and its prompt is in files for the person's own agent. */
+  written?: true;
   answer?: BmoCitedAnswer;
   asked?: BmoTalkAsked;
   /** By question number. */

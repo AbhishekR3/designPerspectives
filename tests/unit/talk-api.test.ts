@@ -711,6 +711,59 @@ describe("while a round waits for its answer", () => {
         expect(fs.existsSync(result)).toBe(false);
       }
     });
+
+    it("is asked about too where dp cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
+      const { c, dir } = start({ answer: asking() });
+      const explain = { task: "explain", element: API, lens: "architect" };
+      const write = async (more: object = {}) => c.post("/api/bmo/handoff", { ...explain, hash: (await preview(c, { ...explain, route: "handoff" })).hash, ...more });
+      const result = path.join(folder(dir), "result.json");
+      const was = process.env.XDG_CONFIG_HOME;
+      const home = tmpDir();
+      fs.writeFileSync(path.join(home, "dp"), "a file where the folder of the key would be");
+      process.env.XDG_CONFIG_HOME = home;
+      try {
+        await ok(write());
+        expect(JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8")).seal).toBeUndefined();
+        fs.writeFileSync(result, citedAnswer([{ text: "It takes requests.", cites: [{ kind: "model", ref: API }] }]));
+        expect((await write()).status).toBe(409);
+        expect(fs.existsSync(result)).toBe(true);
+        await ok(write({ replace: true }));
+        expect(fs.existsSync(result)).toBe(false);
+      } finally {
+        if (was === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = was;
+      }
+    });
+  });
+
+  it("says of a round that its files are written, whoever looks from where, until it is opened anew or answered", async () => {
+    const say = asking();
+    const { c, dir } = start({ answer: say });
+    const body = await open(c, API);
+    const waits = async (): Promise<unknown> => {
+      const { rounds, rev }: BmoTalk = await ok(c.get("/api/bmo/talk"));
+      const turns = rounds.find((r) => r.id === API)!.turns;
+      return { rev, written: turns.map((t) => [t.state, t.written]) };
+    };
+    const { rev }: BmoTalk = await ok(c.get("/api/bmo/talk"));
+    const write = async (): Promise<BmoPreview> => {
+      const pv = await preview(c, { ...body, route: "handoff" });
+      await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+      return pv;
+    };
+    // Looked at only: nothing waits in files.
+    await preview(c, { ...body, route: "handoff" });
+    expect(await waits()).toEqual({ rev, written: [["waiting", undefined]] });
+    // Written: the talk that the person has open is still the same one, so what they do next is no conflict.
+    await write();
+    expect(await waits()).toEqual({ rev, written: [["waiting", true]] });
+    // Opened anew it has another prompt, which is in no file yet.
+    const again: BmoTalk = await ok(c.patch("/api/bmo/talk", { rev, do: "open", round: API }));
+    expect(await waits()).toEqual({ rev: again.rev, written: [["waiting", undefined]] });
+    const pv = await write();
+    answered(dir, pv, say);
+    await ok(c.post("/api/bmo/handoff/result", body));
+    expect(await waits()).toMatchObject({ written: [["answered", undefined]] });
   });
 
   it("an answer that dp read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {

@@ -237,8 +237,8 @@ function sealFor(projectDir: string, { hash, tag }: Pick<HandoffManifest, "hash"
     throw e;
   }
 }
-/** Whether this computer wrote the prompt there; also where it could not say so. */
-const writtenHere = (projectDir: string, manifest: HandoffManifest | null): boolean => manifest !== null && manifest.seal === sealFor(projectDir, manifest);
+/** Whether this computer wrote the prompt there. False where it can seal nothing: then a person is asked. */
+const writtenHere = (projectDir: string, manifest: HandoffManifest | null): boolean => manifest?.seal !== undefined && manifest.seal === sealFor(projectDir, manifest);
 
 /**
  * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash and tag: a prompt someone else

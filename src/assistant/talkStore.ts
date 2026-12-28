@@ -357,6 +357,7 @@ function shownTurn(t: StoredTurn, mayRead: MayRead): BmoTalkTurn {
     state: t.state,
     ...(more ? { more } : {}),
     cap,
+    ...(t.written ? { written: true as const } : {}),
     ...(t.answer ? { answer: t.answer } : {}),
     ...(t.asked ? { asked: t.asked } : {}),
     ...(t.replies ? { replies: t.replies } : {}),

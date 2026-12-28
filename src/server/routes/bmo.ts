@@ -819,6 +819,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         return Promise.resolve(b.replace !== true && unreadAnswer(project.root, built, how.tag) ? null : writeBmoHandoff(project.root, plan.task, built, how));
       });
       if (!manifest) return c.json({ detail: UNREAD_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
+      chats.written(asked);
       const offer: HandoffOffer = {
         ...manifest,
         prompt: handoffPrompt(plan.task, built, { ...how, folder: BMO_HANDOFF_FOLDER }),

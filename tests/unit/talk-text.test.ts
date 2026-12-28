@@ -88,16 +88,17 @@ describe("the rounds", () => {
   it("calls a round prepared only when its prompt was written or could not be answered, not when it was only looked at", () => {
     const looked = round("x", "waiting", [turn({ state: "waiting", asked: undefined })]);
     expect(roundState(looked).words).toBe("Not asked yet");
-    expect(roundState(looked, true).words).toBe("Prepared, no answer yet");
+    expect(roundState(round("x", "waiting", [turn({ state: "waiting", asked: undefined, written: true })])).words).toBe("Prepared, no answer yet");
     expect(roundState(round("x", "waiting", [turn({ state: "waiting", asked: undefined, problem: { kind: "invalid", at: "" } })])).words).toBe("Prepared, no answer yet");
   });
 
   it("leaves a round with an answer where its questions stand when more were prepared, and says when the files for them are written", () => {
     const more = turn({ n: 2, state: "waiting", asked: undefined });
     expect(roundState(round("x", "asked", [turn(), more]))).toMatchObject({ words: "2 questions to answer", short: "2 to answer" });
-    expect(roundState(round("x", "asked", [turn(), more]), true)).toMatchObject({ words: "2 questions to answer · files written", short: "2 to answer · files written" });
+    const inFiles: typeof more = { ...more, written: true };
+    expect(roundState(round("x", "asked", [turn(), inFiles]))).toMatchObject({ words: "2 questions to answer · files written", short: "2 to answer · files written" });
     expect(roundState(round("x", "done", [turn(), more])).words).toBe("Done");
-    expect(roundState(round("x", "done", [turn(), more]), true).words).toBe("Done · files written");
+    expect(roundState(round("x", "done", [turn(), inFiles])).words).toBe("Done · files written");
   });
 
   it("finds the turn that waits for BMO", () => {
