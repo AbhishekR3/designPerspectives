@@ -28,7 +28,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Security: a dot folder that a project stopped reading was still named in BMO's prompts (SEC-02).
 - Security: a prompt that waited in BMO's shared hand-off folder stayed there after its person was removed or deleted the chat (SEC-04).
 - Writing another prompt for your own agent deleted an answer that nobody had read. dp asks now (COD-08).
-- The window could go blank when you scrolled to the end of a panel or a page (CAN-05).
+- The window could go blank when you scrolled to the end of the panel of a part with ratings (CAN-05).
 - Back from a part of the diagram that a page over it had led to now returns to that page (CAN-11).
 - A review by BMO of a large part was slow to prepare (COD-18).
 
