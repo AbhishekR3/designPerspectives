@@ -1,0 +1,160 @@
+import { toSvg } from "html-to-image";
+import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import type { KeyRow, PictureHeading } from "../common/keyTypes";
+import { KEY_SAMPLE_H, KEY_SAMPLE_W, KeySample } from "./KeySample";
+import type { Rect } from "./makeRoom";
+import {
+  composeSvg,
+  drawPng,
+  PICTURE_COLORS,
+  PICTURE_FONT,
+  PICTURE_TEXT,
+  pictureHeadId,
+  planPicture,
+  type Measure,
+  type PictureHead,
+  type PicturePlan,
+  type PlannedKey,
+  type PlannedText,
+} from "./picture";
+
+// The title and the key of a downloaded picture, and the run that takes one. Everything is plain SVG with its colours and fonts
+// written on it: a picture has no stylesheet, and no variables.
+
+function Text({ text, fill }: { text: PlannedText; fill: string }) {
+  const { size, weight, line } = PICTURE_TEXT[text.kind];
+  return (
+    <text x={text.x} y={text.y} fill={fill} fontFamily={PICTURE_FONT} fontSize={size} fontWeight={weight}>
+      {text.lines.map((l, i) => (
+        <tspan key={i} x={text.x} dy={i ? line : 0}>
+          {l}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
+export function PictureTitle({ title, about }: Pick<PicturePlan, "title" | "about">) {
+  return (
+    <g data-picture="title">
+      {title && <Text text={title} fill={PICTURE_COLORS.text} />}
+      {about.map((l, i) => (
+        <Text key={i} text={l} fill={PICTURE_COLORS.muted} />
+      ))}
+    </g>
+  );
+}
+
+export function PictureKey({ planned, width }: { planned: PlannedKey; width: number }) {
+  return (
+    <g data-picture="key">
+      <path d={`M ${planned.title.x} ${planned.ruleY + 0.5} H ${width - planned.title.x}`} stroke={PICTURE_COLORS.rule} fill="none" />
+      <Text text={planned.title} fill={PICTURE_COLORS.text} />
+      {planned.groups.map((g) => (
+        <Text key={g.group} text={g.text} fill={PICTURE_COLORS.muted} />
+      ))}
+      {planned.rows.map((r) => (
+        <g key={r.row.id} data-key-row={r.row.id}>
+          <KeySample sample={r.row.sample} x={r.x} y={r.y} />
+          <Text text={r.text} fill={PICTURE_COLORS.text} />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** The arrowheads of dp's own that the lines of a picture use, one marker for each head and colour: the drawings of MarkerDefs (BoxesAndLines.tsx) in fixed colours. */
+export function PictureHeads({ heads }: { heads: readonly PictureHead[] }) {
+  const each = new Map(heads.map((h) => [pictureHeadId(h.head, h.color), h]));
+  return (
+    <defs>
+      {[...each].map(([id, { head, color }]) => {
+        const diamond = head === "diamond" || head === "diamond-open";
+        return (
+          <marker key={id} id={id} viewBox="0 0 20 20" markerWidth={14} markerHeight={14} orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX={diamond ? 19 : 17} refY={10}>
+            {diamond ? (
+              <path d="M1 10 L10 4 L19 10 L10 16 Z" fill={head === "diamond" ? color : PICTURE_COLORS.background} stroke={color} strokeWidth={head === "diamond" ? 1 : 1.5} />
+            ) : head === "circle" ? (
+              <circle cx={10} cy={10} r={6} fill={color} stroke={color} />
+            ) : (
+              <path d="M17 3 L17 17" fill="none" stroke={color} strokeWidth={2.5} />
+            )}
+          </marker>
+        );
+      })}
+    </defs>
+  );
+}
+
+/** Components as SVG markup, one text for each. By the page's own React, because the server renderer would make the app larger. */
+function markupOf(...parts: ReactNode[]): string[] {
+  const holder = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const root = createRoot(holder);
+  flushSync(() => root.render(parts.map((p, i) => <g key={i}>{p}</g>)));
+  const xml = new XMLSerializer();
+  const out = [...holder.children].map((g) => xml.serializeToString(g));
+  root.unmount();
+  return out;
+}
+
+function browserMeasure(): Measure {
+  const ctx = document.createElement("canvas").getContext("2d");
+  return (text, font) => {
+    if (!ctx) return text.length * 8; // no canvas: a guess that is rather too wide
+    ctx.font = font;
+    return ctx.measureText(text).width;
+  };
+}
+
+/**
+ * The styles that are copied into a picture: all but the shape of corners. Safari writes the radius and the shape together in one property
+ * (`corner`) that it cannot read back itself, and every box of the picture would have square corners. The app sets no shape of corners.
+ */
+const copiedStyles = (): string[] => [...getComputedStyle(document.documentElement)].filter((name) => !name.startsWith("corner-"));
+
+export interface PictureRequest {
+  /** The part of the page that holds the diagram (`.react-flow__viewport`). It must have no background. */
+  viewport: HTMLElement;
+  /** What the diagram draws, in its own coordinates (joinBounds). */
+  bounds: Rect;
+  /** Null: "Title and key" is switched off, and the rows are not drawn either. */
+  heading: PictureHeading | null;
+  rows: readonly KeyRow[];
+  /** The arrowheads of dp's own on the lines, whose markers must have the IDs of `pictureHeadId` while the picture is taken. */
+  heads: readonly PictureHead[];
+  /** The name of the picture for a screen reader when it has no heading. */
+  fallbackTitle: string;
+  format: "svg" | "png";
+  /** In a static export: its page policy does not let the stylesheet be read back, and the app has no fonts of its own. */
+  skipFonts: boolean;
+  /** What of the diagram goes into the picture. Not asked about anything inside an <svg>, which is copied whole. */
+  keep: (el: HTMLElement) => boolean;
+}
+
+/** A picture, with the pixels for each unit of it. No blob: the browser could not draw the PNG at any size, and an SVG is the way out. */
+export type Picture = { blob: Blob; ratio: number } | { blob: null };
+
+/** Takes a picture of the diagram as it is on the page now. */
+export async function takePicture(o: PictureRequest): Promise<Picture> {
+  const plan = planPicture({ bounds: o.bounds, heading: o.heading, rows: o.rows, sample: { w: KEY_SAMPLE_W, h: KEY_SAMPLE_H }, measure: browserMeasure() });
+  const { width, height, shift } = plan;
+  // As large as the whole picture and moved to its place inside it: Safari misplaces a captured part that is put into another SVG.
+  const capture = await toSvg(o.viewport, {
+    width,
+    height,
+    style: { width: `${width}px`, height: `${height}px`, transform: `translate(${shift.x}px, ${shift.y}px) scale(1)` },
+    includeStyleProperties: copiedStyles(),
+    skipFonts: o.skipFonts,
+    filter: o.keep,
+  });
+  const [defs = "", before = "", after = ""] = markupOf(
+    <PictureHeads heads={o.heads} />,
+    <PictureTitle title={plan.title} about={plan.about} />,
+    plan.key && <PictureKey planned={plan.key} width={width} />,
+  );
+  const svg = composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after });
+  if (o.format === "svg") return { blob: new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), ratio: 1 };
+  return (await drawPng(svg, width, height)) ?? { blob: null };
+}
