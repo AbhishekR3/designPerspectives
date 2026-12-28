@@ -5,7 +5,7 @@
 | **Wave**      | 37, Diagrams a reader can understand; PRO-25 is new, changes to MOD-15, MOD-16, MOD-20 and REC-05       |
 | **Release**   | 0.14.0 (with Waves 21b, 29 and 36), the first of its group                                              |
 | **Branch**    | `feat/w37-diagram-clarity`, in a worktree of its own (37a and 37b together)                             |
-| **Merge**     | not merged yet                                                                                          |
+| **Merge**     | PR #120, merge commit `9b17fddf`, December 28, 2026                                                     |
 | **Size**      | planned M; built as M: about 2,400 lines added in `src/` and `ui/src/`, and 3,000 in `tests/` |
 | **Real runs** | BMO was available: `gemma3:1b` on a local Ollama, a coding agent through the hand-off, and the canned evaluation |
 
