@@ -1,10 +1,16 @@
 /** The key of a diagram and the heading of a downloaded picture (ui/src/common/diagramKey.ts): a row for what is drawn and none for what is not (MOD-15). */
 import { describe, expect, test } from "vitest";
 import { diagramKey, drawnParts, keyDots, linesDrawn, localDay, pictureHeading, type BoxDecor, type HeadingInput, type KeyInput } from "../../ui/src/common/diagramKey.js";
-import type { KeyRow } from "../../ui/src/common/keyTypes.js";
-import { CONNECTION_LOOK, KIND_HUE, pipelineColor } from "../../ui/src/lineColours.js";
-import { ENUMS } from "../../src/core/modelEdits.js";
+import { KEY_GROUPS, type KeyRow } from "../../ui/src/common/keyTypes.js";
+import { CUSTOM_HEADS } from "../../ui/src/canvas/looks.js";
+import { overlayOf, type OverlaySpec } from "../../ui/src/colourOverlays.js";
+import { CONNECTION_LOOK, KIND_HUE, pipelineColor, relationshipKinds } from "../../ui/src/lineColours.js";
+import { ENUMS, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import { PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
 import type { AppState, Diagram, DiagramEdge, DiagramNode } from "../../src/shared/types.js";
+import { client, ok } from "./helpers.js";
+import { shop } from "./visibleFixture.js";
 
 const box = (id: string, over: Partial<DiagramNode> = {}) =>
   ({ id, name: id, kind: "container", archType: "", external: false, style: {}, technologies: [], tags: {}, characteristics: [], notes: "", sensitivityLevel: null, ...over }) as DiagramNode;
@@ -273,4 +279,201 @@ describe("the heading of a picture", () => {
   test("the day is the one on this computer's clock", () => {
     expect(localDay(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
+});
+
+describe("each row that a key can have, by its words, and not without what it explains", () => {
+  /** A diagram and what is on, the row it has, and the nearest one that does not have it. */
+  type Case = [id: string, label: string, there: () => KeyRow[], notThere: () => KeyRow[]];
+  const lines = (over: Partial<DiagramEdge>, more: Partial<Diagram> = {}) => diagram(two, [edge("1", over)], more);
+  const with1 = (over: Partial<DiagramNode>) => diagram([box("a", over), box("b")], [edge("1")]);
+  const flag = { chips: ["x = on"], flags: ["x"], plain: false };
+  const changes = (change: string | null): More => ({ overlay: { kind: "changes" }, decorate: () => ({ overlay: { value: change, color: change && "#22c55e" } }) });
+  const flow = (response: boolean) =>
+    diagram([...two, box("c")], [edge("1", { steps: [1] }), edge("2", { target: "c", steps: [2] })], {
+      level: "flow",
+      flow: { steps: ["1", "2"].map((relationshipId) => ({ relationshipId, description: "", response })) } as Diagram["flow"],
+    });
+  type Mark = "breaking" | "changed";
+  const marked = (a: Mark, b?: Mark): More => ({ contracts: { edges: new Map(), nodes: new Map([["a", a], ...(b ? [["b", b] as const] : [])]) } });
+  const ghostB = diagram([box("a"), box("b", { ghost: true })]);
+  const partial = (elements: string[]) => state({ partial: { role: "Guest", elements, flows: [] } });
+
+  const KINDS: [DiagramNode["kind"], string][] = [
+    ["person", "Person"],
+    ["softwareSystem", "Software system"],
+    ["container", "Container"],
+    ["component", "Component"],
+    ["stage", "Stage"],
+    ["file", "File"],
+  ];
+  const HEADS = { diamond: "Diamond end", "diamond-open": "Open diamond end", circle: "Circle end", bar: "Bar end" };
+  const CASES: Case[] = [
+    ...KINDS.map(([kind, label]): Case => [`kind-${kind}`, label, () => key(with1({ kind })), () => key(diagram(kind === "container" ? [box("a", { kind: "component" })] : two))]),
+    ["external", "External: outside our organisation", () => key(with1({ external: true })), () => key(with1({}))],
+    ["outside", "Outside the code shown here", () => key(with1({ outside: true })), () => key(with1({}))],
+    ...ENUMS.archTypes
+      .filter((a) => a.id !== "box" && a.id !== "person")
+      .map((a): Case => [`symbol-${a.id}`, a.label, () => key(with1({ archType: a.id })), () => key(with1({ archType: a.id }), { decorate: (n) => ({ hidden: n.id === "a" }) })]),
+    ...Object.entries(CONNECTION_LOOK).map(([kind, look]): Case => [`line-${kind}`, look.label, () => key(lines({ kind })), () => key(lines({ kind }), { colourful: false })]),
+    ["line-pipeline", "Pipeline with stages", () => key(lines({ stageCount: 2 })), () => key(lines({ stageCount: 0 }))],
+    ["line-import", "A file imports another file", () => key(lines({ relationshipIds: [] }, { level: "code" })), () => key(lines({}, { level: "code" }))],
+    ["line-plain", "Of no known kind", () => key(lines({})), () => key(lines({ kind: "batch" }))],
+    ["line-derived", "Stands for relationships of parts inside the boxes", () => key(lines({ derived: true })), () => key(lines({ derived: true, style: { strokeStyle: "dotted" } }))],
+    [
+      "line-guessed",
+      "The file at its end is guessed from the imports",
+      () => key(lines({ codeEnd: "guessed", style: { strokeStyle: "dashed" } })),
+      () => key(lines({ style: { strokeStyle: "dashed" } })),
+    ],
+    ["line-unknown", "The file at its end is not known", () => key(lines({ codeEnd: "unknown", style: { strokeStyle: "dotted" } })), () => key(lines({ style: { strokeStyle: "dotted" } }))],
+    ["line-arrow", "The label reads in the direction of the arrow", () => key(lines({})), () => key(lines({ style: { arrow: "start" } }))],
+    ...CUSTOM_HEADS.map((arrowHead): Case => [
+      `head-${arrowHead}`,
+      HEADS[arrowHead],
+      () => key(lines({ style: { arrowHead, arrow: "both" } })),
+      () => key(lines({ style: { arrowHead, arrow: "none" } })),
+    ]),
+    ["flow-current", "The step shown", () => key(flow(false), { flowStep: 0 }), () => key(flow(false))],
+    ["flow-reply", "A reply: it runs back along the line", () => key(flow(true), { flowStep: 0 }), () => key(flow(false), { flowStep: 0 })],
+    ["flow-past", "Steps already played", () => key(flow(false), { flowStep: 1 }), () => key(flow(false), { flowStep: 0 })],
+    ["flow-faded", "Faded: not in this step", () => key(flow(false), { flowStep: 0 }), () => key(flow(false), { flowStep: 2 })],
+    ["flow-variant-only", "A step that only this variant has", () => key(flow(false), { onlyHereSteps: [2] }), () => key(flow(false), { onlyHereSteps: [] })],
+    ["change-added", "Added", () => key(with1({ change: "added" }), changes("added")), () => key(with1({ change: "added" }))],
+    ["change-changed", "Changed", () => key(with1({ change: "changed" }), changes("changed")), () => key(with1({ change: "changed" }))],
+    ["change-inner", "Changed inside", () => key(with1({ change: "inner" }), changes("inner")), () => key(with1({ change: "inner" }))],
+    ["change-removed", "Removed", () => key(with1({ change: "removed", ghost: true })), () => key(with1({}))],
+    ["change-none", "Unchanged (faded)", () => key(with1({}), changes(null)), () => key(with1({}))],
+    ["mark-condition", "The condition under which the line is used", () => key(lines({ conditions: flag })), () => key(lines({ conditions: flag }), { lineFilter: "plain" })],
+    ["mark-contract-breaking", "Contract changed in a way that can break the one who uses it", () => key(with1({}), marked("breaking")), () => key(ghostB, marked("changed", "breaking"))],
+    ["mark-contract-changed", "Contract changed, impact unknown", () => key(with1({}), marked("changed")), () => key(ghostB, marked("breaking", "changed"))],
+    ...ENUMS.sensitivity.map((sensitivityLevel): Case => [
+      `mark-sens-${sensitivityLevel}`,
+      `Sensitive data: ${sensitivityLevel}`,
+      () => key(with1({ sensitivityLevel })),
+      () => key(with1({ sensitivityLevel }), { lens: { visibleSections: ["cost"] } }),
+    ]),
+    ["mark-cost", "Monthly cost, with everything inside it", () => key(with1({}), { decorate: () => ({ costLabel: "€5/mo" }) }), () => key(with1({}))],
+    [
+      "mark-driving",
+      "Characteristics that drive its design",
+      () => key(with1({ characteristics: [{ name: "Speed", rating: 2, driving: true, note: "" }] })),
+      () => key(with1({ characteristics: [{ name: "Speed", rating: 2, driving: false, note: "" }] })),
+    ],
+    ["mark-notes", "The model has notes about it", () => key(lines({ hasNotes: true }), { lens: { visibleSections: [] } }), () => key(with1({ notes: "x" }), { lens: { visibleSections: [] } })],
+    ["mark-hidden-links", "Connects to parts you cannot see", () => key(with1({}), { state: partial(["a"]) }), () => key(with1({ ghost: true }), { state: partial(["a", "elsewhere"]) })],
+  ];
+
+  test.each(CASES)("%s: %s", (id, label, there, notThere) => {
+    const rows = there();
+    expect(row(rows, id)?.label).toBe(label);
+    expect(ids(notThere())).not.toContain(id);
+    expect(new Set(ids(rows)).size).toBe(rows.length);
+    const order = rows.map((r) => KEY_GROUPS.indexOf(r.group));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+  test("a kind of box, a symbol, a kind of line, an end and a level of sensitive data all have a case", () => {
+    const has = (prefix: string) => CASES.flatMap(([id]) => (id.startsWith(prefix) ? [id.slice(prefix.length)] : []));
+    expect(has("kind-").sort()).toEqual(Object.keys(KIND_HUE).sort());
+    expect(has("symbol-").length).toBeGreaterThan(8);
+    expect(has("line-")).toEqual(expect.arrayContaining(Object.keys(CONNECTION_LOOK)));
+    expect(has("head-")).toEqual([...CUSTOM_HEADS]);
+    expect(has("mark-sens-")).toEqual([...ENUMS.sensitivity]);
+  });
+  test("a diagram with nothing on it has no row", () => {
+    expect(key(diagram([]))).toEqual([]);
+  });
+  test("a pipeline in the words of where it is: several, and the inside of one", () => {
+    const several = diagram(
+      two,
+      ["1", "2", "3"].map((id) => edge(id, { stageCount: 2 })),
+    );
+    expect(row(key(several), "line-pipeline")!.label).toBe("Pipeline with stages (a colour for each)");
+    const connector = { relationshipId: "1", name: "Orders" } as Diagram["connector"];
+    const inside = (nodes: DiagramNode[]) => row(key(diagram(nodes, [edge("s", { relationshipIds: ["1"] })], { level: "connector", connector })), "line-pipeline")!.label;
+    expect(inside(two)).toBe("This connection");
+    expect(inside([box("a", { kind: "stage", archType: "pipeline" }), box("b")])).toBe("From stage to stage of this pipeline");
+  });
+  test("an overlay names what it colours by: a characteristic, the cost with its range, a figure with its name", () => {
+    const labels = (overlay: OverlaySpec, value: string | null) =>
+      key(diagram([box("a")]), {
+        overlay,
+        decorate: () => ({ overlay: { value, color: value && "#22c55e" } }),
+        state: state({ costSettings: { currency: "EUR", bands: [{ name: "Low", max: 100, color: "#22c55e" }] } }),
+      }).flatMap((r) => (r.group === "colours" ? [r.label] : []));
+    expect(labels({ kind: "char", name: "Speed" }, "4")).toEqual(["Speed: 4/5"]);
+    expect(labels({ kind: "cost" }, "Low")).toEqual([expect.stringMatching(/^Monthly cost: Low, up to .*100/)]);
+    expect(labels({ kind: "metric", name: "ce" }, null)).toEqual(["It depends on (Ce): Not measured (faded)"]);
+    expect(labels({ kind: "findings" }, null)).toEqual(["Findings: No finding (faded)"]);
+  });
+});
+
+test("the title and the level of each kind of diagram", () => {
+  const heading = (over: Partial<Diagram>) => {
+    const d = diagram(two, [], over);
+    const drawn = drawnParts(d, () => PLAIN, "all");
+    const { title, lines } = pictureHeading({ diagram: d, drawn, state: state(), filters: [], lineFilter: "all", flowStep: null, day: "2026-12-28", snapshot: null });
+    return [title, lines[0]];
+  };
+  const day = "Downloaded on 2026-12-28";
+  const boundary = { id: "api", name: "API", kind: "container" as const };
+  expect(heading({ level: "landscape", c4: "C1", boundary: null })).toEqual(["System landscape of Web shop", `C4 level 1, systems and people · ${day}`]);
+  expect(heading({ level: "context", c4: "C1" })).toEqual(["Context diagram of Shop", `C4 level 1, system context · ${day}`]);
+  expect(heading({ level: "component", c4: "C3", boundary })).toEqual(["Component diagram of API", `C4 level 3, components · ${day}`]);
+  expect(heading({ level: "code", c4: "C4", code: { ownerName: "Orders" } as Diagram["code"] })).toEqual(["Code diagram of Orders", `C4 level 4, code · ${day}`]);
+  expect(heading({ level: "connector", c4: "C2", connector: { name: "Orders to stock" } as Diagram["connector"] })).toEqual([
+    "Connector diagram: Orders to stock",
+    `C4 level 2, inside a connection · ${day}`,
+  ]);
+  const flow = { title: "Pay later", variant: "B", variantOf: "Pay", steps: [] } as unknown as Diagram["flow"];
+  expect(heading({ level: "flow", c4: "", flow })).toEqual(["Flow diagram: Pay later", day]);
+});
+
+test("a role that cannot see a part gets no row and no word from it (SEC-04)", async () => {
+  const { root } = shop((ws, sc) => {
+    // Only the vault and its lines look like this.
+    updateElement(ws, sc, "vault", { archType: "database", sensitive: [{ item: "Card numbers", level: "restricted" }], notes: "The vault's own words" });
+    for (const id of ["orders--vault", "payments--keys"]) updateRelationship(ws, id, { kind: "db-connection" });
+  });
+  saveRoles(root, [...presetRoles(), { id: "guest", name: "Guest", permissions: [...PROJECT_PERMISSIONS], defaultLens: "architect", cannotSee: ["Access: Secret"] }], null);
+  const c = client(root, {
+    users: [
+      { name: "ada", role: "architect" },
+      { name: "gina", role: "guest" },
+    ],
+  });
+  const access: OverlaySpec = { kind: "tag", name: "Access" };
+  const seenBy = async (name: string) => {
+    const me = await c.as(name);
+    const [seen, d] = [(await ok(me.get("/api/state"))) as AppState, (await ok(me.get("/api/diagrams/containers-shop"))) as Diagram];
+    const drawn = drawnParts(
+      d,
+      (n) => {
+        const { key: value, color } = overlayOf(access, n, seen, new Map());
+        return { ...PLAIN, overlay: { value, color } };
+      },
+      "all",
+    );
+    const rows = diagramKey({
+      diagram: d,
+      drawn,
+      colourful: true,
+      relKinds: relationshipKinds(seen.relationships),
+      lens: { visibleSections: ["sensitive", "cost", "characteristics", "notes"] },
+      overlay: access,
+      state: seen,
+      flowStep: null,
+      onlyHereSteps: null,
+      contracts: null,
+    });
+    const heading = pictureHeading({ diagram: d, drawn, state: seen, filters: [], lineFilter: "all", flowStep: null, day: "2026-12-28", snapshot: null });
+    return { rows, heading };
+  };
+  const [all, part] = [await seenBy("ada"), await seenBy("gina")];
+  const own = ["symbol-database", "overlay-Secret", "line-db-connection", "mark-sens-restricted", "mark-notes"];
+  expect(ids(all.rows)).toEqual(expect.arrayContaining(own));
+  expect(all.heading.lines).toHaveLength(1);
+  expect(ids(part.rows).filter((id) => own.includes(id))).toEqual([]);
+  expect(ids(part.rows)).toContain("mark-hidden-links");
+  expect(part.heading).toEqual({ title: all.heading.title, lines: [...all.heading.lines, "Visible parts only"] });
+  expect(JSON.stringify(part)).not.toMatch(/vault|keys|secret|restricted/i);
 });

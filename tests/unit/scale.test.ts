@@ -43,6 +43,8 @@ import {
   type CharacteristicsResponse,
   type CommitState,
   type DesignReviewResponse,
+  type Diagram,
+  type DiagramNode,
   type FindingsResponse,
   type HubFoldersAnswer,
   type HubInfo,
@@ -60,6 +62,9 @@ import { ConversationStore, ownerOf } from "../../src/assistant/conversations.js
 import { planTalk, talkFacts } from "../../src/assistant/talkPlan.js";
 import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
+import { diagramKey, drawnParts, pictureHeading } from "../../ui/src/common/diagramKey.js";
+import { overlayOf, techColors, type OverlaySpec } from "../../ui/src/colourOverlays.js";
+import { relationshipKinds } from "../../ui/src/lineColours.js";
 import { createApp } from "../../src/server/app.js";
 import { acceptHubCode, createHubApp } from "../../src/server/hub.js";
 import { Client, client, writeTestUsers, type Res } from "./helpers.js";
@@ -92,6 +97,10 @@ const BASE_BUDGET = {
   // the machine (load average 36 to 44): 137 to 237 ms and 120 to 165 ms.
   metricsLarge: 250, // measured 62 ms: GET /api/metrics, the first request of an app (it opens the model)
   componentDiagramLarge: 250, // measured 42 ms: GET /api/diagrams/components-s01-c01 (seconds when it computed every diagram)
+  // Wave 37, same machine, 2026-12-28, four runs, load average 3: what a container diagram of model L draws (29 boxes, 554 lines that stand
+  // for 3,804 relationships), its key and the heading of its picture, which the page works out again when what is shown changes.
+  diagramKeyLarge: 250, // measured 2 ms: with the technology overlay; the 250 ms floor
+  diagramKeyCompared: 460, // measured 149 to 155 ms, the first time about 270: compared with a version that had other boxes and lines, each looked for in the model
   // Wave 9, same machine, 2026-12-24: model L, the 10 systems and 200 containers rated on 12 characteristics, compared with a draft
   // that rates every container otherwise. Three looks each.
   // The first look opens the draft (623 to 865 ms), which is not this route's work and does not repeat; the budget is for a later one.
@@ -619,6 +628,45 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     // Opening one diagram asks where each line is drawn (`drawnInMap`), which is the part that grows with the model.
     const shown = await timedBest("L component diagram", BUDGET.componentDiagramLarge, () => app.request("/api/diagrams/components-s01-c01"));
     expect(shown.status).toBe(200);
+  });
+
+  it("works out what a diagram draws, its key and the heading of its picture (Wave 37)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const c = client(root);
+    const state = (await c.get("/api/state")).json() as AppState;
+    const relKinds = relationshipKinds(state.relationships);
+    const lens = { visibleSections: state.lenses[0]!.visibleSections };
+    // As the page does it after each change of what is shown, here with an overlay on.
+    const keyOf = (d: Diagram, overlay: OverlaySpec) => {
+      const techs = techColors(d);
+      const decorate = (n: DiagramNode) => {
+        const { key: value, color } = overlayOf(overlay, n, state, techs);
+        return { hidden: false, outOfFocus: false, costLabel: null, overlay: { value, color } };
+      };
+      const drawn = drawnParts(d, decorate, "all");
+      const rows = diagramKey({ diagram: d, drawn, colourful: true, relKinds, lens, overlay, state, flowStep: null, onlyHereSteps: null, contracts: null });
+      const heading = pictureHeading({ diagram: d, drawn, state, filters: [], lineFilter: "all", flowStep: null, day: "2026-12-28", snapshot: null });
+      return { drawn, ids: rows.map((r) => r.id), heading };
+    };
+    const real = (await c.get("/api/diagrams/containers-system-01")).json() as Diagram;
+    const one = await timedBest("L key of a container diagram", BUDGET.diagramKeyLarge, () => keyOf(real, { kind: "tech" }));
+    expect([one.drawn.boxes.length, one.drawn.lines.length]).toEqual([29, 554]);
+    expect(one.ids).toEqual(["kind-softwareSystem", "kind-container", "overlay-Node.js", "overlay-__none", "line-derived", "line-arrow"]);
+    // The same compared with a version that had other boxes and other lines: each of them is looked for in the model shown.
+    const old = (id: string) => `old-${id}`;
+    const gone = { change: "removed" as const, ghost: true };
+    const compared: Diagram = {
+      ...real,
+      nodes: [...real.nodes.map((n) => ({ ...n, change: "added" as const })), ...real.nodes.map((n) => ({ ...n, ...gone, id: old(n.id) }))],
+      edges: [
+        ...real.edges.map((e) => ({ ...e, change: "added" as const })),
+        ...real.edges.map((e) => ({ ...e, ...gone, id: old(e.id), source: old(e.source), target: old(e.target), relationshipIds: e.relationshipIds.map(old) })),
+      ],
+    };
+    const two = await timedBest("L key of a diagram compared with another version", BUDGET.diagramKeyCompared, () => keyOf(compared, { kind: "changes" }));
+    expect([two.drawn.boxes.length, two.drawn.lines.length]).toEqual([58, 1_108]);
+    expect(two.ids).toEqual(expect.arrayContaining(["change-added", "change-removed"]));
   });
 
   it("answers GET /api/characteristics with every system and container rated, compared with a draft (Wave 9)", { timeout: 300_000 }, async () => {
