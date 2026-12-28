@@ -346,6 +346,8 @@ export interface SnapshotOptions {
   findings?: boolean;
   /** True (`--with metrics`): the `/metrics` answer, so the page offers the figures of the model. */
   metrics?: boolean;
+  /** Why no box is expected to have a line (a hub's shared catalog), as in the app (`AppOptions.noLinesExpected`). */
+  noLinesExpected?: string;
 }
 
 /** The options of the apps the answers come from. */
@@ -355,8 +357,8 @@ const APP: ServerOptions = { readOnly: true, noCode: true, keys: NO_KEYS, testin
 const FROM_WHOLE: ReadonlySet<string> = new Set(["/findings", "/checklist", "/comments"]);
 
 /** The routes of `FROM_WHOLE`. */
-function checksOf({ sight, view, whole }: SeenVersion): Hono {
-  const { ctx } = buildApp(whole, APP);
+function checksOf({ sight, view, whole }: SeenVersion, options: ServerOptions): Hono {
+  const { ctx } = buildApp(whole, options);
   const seen: Ctx = {
     ...ctx,
     sel: () => ({ ...ctx.sel(), src: view, real: view.real, hidden: view.hidden, sight }),
@@ -379,8 +381,9 @@ function checksOf({ sight, view, whole }: SeenVersion): Hono {
  */
 export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions): Promise<Map<string, string>> {
   const { seen } = opts;
-  const { app } = buildApp(dir, { ...APP, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
-  const checks = seen && checksOf(seen);
+  const options = { ...APP, noLinesExpected: opts.noLinesExpected };
+  const { app } = buildApp(dir, { ...options, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
+  const checks = seen && checksOf(seen, options);
   const get = async (apiPath: string): Promise<{ status: number; body: unknown }> => {
     const from = checks && FROM_WHOLE.has(apiPath) ? checks : app;
     const res = await from.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });

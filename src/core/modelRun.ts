@@ -18,8 +18,8 @@ import type { RulesSettings } from "../shared/rules.js";
 
 const LEFT_OUT = "Only the model was looked at here, so";
 
-/** `rules`: the settings of this run (`reviewRules`, for rules the project has off); left out, those of the version. */
-export function modelRun(src: ModelSource, { rules }: { rules?: RulesSettings } = {}): ReviewRun {
+/** `rules`: the settings of this run (`reviewRules`, for rules the project has off); left out, those of the version. `noLinesExpected`: as in `FindingsInput`. */
+export function modelRun(src: ModelSource, { rules, noLinesExpected }: { rules?: RulesSettings; noLinesExpected?: string } = {}): ReviewRun {
   const real = realOf(src);
   const { workspace, decisions, sidecar } = real;
   const own = readRules(sidecar);
@@ -29,6 +29,7 @@ export function modelRun(src: ModelSource, { rules }: { rules?: RulesSettings } 
     decisions,
     decisionsDir: real instanceof Project ? real.decisionsDir : undefined,
     index,
+    noLinesExpected,
     rules: rules ?? own,
     tagGroups: sidecar.tagGroups,
     characteristics: sidecar.characteristics,

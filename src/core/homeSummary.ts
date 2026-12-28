@@ -28,6 +28,7 @@ import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject, type CheckResult } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { ModelSource, Project } from "./project.js";
+import { CATALOG_NO_LINES } from "./rules/c4.js";
 import { readRules } from "./rules/settings.js";
 import { SeenPlaces } from "./seenPlaces.js";
 import type { Sight } from "./visibleModel.js";
@@ -158,7 +159,14 @@ type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked"> & { i
  * `checkProject` for a person with a rule: the problems of main and of each draft as they see them, and the findings of the whole main model
  * without those that tell of something hidden.
  */
-function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSources }: SeenAtHome, drafts: Drafts, draftList: readonly DraftInfo[], contracts: FindingsInput["contracts"]): Checks {
+function checksSeen(
+  project: Project,
+  places: SeenPlaces,
+  { sight, person, refSources }: SeenAtHome,
+  drafts: Drafts,
+  draftList: readonly DraftInfo[],
+  given: Pick<FindingsInput, "contracts" | "noLinesExpected">,
+): Checks {
   const modelErrors = [...places.main.loadErrors];
   for (const { id, title } of draftList) {
     const draft = places.draft(drafts.named(id, sight, person));
@@ -180,7 +188,7 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
     characteristics: sidecar.characteristics,
     hidden: places.main.hidden,
     code: { source, own: ownFolderTest(project, source) },
-    contracts,
+    ...given,
     scan: { root },
     attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: refSources(), refs: (src) => versionRefs(project, src) },
     checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
@@ -245,7 +253,8 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, contracts?.()) : checkProject(project, { contracts: contracts?.() });
+  const given = { contracts: contracts?.(), noLinesExpected: p.catalog ? CATALOG_NO_LINES : undefined };
+  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, given) : checkProject(project, given);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.

@@ -8,16 +8,16 @@ import { defaultSettings } from "../../src/assistant/settings.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
+import type { RulesChange } from "../../src/shared/rules.js";
+import type { BmoPreview } from "../../src/shared/types.js";
 import { box, boxes } from "./detectorFixture.js";
 import { client, ok } from "./helpers.js";
 import { LOOP, projectOf } from "./reviewFixture.js";
 
 /** The shop with a note, a decision that has every section (longer than a prompt takes) and code. */
-async function shop(): Promise<string> {
-  const dir = projectOf({
-    ...LOOP,
-    containers: [box("a", { notes: "Written by a person.", "code.paths": ["svc"] }, { description: "Takes orders.", technology: "Python" }), ...boxes("b", "c", "d")],
-  });
+async function shop(rules: RulesChange | null = null): Promise<string> {
+  const containers = [box("a", { notes: "Written by a person.", "code.paths": ["svc"] }, { description: "Takes orders.", technology: "Python" }), ...boxes("b", "c", "d")];
+  const dir = projectOf({ ...LOOP, containers }, rules);
   fs.mkdirSync(path.join(dir, "svc"));
   fs.writeFileSync(path.join(dir, "svc", "main.py"), "def main():\n    pass\n");
   const c = client(dir);
@@ -48,13 +48,29 @@ const BEFORE: [string, Record<string, unknown>, string][] = [
   ["challenge", { task: "challenge", diagram: "containers-shop" }, "d555cf47ede77cfe54e6c72ee600e37c98adca8e"],
 ];
 
-describe("the other tasks", () => {
-  it.each(BEFORE)("%s sends the same bytes", async (_name, body, hash) => {
-    const project = new Project(await shop());
-    const disk = new DiskCode(project.codeRoot);
-    const e: BmoEnv = { project, drafts: new Drafts(project, null), disk, view: { src: project, ref: "main", code: disk } };
-    const pv = previewOf(planTask(e, parseSelectors(body)), defaultSettings(), { provider: "fake", model: null, host: null });
+function shown(dir: string, body: Record<string, unknown>): BmoPreview {
+  const project = new Project(dir);
+  const disk = new DiskCode(project.codeRoot);
+  const e: BmoEnv = { project, drafts: new Drafts(project, null), disk, view: { src: project, ref: "main", code: disk } };
+  return previewOf(planTask(e, parseSelectors(body)), defaultSettings(), { provider: "fake", model: null, host: null });
+}
 
-    expect(pv.hash).toBe(hash);
+describe("the other tasks", () => {
+  // The container D stands alone, and since Wave 37 a challenge is told so: without that rule nothing of it is in the prompt.
+  it.each(BEFORE)("%s sends the same bytes", async (_name, body, hash) => {
+    expect(shown(await shop({ overrides: { "c4/unconnected": { off: true } } }), body).hash).toBe(hash);
+  });
+
+  it("only a challenge is told of the box with no line, in one line more", async () => {
+    const dir = await shop();
+    for (const [name, body, hash] of BEFORE) if (name !== "challenge") expect(shown(dir, body).hash, name).toBe(hash);
+    // Without the manifest and the marks around each block: they hold the size and a hash of what is in it.
+    const lines = (d: string): string[] =>
+      shown(d, { task: "challenge", diagram: "containers-shop" })
+        .user.split("\n")
+        .filter((l) => !/^<<<|^- lint: /.test(l));
+    const [off, on] = [await shop({ overrides: { "c4/unconnected": { off: true } } }), dir].map(lines);
+    expect(on!.filter((l) => !off!.includes(l))).toEqual([expect.stringContaining('Warning: "D" has no line to anything else')]);
+    expect(off!.filter((l) => !on!.includes(l))).toEqual([]);
   });
 });

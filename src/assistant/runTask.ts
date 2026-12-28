@@ -78,7 +78,7 @@ import { readEvidence, type Fact } from "../import/scan.js";
 import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { contractListText } from "../shared/contractText.js";
 import { NO_DIGEST_TO_READ, NO_SUMMARY_AS_IS, SUMMARY_OF_MAIN, WHICH_PART } from "../shared/digestWords.js";
-import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
+import { CHOSEN_RULES, isGap, RULE_IDS, type RuleId } from "../shared/rules.js";
 import { TALK_ONLY_MAIN } from "../shared/talkWords.js";
 import { saysNothing } from "../shared/text.js";
 import {
@@ -714,6 +714,8 @@ export interface BmoEnv {
   readLocal?: (stored: string) => { text: string; bytes: number };
   /** The reference notes a person reads here (Wave 11): the project's, and those of its hub that it has not replaced. Default: the project's own, from `architecture/reference/`. */
   notes?: () => readonly ReferenceEntry[];
+  /** Why no box is expected to have a line here (a hub's shared catalog), for dp's own checks (`FindingsInput.noLinesExpected`). */
+  noLinesExpected?: string;
 }
 
 export interface Planned {
@@ -964,22 +966,26 @@ export function diagramLints(d: Diagram): string[] {
 
 const MAX_LINTS = 60;
 
+/** The rules of the presets a team chose, and the one of "C4 basics" that says many findings in one line and that `diagramLints` does not say. */
+const BY_TITLE: readonly RuleId[] = [...CHOSEN_RULES, "c4/unconnected"];
+
 /**
  * The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks (`diagramLints`). Those
  * are all a draft has, so they say what is empty on every version, and the rules that say the same are left out of `dp check` here:
- * nothing is said twice. A line of `dp check` touches the diagram when it names one of its boxes in quotes. The rules of the presets a
- * team chose say many findings in one line, without quotes, so each of those is asked what it is about, and told by its title.
+ * nothing is said twice. A line of `dp check` touches the diagram when it names one of its boxes in quotes. The rules in `BY_TITLE` say
+ * many findings in one line, without quotes, so each of those is asked what it is about, and told by its title.
  */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
   let check: Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings">;
-  if (env.view.ref === "main" && env.sight) check = checkSeen(env.view.src);
+  if (env.view.ref === "main" && env.sight) check = checkSeen(env);
   else if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
     // The names of sensitive items can be secrets, so a context pack leaves them out (`dp.sensitive`); so does this.
     const leaveOut = ["descriptions", "technology", "labels", "security/unencrypted-sensitive"] as const;
-    check = checkProject(env.project, { noFolderPath: true, leaveOut, noLines: CHOSEN_RULES, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    const keyCode = "problem" in gate ? gate : { source: env.view.code, gate };
+    check = checkProject(env.project, { noFolderPath: true, leaveOut, noLines: BY_TITLE, keyCode, noLinesExpected: env.noLinesExpected });
   } else {
     const errors = [...env.view.src.loadErrors];
     check = { errors, modelErrors: errors, warnings: [], findings: [] };
@@ -993,7 +999,7 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
     (target.type === "relationship" ? lines.has(target.id) : target.type === "diagram" ? target.id === d.key : target.type === "element" && boxes.has(target.id)) ||
     evidence.some((e) => e.element !== undefined && boxes.has(e.element));
   // For a person with a rule no finding is a line of `checkProject`, so each of them is told by its title.
-  const byTitle = (rule: string): boolean => !!env.sight || CHOSEN_RULES.some((r) => r === rule);
+  const byTitle = (rule: string): boolean => !!env.sight || BY_TITLE.some((r) => r === rule);
   const chosen = (severity: Finding["severity"]): string[] => check.findings.filter((f) => f.severity === severity && !f.acknowledged && byTitle(f.rule) && isHere(f)).map((f) => f.title);
   const found = [
     ...check.modelErrors.map((e) => `Model problem: ${e}`),
@@ -1012,9 +1018,9 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
  * something hidden. The other checks read files and records that nobody asked whether the person may see them. Of an empty field the diagram's
  * own lints tell (`checkProject` has only a number), and what is sensitive is not named.
  */
-function checkSeen(src: ModelSource): Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings"> {
+function checkSeen({ view: { src }, noLinesExpected }: BmoEnv): Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings"> {
   const errors = src.loadErrors;
-  const findings = modelRun(src).run.items.map((i) => i.finding);
+  const findings = modelRun(src, { noLinesExpected }).run.items.map((i) => i.finding);
   return { errors, modelErrors: errors, warnings: [], findings: findings.filter((f) => !isGap(f.rule) && !NAMELESS.has(f.rule)) };
 }
 
@@ -2293,7 +2299,8 @@ function planReview(
     );
 
   const own = readRules(src.sidecar);
-  const run = modelRun(src, { rules: reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on"), ...asked.flatMap((a) => rulesFor(a.from))]) });
+  const rules = reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on"), ...asked.flatMap((a) => rulesFor(a.from))]);
+  const run = modelRun(src, { rules, noLinesExpected: env.noLinesExpected });
   const check = reviewChecker(run, scope.check);
   const dpSays = (from: AskedEntry["from"]) => {
     const d = of.get(from.id);
@@ -2474,7 +2481,8 @@ function planTalkRound(
   const part = talkPart(env, idx, id);
   const { scope } = part;
   const own = readRules(src.sidecar);
-  const run = modelRun(src, { rules: reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on")]) });
+  const settings = reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on")]);
+  const run = modelRun(src, { rules: settings, noLinesExpected: env.noLinesExpected });
   const objects = [...scope.elements, ...scope.lines];
   const extras = extrasFor(env, {
     ids: [...new Set([...objects, ...scope.elements.flatMap((x) => idx.ancestors(x))])],

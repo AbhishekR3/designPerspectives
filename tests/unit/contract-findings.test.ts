@@ -368,7 +368,8 @@ describe("dp check, the findings of the server and the home page", () => {
     mark(dir, "app--payments");
     change(dir, { id: "integer" });
     fs.rmSync(path.join(dir, "schemas/order.json"));
-    const { warnings, infos } = check(dir);
+    // The system Shop has lines between its own parts only, which is another rule's business.
+    const { warnings, infos } = check(dir, { leaveOut: ["c4/unconnected"] });
     expect(warnings).toEqual([
       'The contract of "Orders → Events" cannot be used: schemas/order.json: it is not in the code folder.',
       'What "Payments" answers (POST /api/payments) changed in a way that can break "App": "id" in response 200 was string and is integer now; "total" is gone from response 200.',

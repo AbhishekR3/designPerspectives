@@ -382,7 +382,8 @@ describe("every task, preview then run", () => {
       ofDiagram: lines.filter((l) => l.includes('The container "Bare ')).length,
       cut: lines.filter((l) => /^- \(and \d+ more\)$/.test(l)),
     });
-    await ok(c.patch("/api/rules-settings", { presets: { "security-basics": true } }));
+    // The bare containers have no line either, which is no empty field: that rule is off here, so that each side has its own kind of finding.
+    await ok(c.patch("/api/rules-settings", { presets: { "security-basics": true }, overrides: { "c4/unconnected": { off: true } } }));
     expect(count(await lints(70, 1))).toEqual({ found: 58, ofDiagram: 2, cut: ["- (and 12 more)"] });
     expect(count(await lints(70, 20))).toEqual({ found: 30, ofDiagram: 30, cut: ["- (and 40 more)", "- (and 10 more)"] });
     expect(count(await lints(1, 35))).toEqual({ found: 1, ofDiagram: 59, cut: ["- (and 11 more)"] });

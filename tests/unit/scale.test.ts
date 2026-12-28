@@ -567,6 +567,21 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(all("labels")).toBeGreaterThanOrEqual(20_000);
   });
 
+  it("answers GET /api/findings when thousands of boxes have no line (Wave 37)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const file = path.join(root, "architecture", "workspace.json");
+    // One line of all of them is left: with none the boxes are not looked at.
+    let lines = 0;
+    const lonely = JSON.parse(fs.readFileSync(file, "utf8"), (key, value: unknown) => (key === "relationships" && Array.isArray(value) ? value.filter(() => ++lines === 1) : value)) as object;
+    fs.writeFileSync(file, JSON.stringify(lonely));
+    const app = createApp(root);
+    const body = await timedBest("L findings, thousands of boxes with no line", BUDGET.findingsLarge, async () => (await app.request("/api/findings")).json() as Promise<FindingsResponse>);
+    expect(lines).toBeGreaterThan(20_000);
+    expect(body.findings.filter((f) => f.rule === "c4/unconnected")).toHaveLength(100); // in full; the rest by what they are about
+    expect(body.more?.find((m) => m.rule === "c4/unconnected")?.targets.length).toBeGreaterThan(4_800);
+  });
+
   it("computes the findings with every preset on (Wave 8)", { timeout: 300_000 }, async () => {
     const root = tmp();
     writeLargeProject(root, SIZE_L);
@@ -1216,7 +1231,8 @@ describe("GET /api/findings on large projects (Wave 6)", () => {
     scanShop(root);
     const r = await look(root, "findings with a scan and 1,200 key code entries", BUDGET.findingsCode);
     // Everything was looked at: the key code within one look's limits, and the files of the 100 folders no component maps.
-    expect(r.notChecked.flatMap((n) => n.rules)).toEqual([]);
+    // The model has no line, so the rule about boxes with no line had nothing to go by.
+    expect(r.notChecked.flatMap((n) => n.rules)).toEqual(["c4/unconnected"]);
     expect(r.findings.some((f) => f.rule === "code/unmapped")).toBe(true);
     expect(r.findings.filter((f) => f.rule.startsWith("key-code/"))).toEqual([]);
   });

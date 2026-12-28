@@ -4,7 +4,7 @@ import { expect } from "vitest";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { computeFindings, type ComputedFindings, type FindingsInput } from "../../src/core/findingChecks.js";
-import { checkLines, statesOf } from "../../src/core/findings.js";
+import { checkLines, statesOf, type FindingsRun } from "../../src/core/findings.js";
 import { buildIndex, type Index } from "../../src/core/modelEdits.js";
 import { ruleContext } from "../../src/core/rules/context.js";
 import { ruleChecks } from "../../src/core/rules/index.js";
@@ -170,7 +170,7 @@ export interface Said {
 }
 export const NOTHING: Said = { found: [], targets: [], lines: [], notChecked: [], stale: [] };
 
-export function saidBy(r: ComputedFindings, rule: RuleId): Said {
+export function saidBy(r: FindingsRun, rule: RuleId): Said {
   const items = r.items.filter((i) => i.finding.rule === rule);
   const found = items.map((i) => i.finding);
   return {

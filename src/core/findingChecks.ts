@@ -66,7 +66,7 @@ import {
 import { heldFacts } from "./impact.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
-import { ACCESS_KEY, CHARS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { ACCESS_KEY, CHARS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, isUnreadList, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
 import { accessFacts, peopleInSight, ruleContext, type AccessFacts } from "./rules/context.js";
 import { runRules, type OrProblem, type ReviewFiles, type RuleContext } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
@@ -102,6 +102,8 @@ export interface FindingsInput {
   decisionsDir?: string;
   /** Why an empty list of decisions says nothing here (an export can leave them out). */
   noDecisions?: string;
+  /** Why no box is expected to have a line here (a hub's shared catalog, `CATALOG_NO_LINES` in src/core/rules/c4.ts), as a sentence. Left out: each is. */
+  noLinesExpected?: string;
   /** Its index; null when two of its objects share an ID. */
   index: Index | null;
   /** Which rules are on, how serious each is and its limits: `readRules` (src/core/rules/settings.ts) of the version's sidecar. */
@@ -183,13 +185,13 @@ function shownPath(p: string): string {
  * (findings.ts) sorts them for the page.
  */
 export function computeFindings(input: FindingsInput): ComputedFindings {
-  const { workspace, index, decisions, decisionsDir, noDecisions } = input;
+  const { workspace, index, decisions, decisionsDir, noDecisions, noLinesExpected } = input;
   const notes: string[] = [];
   const state = statesOf(input.rules);
   // The code import is an area of the whole project, so its form, scan, levels and drafts are nothing for a person who sees a part.
   const review = hasRule(input.hidden) ? { problem: HIDDEN_NOT_CHECKED } : (input.review ?? { problem: "The files of the code import are not looked at here." });
   const hides = hasRule(input.hidden) ? hidesIn(workspace, index, input.hidden) : null;
-  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state, hides });
+  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, noLinesExpected, review, tagGroups: input.tagGroups, state, hides });
   const contracts = contractsIn(input, ctx);
   const results = [...runChecks(ownChecks(input, ctx, notes, contracts), state), ...runRules(ctx)];
   if (index) results.push(unreadLists(index, workspace));
@@ -266,7 +268,7 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
   { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", "code-paths", ...Object.values(KEY_CODE_RULES)] },
   { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
   { key: CHARS_KEY, what: "characteristics", rules: ["structure/many-driving"] },
-  { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
+  { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long", "c4/unconnected"] },
   ...[DATA_KEY, ACCESS_KEY].map((key) => ({
     key,
     what: "data",
@@ -293,8 +295,7 @@ function unreadLists(idx: Index, ws: Workspace): ProducerResult {
   const unread = new Map<string, string>();
   for (const [id, o] of [...idx.elements, ...idx.relationships]) {
     for (const { key } of LISTS) {
-      const raw = o.properties?.[key];
-      if (raw && !unread.has(key) && !Array.isArray(parsed(raw))) unread.set(key, id);
+      if (!unread.has(key) && isUnreadList(o, key)) unread.set(key, id);
     }
   }
   const notRun: NotRun[] = LISTS.flatMap((l) => {

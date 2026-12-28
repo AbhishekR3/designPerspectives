@@ -1,15 +1,17 @@
 /**
- * The rules of the preset "C4 basics" (MOD-16): empty fields per C4 level, and flows that mix two levels. One finding per
- * object, and in `dp check` one line per rule: a model of a hundred boxes would else print hundreds.
+ * The rules of the preset "C4 basics" (MOD-16): empty fields per C4 level, boxes with no line (Wave 37), and flows that mix two levels.
+ * One finding per object, and in `dp check` one line per rule: a model of a hundred boxes would else print hundreds.
  *
  * What fails a rule is worked out in one place, for its findings and for the checklist item with the same rule
  * (checklist.ts): `withoutDescription`, `withoutTechnology` and `withoutLabel`. Any text counts as filled in, "TBD" too.
  */
 
-import { endsAsEvidence, inGroup, lineName, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
+import { stepsDone } from "../connectors.js";
+import { endsAsEvidence, inGroup, lineName, notRun, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
 import { mixedFlows } from "../flows.js";
-import { CATALOG_KEY, getProps, type Index } from "../modelEdits.js";
+import { CATALOG_KEY, getProps, isUnreadList, STAGES_KEY, type Index } from "../modelEdits.js";
 import type { Kind, Relationship, Workspace } from "../workspace.js";
+import { HIDDEN_NOT_CHECKED } from "../../shared/hidingWords.js";
 import type { RuleId } from "../../shared/rules.js";
 import { saysNothing } from "../../shared/text.js";
 import type { FindingEvidence } from "../../shared/types.js";
@@ -46,12 +48,34 @@ const linesWithoutTechnology = (idx: Index): Relationship[] =>
     return from !== null && to !== null && from !== to;
   });
 
+/**
+ * The boxes with no line: neither the box nor anything inside it has a line to something outside it, or does a step of a pipeline.
+ *
+ * A line counts for each box around its one end that does not hold the other end too. So a line between two parts of a box says nothing of
+ * that box, and one to itself, or between a box and what is inside it, says nothing of any. A line with an end that is gone counts for the
+ * end that is there: `connection/missing-end` reports it.
+ */
+export function withoutLine(idx: Index): string[] {
+  const connected = new Set<string>();
+  const around = (id: string): string[] => (idx.elements.has(id) ? idx.ancestors(id) : []);
+  for (const r of idx.relationships.values()) {
+    const [from, to] = [around(r.sourceId), around(r.destinationId)];
+    if (!from.includes(r.destinationId) && !to.includes(r.sourceId)) {
+      for (const id of from) if (!to.includes(id)) connected.add(id);
+      for (const id of to) if (!from.includes(id)) connected.add(id);
+    }
+    for (const { by } of stepsDone(idx, r)) for (const id of idx.ancestors(by)) connected.add(id);
+  }
+  return [...idx.elements.keys()].filter((id) => !connected.has(id));
+}
+
 const KIND: Record<Kind, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
 
 const descriptionLine = oneLine((n) => `${plural(n, "element has", "elements have")} no description`);
 const technologyLine = oneLine((n) => `${plural(n, "container or component has", "containers and components have")} no technology`);
 const labelLine = oneLine((n) => `${plural(n, "line has", "lines have")} no label or only "Uses"`);
 const lineTechnologyLine = oneLine((n) => `${plural(n, "line", "lines")} between containers ${n === 1 ? "has" : "have"} no technology`);
+const unconnectedLine = oneLine((n) => `${plural(n, "box has", "boxes have")} no line`);
 
 /** The finding about an empty field of an element. `say`: what to write there. A linked copy takes its text from the catalog, so an edit of it is refused. */
 function emptyField(idx: Index, id: string, rule: "descriptions" | "technology", say: string): Found {
@@ -97,6 +121,36 @@ const lineTechnology = (idx: Index): Found[] =>
     line: inGroup(lineTechnologyLine, lineName(idx, r)),
   }));
 
+const NO_LINE_YET = "The model has no line yet, so no box was checked for one.";
+/** Why no box of a hub's shared catalog is looked at (`RuleContext.noLinesExpected`): the same whatever is in it, a line that somebody drew there too. */
+export const CATALOG_NO_LINES = "The shared catalog lists parts on their own, and the projects draw the lines, so no box was checked for one.";
+
+/** What is said of a box says nothing of what is inside it or around it: it would tell a person of something that their role hides. */
+function unconnected({ hides, noLinesExpected }: RuleContext, idx: Index): ProducerResult {
+  const rules = ["c4/unconnected"] as const;
+  if (noLinesExpected) return notRun(rules, noLinesExpected);
+  const lines = [...idx.relationships.values()];
+  // That a person sees no line says nothing of the whole model, and dp says so whether or not there is a hidden one.
+  if (hides && lines.every((r) => hides.any([r.id]))) return notRun(rules, HIDDEN_NOT_CHECKED);
+  if (!lines.length && idx.elements.size) return notRun(rules, NO_LINE_YET);
+  const alone = withoutLine(idx).map((id) => ({ rule: "c4/unconnected" as const, target: { type: "element" as const, id }, facts: [] }));
+  // Each of them may do a step of a pipeline whose stages cannot be read: neither found nor gone. findingChecks.ts (`unreadLists`) says why.
+  if (alone.length && lines.some((r) => isUnreadList(r, STAGES_KEY))) return { rules, found: [], skipped: alone };
+  const found = alone.map((key): Found => {
+    const { id } = key.target;
+    const { name } = idx.el(id);
+    return {
+      ...key,
+      title: `"${name}" has no line to anything else`,
+      detail:
+        "Neither it nor anything inside it has a line to or from something outside it, or does a step of a pipeline. Draw the line that is missing, or take the box out. If it is on its own on purpose, acknowledge this and say why.",
+      evidence: [{ element: id, fact: "no line" }],
+      line: inGroup(unconnectedLine, name),
+    };
+  });
+  return { rules, found };
+}
+
 /** Boxes a finding about a flow names with what is inside them; past them the evidence says how many more there are. */
 const BOXES = 20;
 
@@ -134,6 +188,7 @@ export function c4Checks(ctx: RuleContext): Check[] {
     check("technology", technology),
     check("labels", labels),
     check("c4/line-technology", lineTechnology),
+    withIndex(ctx.index, ["c4/unconnected"], (idx) => unconnected(ctx, idx)),
     check("c4/mixed-levels", (idx) => mixedLevels(ctx.workspace, idx)),
   ];
 }

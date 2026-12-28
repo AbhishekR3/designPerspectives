@@ -33,6 +33,8 @@ export interface RuleContext {
   decisionsDir?: string;
   /** Why an empty list of decisions says nothing here (an export can leave them out). */
   noDecisions?: string;
+  /** Why no box is expected to have a line here (a hub's shared catalog, `CATALOG_NO_LINES` in c4.ts). */
+  noLinesExpected?: string;
   review: OrProblem<ReviewFiles>;
   /** The tag groups of the version, each with its values in order. */
   tagGroups: readonly TagGroup[];

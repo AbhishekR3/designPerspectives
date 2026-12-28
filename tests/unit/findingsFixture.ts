@@ -94,8 +94,8 @@ assumptions: [k-0123456789]
 
 /**
  * The shop: Ana uses the API, which works on the Cards database, and each of the warnings of `dp check` once, but for the one
- * that needs a model too large for a test. The flow "Buy" goes Ana → API → Cards. No field is empty, so the rules of the preset
- * "C4 basics" (Wave 8) find nothing here: they have tests of their own.
+ * that needs a model too large for a test. The flow "Buy" goes Ana → API → Cards. No field is empty and no box is on its own (the
+ * cart does a step of the line API → Cards), so the rules of the preset "C4 basics" (Wave 8) find nothing here: they have tests of their own.
  */
 export function brokenShop(): string {
   const dir = tmpDir();
@@ -136,7 +136,7 @@ export function brokenShop(): string {
       { asset: "coupons", mode: "read", ops: "R" },
     ]);
     set("api--cards", EXAMPLE_KEY, LONG);
-    set("api--cards", STAGES_KEY, [{ id: "st-1", name: "Mask", example: `${LONG}yy` }]);
+    set("api--cards", STAGES_KEY, [{ id: "st-1", name: "Mask", elementId: "cart", example: `${LONG}yy` }]);
     ws.views.dynamicViews[0]!.properties![STEP_DATA_PROPERTY] = JSON.stringify({ "2": { example: `${LONG}yyy` } });
   });
   scanShop(dir);

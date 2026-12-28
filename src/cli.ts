@@ -192,7 +192,22 @@ import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
-import { acceptHubCode, checkHubFolder, codeFromHub, codeGiven, codeServed, copyDemoHub, createHubApp, HUB_FILE, HubError, hubFolderOf, idInHub, initHub, servedProjects } from "./server/hub.js";
+import {
+  acceptHubCode,
+  checkHubFolder,
+  codeFromHub,
+  codeGiven,
+  codeServed,
+  copyDemoHub,
+  createHubApp,
+  HUB_FILE,
+  HubError,
+  hubFolderOf,
+  idInHub,
+  initHub,
+  noLinesIn,
+  servedProjects,
+} from "./server/hub.js";
 
 /**
  * The dot paths dp reads for what a person is shown on this computer (SEC-02): the built-in list and what the project adds here.
@@ -453,6 +468,8 @@ export function program(): Command {
             // Accepting the programs a repository names (Wave 17a, DRF-07): on the same terms, and for a hub too.
             localAdmin: loopback !== null && o.allowHost.length === 0,
             requestLog: o.logRequests ? stderrRequestLog : undefined,
+            // The shared catalog of a hub, served on its own; a hub says it for each of its projects.
+            noLinesExpected: o.hub ? undefined : noLinesIn(dir),
           };
           if (o.hub && (o.codeRoot || o.traces))
             console.error("In a hub, --code-root and --traces are ignored: each project has its own traces folder, and its code folder is in its settings (the project's folder when they name none).");
@@ -704,7 +721,7 @@ export function program(): Command {
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
       const single = () => {
         const project = openProject(dir, o.codeRoot, false, !o.json);
-        return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
+        return checkProject(project, { ...opts, keyCode: projectCodeGate(project), noLinesExpected: noLinesIn(project.root) });
       };
       const found = o.hub ? checkHubFolder(dir, opts) : single();
       const { errors, warnings, infos, acknowledged } = found;
@@ -1655,9 +1672,10 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
     }
     if (o.draft) drafts.info(o.draft); // NotFound for an unknown draft
     const dots = dotsHere(project);
+    const noLinesExpected = noLinesIn(project.root);
     const whole: BmoEnv = o.draft
-      ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
-      : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
+      ? { project, drafts, disk, noLinesExpected, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
+      : { project, drafts, disk, noLinesExpected, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
     const env = orRefused(1, () => envFor(role, whole));
     if (o.question !== undefined) text = o.question;
     const ofPart = task === "antipattern-review" || task === "check-decisions";
@@ -2870,6 +2888,7 @@ function contextCommands(p: Command): void {
       disk: diskCodeOf(project),
       view: { src: project, ref: "main", code },
       authors: authorLookupFromFiles(project.root),
+      noLinesExpected: noLinesIn(project.root),
     });
   // `dp context --write`. The built-in dot paths alone: the file can be committed, and the ones a project added count on this computer only (SEC-02).
   const writeContext = (dir: string, given: string | true, o: { as?: string; codeRoot?: string }): void => {

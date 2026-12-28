@@ -21,6 +21,7 @@ import path from "node:path";
 import { exportAssetsDir, NotFound, Project, version as dpVersion, ARCH_DIR, WORKSPACE_FILE } from "../core/project.js";
 import { USERS_DIR } from "../core/users.js";
 import { realLoose } from "../core/util.js";
+import { noLinesIn } from "../server/hub.js";
 import type { ExportMeta } from "../shared/types.js";
 import { asRole, ExportRefused } from "./asRole.js";
 import { materialise } from "./materialise.js";
@@ -279,6 +280,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
       localPaths: choices.without.has("local-paths") ? "name" : "keep",
       findings: !choices.without.has("findings"),
       metrics: choices.with.has("metrics"),
+      noLinesExpected: noLinesIn(root),
     });
     const files = new Map<string, Buffer>();
     files.set("index.html", Buffer.from(pageHtml(`${meta.project} (read-only snapshot)`), "utf8"));

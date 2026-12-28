@@ -154,6 +154,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         tagGroups: sidecar.tagGroups,
         characteristics: sidecar.characteristics,
         hidden,
+        noLinesExpected: ctx.noLinesExpected,
         ...inputs(first),
         ...live(c),
       }),
