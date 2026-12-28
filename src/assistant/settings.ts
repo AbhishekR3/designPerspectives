@@ -40,6 +40,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
+import { DEFAULT_RUN_SECONDS } from "./backend.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
 import { knownWindow, windowFor, windowKey, WINDOW_LIMITS, type WindowTarget } from "./contextWindow.js";
@@ -62,9 +63,10 @@ export const PROVIDER_BASE = {
   ollama: "http://127.0.0.1:11434",
 } as const satisfies Partial<Record<Provider, string>>;
 
-/** The model used when the settings name none (a local server has no default: the person names its model). */
+/** The model used when the settings name none (a local server has no default: the person names its model). The one for the Claude API
+ *  is the result of dp's comparison of three models (COD-10; "Choosing a model" in the user guide). */
 export const DEFAULT_MODEL: Record<Provider, string | null> = {
-  anthropic: "claude-opus-5-5",
+  anthropic: "claude-sonnet-5-6",
   openai: "gpt-6-astra",
   ollama: null,
   "openai-compatible": null,
@@ -110,7 +112,7 @@ export interface BmoSettings {
   contextWindows?: Record<string, number>;
   /** Ollama only: how long the model stays loaded after a run (seconds; 0: unloaded at once). Absent: not sent, Ollama's own setting counts. */
   keepAliveSeconds?: number;
-  /** Time for one run, both attempts included. */
+  /** Time for one run, both attempts included (default `DEFAULT_RUN_SECONDS`). */
   timeoutSeconds: number;
   /** Prices the person entered (per million tokens, in their currency); there are no built-in prices. */
   pricePerMTok?: { input: number; output: number };
@@ -133,7 +135,7 @@ export const DEFAULT_SETTINGS: BmoSettings = Object.freeze({
   enabled: true,
   backend: "handoff",
   passBudgetTokens: 100_000,
-  timeoutSeconds: 180,
+  timeoutSeconds: DEFAULT_RUN_SECONDS,
   keepPrompts: false,
   anthropicFallback: true,
 }) as BmoSettings;

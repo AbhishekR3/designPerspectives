@@ -47,7 +47,7 @@ describe("BMO settings file", () => {
     expect(s.backend).toBe("handoff");
     expect(s).not.toHaveProperty("allowedRoles"); // who may run BMO is `bmo.run` in each role (Wave 26)
     expect(s.passBudgetTokens).toBe(100_000);
-    expect(s.timeoutSeconds).toBe(180);
+    expect(s.timeoutSeconds).toBe(280);
     expect(s.keepPrompts).toBe(false);
   });
 
@@ -269,15 +269,15 @@ describe("publicStatus and cost", () => {
       enabled: true,
       backend: "direct",
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-sonnet-5-6",
       host: "api.anthropic.com",
       credential: "claude",
       hasCredential: true,
       passBudgetTokens: 100_000,
       maxOutputTokens: null,
-      windowKey: "anthropic/claude-opus-5-5",
+      windowKey: "anthropic/claude-sonnet-5-6",
       window: { tokens: 1_000_000, source: "table" },
-      timeoutSeconds: 180,
+      timeoutSeconds: 280,
       pricePerMTok: { input: 4, output: 20 },
     });
     const text = JSON.stringify(st);

@@ -58,7 +58,7 @@ describe("the window Ollama reports", () => {
       { enabled: false },
       { backend: "handoff" },
       { backend: "command", command: { argv: ["agent"] } },
-      { provider: "anthropic", model: "claude-opus-5-5" },
+      { provider: "anthropic", model: "claude-sonnet-5-6" },
       { provider: "openai-compatible", endpoint: "http://127.0.0.1:8080" },
       { provider: undefined },
       { model: undefined },

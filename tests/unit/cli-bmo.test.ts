@@ -212,7 +212,7 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     expect(agent((await ok("bmo", "status", dir)).stdout)).toBe("  handoff window:  limit not set (dp bmo set --handoff-window N), for a prompt written for your own agent");
     const r = await ok("bmo", "set", dir, "--handoff-window", "8000", "--context-window", "500000");
     expect(r.stdout).toContain("Context window of your own agent or chat app (handoff): 8,000 tokens.");
-    expect(readSettingsFile(dir).contextWindows).toEqual({ handoff: 8000, "anthropic/claude-opus-5-5": 500000 });
+    expect(readSettingsFile(dir).contextWindows).toEqual({ handoff: 8000, "anthropic/claude-sonnet-5-6": 500000 });
     expect(agent((await ok("bmo", "status", dir)).stdout)).toBe("  handoff window:  8,000 tokens (set in the BMO settings), for a prompt written for your own agent");
     expect(JSON.parse((await ok("bmo", "status", dir, "--json")).stdout)).toMatchObject({ handoffWindow: 8000, window: { tokens: 500000, source: "typed" } });
 
@@ -225,7 +225,7 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     expect(small.stderr).toContain("go in whole: shorten the intake.");
     expect(small.stderr).toContain(SCAN_KEPT);
     expect((await ok("bmo", "set", dir, "--clear-handoff-window")).stdout).toContain("Removed the context window typed for your own agent or chat app (handoff).");
-    expect(readSettingsFile(dir).contextWindows).toEqual({ "anthropic/claude-opus-5-5": 500000 });
+    expect(readSettingsFile(dir).contextWindows).toEqual({ "anthropic/claude-sonnet-5-6": 500000 });
     await ok("scan", dir, "--prompt", "--level", "c1");
 
     expect((await dp("bmo", "set", dir, "--handoff-window", "12")).stderr).toContain("--handoff-window: a whole number of tokens from 1,024 to 10,000,000.");

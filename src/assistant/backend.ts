@@ -12,6 +12,13 @@ import { createHash } from "node:crypto";
 import type { TooLarge } from "./contextWindow.js";
 import type { BmoRunLimits } from "../shared/types.js";
 
+/**
+ * Time for one run, both attempts included, when the settings name none (seconds). It leaves time for the longest reply a task may give
+ * (32,000 tokens): 19 of 20 answers of Claude Sonnet 5.6 came at 145 tokens a second or faster in dp's comparison (December 2026). It
+ * stays under five minutes, when a browser may stop waiting for the answer to a page's request.
+ */
+export const DEFAULT_RUN_SECONDS = 280;
+
 export interface BmoRequest {
   /** Fixed instruction text of the task (no repository, model or user content). */
   system: string;

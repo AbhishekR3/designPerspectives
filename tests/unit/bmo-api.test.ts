@@ -794,7 +794,7 @@ describe("the direct backend through the server", () => {
   }
   const message = (text: string) => ({
     status: 200,
-    body: { type: "message", model: "claude-opus-5-5", stop_reason: "end_turn", content: [{ type: "text", text }], usage: { input_tokens: 1200, output_tokens: 80 } },
+    body: { type: "message", model: "claude-sonnet-5-6", stop_reason: "end_turn", content: [{ type: "text", text }], usage: { input_tokens: 1200, output_tokens: 80 } },
   });
 
   async function direct(opts: { users?: true; fetch: Fetch; settings?: Record<string, unknown> }) {
@@ -813,14 +813,14 @@ describe("the direct backend through the server", () => {
     seen.push((await c.get("/api/bmo")).text);
     const pv = await c.post("/api/bmo/preview", BODY.explain);
     seen.push(pv.text);
-    expect(pv.json().destination).toEqual({ provider: "anthropic", model: "claude-opus-5-5", host: "api.anthropic.com" });
+    expect(pv.json().destination).toEqual({ provider: "anthropic", model: "claude-sonnet-5-6", host: "api.anthropic.com" });
     expect(pv.json().estCost).toMatchObject({ output: 0 });
     expect(pv.json().estCost.input).toBeCloseTo((pv.json().estTokens * 5) / 1_000_000, 8);
     expect(st.calls).toHaveLength(0); // a preview sends nothing
     const run = await c.post("/api/bmo/run", { ...BODY.explain, hash: pv.json().hash });
     seen.push(run.text);
     expect(run.status, run.text).toBe(200);
-    expect(run.json()).toMatchObject({ output: "text", text: SHOWN, model: "claude-opus-5-5", usage: { inputTokens: 1200, outputTokens: 80 } });
+    expect(run.json()).toMatchObject({ output: "text", text: SHOWN, model: "claude-sonnet-5-6", usage: { inputTokens: 1200, outputTokens: 80 } });
     expect(run.json().estCost.total).toBeCloseTo((1200 * 5 + 80 * 25) / 1_000_000, 8);
     expect(st.calls).toHaveLength(1);
     const call = st.calls[0]!;
@@ -836,7 +836,14 @@ describe("the direct backend through the server", () => {
 
     const log = runLog(dir);
     expect(log).toHaveLength(1);
-    expect(log[0]!.json).toMatchObject({ task: "explain", provider: "anthropic", model: "claude-opus-5-5", host: "api.anthropic.com", outcome: "ok", usage: { inputTokens: 1200, outputTokens: 80 } });
+    expect(log[0]!.json).toMatchObject({
+      task: "explain",
+      provider: "anthropic",
+      model: "claude-sonnet-5-6",
+      host: "api.anthropic.com",
+      outcome: "ok",
+      usage: { inputTokens: 1200, outputTokens: 80 },
+    });
     for (const f of Object.values(tree(dir)).length ? [log[0]!.text] : []) {
       expect(f).not.toContain(KEY);
       expect(f).not.toContain(call.body.messages[0].content.slice(0, 80));

@@ -4413,7 +4413,7 @@ export interface BmoRunLimits {
   window: BmoWindow;
   /** The most the prompt may be. */
   inputTokens: number;
-  /** Kept for the reply; also the most output tokens the run asks for. */
+  /** Kept for the reply. The most output tokens the run asks for, too, but for a cloud model that thinks: dp adds room for that (`withThinkingRoom`). */
   replyTokens: number;
   /** Left free because the size of a prompt is an estimate. */
   spareTokens: number;

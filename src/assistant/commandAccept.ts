@@ -11,14 +11,17 @@
  *
  * The key is the real path of the folder holding `.dp/bmo.json` (the project, or the hub in a hub): a copy of a folder at
  * another path needs its own accept. The hash covers the canonical {argv, timeoutSeconds} (the command's own timeout, else
- * the settings'), so any change to the program, an argument or the timeout is a command nobody accepted. One command per
- * folder: accepting another replaces it. How the file is read and written, and that one that cannot be used (a link, not a plain
- * file, readable by other accounts, another owner, damaged) accepts nothing and is never written over, is core/acceptRecord.ts.
+ * the settings'), so any change to the program, an argument or the timeout is a command nobody accepted. The one exception is dp's
+ * own default time, which was 180 seconds before 2026-12-27: a command accepted with 180 seconds stays
+ * accepted when it names no time. One command per folder:
+ * accepting another replaces it. How the file is read and written, and that one that cannot be used (a link, not a plain file,
+ * readable by other accounts, another owner, damaged) accepts nothing and is never written over, is core/acceptRecord.ts.
  */
 
 import crypto from "node:crypto";
 import { folderKey, readAccepted, recordFile, writeAccepted, type AcceptRecord } from "../core/acceptRecord.js";
 import { ModelError } from "../core/modelEdits.js";
+import { DEFAULT_RUN_SECONDS } from "./backend.js";
 import type { BmoSettings } from "./settings.js";
 
 export const ACCEPTED_COMMANDS_FILE = "bmo-commands-accepted.json";
@@ -38,6 +41,15 @@ export const commandHash = (cmd: { argv: readonly string[]; timeoutSeconds: numb
     .update(JSON.stringify({ argv: [...cmd.argv], timeoutSeconds: cmd.timeoutSeconds }), "utf-8")
     .digest("hex");
 
+/** dp's default time for a run before 2026-12-27. A command that names no time takes the default, and the hash covers it. */
+const OLD_DEFAULT_TIMEOUT = 180;
+
+/** The hashes that count as an acceptance of the command: its own, and with dp's default time also the one it had under the old default (the same program and arguments; only dp's waiting time changed). */
+function acceptedHashes(s: Pick<BmoSettings, "command" | "timeoutSeconds">, cmd: { argv: string[]; timeoutSeconds: number }): string[] {
+  const byDefault = s.command?.timeoutSeconds === undefined && s.timeoutSeconds === DEFAULT_RUN_SECONDS;
+  return [commandHash(cmd), ...(byDefault ? [commandHash({ argv: cmd.argv, timeoutSeconds: OLD_DEFAULT_TIMEOUT })] : [])];
+}
+
 /** The acceptance file's path (`dir`: the key folder, default `keyDir()` read from the environment now). */
 export const acceptedCommandsFile = (dir?: string): string => recordFile(RECORD, dir);
 
@@ -46,7 +58,8 @@ export function isCommandAccepted(root: string, s: Pick<BmoSettings, "command" |
   const cmd = commandOf(s);
   if (!cmd) return false;
   try {
-    return readAccepted(RECORD, acceptedCommandsFile(dir))[folderKey(root)]?.hash === commandHash(cmd);
+    const hash = readAccepted(RECORD, acceptedCommandsFile(dir))[folderKey(root)]?.hash;
+    return hash !== undefined && acceptedHashes(s, cmd).includes(hash);
   } catch {
     return false;
   }

@@ -45,7 +45,7 @@ function stub(body: string) {
 const sse = (events: unknown[]): string => events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 const claudeBody = (text: string): string =>
   sse([
-    { type: "message_start", message: { id: "m", type: "message", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 1 } } },
+    { type: "message_start", message: { id: "m", type: "message", model: "claude-sonnet-5-6", usage: { input_tokens: 10, output_tokens: 1 } } },
     { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
     { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
     { type: "content_block_stop", index: 0 },
@@ -171,7 +171,7 @@ describe("temperature and seed in each request", () => {
       const body = JSON.parse(st.calls[0]!.init.body!);
       for (const k of ["temperature", "seed", "top_p", "top_k"]) expect(body, `${model} ${k}`).not.toHaveProperty(k);
     }
-    expect(samplingFor("anthropic", "claude-opus-5-5")).toEqual({ temperature: null, seed: null });
+    expect(samplingFor("anthropic", "claude-sonnet-5-6")).toEqual({ temperature: null, seed: null });
   });
 
   it("OpenAI: the default model gets neither; a gpt-4o or gpt-4.1 model gets temperature 0 and the seed", async () => {
@@ -294,7 +294,7 @@ describe("the run log", () => {
   it("sampling is null for a provider whose request leaves it out, and the record still has the key", async () => {
     const e = env();
     for (const [provider, model] of [
-      ["anthropic", "claude-opus-5-5"],
+      ["anthropic", "claude-sonnet-5-6"],
       ["openai", "gpt-6-astra"],
     ] as const) {
       const { record } = await runWith(e, ASK(), ANSWER, { provider, model, host: null });
