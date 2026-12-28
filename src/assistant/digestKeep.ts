@@ -28,7 +28,7 @@ import {
   type ProposedSummary,
 } from "../import/digestSummaries.js";
 import * as words from "../shared/digestWords.js";
-import type { BmoSummaryMade, DigestResponse, DigestSummaryText } from "../shared/types.js";
+import type { BmoSummaryMade, DigestResponse, DigestState, DigestSummaryText } from "../shared/types.js";
 import { answerToStore, NOT_STORED_AS_IS } from "./conversations.js";
 import { secretIn } from "./redact.js";
 import type { SummaryAnswer } from "./runTask.js";
@@ -78,7 +78,8 @@ export async function keepSummary(project: Project, made: SummaryAnswer, how: Ke
     if (had && sameSummary(had, { text, fingerprint })) return not(words.SUMMARY_SAME);
     const at = new Date(how.now ?? Date.now()).toISOString();
     const kept = writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model });
-    return { id, text, hash: summaryHash("proposed", kept, had), accepted: summariesOf(shelf, id).accepted };
+    const { accepted, hiddenSummary } = summariesOf(shelf, id);
+    return { id, text, hash: summaryHash("proposed", kept, had), accepted, ...(hiddenSummary ? { hiddenSummary } : {}) };
   } catch (e) {
     if (!(e instanceof ModelError)) logError("designPerspectives: the summary that BMO wrote could not be kept:", e);
     return not(e instanceof ModelError ? e.message : words.proposalNotWritten(""));
@@ -117,33 +118,40 @@ export async function discardSummary(project: Project, id: string, hash: string,
   return proposal ? "proposed" : "accepted";
 }
 
-/** The summaries of a part as they are right now. `one` is the one that a person decides about: the proposal or, without one, the accepted one. */
-export interface SummariesNow extends Pick<DigestResponse, "accepted" | "proposal"> {
-  /** The part, by name. */
+/**
+ * The summaries of a part as they are right now. `one` is the one that a person decides about: the proposal or, without one, the accepted one. It is null for an
+ * accepted one that dp wrote and does not show any more (`hiddenSummary` says why): that one can only be removed. `hash`: of the one, shown or not.
+ */
+export interface SummariesNow extends Pick<DigestResponse, "accepted" | "proposal" | "hiddenSummary"> {
+  /** The part, by name, and where its digest stands. */
   name: string;
-  one: DigestSummaryText;
+  state: DigestState;
+  one: DigestSummaryText | null;
+  hash: string;
   /** The folder of the digests. */
   dir: string;
 }
 
 /** What a person is shown to decide about. It throws, in words for a person, when there is no such part, no summary, or a digest that cannot be shown. */
 export async function summariesNow(project: Project, id: string, { again, signal }: DecideHow = {}): Promise<SummariesNow> {
-  const { shelf, known } = await lookedAt(project, id, signal);
+  const { shelf, known, state } = await lookedAt(project, id, signal);
   again?.();
   if (!known) throw new NotFound(whyNoDigest(project, id));
   if (!shelf || shelf.dir === null) throw new ModelError(words.SUMMARY_CLOSED);
   const shown = summariesOf(shelf, id);
   const one = shown.proposal ?? shown.accepted;
-  if (!one) throw new ModelError(words.SUMMARY_NONE);
-  return { ...shown, name: shelf.digest(id).name, one, dir: shelf.dir };
+  const hash = one?.hash ?? shown.hiddenSummary?.hash;
+  if (hash === undefined) throw new ModelError(shown.hiddenSummary?.why ?? words.SUMMARY_NONE);
+  return { ...shown, name: shelf.digest(id).name, state, one, hash, dir: shelf.dir };
 }
 
 /** The summary that a person decides about, when it is still the one they saw: the proposal, or `null` for the accepted one. `same`: a proposal with the words of the accepted one is still there. */
 async function asked(project: Project, id: string, hash: string, how: DecideHow): Promise<{ proposal: ProposedSummary | null; dir: string; same: boolean }> {
-  const { proposal: waits, accepted, dir } = await summariesNow(project, id, how);
-  if (hash !== waits?.hash && hash !== accepted?.hash) throw new SummaryStale();
+  const { proposal: waits, accepted, hiddenSummary, dir } = await summariesNow(project, id, how);
+  const inFiles = accepted?.hash ?? hiddenSummary?.hash;
+  if (hash !== waits?.hash && hash !== inFiles) throw new SummaryStale();
   const [kept, had] = [readProposal(project.root, id), readAccepted(dir, id)];
-  if (hash === accepted?.hash) return { proposal: null, dir, same: !!kept && !!had && sameSummary(kept, had) };
+  if (hash === inFiles) return { proposal: null, dir, same: !!kept && !!had && sameSummary(kept, had) };
   // Read again for the digest it was made from, which the hash covers too.
   if (!kept || summaryHash("proposed", kept, had) !== hash) throw new SummaryStale();
   return { proposal: kept, dir, same: false };
@@ -153,12 +161,12 @@ async function asked(project: Project, id: string, hash: string, how: DecideHow)
  * The digests as they are right now, after dp looked at the one of this part; `shelf` is null when that may not be shown, and `known` false when there
  * is no such part. The look waits, and only it knows what git ignores by now; everything else is read again after it.
  */
-async function lookedAt(project: Project, id: string, signal: AbortSignal | undefined): Promise<{ shelf: DigestShelf | null; known: boolean; problem: boolean }> {
+async function lookedAt(project: Project, id: string, signal: AbortSignal | undefined): Promise<{ shelf: DigestShelf | null; known: boolean; state: DigestState; problem: boolean }> {
   project.reloadIfChanged();
   const { rows, problem } = await digestStates(project, { ids: [id], signal, budgetMs: null });
   project.reloadIfChanged();
   const now = new DigestShelf(project);
-  const state = rows[0]?.state;
+  const state = rows[0]?.state ?? "none";
   const shown = state === "current" || state === "changed" || state === "not-checked";
-  return { shelf: shown && now.digest(id).state === "ready" ? now : null, known: now.parts.all.has(id), problem: problem !== undefined };
+  return { shelf: shown && now.digest(id).state === "ready" ? now : null, known: now.parts.all.has(id), state, problem: problem !== undefined };
 }

@@ -36,7 +36,9 @@ export interface TalkHeld {
 }
 
 export const NO_ROUND = "There is no such part in the main model.";
-export const TALK_CHANGED = "Your talk changed meanwhile, in another window or with an answer of BMO's. Open it again.";
+/** The page has read the talk again when it shows this, and keeps what was typed, also when its question is gone. */
+export const TALK_CHANGED =
+  "This was not saved: your talk changed meanwhile, in another window or with an answer of BMO's. You see it as it is now, and what you typed stays in its box. Try once more if what this is about is still there.";
 export const NOT_SHOWN_ROUND = "This is not shown: what you can see in this project is not what it was when BMO was asked. Ask about the part again.";
 
 // ------------------------------------------------------------------ a change, as a request brings it
@@ -119,10 +121,11 @@ function parseReply(v: unknown): BmoTalkReply {
   const typed = text.replace(/\r\n?/g, "\n").trim();
   if (CONTROL.test(typed)) throw shape("Your answer holds a control character. Nothing was saved.");
   const why = typed ? secretIn(typed) : null;
-  if (why) throw shape(`Your answer ${why}, so nothing was saved. Take the value out and save it again.`);
+  if (why) throw shape(`Your answer ${why}, so nothing was saved. Take the value out and save it again. ${NO_VALUE_IN_IT}`);
   if (!typed && choice === undefined) throw shape("Your answer is empty. Write something, choose an answer, or skip the question.");
   return { ...(choice === undefined ? {} : { choice }), ...(typed ? { text: typed } : {}) };
 }
+const NO_VALUE_IN_IT = 'If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.';
 const NO_OPTION = "This is not one of the answers that BMO offered. Choose one of those, or write your own.";
 
 // ------------------------------------------------------------------ what a change does
@@ -163,7 +166,8 @@ export function changeTalk(was: TalkHeld | null, change: BmoTalkChange, now: Tal
   };
   switch (change.do) {
     case "open":
-      return next({ skipped: without(talk.skipped, change.round), done: without(talk.done, change.round) }, opened(was, turns, change, now));
+      // A part that is done stays done until BMO's answer is there (`talkAnswered`): what is prepared may only be looked at.
+      return next({ skipped: without(talk.skipped, change.round) }, opened(was, turns, change, now));
     case "reply":
       return next(
         {},
@@ -353,6 +357,7 @@ function shownTurn(t: StoredTurn, mayRead: MayRead): BmoTalkTurn {
     state: t.state,
     ...(more ? { more } : {}),
     cap,
+    ...(t.written ? { written: true as const } : {}),
     ...(t.answer ? { answer: t.answer } : {}),
     ...(t.asked ? { asked: t.asked } : {}),
     ...(t.replies ? { replies: t.replies } : {}),
@@ -366,13 +371,13 @@ function shownTurn(t: StoredTurn, mayRead: MayRead): BmoTalkTurn {
   };
 }
 
-/** Where a round stands, from the turns of it that the person may read. */
+/** Where a round stands, from the turns of it that the person may read. One with an answer goes by its questions: more that were prepared and have no answer change nothing yet. */
 function stateOf(id: string, talk: StoredTalk | undefined, read: readonly StoredTurn[]): BmoTalkRound["state"] {
   if (talk?.skipped.includes(id)) return "skipped";
   if (talk?.done.includes(id)) return "done";
-  if (read.some((t) => !isAnswered(t))) return "waiting";
-  if (!read.length) return "open";
-  return read.some((t) => t.asked!.questions.some((q) => !t.replies?.[q.n])) ? "asked" : "done";
+  const answered = read.filter(isAnswered);
+  if (!answered.length) return read.length ? "waiting" : "open";
+  return answered.some((t) => t.asked!.questions.some((q) => !t.replies?.[q.n])) ? "asked" : "done";
 }
 
 const GONE = "It is not in the main model any more.";

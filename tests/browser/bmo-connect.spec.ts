@@ -52,6 +52,34 @@ test.describe("the Connect an LLM card", () => {
     expect(await choice(page)).toBe("handoff");
   });
 
+  test("in the chat, choosing the own agent from the card leaves the keyboard in the question field", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    await page.getByTestId("bmo-chat-connect").focus();
+    await page.keyboard.press("Enter");
+    const use = page.getByTestId("bmo-connect-use-handoff");
+    for (let i = 0; i < 8 && !(await use.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(use).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-connect")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-chat-input")).toBeFocused();
+  });
+
+  test("the settings name the provider's default model and how long a direct run waits", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
+    await page.getByTestId("bmo-backend-direct").check();
+    for (const [provider, model] of [
+      ["anthropic", "claude-sonnet-5-6"],
+      ["openai", "gpt-6-astra"],
+    ] as const) {
+      await page.getByTestId("bmo-provider").selectOption(provider);
+      await expect(page.getByTestId("bmo-model")).toHaveAttribute("placeholder", `Leave empty for the default, ${model}`);
+    }
+    await expect(page.getByTestId("bmo-run-timeout")).toHaveText('dp waits 280 seconds for an answer; "timeoutSeconds" in .dp/bmo.json sets another time.');
+  });
+
   test("Not now closes the sheet and is remembered as later", async ({ page }) => {
     await openExplain(page);
     await page.getByTestId("bmo-connect-not-now").focus();
@@ -126,6 +154,71 @@ test.describe("the handoff steps", () => {
     await page.getByTestId("bmo-handoff-read").click();
     await expect(page.getByTestId("bmo-handoff-problems")).toBeVisible();
     await expect(page.getByTestId("bmo-handoff-preview-again")).toBeVisible();
+  });
+
+  test("an answer nobody has read is written over only when the person says so", async ({ page }) => {
+    const said = "An answer that nobody has read is in the folder, and writing these files deletes it.";
+    const asked: Record<string, unknown>[] = [];
+    await page.route("**/api/bmo/handoff", async (route) => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      asked.push(body);
+      if (body.replace === true) return route.continue({ postData: JSON.stringify({ ...body, replace: undefined }) });
+      await route.fulfill({ status: 409, json: { detail: said, unread: true } });
+    });
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    // Said before anything is written: the same prompt again keeps what is there.
+    await expect(page.getByTestId("bmo-handoff-keeps")).toContainText("An answer that is there already is kept: write them again, then press Read the answer.");
+    const write = page.getByTestId("bmo-handoff-write");
+    await write.press("Enter");
+    const dialog = page.getByTestId("dialog");
+    await expect(dialog).toContainText(said);
+    await expect(dialog.getByTestId("dialog-cancel")).toBeFocused();
+    await expect(dialog.getByTestId("dialog-cancel")).toHaveText("Keep the answer");
+
+    // Escape closes the question and not the sheet, and nothing was written.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(write).toBeFocused();
+    await expect(page.getByTestId("bmo-handoff-kept")).toContainText("Nothing was written, and the answer is still there.");
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    expect(asked).toHaveLength(1);
+
+    await write.press("Enter");
+    await dialog.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveCount(0);
+    expect(asked).toHaveLength(3);
+    expect(asked[2]!.replace).toBe(true);
+    expect(asked[2]!.hash).toBe(asked[0]!.hash);
+  });
+
+  test("an answer beside a prompt that dp cannot tell to be its own is read as it is", async ({ page, server }) => {
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    const write = page.getByTestId("bmo-handoff-write");
+    await write.click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    // As after the project's folder was moved, while the window was closed.
+    const at = path.join(folder(server), "handoff.json");
+    fs.writeFileSync(at, JSON.stringify({ ...JSON.parse(fs.readFileSync(at, "utf-8")), seal: "0".repeat(64) }));
+    fs.writeFileSync(path.join(folder(server), "result.json"), GOOD);
+    await page.keyboard.press("Escape");
+    await openExplain(page);
+    await write.click();
+    const dialog = page.getByTestId("dialog");
+    await expect(dialog).toContainText("You can keep it and read it. Writing over it deletes it.");
+    await dialog.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveText("Nothing was written, and the answer is still there. Read it only if you trust where it came from.");
+    // One that does not pass: the files are there now, and the keyboard is where the next try starts.
+    fs.writeFileSync(path.join(folder(server), "result.json"), '{"statements": [');
+    await page.getByTestId("bmo-handoff-read-kept").press("Enter");
+    await expect(page.getByTestId("bmo-handoff-problems")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff-kept")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-handoff-read")).toBeFocused();
+    fs.writeFileSync(path.join(folder(server), "result.json"), GOOD);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-result")).toBeVisible();
   });
 
   test("the preview names the diagram and the lens, and says none when there is none", async ({ page }) => {

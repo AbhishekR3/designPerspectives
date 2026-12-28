@@ -151,6 +151,14 @@ describe("the routes", () => {
     expect(backend.calls).toEqual([]);
   });
 
+  it("an excerpt of dp's docs is plain text, an image by its words, in find and in help", () => {
+    const corpus = [{ id: "README.md#keep", file: "README.md", heading: "Keep every version", text: 'Press **Commit**.\n\n![The window "Commit the wombat".](docs/images/commit.png)' }];
+    for (const line of ["find wombat", "help wombat"]) {
+      const [hit] = runLine(line, { ...ctxOf(demoDir()), corpus }).hits.filter((h) => h.kind === "doc");
+      expect(hit?.snippet, line).toBe('The window "Commit the wombat".');
+    }
+  });
+
   it("work with LLM use off", async () => {
     const dir = demoDir();
     writeSettings(dir, { ...defaultSettings(), enabled: false });

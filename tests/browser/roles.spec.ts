@@ -1,7 +1,7 @@
 /** Stage P4: sign-in and roles in the browser: the sign-in page, the user chip, what each role sees and can do. */
 
 import type { Page } from "@playwright/test";
-import { callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, test, testPassword, waitUntil, type Server } from "./fixtures.js";
+import { callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, outsideWindow, ROLE_USERS, signIn, test, testPassword, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const hashKey = (page: Page) => page.evaluate(() => window.location.hash);
@@ -456,7 +456,7 @@ test.describe("a long name", () => {
       expect(b.x + b.width).toBeLessThanOrEqual(main.x + main.width);
     }
     expect(nav.x + nav.width).toBeLessThanOrEqual(bar.x); // the top bars do not overlap
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect((await outsideWindow(page)).x).toBeLessThanOrEqual(0);
     await expect(page.locator(".user-chip .user-name")).toHaveCSS("text-overflow", "ellipsis");
   });
 });

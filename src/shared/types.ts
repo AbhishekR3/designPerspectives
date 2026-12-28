@@ -3645,6 +3645,10 @@ export interface HandoffManifest {
   conversation?: string;
   /** Wave 20: the hash of the `result.json` that dp read and could not use, so that writing the same prompt again does not keep it. */
   refused?: string;
+  /** The hash of the `result.json` that dp read and used, for a prompt of no conversation (after one of a conversation the folder is emptied). An answer with neither mark is unread. */
+  taken?: string;
+  /** BMO's own handoff: the seal of the computer that wrote the prompt. An answer beside a manifest without it can have come with a repository, and is not kept as the one to this prompt. */
+  seal?: string;
   files: string[];
 }
 
@@ -3721,17 +3725,20 @@ export type DigestState = "none" | "current" | "changed" | "closed" | "unreadabl
 
 /** What is different since a digest was built. */
 export interface DigestChange {
-  /** Files whose text changed, that are new, and that are gone. */
+  /** Files whose text changed, that are new in this part, and that are gone from the code folder. */
   changed: number;
   added: number;
   gone: number;
+  /** Files that are still there: those that belong to another part now, and those that are not among the code of any, or count as no code here any more. */
+  moved: number;
+  left: number;
   /** The first of them, in path order. */
   paths: string[];
   /** False: dp did not compare every file, so there can be more. */
   counted: boolean;
   /** Something changed among the files that a digest of very many files counts and does not name. */
   unnamed: boolean;
-  /** The number of docs, data files, or tests and samples there changed. */
+  /** The number of docs, data files, tests and samples, or files of types dp does not know there changed. */
   others: boolean;
   /** The part has other code paths now. */
   codePaths: boolean;
@@ -3755,6 +3762,21 @@ export interface DigestSummary {
   outOfDate?: boolean;
 }
 
+/** An accepted summary that is there and is not shown. */
+export interface DigestHiddenSummary {
+  /** Why, with the name of the file, in words; never what the summary says, nor the path that it names. */
+  why: string;
+  /** What `discard` takes to remove it. Not set: it is a file that dp did not write, or that somebody changed, and dp leaves it. */
+  hash?: string;
+}
+
+/** Files of types that dp does not know, below the code paths of a part: dp neither reads them nor calls them data. */
+export interface UnknownFiles {
+  files: number;
+  /** Their endings (".vue") with how many files have each, the most first. A file whose ending is no plain one, or that has no room here, is only in `files`. */
+  endings: readonly (readonly [ending: string, files: number])[];
+}
+
 /** One part of the model and its digest. A container's is put together from its own and those of the parts inside. */
 export interface DigestRow {
   id: string;
@@ -3766,6 +3788,8 @@ export interface DigestRow {
   paths: string[];
   /** How many code files the digest was made from; null without one. */
   files: number | null;
+  /** And how many files of types that dp does not know lie beside them. Not there when there are none. */
+  unknown?: UnknownFiles;
   /** The day it was built (YYYY-MM-DD; of a container: the oldest of those it is put together from); null without one. */
   built: string | null;
   /** It was built on this computer: only then can an answer of BMO cite it as a fact. */
@@ -3775,7 +3799,10 @@ export interface DigestRow {
   why: string;
   /** With the state `changed`. */
   changed?: DigestChange;
+  /** The file with its text for people is missing, or it is not as dp wrote it: a sentence. The page and BMO do not go by that file. */
+  textProblem?: string;
   summary: DigestSummary | null;
+  hiddenSummary?: DigestHiddenSummary;
 }
 
 /** Where `MAP.md` stands. */
@@ -4458,6 +4485,8 @@ export interface BmoStatus {
   backend: "handoff" | "direct" | "command";
   provider: BmoProvider | null;
   model: string | null;
+  /** The model each provider uses when the settings name none; null: the provider has no default. */
+  defaultModels: Record<BmoProvider, string | null>;
   /** Host (and port) the prompt would go to, or null. */
   host: string | null;
   /** The stored credential's name, never its value or hint. */
@@ -4975,6 +5004,8 @@ export interface BmoTalkTurn {
   more?: true;
   /** How many questions BMO may ask in it. */
   cap: number;
+  /** It waits, and its prompt is in files for the person's own agent. */
+  written?: true;
   answer?: BmoCitedAnswer;
   asked?: BmoTalkAsked;
   /** By question number. */
@@ -5028,7 +5059,7 @@ export interface BmoTalk {
   finished: number;
   /** The person said it is enough for now. */
   enough: boolean;
-  /** Folders of the code that no part of the model has, so that no round reads them (at most 20); null: not known. */
+  /** Folders of the code that no part of the model has, so that no round reads them, and single files beside those that a part has (at most 20 in all); null: not known. */
   unread: string[] | null;
   /** Whether a scan of the code was used. "not-shown": the person does not see all of the project, so nothing of the scan is used. */
   scan: "used" | "none" | "not-shown";
@@ -5174,6 +5205,8 @@ export interface BmoSummaryMade {
   hash?: string;
   /** The summary in the project's files that accepting this one would take the place of; null: there is none, or this one is not kept. */
   accepted: DigestSummaryText | null;
+  /** The same, when dp does not show that one. */
+  hiddenSummary?: DigestHiddenSummary;
   /** It is not kept, and why, in a sentence. */
   notKept?: string;
 }
@@ -5233,6 +5266,22 @@ export interface BmoStaleFailure {
   stale: true;
   /** The answer read back says itself that it is for another prompt (Wave 33): nothing changed since the preview. */
   otherPrompt?: true;
+}
+
+/** The 409 answer of `POST /api/bmo/handoff` when an answer that nobody has read lies in the folder and would be deleted.
+ *  Nothing was written; the same request with `"replace": true` writes anyway. `detail` says neither whose the answer is nor what it is about. */
+export interface BmoUnreadAnswer {
+  detail: string;
+  unread: true;
+  /** It is an answer to this very prompt, and dp cannot tell that the person's own agent wrote it: the same request with `"keep": true` keeps it, to be read. */
+  same?: true;
+}
+
+/** The answer of `DELETE /api/bmo/conversations/:id`. */
+export interface BmoConversationDeleted {
+  ok: true;
+  /** The folder where a prompt of it, with what the person said, still waits for their agent: a read-only server changes no file of the project, or dp could not remove it. */
+  left?: string;
 }
 
 // ------------------------------------------------------------------ system testing mode (RUN-06)

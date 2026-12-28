@@ -20,18 +20,21 @@
  */
 
 import { cleanRel } from "../../core/codeFiles.js";
+import { ModelError } from "../../core/modelEdits.js";
 import { pathsOf } from "../../core/codeSearch.js";
 import { gitIgnored } from "../../core/gitIgnored.js";
-import { logError } from "../../core/logContext.js";
+import { logWentOn } from "../../core/logContext.js";
 import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
 import { closesNow } from "../../import/digests.js";
+import { PROMPT_HOLDS_CLOSED, REPLY_NOT_CHECKED } from "../../shared/digestWords.js";
 import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
 import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
-import { searchGate } from "../fileGate.js";
+import { fileGate, searchGate } from "../fileGate.js";
 import { isDigestKey, loadDigests, type LoadHow } from "../digestPack.js";
-import { readBmoManifest, readDigests, readFound } from "../handoffBackend.js";
-import { digestLookOf, planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
+import { readBmoManifest, readDigests, readFound, readWrittenPrompt, type WrittenPrompt } from "../handoffBackend.js";
+import { closedNow } from "../openNow.js";
+import { digestLookOf, planTask, StalePreview, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
 import { cutText, readPieces } from "./inFiles.js";
 import { isMarkdown, type FileClass } from "./files.js";
@@ -142,15 +145,53 @@ const piecesIn = (p: Planned, { pieces }: Found): number =>
  * the files may have changed meanwhile so that a search would find others. The prompt's hash says whether it is the same one. What a request asks
  * for wrongly is refused without them, as when the prompt was written: the pieces can be those of another person's question. The digests are read
  * anew, as they stood when the prompt was written (`readDigests`): what is another one by now, or closed, is left out, and the hash is then another.
+ *
+ * The summary of a digest holds of the digest it was asked for, whatever became of the code since. So its reply is read against that very prompt, and
+ * whether the digest is still the one is asked when it is to be kept (`digestKeep.ts`). Only a digest that is closed now has to be built again first, and a
+ * prompt with a file that is closed now is read no more.
  */
 export async function planWritten(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
-  const kept = readDigests(env.project.root) ?? undefined;
+  const { root } = env.project;
+  const summary = sel.task === "digest-summary";
+  const written = summary ? readWrittenPrompt(root) : null;
+  if (written && written.digests.parts[0]?.id !== sel.element) throw new StalePreview();
+  if (written && holdsClosed(env, written.prompt)) throw new ModelError(PROMPT_HOLDS_CLOSED);
+  if (written) return asWritten(planTask(env, sel, await withDigestsRead(env, sel, options, how, { kept: written.digests })), written.prompt, written.digests);
+  const kept = summary ? undefined : (readDigests(root) ?? undefined);
+  const manifest = readBmoManifest(root);
   // A prompt that was written without digests is the same one also when they were built since.
-  const had = kept || sel.task === "digest-summary" || /-digests@/.test(readBmoManifest(env.project.root)?.template ?? "");
+  const had = kept || summary || /-digests@/.test(manifest?.template ?? "");
   const opts = await withDigestsRead(env, sel, had ? options : { ...options, digests: null }, how, { kept });
+  // The way out of this refusal, a new digest, would make the reply one to another prompt for good.
+  if (summary && opts.digests?.why !== undefined && manifest?.task === sel.task) throw new ModelError(REPLY_NOT_CHECKED);
   const plain = planTask(env, sel, opts);
   const found = readFound(env.project.root);
   return (found && withFound(env, sel, opts, found)) ?? plain;
+}
+
+/** Whether a file of the prompt was closed since it was written. When dp cannot tell, it says so: the answer is still wanted once it can. */
+function holdsClosed(env: BmoEnv, prompt: WrittenPrompt): boolean {
+  const rules = fileGate(env);
+  if ("problem" in rules) throw new ModelError(`The answer was not read: ${rules.problem}`);
+  const { file } = closedNow(env.view.code, rules);
+  return withRealpathMemo(() => prompt.attachments.some((a) => file(a.path)));
+}
+
+/** The plan of a prompt that is there already: it gives that prompt whenever it is built, and its reply is checked against it. */
+function asWritten(plan: Planned, { pack, ...prompt }: WrittenPrompt, digests: NonNullable<Planned["digests"]>): Planned {
+  const { task } = plan;
+  return {
+    ...plan,
+    estTokens: prompt.estTokens,
+    digests,
+    task: {
+      ...task,
+      build(inputs, ctx) {
+        const now = task.build(inputs, ctx);
+        return { ...now, ...prompt, pack: { ...now.pack, ...pack } };
+      },
+    },
+  };
 }
 
 const refused = (p: Planned): boolean => p.estTokens === undefined || !!sizeRefusal(p.task, p.estTokens, p.context);
@@ -205,7 +246,7 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
         if (docs.length && !left.length) return notSearched("git ignores all of its files.");
         docs = left;
       } catch (e) {
-        logError("Git could not say which files it ignores, so no code was searched for a BMO prompt", e);
+        logWentOn("Git could not say which files it ignores", ", so no code was searched for a BMO prompt", e);
         return failed("git could not say which files it ignores.");
       }
     }

@@ -62,6 +62,7 @@
   gap: var(--space-1);
 }
 .dec-items {
+  position: relative;
   list-style: none;
   margin: 0;
   padding: var(--space-2);
@@ -155,6 +156,7 @@
 }
 
 .dec-detail {
+  position: relative;
   overflow-y: auto;
   min-height: 0;
   padding: var(--space-5) clamp(16px, 4vw, 48px) 48px;
@@ -432,6 +434,7 @@
 /* ---------------------------------------------------------------- import code (COD-02) */
 
 .import-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -768,6 +771,7 @@ ul.warn-note.stack {
   grid-template-columns: 220px minmax(0, 1fr);
 }
 .iv-nav {
+  position: relative;
   border-right: 1px solid var(--line);
   padding: var(--space-4);
   overflow-y: auto;
@@ -807,6 +811,7 @@ ul.warn-note.stack {
   gap: var(--space-2);
 }
 .iv-main {
+  position: relative;
   min-width: 0;
   overflow-y: auto;
   scroll-padding: var(--space-5) 0 88px; /* what the focus moves to is not left behind the bar at the bottom */
@@ -1227,6 +1232,7 @@ ul.warn-note.stack {
 
 /* A narrow window: the parts stand above the question as a wrapping row, and the way on stays in reach. */
 :where(:root[data-narrow]) .iv-body {
+  position: relative;
   display: block;
   overflow-y: auto;
   scroll-padding: var(--space-5) 0 88px; /* here it scrolls, not .iv-main: the same room for the bar at the bottom */
@@ -1337,14 +1343,6 @@ ul.warn-note.stack {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
 
 /* The review of an import draft, in the changes panel (COD-02). */
 .panel-kind-row {
@@ -1366,6 +1364,7 @@ ul.warn-note.stack {
 }
 /* The review above the details of a selected object: it stays visible, and does not push the details off the panel. */
 .review-above {
+  position: relative;
   border-bottom: 1px solid var(--line);
   max-height: 45vh;
   overflow-y: auto;
@@ -1547,6 +1546,7 @@ ul.warn-note.stack {
   flex: 1 1 60px;
 }
 .bmo-chat-log {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1599,6 +1599,7 @@ ul.warn-note.stack {
   max-height: 30vh;
 }
 .bmo-chat-compose {
+  position: relative;
   border-top: 1px solid var(--line);
   padding: var(--space-3) var(--space-4);
   display: flex;
@@ -2171,6 +2172,7 @@ button.cl-chip.target:hover {
   margin-bottom: var(--space-3);
 }
 .grid-scroll {
+  position: relative;
   overflow-x: auto;
 }
 .people-grid,
@@ -2364,6 +2366,7 @@ span.bmo-cite {
 /* ---------------------------------------------------------------- notes (Wave 2a) */
 
 .notes-body-wrap {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -3535,11 +3538,10 @@ button.fold[aria-expanded="false"] .fold-mark {
   min-width: 148px;
 }
 /*
- * The labels that only a screen reader says stay inside the box that scrolls. A side that has more of the table beyond it is lit:
- * the two covers of the page's colour move with the table, and hide the light where the table ends.
+ * A side that has more of the table beyond it is lit: the two covers of the page's colour move with the table, and hide the light
+ * where the table ends.
  */
 .char-wrap .table-wrap {
-  position: relative;
   background:
     linear-gradient(to right, var(--bg) 50%, transparent) left / 40px 100% no-repeat local,
     linear-gradient(to left, var(--bg) 50%, transparent) right / 40px 100% no-repeat local,
@@ -3819,6 +3821,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 .talk-head p {
   margin: 0;
 }
+.talk-head .talk-lost {
+  display: grid;
+  gap: 6px;
+}
 .talk-note {
   padding: 0 16px;
 }
@@ -3828,6 +3834,7 @@ button.fold[aria-expanded="false"] .fold-mark {
   min-height: 0;
 }
 .talk-nav {
+  position: relative;
   width: 260px;
   flex: none;
   overflow: auto;
@@ -3884,6 +3891,7 @@ button.fold[aria-expanded="false"] .fold-mark {
   overflow-wrap: anywhere;
 }
 .talk-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -3954,6 +3962,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 :where(:root[data-narrow]) .talk-body,
 :where(.canvas-wrap[data-cw="xs"]) .talk-body {
+  position: relative;
   flex-direction: column;
   overflow: auto;
 }

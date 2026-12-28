@@ -128,6 +128,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
       return out;
     });
   const provider = form.provider;
+  const defaultModel = provider ? status.defaultModels[provider] : null;
   const host = hostOf(form);
   const keys = credentials.filter((c) => c.provider === provider);
   const savedSettings = saved ? (JSON.parse(saved) as BmoSettingsData) : null;
@@ -323,7 +324,15 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                   aria-invalid={err("model").length ? true : undefined}
                   value={form.model ?? ""}
                   onChange={(e) => set("model", e.target.value)}
-                  placeholder={provider === "ollama" ? "A model you have pulled" : compatible ? "The model’s name on your server" : "Leave empty for the provider's default"}
+                  placeholder={
+                    provider === "ollama"
+                      ? "A model you have pulled"
+                      : compatible
+                        ? "The model’s name on your server"
+                        : defaultModel
+                          ? `Leave empty for the default, ${defaultModel}`
+                          : "Leave empty for the provider's default"
+                  }
                   aria-required={compatible || provider === "ollama" || undefined}
                   data-testid="bmo-model"
                 />
@@ -333,6 +342,9 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                 <span id="bmo-model-error">{fieldError("model")}</span>
               </div>
             </div>
+            <p className="muted small" data-testid="bmo-run-timeout">
+              dp waits {form.timeoutSeconds} seconds for an answer; <code>&quot;timeoutSeconds&quot;</code> in <code>.dp/bmo.json</code> sets another time.
+            </p>
             <div className="field">
               <label htmlFor="bmo-endpoint">{compatible ? "Address (required)" : "Endpoint"}</label>
               <input

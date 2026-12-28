@@ -15,6 +15,8 @@ import { MarkdownInline } from "./Markdown";
 export interface ChipHandlers {
   /** Show an element or relationship on the diagram. */
   onReveal?(id: string): void;
+  /** Whether the version shown has this element or relationship; where it is given, a chip of one that is gone says so and leads nowhere. */
+  has?(id: string): boolean;
   /** Open a code file, at the cited lines. */
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   /** Open the decisions page at one decision. */
@@ -77,7 +79,7 @@ export function useBmoStatements(
   handlers: ChipHandlers,
   { scope, part, after }: { scope?: string; part?: number; /** Said or offered at the end of a statement. */ after?(s: BmoStatement): ReactNode } = {},
 ) {
-  const { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment } = handlers;
+  const { onReveal, has, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment } = handlers;
   const opener = useAttachmentOpener();
   const openAttachment = onOpenAttachment ?? ((a: { hash: string; name: string }) => void opener.open(a));
   // A part's statements that were not on screen when their chip was pressed: shown under it instead.
@@ -95,6 +97,12 @@ export function useBmoStatements(
         </span>
       );
     }
+    if (t?.to === "object" && has && !has(t.id))
+      return (
+        <span key={key} className="bmo-cite plain" data-testid="bmo-cite-gone">
+          {label} <span className="muted">not in this version</span>
+        </span>
+      );
     const go = chipAction(t, { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment: openAttachment });
     if (!go)
       return (

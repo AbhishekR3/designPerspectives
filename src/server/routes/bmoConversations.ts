@@ -15,7 +15,8 @@
  *                                           makes one draft of them; an ImportDraftResult, or 422 when they do not fit the model
  *   POST   /api/bmo/conversations/:id/cards {}: puts the same answers onto the cards of the guided import instead (Wave 15b,
  *                                           bmoCards.ts); an ImportCardsResult. Again after another part: in place of the ones before
- *   DELETE /api/bmo/conversations/:id       {ok: true}, or 404
+ *   DELETE /api/bmo/conversations/:id       {ok: true}, with `left` when a prompt of it still waits in BMO's handoff folder
+ *                                           (a read-only server changes no file of the project); or 404
  *
  * - **Whose.** Every read and write goes through a store made for the caller's own account (`ownerOf`), in the project's own
  *   `.dp/`. No request names an owner: an ID that is not the caller's is answered as one that does not exist.
@@ -67,10 +68,10 @@ import {
   type StoredTurn,
   type TurnAt,
 } from "../../assistant/conversations.js";
-import { clearBmoHandoffOf } from "../../assistant/handoffBackend.js";
+import { readBmoManifest } from "../../assistant/handoffBackend.js";
 import { labelsStillWanted, mergedImport, withoutGonePaths } from "../../assistant/importParts.js";
 import { levelSetup } from "../../assistant/importTasks.js";
-import { templateRef } from "../../assistant/prompts.js";
+import { BMO_HANDOFF_FOLDER, templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
 import { shownKey } from "../../assistant/sight.js";
 import { NOT_SHOWN_ROUND, selectorsAnswered, talkAnswered } from "../../assistant/talkStore.js";
@@ -85,6 +86,7 @@ import { ImportRejected } from "../../import/importer.js";
 import {
   BMO_ASK_LIMITS,
   type BmoConversation,
+  type BmoConversationDeleted,
   type BmoConversationList,
   type BmoDestination,
   type BmoLeftOut,
@@ -106,6 +108,8 @@ const NO_CONVERSATION = "There is no such conversation.";
 const DELETED = "The conversation was deleted meanwhile.";
 const ACCOUNT_CHANGED = "Your account changed while BMO answered, so the answer is not stored.";
 const CHANGED = "The conversation changed meanwhile. Open it again.";
+/** Whether it is still the same round, with the same prompt: one that is opened anew keeps its number and is told something else. */
+const sameRound = (now: StoredTurn, was: StoredTurn): boolean => now.n === was.n && JSON.stringify(now.selectors) === JSON.stringify(was.selectors);
 /** The value of `conversation` for a question that starts one. */
 const NEW = "new";
 /** How long the turns of a question are planned at most. */
@@ -153,6 +157,10 @@ export interface Chats {
   reserve(c: Context, b: Obj): () => void;
   /** The selectors of a request body; `extra`: fields the route reads itself. */
   asked(c: Context, b: Obj, extra: readonly string[]): Asked;
+  /** Refuse to write a prompt whose conversation was deleted while it was made, or whose person's account was: nobody would take it out of the folder again. And one of a round that was opened anew or answered meanwhile, whose answer could not be read. */
+  stillThere(c: Context, asked: Asked): void;
+  /** Note at a round of a talk that waits whether its prompt is in files now, so that its person finds the way to the answer in every browser. */
+  inFiles(asked: Asked, written: boolean): void;
   /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. `run` is given what takes the file of a part of an import. */
   storing(
     c: Context,
@@ -525,14 +533,14 @@ export function chatsOf(ctx: Ctx): Chats {
           was.kind !== turn.kind ||
           was.split?.of !== turn.split?.of ||
           // A round is asked with what it was told when it was opened: another dp can have opened it anew.
-          (round && JSON.stringify(was.selectors) !== JSON.stringify(round.selectors)) ||
+          (round && !sameRound(was, round)) ||
           restsOn(conv, turn) !== chat.rests ||
           (was.state === "answered" && !canAskAgain(conv, was))
         )
           throw new BmoError("refused", CHANGED);
         // What the old answer of a turn asked again had is written over by `how`. What was hidden from the person when the turn was made is
         // no word on what this answer was made from: `how` says that, and says nothing for a person who sees the whole project.
-        const { problem: _problem, sight: _sight, split, ...rest } = was;
+        const { problem: _problem, sight: _sight, written: _written, split, ...rest } = was;
         const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
         const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
         const talk = round && conv.talk ? { talk: talkAnswered(conv.talk, round.selectors.element!) } : {};
@@ -570,6 +578,27 @@ export function chatsOf(ctx: Ctx): Chats {
       return reserveTurn(ctx.project.root, storeFor(c).owner, b.conversation, typeof b.turn === "number" ? b.turn : "next");
     },
     asked: (c, b, extra) => (b.turn === undefined ? newQuestion(c, b, extra) : storedTurn(c, b, extra)),
+    stillThere(c, { chat }) {
+      if (!chat) return;
+      if (ownerNow(ctx.who(c)) !== chat.owner) throw new HttpError(401, SIGN_IN);
+      if (chat.id === null) return;
+      const conv = conversationOf(chat.store, chat.id);
+      if (chat.turn?.kind === "round" && !conv.turns.some((t) => t.state === "waiting" && sameRound(t, chat.turn!))) throw new HttpError(409, CHANGED);
+    },
+    inFiles({ chat }, written) {
+      const turn = chat?.turn;
+      if (!chat || chat.id === null || turn?.kind !== "round") return;
+      const { store, id } = chat;
+      try {
+        const now = store.get(id)?.turns.find((t) => t.state === "waiting" && sameRound(t, turn));
+        if (!now || !!now.written === written) return;
+        const { written: _written, ...rest } = now;
+        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === now.n ? { ...rest, ...(written ? { written } : {}) } : t)) }));
+      } catch (e) {
+        // What became of the files is what was asked for.
+        logError("designPerspectives: whether the files of a round are written could not be noted in its talk:", e);
+      }
+    },
     async storing(c, { selectors, chat }, plan, made, run) {
       let part: Parameters<NonNullable<RunDeps["onImportPart"]>> | null = null;
       const take: NonNullable<RunDeps["onImportPart"]> = (...given) => (part = given);
@@ -606,7 +635,7 @@ export interface Planning {
 export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: Planning): void {
   /** A route's handler: private to the person, so no browser or proxy keeps its answer, a refusal included. */
   const own =
-    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation | ImportDraftResult | ImportCardsResult>) =>
+    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | BmoConversationDeleted | Promise<BmoConversation | ImportDraftResult | ImportCardsResult>) =>
     async (c: Context): Promise<Response> => {
       c.header("Cache-Control", "no-store");
       try {
@@ -688,15 +717,9 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     `${PATH}/:id`,
     own(200, (c) => {
       const id = idOf(c);
-      if (!chats.storeFor(c).store.delete(id)) throw new HttpError(404, NO_CONVERSATION);
-      // A prompt that was written for the person's own agent holds what they said, in a folder that is not private.
-      if (!ctx.readOnly)
-        try {
-          clearBmoHandoffOf(ctx.project.root, id);
-        } catch (e) {
-          logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
-        }
-      return { ok: true };
+      const { store } = chats.storeFor(c);
+      if (!store.delete(id)) throw new HttpError(404, NO_CONVERSATION);
+      return { ok: true, ...(readBmoManifest(ctx.project.root)?.conversation === id ? { left: `${BMO_HANDOFF_FOLDER}/` } : {}) };
     }),
   );
 

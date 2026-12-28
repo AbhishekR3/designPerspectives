@@ -39,7 +39,8 @@ describe("dp check", () => {
     expect(warn.status).toBe(0);
     expect(warn.stdout).toContain('! "ATM" points to "nowhere/atm.py"');
     expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning, 2 acknowledged)");
-    expect(dp("check", dir, "--strict").status).toBe(1);
+    const strict = dp("check", dir, "--strict");
+    expect([strict.status, strict.stdout.trim().split("\n").at(-1)]).toEqual([1, "Failed (1 warning, 2 acknowledged): with --strict a warning fails the check"]);
     expect(dp("validate", dir).status).toBe(0); // old name still works
   });
 

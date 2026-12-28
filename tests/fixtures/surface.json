@@ -1437,7 +1437,8 @@
           "split",
           "template",
           "version",
-          "warnings"
+          "warnings",
+          "written"
         ],
         "must": ["kind", "n", "selectors", "state"]
       },

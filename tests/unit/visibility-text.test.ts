@@ -117,7 +117,7 @@ describe("what BMO's prompt holds", () => {
     });
     expect(rows.map((r) => [r.words, r.items, r.seen?.state ?? null])).toEqual([
       ["A list of what follows", 1, null],
-      ["Parts of the model you named", 3, "some"],
+      ["Parts of the model", 3, "some"],
       ["Your question", 1, "you"],
       ["constructor", 1, null],
     ]);

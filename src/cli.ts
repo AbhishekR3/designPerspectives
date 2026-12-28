@@ -113,7 +113,21 @@ import {
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
 import { removeConversationsOfPerson } from "./assistant/conversations.js";
 import { redactText } from "./assistant/redact.js";
-import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
+import {
+  BMO_HANDOFF_INSTRUCTION,
+  bmoHandoffDir,
+  handoffBackendAt,
+  noteGivenUp,
+  noteRefused,
+  noteTaken,
+  openBmoHandoffDir,
+  readHandoffResultAt,
+  readManifestAt,
+  unreadAnswer,
+  UNSEALED_READ,
+  writeBmoHandoff,
+  writtenHere,
+} from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
 import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, previewOf, runBmo, type BmoEnv, type SummaryAnswer } from "./assistant/runTask.js";
@@ -710,12 +724,16 @@ export function program(): Command {
       for (const w of warnings) console.log(`! ${terminalLine(w)}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
       for (const i of infos) console.log(`i ${terminalLine(i)}`);
+      const count = (n: number, one: string): string[] => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+      const counts = [...count(errors.length, "problem"), ...count(warnings.length, "warning"), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
+      const inWords = counts.length ? ` (${counts.join(", ")})` : "";
       if (errors.length || (strict && warnings.length)) {
+        // Only a warning that fails needs a reason: without the option it does not.
+        console.log(`Failed${inWords}${errors.length ? "" : `: with ${o.failOn ? `--fail-on ${o.failOn}` : "--strict"} a warning fails the check`}`);
         process.exitCode = CHECK_EXIT.problems;
         return;
       }
-      const counts = [...(warnings.length ? [`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`] : []), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
-      console.log(counts.length ? `OK (${counts.join(", ")})` : "OK");
+      console.log(`OK${inWords}`);
     });
 
   p.command("checklist")
@@ -1345,21 +1363,21 @@ function digestCommands(p: Command): void {
       if (o.yes !== undefined && o.yes.length < digestWords.HASH_LEAST) return refuse(digestWords.HASH_SHORT);
       const project = openProject(dir, undefined, false, false, DIGEST_EXIT.refused);
       try {
-        const { name, one, proposal, accepted } = await summariesNow(project, id);
-        if (what === "accept" && !proposal) return refuse(digestWords.nothingToAccept(one));
-        if (o.yes !== undefined && !one.hash.startsWith(o.yes)) throw new SummaryStale();
+        const { name, state, one, hash, proposal, accepted, hiddenSummary } = await summariesNow(project, id);
+        if (what === "accept" && !proposal) return refuse(one ? digestWords.nothingToAccept(one) : (hiddenSummary?.why ?? digestWords.SUMMARY_NONE));
+        if (o.yes !== undefined && !hash.startsWith(o.yes)) throw new SummaryStale();
         if (o.yes === undefined) {
-          process.stdout.write(summaryText({ id, name, one, proposal, accepted }, what));
+          process.stdout.write(summaryText({ id, name, state, one, proposal, accepted, hiddenSummary }, what));
           // Not asked when the text went to a file or another program: then nobody saw it.
           const yes = process.stdin.isTTY && process.stdout.isTTY && (await agrees(what === "accept" ? digestWords.ACCEPT_IT : digestWords.discardIt(proposal !== null)));
-          if (!yes) return refuse(digestWords.notDecided(what, dpCommand("digest", what, id, dir, "--yes", one.hash.slice(0, digestWords.HASH_LEAST))));
+          if (!yes) return refuse(digestWords.notDecided(what, dpCommand("digest", what, id, dir, "--yes", hash.slice(0, digestWords.HASH_LEAST))));
         }
         const file = acceptedFile(id);
         if (what === "accept") {
           const by = gitUserName(project.dir);
-          await acceptSummary(project, id, one.hash, { by, today: isoDay() });
+          await acceptSummary(project, id, hash, { by, today: isoDay() });
           console.log(terminalLine(digestWords.summaryAccepted(file, by)));
-        } else console.log(terminalLine(digestWords.summaryDiscarded(await discardSummary(project, id, one.hash), file)));
+        } else console.log(terminalLine(digestWords.summaryDiscarded(await discardSummary(project, id, hash), file)));
       } catch (e) {
         if (!(e instanceof ModelError || e instanceof NotFound)) throw e;
         refuse(e.message);
@@ -1700,7 +1718,11 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       );
       if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
     };
-    const plan = o.readResult ? await planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
+    const givenUp = (e: unknown): never => {
+      if (e instanceof ModelError && e.message === digestWords.PROMPT_HOLDS_CLOSED) noteGivenUp(project.root);
+      throw e;
+    };
+    const plan = o.readResult ? await planWritten(env, selectors, options).catch(givenUp) : await planWithSearch(env, selectors, options, { save: true, again });
     if (plan.look && !o.readResult) again();
     const handoffAt = bmoHandoffDir(project.root);
     const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
@@ -1715,7 +1737,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       err("dp runs this program with the prompt on its standard input; no shell.");
     } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
     if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
-    if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
+    if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (${run === undefined ? "" : `${terminalLine(run)} `}--show-prompt shows the manifest).`);
     const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
     err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
     for (const f of pv.files)
@@ -1751,17 +1773,47 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
-      if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
-      if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
+      const file = readHandoffResultAt(dir!);
+      if (manifest!.hash !== built.hash)
+        die(
+          `The answer was written for another prompt: write the files again (the same command with --yes-send).${file ? ` Before that, read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete ${BMO_HANDOFF_FOLDER}/result.json.` : ""}`,
+        );
+      if (!file) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
       const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
-      result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+      if (!writtenHere(project.root, manifest)) err(UNSEALED_READ);
+      /** What became of the answer, so that it makes room for another. That of a conversation is taken in the app. */
+      const noted = (as: typeof noteTaken): void => {
+        if (manifest!.tag !== undefined) return;
+        try {
+          as(dir!, file!.raw);
+        } catch (e) {
+          err(`dp could not note in ${BMO_HANDOFF_FOLDER}/ that this answer was read: ${(e as Error).message}`);
+        }
+      };
+      try {
+        result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+      } catch (e) {
+        if (e instanceof BmoInvalid) noted(noteRefused);
+        throw e;
+      }
+      noted(noteTaken);
     } else if (handoff) {
       if (!o.yesSend) die(`${run ? "No prompt" : "Nothing"} was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.`);
       const built = buildPreview(plan.task, plan.inputs, plan.context);
+      const unread = unreadAnswer(project.root, built);
+      if (unread === "same")
+        die(
+          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dp cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. ${role?.rule ? "Look at the file, and delete it" : `Read it with ${run ? `${terminalLine(run)} --read-result` : "the same command and --read-result"}, or delete the file`}. Then run this command again.`,
+        );
+      if (unread)
+        die(
+          `${BMO_HANDOFF_FOLDER}/result.json holds an agent's answer to another prompt, and writing this one would delete it. Nothing was written. Read that answer first, where it was asked for (in the app, or with --read-result), or delete the file. Then run this command again.`,
+        );
       writeBmoHandoff(project.root, plan.task, built, {
         template: built.template,
         found: plan.found,
         digests: plan.digests,
+        keepResult: true,
         ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
       });
       if (plan.builtFor !== undefined) {
@@ -1772,6 +1824,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         return;
       }
       const wrote = `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}.`;
+      if (fs.existsSync(path.join(handoffAt, "result.json"))) err("An answer to this same prompt already lies there and was kept: read it before you ask your agent again.");
       if (run) err(`${wrote} The reply is read with: ${terminalLine(run)} --read-result\nGive your agent or chat app this line:`);
       else err(`${wrote} Give your agent or chat app this line, then run the same command with --read-result:`);
       console.log(BMO_HANDOFF_INSTRUCTION);
@@ -1908,7 +1961,8 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       die(`The program said: ${terminalLine(e.programSaid)}`);
     }
     // The text can hold words of the server that answered.
-    if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(terminalSafe(e.message));
+    if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound)
+      die(terminalSafe(e.message.includes(digestWords.SUMMARY_FROM) ? `${e.message} ${digestWords.DIGEST_COMMANDS}` : e.message));
     throw e;
   }
 }
@@ -2575,10 +2629,11 @@ function usersCommands(p: Command): void {
         const gone = removeUser(file, name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
         const places = servedProjects(dir).map((p) => ({ name: p.id ?? p.root, root: p.root }));
-        const failed = removeConversationsOfPerson(places, gone, file);
+        const { failed, elsewhere } = removeConversationsOfPerson(places, gone, file, fs.existsSync(path.join(path.resolve(dir), HUB_FILE)));
         // A users file of its own can serve projects this command does not know of.
         if (o.users) console.log(`Their stored BMO conversations were removed in: ${places.map((p) => p.root).join(", ")}. For another project with this users file, give its folder as [path].`);
-        for (const f of failed) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
+        if (elsewhere) console.log(elsewhere);
+        for (const why of failed) console.error(why);
       }),
     );
 

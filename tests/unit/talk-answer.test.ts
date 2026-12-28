@@ -101,11 +101,12 @@ describe("the questions a person gets", () => {
     expect(talkLeftOut(a)).toEqual(["1 question is held back: the reason that BMO gives for it is not in what dp sent."]);
   });
 
-  it("never asks again what was asked before, whatever its signs and capitals, nor twice in one answer; what is over the number is left out and counted", () => {
+  it("never asks again what was asked before, whatever its signs and capitals; what is over the number is left out and counted, and one that stands twice in the answer is one question", () => {
     const a = asked([q("Who runs the API?"), q("who runs the API"), q("Why two queues?"), q("One?"), q("Two?"), q("Three?")], 2, ["Why two queues"]);
     expect(a.questions.map((x) => x.text)).toEqual(["Who runs the API?", "One?"]);
-    expect(a.leftOut).toEqual({ over: 2, repeated: 2 });
-    expect(talkLeftOut(a)).toEqual(["2 questions were asked before and left out.", "2 questions were over the number asked for and left out."]);
+    expect(a.leftOut).toEqual({ over: 2, repeated: 1 });
+    expect(talkLeftOut(a)).toEqual(["1 question was asked before and left out.", "2 questions were over the number asked for and left out."]);
+    expect(asked([q("One?"), q("one"), q("Two?"), q("Two?")], 1).leftOut).toEqual({ over: 1, repeated: 0 });
     expect(sameWords("Écrit-il  à 9h ?")).toBe(sameWords("ÉCRIT IL à 9H"));
     expect(sameWords("？！")).toBe("");
   });

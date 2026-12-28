@@ -10,7 +10,7 @@ import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { Finding, FindingsResponse } from "../../src/shared/types.js";
-import { api, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, node, openDiagram, outsideWindow, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 // The demo as it ships: without its checklist a decision cites an assumption that is gone, which would be a warning of its own.
@@ -76,6 +76,22 @@ const clears = (page: Page) => page.locator('[data-testid^="finding-clear-"]');
 const focusInPage = (page: Page) => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('[data-testid="findings-page"]'));
 
 test.describe("the demo", () => {
+  test("a target on the diagram under the page closes it, and Back returns to the page once", async ({ page }) => {
+    await openFindings(page);
+    await page.getByTestId("finding-target-mainframe-banking-system").first().click();
+    await expect(page.getByTestId("findings-page")).toHaveCount(0);
+    await expect(page.getByTestId("field-name")).toHaveValue("Mainframe Banking System");
+    await expect(page).toHaveURL(/#\/d\/landscape$/);
+    await page.goBack();
+    await expect(page.getByTestId("findings")).toBeVisible();
+    // Nothing is selected under the page: the diagram's keys would act on it unseen.
+    await page.goBack();
+    await expect(page.getByTestId("findings-page")).toHaveCount(0);
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+    await page.goForward();
+    await expect(page.getByTestId("findings")).toBeVisible();
+  });
+
   test("opens from the toolbar with its three suggestions, the two acknowledged findings, what was not checked, and no number; Clear asks, and Ctrl/Cmd+Z brings it back", async ({ page, server }) => {
     await openDiagram(page, "landscape");
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings");
@@ -570,7 +586,7 @@ test.describe("a narrow window", () => {
       await button.click();
       await expect(page.getByTestId("findings-group-warning")).toBeVisible();
       await expect(page.getByTestId("findings-reload"), `${width}`).toBeInViewport({ ratio: 1 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page at ${width}`).toBe(true);
+      expect((await outsideWindow(page)).x, `page at ${width}`).toBeLessThanOrEqual(0);
       expect(await page.getByTestId("findings-page").evaluate((e) => e.scrollWidth - e.clientWidth), `findings at ${width}`).toBeLessThanOrEqual(1);
       // The page scrolls to its last section.
       const last = page.getByTestId("findings-group-not-checked");

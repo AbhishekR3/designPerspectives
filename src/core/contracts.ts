@@ -201,6 +201,12 @@ const isOfThisForm = (m: Pick<ContractMark, "hash">): boolean => m.hash.startsWi
 /** The longest text of a file in a sentence, and the most names of data or endpoints that say what an item is. */
 const WORDS_MAX = 200;
 const NAMES_SHOWN = 5;
+/** A reason as a sentence of its own, without its full stop; the name of dp stays as it is written. */
+const asSentence = (text: string): string => (text.startsWith("dp ") ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`);
+/** What an item is that is of the example data of a relationship, when nothing says which data or endpoints it is of. */
+const THE_EXAMPLE = "the example data";
+/** What an item is, at the start of a sentence: a name of the model or a file stays as it is. */
+const asSubject = ({ what }: Pick<FoundItem, "what">): string => (what === THE_EXAMPLE ? asSentence(what) : what);
 /** A text of a file or the model as a sentence shows it. */
 function inWords(text: string): string {
   const line = terminalLine(text).trim();
@@ -208,6 +214,7 @@ function inWords(text: string): string {
 }
 
 const ELSEWHERE = "in another file, which dp does not follow";
+const PLACE_EXAMPLE = "One looks like /paths/~1api~1payments/post, which is POST /api/payments: inside the path, write / as ~1";
 
 /** The most things that one run compares: a file and a model made for it can have millions. */
 const ITEMS_MAX = 5_000;
@@ -503,7 +510,7 @@ class Engine {
       }
     } else now = { no: text, finding: this.problem(out, "", text) };
     const of: FoundItem["of"] = { kind: ref.kind, file: ref.file, pointer: ref.pointer, direction: ref.direction, ...(ref.file === undefined && { line: relationshipId }) };
-    const place = inWords([ref.file, ref.pointer].filter(Boolean).join(" ")) || "the example data";
+    const place = inWords([ref.file, ref.pointer].filter(Boolean).join(" ")) || THE_EXAMPLE;
     for (const u of users) {
       if (this.isStopped(out)) return;
       const names = u.data.length ? u.data : u.endpoints.map(endpointWords);
@@ -523,15 +530,18 @@ class Engine {
     }
 
     const find = operationFinder(api.operations);
-    /** An operation that is not in the file: gone when somebody checked it, else a mistake, or in another file. */
+    /** An operation that is not in the file: gone when somebody checked it, else a mistake, or in another file. A pointer that leads to no operation at all goes by itself: it has neither a method nor a path. */
     const missing = (op: ContractOperation, u: User): void => {
-      const [of, what] = [ofPointer(op.pointer), inWords(endpointWords(op))];
+      const [of, what] = [ofPointer(op.pointer), inWords(op.path ? endpointWords(op) : op.pointer)];
       const isElsewhere = api.pathsElsewhere.includes(op.path);
       if (!isElsewhere && this.checkedAs(u.relationshipId, of)) {
         this.item(out, of, what, u, { gone: true });
         return;
       }
-      const no: NoLook = { state: "unreadable", why: isElsewhere ? `${what} is ${ELSEWHERE}` : `it has no operation for ${what}` };
+      const no: NoLook = {
+        state: "unreadable",
+        why: isElsewhere ? `${what} is ${ELSEWHERE}` : op.path ? `it has no operation for ${what}` : `"${what}" is not the place of an operation. ${PLACE_EXAMPLE}`,
+      };
       this.item(out, of, what, u, { no, finding: this.problem(out, op.pointer, no, u.relationshipId) });
     };
     for (const u of users) {
@@ -665,13 +675,12 @@ export const differenceText = ({ apart }: Pick<FoundItem, "apart">): string =>
   (apart && fieldsApartText(apart)) || "It is no field and no type, so dp cannot name it. It can be a limit or a list of allowed values.";
 
 /** Why dp cannot use a contract, as a sentence; one that starts with the name of a file starts with it as it is. */
-export const problemText = ({ ref }: Pick<FoundContract, "ref">, { text }: Pick<FoundProblem, "text">): string =>
-  `${ref.file === undefined ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text}.`;
+export const problemText = ({ ref }: Pick<FoundContract, "ref">, { text }: Pick<FoundProblem, "text">): string => `${ref.file === undefined ? asSentence(text) : text}.`;
 
 /** What an item is, as sentences. */
 export function itemText(item: FoundItem): string {
   const { state, checked, why, of, changes } = item;
-  const about = of.file === undefined ? why : `${of.file}: ${why}`;
+  const about = of.file === undefined ? asSentence(why ?? "") : `${of.file}: ${why}`;
   const said: Record<ContractState, () => string> = {
     same: () => "As it was when it was checked.",
     breaking: () => `Breaking: ${contractChangesText(changes)}.`,
@@ -785,13 +794,13 @@ export function markPlan(found: ContractsFound | null, relationshipId: string, a
   const items = asked.map(({ id, hash }): ItemToMark => {
     const item = here.find((i) => i.id === id);
     if (!item) throw new ContractMoved("That contract is not here any more. Look at the list again.");
-    if (item.state === "unreadable" || item.state === "not-checked") throw new ModelError(`${item.what} cannot be marked as checked. ${itemText(item)}`);
-    if (item.hash !== hash) throw new ContractMoved(`${item.what} changed since you looked at it. Look at it again, then mark it as checked.`);
+    if (item.state === "unreadable" || item.state === "not-checked") throw new ModelError(`${asSubject(item)} cannot be marked as checked. ${itemText(item)}`);
+    if (item.hash !== hash) throw new ContractMoved(`${asSubject(item)} changed since you looked at it. Look at it again, then mark it as checked.`);
     const answered = [item.finding, keyOf(item, "unchecked")].flatMap((k) => (k ? [idOf(k)] : []));
     const rest = { of: item.of, was: item.checked?.key ?? null, findings: [...new Set(answered)].filter((f) => !open.has(f)) };
     if (item.hash === GONE) return { ...rest, now: null };
     const shape = item.text?.shape(item.of);
-    if (!shape || "state" in shape) throw new ModelError(`${item.what} cannot be marked as checked: dp cannot read it.`);
+    if (!shape || "state" in shape) throw new ModelError(`${asSubject(item)} cannot be marked as checked: dp cannot read it.`);
     return { ...rest, now: { hash: shape.hash, fields: shape.fields, ...(shape.cut && { cut: true as const }) } };
   });
   const moves = found?.movesOn(relationshipId) ?? NO_MOVES;

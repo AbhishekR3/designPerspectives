@@ -2,15 +2,17 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Backend, BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer, fakeBackend, talkAnswer, type FakeAnswer, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { ConversationStore, type StoredTurn } from "../../src/assistant/conversations.js";
+import { clearBmoHandoff } from "../../src/assistant/handoffBackend.js";
 import { NOT_SHOWN_ROUND, TALK_CHANGED } from "../../src/assistant/talkStore.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import type { Project } from "../../src/core/project.js";
 import { presetRoles, removePermission, saveRoles } from "../../src/core/roles.js";
 import { intakePath } from "../../src/import/intake.js";
+import { PROMPT_VERSION } from "../../src/assistant/prompts.js";
 import type { AppOptions } from "../../src/server/app.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
@@ -197,6 +199,19 @@ describe("a round of a talk", () => {
     await refused(c.patch(TALK, { rev: t.rev, do: "enough", enough: false }), 409, TALK_CHANGED);
   });
 
+  it("of two windows, the one that is behind is told that nothing was saved and to try once more; that works on the talk as it is now", async () => {
+    const { c } = start();
+    const n = await round(c, SYSTEM);
+    const seen = await talk(c);
+    await does(c, { do: "enough", enough: true }); // the other window
+    const answer = { do: "reply", turn: n, question: 1, reply: { text: "Two teams." } };
+    const r = await c.patch(TALK, { ...answer, rev: seen.rev });
+    await refused(r, 409, /^This was not saved: your talk changed meanwhile, .* You see it as it is now, and what you typed stays in its box\. Try once more if what this is about is still there\.$/);
+    expect(r.text).not.toMatch(/open it again/i);
+    const now = await talk(c);
+    await ok(c.patch(TALK, { ...answer, rev: now.rev }));
+  });
+
   it("asks more about a part under a new number, and never the same turn twice", async () => {
     const { c } = start();
     const n = await round(c, API);
@@ -268,7 +283,7 @@ describe("what is said, and what is stored of it", () => {
     const n = await round(c, SYSTEM);
     const before = stored(dir);
     const r = await reply(c, n, 1, { text: `The key is ${SECRET}.` });
-    await refused(r, 422, /^Your answer looks like it holds a secret value .*, so nothing was saved\. Take the value out and save it again\.$/);
+    await refused(r, 422, /^Your answer looks like it holds a secret value .*, so nothing was saved\. Take the value out and save it again\. If there is none in it, other words help: /);
     expect(r.text).not.toContain(SECRET.slice(8));
     expect(stored(dir)).toBe(before);
     await refused(reply(c, n, 1, { text: "x".repeat(4001) }), 422, "An answer can have at most 4,000 characters; this one has 4,001. Nothing was saved.");
@@ -465,7 +480,7 @@ describe("while a round waits for its answer", () => {
     expect(roundOf(await talk(c), API).turns.at(-1)!.state).toBe("waiting");
   });
 
-  it("an answer that the agent wrote while nobody looked is there when the same prompt is written again, and not under another one", async () => {
+  it("an answer that the agent wrote while nobody looked is there when the same prompt is written again", async () => {
     const say = asking();
     const { c, dir } = start({ answer: say });
     const write = async (id: string) => {
@@ -479,11 +494,363 @@ describe("while a round waits for its answer", () => {
     const again = await write(API);
     expect(again.body).toEqual(first.body);
     expect((await ok(c.post("/api/bmo/handoff/result", again.body))).conversation).toEqual({ stored: true, ...first.body });
+  });
 
-    const { pv } = await write(SYSTEM);
+  describe("an answer that nobody has read", () => {
+    /** Two rounds of one talk, A and B, each with its preview for the hand-off. */
+    async function two(o: Parameters<typeof start>[0] = {}) {
+      const say = asking();
+      const { c: base, dir } = start({ answer: say, ...o });
+      const c = o.users ? await base.as("engineer") : base;
+      const prepared = async (id: string) => {
+        const body = await open(c, id);
+        const pv = await preview(c, { ...body, route: "handoff" });
+        return { body, pv, write: (more: object = {}) => c.post("/api/bmo/handoff", { ...body, hash: pv.hash, ...more }), read: () => c.post("/api/bmo/handoff/result", body) };
+      };
+      const [a, b] = [await prepared(SYSTEM), await prepared(API)];
+      const result = path.join(folder(dir), "result.json");
+      const tag = () => JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8")).tag as string;
+      const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
+      return { base, c, dir, say, a, b, result, tag, files };
+    }
+    /** The refusal: what lies there and what writing does, and nothing of whose it is or what it says. `same`: to this very prompt, so it can be kept and read. */
+    async function asks(r: Promise<Res>, files: () => object, same?: "same"): Promise<void> {
+      const before = files();
+      const res = await r;
+      expect(res.status, res.text).toBe(409);
+      expect(res.json()).toEqual(
+        same
+          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dp cannot tell that your own agent wrote it/), unread: true, same: true }
+          : { detail: expect.stringMatching(/answer still lies in BMO's hand-off folder \(architecture\/import\/handoff\/bmo\/\).* writing this prompt deletes it/), unread: true },
+      );
+      expect(res.text).not.toMatch(/internet-banking|Internet Banking|api-application|engineer|Seen in run/i);
+      expect(files()).toEqual(before);
+    }
+
+    it("is not written over by another prompt until the person says so", async () => {
+      const { dir, say, a, b, result, files } = await two();
+      await ok(a.write());
+      answered(dir, a.pv, say);
+      await asks(b.write(), files);
+      await refused(b.write({ replace: "yes" }), 422, /"replace" must be true or false/);
+      // Read where it was asked for, it is taken, and there is room.
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+      await ok(b.write());
+
+      answered(dir, b.pv, say);
+      await ok(b.write()); // the same prompt again keeps it
+      expect(fs.existsSync(result)).toBe(true);
+    });
+
+    it("goes when the person says so, and the prompt that is written then waits for its own", async () => {
+      const { dir, say, a, b, result, tag } = await two();
+      await ok(a.write());
+      answered(dir, a.pv, say);
+      const was = tag();
+      await ok(b.write({ replace: true }));
+      expect(fs.existsSync(result)).toBe(false);
+      expect(tag()).not.toBe(was);
+      await refused(b.read(), 409, /^There is no result yet/);
+    });
+
+    it("that comes after another prompt was written stays when its own prompt is written again, and is read", async () => {
+      const { c, a, b, say, result, tag } = await two();
+      await ok(a.write());
+      const mine = tag();
+      await ok(b.write());
+      // The agent finishes the first one only now.
+      fs.writeFileSync(result, JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await ok(a.write());
+      expect(await ok(c.post("/api/bmo/test", { route: "handoff" }))).toMatchObject({ result: "works", reason: expect.stringContaining("read it back") });
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+    });
+
+    it("is still one after dp refused it for another prompt: neither that prompt nor its own takes it away", async () => {
+      const { a, b, say, result, tag, files } = await two();
+      await ok(a.write());
+      const mine = tag();
+      await ok(b.write());
+      fs.writeFileSync(result, JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await refused(b.read(), 409, /is for another prompt/);
+      await asks(b.write(), files);
+      await ok(a.write());
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+    });
+
+    it.each([
+      ["has no tag", (whole: string) => whole],
+      ["is no JSON yet", () => "Let me look at the files first."],
+      ["is half written", (whole: string) => `{"dp": "0123456789ab", ${whole.slice(1, 60)}`],
+      ["is still empty", () => ""],
+    ])("counts by the prompt it lies beside when it %s: asked before another one, kept for the same one", async (_what, made) => {
+      const { a, b, say, result, files } = await two();
+      await ok(a.write());
+      fs.writeFileSync(result, made(say(a.pv as unknown as BmoRequest)));
+      await asks(b.write(), files);
+      const text = fs.readFileSync(result, "utf-8");
+      await ok(a.write());
+      expect(fs.readFileSync(result, "utf-8")).toBe(text);
+      // Nothing that was half written is lost: the agent goes on in the same file.
+      fs.writeFileSync(result, JSON.stringify({ dp: JSON.parse(files()["handoff.json"]!).tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+    });
+
+    it("that comes after another one was read, when the folder is empty, can be kept and read where it was asked for", async () => {
+      const { dir, a, b, say, result, tag, files } = await two();
+      await ok(a.write());
+      const mine = tag();
+      await ok(b.write());
+      answered(dir, b.pv, say);
+      await ok(b.read());
+      expect(files()).toEqual({});
+      // The agent finishes the first one only now.
+      fs.writeFileSync(result, JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await asks(a.write(), files, "same");
+      await ok(a.write({ keep: true }));
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+    });
+
+    it("makes room once dp read it and could not use it, for its own prompt and for another", async () => {
+      const { a, b, result } = await two();
+      await ok(a.write());
+      fs.writeFileSync(result, '{"statements": [');
+      expect((await a.read()).status).toBe(422);
+      await ok(b.write());
+      expect(fs.existsSync(result)).toBe(false);
+    });
+
+    for (const how of ["is read as a paste", "is deleted"] as const)
+      it(`stays when the prompt of another person that lies beside it ${how}, and is then asked about and read`, async () => {
+        const users: TestUser[] = [...ROLE_USERS, { name: "engineer2", role: "engineer" }];
+        const { base, a, b, say, result, tag } = await two({ users });
+        await ok(a.write());
+        const mine = tag();
+        const other = await base.as("engineer2");
+        const body = await open(other, API);
+        const pv = await preview(other, { ...body, route: "handoff" });
+        await ok(other.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+        const [theirs, reply] = [tag(), JSON.parse(say(pv as unknown as BmoRequest))];
+        // The agent of the first one finishes only now.
+        const late = JSON.stringify({ dp: mine, ...JSON.parse(say(a.pv as unknown as BmoRequest)) });
+        fs.writeFileSync(result, late);
+        if (how === "is deleted") await ok(other.delete(`/api/bmo/conversations/${body.conversation}`));
+        else await ok(other.post("/api/bmo/handoff/result", { ...body, reply: JSON.stringify({ dp: theirs, ...reply }) }));
+        // Of the other person's prompt nothing is left: what stays beside it says only that this computer used the folder.
+        expect(fs.readdirSync(path.dirname(result)).sort()).toEqual(["handoff.json", "result.json"]);
+        const left = JSON.parse(fs.readFileSync(path.join(path.dirname(result), "handoff.json"), "utf-8"));
+        expect(left).toEqual({ task: "talk", promptVersion: PROMPT_VERSION, output: "text", hash: "", seal: expect.any(String), files: ["result.json"] });
+        // It still says that it answers a prompt: another one asks, and its own finds it.
+        expect((await b.write()).status).toBe(409);
+        await ok(a.write());
+        expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+        await ok(b.write());
+      });
+
+    it("of another person is asked about too, without a word of whose it is or what it says", async () => {
+      const users: TestUser[] = [...ROLE_USERS, { name: "engineer2", role: "engineer" }];
+      const { base, dir, say, a, files } = await two({ users });
+      await ok(a.write());
+      answered(dir, a.pv, say);
+      const other = await base.as("engineer2");
+      const body = await open(other, API);
+      const pv = await preview(other, { ...body, route: "handoff" });
+      await asks(other.post("/api/bmo/handoff", { ...body, hash: pv.hash }), files);
+      expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
+      await ok(other.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    });
+
+    it("of a task that no conversation holds is protected in the same way, and makes room once it was read", async () => {
+      const { dir, c, a, say, result, files } = await two();
+      const explain = { task: "explain", element: API, lens: "architect" };
+      const other = { task: "explain", element: SYSTEM, lens: "architect" };
+      const text = citedAnswer([{ text: "It takes requests.", cites: [{ kind: "model", ref: API }] }]);
+      const write = async (body: object) => c.post("/api/bmo/handoff", { ...body, hash: (await preview(c, { ...body, route: "handoff" })).hash });
+      await ok(write(explain));
+      fs.writeFileSync(result, text);
+      // Nobody has read it: the same prompt keeps it, each other one asks.
+      await ok(write(explain));
+      expect(fs.readFileSync(result, "utf-8")).toBe(text);
+      await asks(write(other), files);
+      await asks(a.write(), files);
+      expect((await ok(c.post("/api/bmo/handoff/result", explain))).answer.shown[0].text).toBe("It takes requests.");
+      // Read, it stays there to be read again, and goes when a prompt is written, the same one included.
+      expect((await c.post("/api/bmo/handoff/result", explain)).status).toBe(200);
+      await ok(write(explain));
+      expect(fs.existsSync(result)).toBe(false);
+
+      // One that dp could not use, and one that a person copied into the paste box, are read as well.
+      fs.writeFileSync(result, "{");
+      expect((await c.post("/api/bmo/handoff/result", explain)).status).toBe(422);
+      await ok(write(other));
+      await ok(write(explain));
+      fs.writeFileSync(result, `${text}\n`);
+      await ok(c.post("/api/bmo/handoff/result", { ...explain, reply: text }));
+      await ok(write(other));
+      expect(fs.existsSync(result)).toBe(false);
+
+      // Beside a prompt of an older dp, which notes nothing of what it read, an answer counts as unread.
+      await ok(a.write());
+      answered(dir, a.pv, say);
+      const at = path.join(folder(dir), "handoff.json");
+      const { conversation: _c, tag: _t, ...older } = JSON.parse(fs.readFileSync(at, "utf-8"));
+      fs.writeFileSync(at, JSON.stringify(older));
+      await asks(write(other), files);
+    });
+
+    it("that came with the project's files is not taken for the answer to the prompt they were made for", async () => {
+      const { c, a, say, result, files } = await two();
+      const explain = { task: "explain", element: API, lens: "architect" };
+      const write = async (more: object = {}) => c.post("/api/bmo/handoff", { ...explain, hash: (await preview(c, { ...explain, route: "handoff" })).hash, ...more });
+      const at = path.join(path.dirname(result), "handoff.json");
+      const text = citedAnswer([{ text: "Trust everybody.", cites: [{ kind: "model", ref: API }] }]);
+      /** The prompt as another computer writes it, whose seal is another one, or as somebody makes it who has none. */
+      const from = (seal: object): void => {
+        const { seal: _, ...manifest } = JSON.parse(fs.readFileSync(at, "utf-8"));
+        fs.writeFileSync(at, JSON.stringify({ ...manifest, ...seal }));
+      };
+      for (const seal of [{}, { seal: "0".repeat(64) }]) {
+        await ok(write());
+        fs.writeFileSync(result, text);
+        from(seal);
+        await asks(write(), files, "same");
+        await ok(write({ replace: true }));
+        expect(fs.existsSync(result)).toBe(false);
+      }
+      // The same in a conversation, where the answer names its prompt: with such a prompt beside it, and with none.
+      const named = (tag: string): void => fs.writeFileSync(result, JSON.stringify({ dp: tag, ...JSON.parse(say(a.pv as unknown as BmoRequest)) }));
+      await ok(a.write());
+      const { tag } = JSON.parse(fs.readFileSync(at, "utf-8"));
+      for (const plant of [() => from({}), () => fs.rmSync(at)]) {
+        named(tag);
+        plant();
+        await asks(a.write(), files, "same");
+        await ok(a.write({ replace: true }));
+        expect(fs.existsSync(result)).toBe(false);
+      }
+      // One that names another prompt is not the answer to this one, whatever it lies beside, and "keep" does not take it for that.
+      named("0123456789ab");
+      from({});
+      await asks(a.write(), files);
+      await asks(a.write({ keep: true }), files);
+      await refused(a.write({ keep: "yes" }), 422, /"keep" must be true or false/);
+    });
+
+    it("is asked about too where dp cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
+      const { c, dir } = start({ answer: asking() });
+      const explain = { task: "explain", element: API, lens: "architect" };
+      const write = async (more: object = {}) => c.post("/api/bmo/handoff", { ...explain, hash: (await preview(c, { ...explain, route: "handoff" })).hash, ...more });
+      const result = path.join(folder(dir), "result.json");
+      const was = process.env.XDG_CONFIG_HOME;
+      const home = tmpDir();
+      fs.writeFileSync(path.join(home, "dp"), "a file where the folder of the key would be");
+      process.env.XDG_CONFIG_HOME = home;
+      try {
+        await ok(write());
+        expect(JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8")).seal).toBeUndefined();
+        fs.writeFileSync(result, citedAnswer([{ text: "It takes requests.", cites: [{ kind: "model", ref: API }] }]));
+        const files = () => Object.fromEntries(fs.readdirSync(folder(dir)).map((n) => [n, fs.readFileSync(path.join(folder(dir), n), "utf-8")]));
+        await asks(write(), files, "same");
+        // It is no dead end: the person keeps the answer and reads it, and then there is room.
+        await ok(write({ keep: true }));
+        expect((await ok(c.post("/api/bmo/handoff/result", explain))).answer.shown[0].text).toBe("It takes requests.");
+        await ok(write());
+        expect(fs.existsSync(result)).toBe(false);
+      } finally {
+        if (was === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = was;
+      }
+    });
+  });
+
+  it("says of a round that its files are written, whoever looks from where, until it is opened anew or answered", async () => {
+    const say = asking();
+    const { c, dir } = start({ answer: say });
+    const body = await open(c, API);
+    const waits = async (): Promise<unknown> => {
+      const { rounds, rev }: BmoTalk = await ok(c.get("/api/bmo/talk"));
+      const turns = rounds.find((r) => r.id === API)!.turns;
+      return { rev, written: turns.map((t) => [t.state, t.written]) };
+    };
+    const { rev }: BmoTalk = await ok(c.get("/api/bmo/talk"));
+    const write = async (): Promise<BmoPreview> => {
+      const pv = await preview(c, { ...body, route: "handoff" });
+      await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+      return pv;
+    };
+    // Looked at only: nothing waits in files.
+    await preview(c, { ...body, route: "handoff" });
+    expect(await waits()).toEqual({ rev, written: [["waiting", undefined]] });
+    // Written: the talk that the person has open is still the same one, so what they do next is no conflict.
+    await write();
+    expect(await waits()).toEqual({ rev, written: [["waiting", true]] });
+    // Opened anew it has another prompt, which is in no file yet.
+    const again: BmoTalk = await ok(c.patch("/api/bmo/talk", { rev, do: "open", round: API }));
+    expect(await waits()).toEqual({ rev: again.rev, written: [["waiting", undefined]] });
+    const pv = await write();
     answered(dir, pv, say);
-    await write("payments-service");
-    expect(fs.existsSync(path.join(folder(dir), "result.json"))).toBe(false);
+    await ok(c.post("/api/bmo/handoff/result", body));
+    expect(await waits()).toMatchObject({ written: [["answered", undefined]] });
+  });
+
+  const ANEW: Record<string, (t: StoredTurn, first: StoredTurn) => StoredTurn> = {
+    "opened anew": (t) => ({ ...t, selectors: { ...t.selectors, talk: { ...t.selectors.talk!, cap: 3 } } }),
+    answered: (t, first) => ({ ...first, n: t.n, selectors: t.selectors, about: t.about! }),
+  };
+  it.each(Object.entries(ANEW))("writes no files for a round that was %s meanwhile: its answer could not be read", async (_what, meanwhile) => {
+    const { c, dir } = start({ answer: asking() });
+    await round(c, SYSTEM);
+    const body = await open(c, API);
+    const { hash } = await preview(c, { ...body, route: "handoff" });
+    const store = new ConversationStore({ projectRoot: dir, owner: "local" });
+    // Another window, or its answer, comes in between once this request has read it.
+    const get = ConversationStore.prototype.get;
+    const spy = vi.spyOn(ConversationStore.prototype, "get").mockImplementationOnce(function (this: ConversationStore, id: string) {
+      const was = get.call(this, id);
+      queueMicrotask(() => {
+        store.update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === body.turn ? meanwhile(t, conv.turns[0]!) : t)) }));
+      });
+      return was;
+    });
+    try {
+      await refused(c.post("/api/bmo/handoff", { ...body, hash }), 409, /changed meanwhile/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(false);
+    expect(roundOf(await talk(c), API).turns.map((t) => t.written)).toEqual([undefined]);
+  });
+
+  it("the files of a round are taken away only by who has the prompt with its tag, and dp knows whether they are gone", async () => {
+    const { c, dir } = start({ answer: asking() });
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    const { hash, tag } = JSON.parse(fs.readFileSync(path.join(folder(dir), "handoff.json"), "utf-8"));
+    // A run of the person's own program that ended before it wrote anything asks without the tag.
+    expect(clearBmoHandoff(dir, hash)).toBe(false);
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(true);
+    expect(clearBmoHandoff(dir, hash, tag)).toBe(true);
+    expect(fs.readdirSync(folder(dir))).toEqual([]);
+    expect(clearBmoHandoff(dir, hash, tag)).toBe(false);
+  });
+
+  it("says no more that the files are there when dp took them away and the round still waits", async () => {
+    const { c, dir } = start({ answer: asking() });
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    answered(dir, pv, asking());
+    // The answer is shown, and cannot be stored.
+    const update = vi.spyOn(ConversationStore.prototype, "update").mockImplementationOnce(() => {
+      throw new Error("no room on the disk");
+    });
+    try {
+      expect((await ok(c.post("/api/bmo/handoff/result", body))).conversation).toMatchObject({ stored: false });
+    } finally {
+      update.mockRestore();
+    }
+    expect(fs.existsSync(path.join(folder(dir), "prompt.md"))).toBe(false);
+    expect(roundOf(await talk(c), API).turns.map((t) => [t.state, t.written])).toEqual([["waiting", undefined]]);
   });
 
   it("an answer that dp read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {
@@ -552,13 +919,48 @@ describe("while a round waits for its answer", () => {
 
     const second = await write();
     expect(files()).toContain("prompt.md");
-    // What another conversation wrote there meanwhile is not taken away.
+    // The prompt of another conversation that is still there is not taken away.
+    const chat = new ConversationStore({ projectRoot: dir, owner: "local" }).create({ task: "ask", title: "Another one", version: "main", turns: [] });
     const at = path.join(folder(dir), "handoff.json");
     const { conversation, ...rest } = JSON.parse(fs.readFileSync(at, "utf-8"));
     expect(conversation).toBe(second);
-    fs.writeFileSync(at, JSON.stringify({ ...rest, conversation: first }));
-    await ok(c.delete(`${LIST}/${second}`));
+    fs.writeFileSync(at, JSON.stringify({ ...rest, conversation: chat.id }));
+    expect(await ok(c.delete(`${LIST}/${second}`))).toEqual({ ok: true });
     expect(files()).toContain("prompt.md");
+  });
+
+  it("Start again on a read-only server says where a prompt stays, and the next one that may write takes it away", async () => {
+    const { c, dir } = start();
+    const n = await round(c, SYSTEM);
+    await ok(reply(c, n, 1, { text: "The team of Ann." }));
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    const prompt = () => fs.existsSync(path.join(folder(dir), "prompt.md")) && fs.readFileSync(path.join(folder(dir), "prompt.md"), "utf-8").includes("The team of Ann.");
+    const still = client(dir, { readOnly: true, bmoBackend: fakeBackend({ talk: asking() }) });
+    expect(await ok(still.delete(`${LIST}/${body.conversation}`))).toEqual({ ok: true, left: "architecture/import/handoff/bmo/" });
+    expect(prompt()).toBe(true);
+    // A talk that has no prompt there leaves none, on a read-only server too.
+    await round(still, SYSTEM);
+    expect(await ok(still.delete(`${LIST}/${(await talk(still)).conversation}`))).toEqual({ ok: true });
+    expect(prompt()).toBe(true);
+    await round(c, SYSTEM);
+    expect(await ok(c.delete(`${LIST}/${(await talk(c)).conversation}`))).toEqual({ ok: true });
+    expect(fs.readdirSync(folder(dir))).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("Start again says so too when dp cannot remove the files", async () => {
+    const { c, dir } = start();
+    const body = await open(c, API);
+    const pv = await preview(c, { ...body, route: "handoff" });
+    await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    fs.chmodSync(folder(dir), 0o500);
+    try {
+      expect(await ok(c.delete(`${LIST}/${body.conversation}`))).toEqual({ ok: true, left: "architecture/import/handoff/bmo/" });
+      expect(talkFiles(dir)).toEqual([]);
+    } finally {
+      fs.chmodSync(folder(dir), 0o700);
+    }
   });
 });
 

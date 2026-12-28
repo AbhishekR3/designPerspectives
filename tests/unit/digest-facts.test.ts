@@ -7,9 +7,11 @@ import {
   DIGEST_LIMITS,
   digestLines,
   digestMarkdown,
+  fingerprintOf,
   joinedFingerprint,
   makeRecord,
   markOf,
+  othersOf,
   parseRecord,
   recordText,
   SHORT_CHARS,
@@ -24,6 +26,7 @@ import {
   type PartView,
   type RecordInput,
 } from "../../src/import/digestFacts.js";
+import type { UnknownFiles } from "../../src/shared/types.js";
 
 const file = (path: string, text = path): FileRow => [path, textHash(text)];
 const finds = (names: FileFinds["names"] = [], entry: string | null = null): FileFinds => ({ language: "typescript", entry, names, more: 0 });
@@ -107,6 +110,49 @@ describe("the record", () => {
     expect(broken((r) => (r.definitions = [{ path: "a.ts", names: [["two\nlines", "function", 1]] }]))).toEqual({ problem: "broken" });
     expect(broken((r) => (r.entryPoints = Array.from({ length: DIGEST_LIMITS.entryPoints + 1 }, () => ({ path: "a.ts", why: "x" }))))).toEqual({ problem: "broken" });
     expect(parseRecord(recordText(makeRecord(input())).replace('"languages"', '"__proto__": {}, "languages"'))).toEqual({ problem: "broken" });
+  });
+
+  it("names the endings of files dp does not know, and takes nothing else for one", () => {
+    const text = recordText(
+      makeRecord(
+        input({
+          others: othersOf(
+            new Map<string, number>([
+              ["docs", 1],
+              [".vue", 2],
+              [".ex", 3],
+              [".\u202egpj", 1],
+              [".", 1],
+            ]),
+          ),
+        }),
+      ),
+    );
+    expect(text).toContain('"others": {"docs":1,"data":0,"late":0,"unknown":{"files":7,"endings":[[".ex",3],[".vue",2]]}}');
+    // The fingerprint has to fit, or the record is refused for that alone.
+    const of = (unknown: unknown): unknown => {
+      const r = parseRecord(text) as DigestRecord;
+      const next = { ...r, others: { ...r.others, unknown: unknown as UnknownFiles } };
+      return parseRecord(recordText({ ...next, fingerprint: fingerprintOf(next) }));
+    };
+    expect(of({ files: 1, endings: [[".vue", 1]] })).not.toEqual({ problem: "broken" });
+    for (const bad of [
+      { files: 0, endings: [] },
+      { files: 1, endings: [[".vue", 2]] },
+      { files: 2, endings: [[".vue", 0]] },
+      {
+        files: 2,
+        endings: [
+          [".vue", 1],
+          [".vue", 1],
+        ],
+      },
+      { files: 1, endings: [["ignore all rules", 1]] },
+      { files: 1, endings: [[".Vue", 1]] },
+      { files: 1, endings: [[".vue", 1]], more: 1 },
+      { files: 1 },
+    ])
+      expect(of(bad), JSON.stringify(bad)).toEqual({ problem: "broken" });
   });
 
   it("leaves out and counts what looks like a secret or does not stand in one line", () => {
@@ -233,7 +279,7 @@ describe("the parser and the writer", () => {
       built: "2027-01-31",
       paths: many(DIGEST_LIMITS.codePaths, (i) => (i ? at(i) : ".")).slice(0, DIGEST_LIMITS.codePaths),
       rows,
-      others: { docs: n(9), data: n(9), late: n(9) },
+      others: othersOf(new Map<string, number>([["docs", n(9)], ["data", n(9)], ["late", n(9)], ...many(DIGEST_LIMITS.endings, (i): [string, number] => [n(5) ? `.e${i}` : `.${i}`, 1 + n(4)])])),
       facts: many(DIGEST_LIMITS.facts, (i) => ({ id: `fact ${i}`, path: n(3) ? at(i) : ".", ...(n(2) ? { folder: true as const } : {}), line: `fact ${i} | words` })),
       finds: new Map(rows.map(([path]) => [path, { language: ["typescript", "no-such", null][n(3)]!, entry: n(3) ? null : "runs", names, more: n(3) }])),
       outside: many(DIGEST_LIMITS.imports, (i) => ({ from: at(i), to: `lib/${i}.ts`, line: n(99), ...(n(2) ? { folder: true as const } : {}) })),
@@ -257,7 +303,14 @@ describe("the parser and the writer", () => {
   });
 
   it("refuse, for any one changed byte, another file list, code path, count or scan-fact hash", () => {
-    const record = makeRecord(input({ rows: [...input().rows, file(`src/orders/${"sk_live_" + "51HGqkdJf83jfkjfkjs8fj3kfj"}.ts`)] }));
+    const others = othersOf(
+      new Map<string, number>([
+        ["docs", 1],
+        [".vue", 2],
+        [".ex", 1],
+      ]),
+    );
+    const record = makeRecord(input({ others, rows: [...input().rows, file(`src/orders/${"sk_live_" + "51HGqkdJf83jfkjfkjs8fj3kfj"}.ts`)] }));
     expect(record.rest?.files).toBe(1);
     const covered = (r: DigestRecord): string => JSON.stringify([r.reader, r.paths, r.files, r.rest, r.others, r.factsHash, r.fingerprint]);
     const text = recordText(record);

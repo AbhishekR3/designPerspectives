@@ -51,6 +51,37 @@ describe("the head line", () => {
   });
 });
 
+describe("when dp cannot look at the code", () => {
+  const problem = words.NO_CODE_HERE;
+  const rows = [row("a", "not-checked", { why: problem }), row("b", "none", { why: words.NOT_BUILT })];
+
+  it("the list shows as long as there is a digest to read, and says the reason once, above it", () => {
+    expect([page.listShows({ rows, problem }), page.listShows({ rows: [rows[1]!], problem }), page.listShows({ rows: [rows[1]!] }), page.listShows({ rows: [] })]).toEqual([true, false, true, false]);
+    expect(page.whyText(rows[0]!, problem)).toBe("");
+    expect(page.whyText(rows[0]!)).toBe(problem);
+    expect(page.mapText({ rows, map: { state: "not-checked", why: problem }, problem })).toBe("Map of the code: not checked.");
+  });
+});
+
+describe("what the last build did", () => {
+  it("stands as long as every digest and the map stand as they did right after it", () => {
+    const after = { rows: [row("a", "current"), row("b", "current")], map: { state: "current" as const, why: "" } };
+    expect(page.sameStand(after, structuredClone(after))).toBe(true);
+    // A summary that waits, or was accepted, says nothing about a build.
+    expect(page.sameStand(after, { ...after, rows: withSummary(after.rows, ["a"], "proposed") })).toBe(true);
+    expect(page.sameStand(after, { ...after, rows: set(after.rows, ["b"], "changed") })).toBe(false);
+    expect(page.sameStand(after, { ...after, rows: after.rows.slice(1) })).toBe(false);
+    expect(page.sameStand(after, { ...after, map: { state: "changed", why: "x" } })).toBe(false);
+    expect(page.sameStand(after, { ...after, problem: "x" })).toBe(false);
+    // What a build said of a file goes when the file is another one: the row itself can stand as it did.
+    for (const more of [{ textProblem: "x" }, { hiddenSummary: { why: "x" } }]) {
+      const [a, b] = after.rows;
+      const had = { ...after, rows: [{ ...a!, ...more }, b!] };
+      expect([page.sameStand(had, structuredClone(had)), page.sameStand(had, after)], JSON.stringify(more)).toEqual([true, false]);
+    }
+  });
+});
+
 describe("a row", () => {
   it("shows each state with an icon and a word of its own", () => {
     for (const of of [page.STATE_ICON, words.STATE_LABEL]) expect(new Set(STATES.map((s) => of[s])).size).toBe(STATES.length);
@@ -59,6 +90,7 @@ describe("a row", () => {
   it("says how many code files, the day, and that it was not built here", () => {
     expect(page.aboutText(row("a", "current"))).toBe("3 code files · built 2026-12-01");
     expect(page.aboutText(row("a", "changed", { files: 1, here: false }))).toBe("1 code file · built 2026-12-01 · not built on this computer");
+    expect(page.aboutText(row("a", "current", { files: 1, unknown: { files: 2, endings: [[".vue", 2]] } }))).toBe("1 code file · 2 files of types dp does not read (.vue) · built 2026-12-01");
     // One that is not there was not built anywhere.
     for (const state of ["none", "closed", "unreadable"] as const) {
       expect(page.aboutText(row("a", state)), state).toBe("");
@@ -70,6 +102,31 @@ describe("a row", () => {
   it("gives the reason, unless the state says it already", () => {
     expect(page.whyText(row("a", "changed", { why: "1 file changed: a.ts." }))).toBe("1 file changed: a.ts.");
     expect(page.whyText(row("a", "none", { why: words.NOT_BUILT }))).toBe("");
+  });
+
+  it("that is up to date needs a look all the same when its file is not as dp wrote it, or a code path leads to nothing", () => {
+    for (const more of [{ textProblem: "x" }, { why: "x" }]) {
+      const rows = many(1, 60).map((r) => (r.id === "c0-59" ? { ...r, ...more } : r));
+      expect([shownIds(rows), said(rows)]).toEqual([["c0", "c0-59"], "2 of 61 parts are shown: what needs a look, and the containers."]);
+    }
+    const old = many(1, 60, "changed").map((r) => (r.id === "c0-59" ? { ...r, textProblem: "x" } : r));
+    expect(said(old)).toBe("2 of 61 parts are shown: those with something else to look at, and the containers.");
+  });
+
+  it("names five endings of files dp does not know, says when there are more, and one file is of one type", () => {
+    const of = (files: number, ...endings: string[]): string => words.unknownText({ files, endings: endings.map((e) => [e, 1]) });
+    expect(of(1, ".vue")).toBe("1 file of a type dp does not read (.vue)");
+    expect(of(6, ".a", ".b", ".c", ".d", ".e", ".f")).toBe("6 files of types dp does not read (.a, .b, .c, .d, .e and others)");
+    expect(of(3)).toBe("3 files of types dp does not read");
+  });
+
+  it("with an accepted summary that is not shown needs a look, and the files of several are counted from the eleventh on", () => {
+    const rows = many(1, 60).map((r) => (r.id === "c0-59" ? { ...r, hiddenSummary: { why: "x" } } : r));
+    expect([shownIds(rows), said(rows)]).toEqual([["c0", "c0-59"], "2 of 61 parts are shown: what needs a look, and the containers."]);
+    expect(said(rows.map((r) => ({ ...r, state: "changed" as const })))).toBe("2 of 61 parts are shown: those with a summary to look at, and the containers.");
+    const files = Array.from({ length: 12 }, (_, i) => `p${i}.summary.md`);
+    expect(words.hiddenSummaries(true, files.slice(0, 2))).toMatch(/^The accepted summaries name a path .* sends them: \S+p0\.summary\.md and \S+p1\.summary\.md\. /);
+    expect(words.hiddenSummaries(false, files)).toMatch(/p9\.summary\.md and 2 more\. dp leaves them there/);
   });
 
   it("names its part in the button's name", () => {
@@ -328,12 +385,11 @@ describe("summaries", () => {
     expect([none("b", "c"), page.noneLeftText([row("a", "current"), row("b", "none")], "a", new Set())]).toEqual([page.NONE_LEFT, page.NONE_LEFT]);
   });
 
-  it("a refusal names no command for a terminal on the page, and the rest of it stays", () => {
+  it("a refusal names no command for a terminal, wherever a page shows it", () => {
     for (const state of [...STATES.filter((s) => s !== "current"), "not-here"] as const) {
-      const said = words.notToSummarise("x (y)", state as Exclude<DigestState, "current">);
-      expect(said, state).toContain("dp digest ");
-      const shown = page.onPage(said);
+      const shown = words.notToSummarise("x (y)", state as Exclude<DigestState, "current">);
       expect(shown, state).not.toContain("dp digest");
+      expect(page.onPage(shown), state).toBe(shown);
       expect(shown, state).toMatch(/^[^ ].*x \(y\).* first(, then ask again)?: a summary is made from .*\.$/);
       expect(shown).not.toMatch(/ {2}| [:,.]/);
     }

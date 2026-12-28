@@ -1,19 +1,24 @@
 /**
  * One question BMO asked in a round of "Talk it through" (Wave 20): the question, why BMO asks with its cites, and the person's
- * answer. An answered question is folded to one line with Change. What is typed is kept until it is saved (the unsaved guard), and
- * Ctrl/Cmd+S in the card saves it.
+ * answer. An answered question is folded to one line with Change. What is typed is kept whole until it is saved (the unsaved guard;
+ * a text that is too long is not cut), and Ctrl/Cmd+S in the card saves it.
  */
 
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { TALK_NO_EVIDENCE, TALK_OWN_ANSWER } from "../../../src/shared/talkWords";
 import { confirmDialog } from "../common/dialogs";
+import { notify } from "../common/notify";
+import { saveShortcutAction } from "../common/saveShortcut";
+import { unsavedFix, unsavedMessages } from "../common/unsavedRegistry";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { formOf, questionHead, replyLine, replyOf, sameForm, type TalkForm } from "../common/talkText";
-import { BMO_TALK_LIMITS, type BmoTalkQuestion, type BmoTalkReply } from "../types";
+import { formOf, questionHead, replyLine, replyOf, sameForm, tooLongText, type TalkForm } from "../common/talkText";
+import type { BmoTalkQuestion, BmoTalkReply } from "../types";
 
 interface Props {
   q: BmoTalkQuestion;
+  /** Its turn and number: Back returns to it from a chip. */
+  at: string;
   of: number;
   reply: BmoTalkReply | undefined;
   /** The person's role may not answer here: the question and what was answered are only shown. */
@@ -30,9 +35,11 @@ interface Props {
   saved(card: HTMLElement, moveFocus: boolean): void;
   /** Say it in the live region. */
   say(text: string): void;
+  /** What is typed in the box and not saved (null: nothing), for the page, which keeps it when the question goes from the talk. */
+  typing(text: string | null): void;
 }
 
-export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, saved, say }: Props) {
+export function TalkQuestion({ q, at, of, reply, readOnly, why, use, qid, save, saved, say, typing }: Props) {
   const [changing, setChanging] = useState(false);
   const stored = formOf(q, reply);
   const [typed, setTypedState] = useState<TalkForm | null>(null);
@@ -41,6 +48,7 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
   const setTyped = (next: TalkForm | null) => {
     latest.current = next;
     setTypedState(next);
+    typing(next && next.text.trim() && !sameForm(next, stored) ? next.text : null);
   };
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -53,6 +61,7 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
   // With a text that is not saved the card stays open, also when an answer came from another window meanwhile.
   const open = !readOnly && (!reply || changing || unsaved);
   const dirty = open && unsaved;
+  const tooLong = open ? tooLongText(form.text) : null;
   const reset = () => {
     setTyped(null);
     setError(null);
@@ -106,12 +115,18 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (dirty) submit();
+      if (dirty) return submit();
+      const said = saveShortcutAction({ fieldUnsaved: false, dirtyMessages: unsavedMessages(), fix: unsavedFix(), isExport: false });
+      if (said.kind !== "save-field") notify[said.kind](said.message);
     }
   };
   const edit = (next: Partial<TalkForm>) => {
     setError(null);
-    setTyped({ ...form, ...next });
+    const now = { ...form, ...next };
+    const over = tooLongText(now.text);
+    // Said once, when it gets too long: the text under the box changes with each character.
+    if (over && !tooLong) say(over);
+    setTyped(now);
   };
 
   const reason = (
@@ -121,7 +136,7 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
   );
 
   return (
-    <li ref={card} className={`talk-question${open ? " open" : ""}`} data-testid="talk-question" data-open={open && !reply ? "true" : undefined}>
+    <li ref={card} className={`talk-question${open ? " open" : ""}`} data-return={`question-${at}`} data-testid="talk-question" data-open={open && !reply ? "true" : undefined}>
       <p className="muted small">{questionHead(q.n, of)}</p>
       <h4 ref={heading} tabIndex={-1} id={qid} data-testid="talk-question-text">
         {q.text}
@@ -189,14 +204,18 @@ export function TalkQuestion({ q, of, reply, readOnly, why, use, qid, save, save
             <span>{q.kind === "choice" ? "In your own words (needed for “Something else”)" : "Your answer"}</span>
             <textarea
               rows={q.kind === "choice" ? 2 : 3}
-              maxLength={BMO_TALK_LIMITS.answerChars}
               value={form.text}
               onChange={(e) => edit({ text: e.target.value })}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? `${qid} ${id}-e` : qid}
+              aria-invalid={error || tooLong ? true : undefined}
+              aria-describedby={error || tooLong ? `${qid} ${id}-e` : qid}
               data-testid="talk-text"
             />
           </label>
+          {!error && tooLong && (
+            <p className="error-text small" id={`${id}-e`} data-testid="talk-too-long">
+              {tooLong}
+            </p>
+          )}
           {error && (
             <p className="error-text small" role="alert" id={`${id}-e`} data-testid="talk-error">
               {error}

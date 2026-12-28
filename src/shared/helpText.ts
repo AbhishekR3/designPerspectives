@@ -2,7 +2,7 @@
  * A section of dp's own help (src/assistant/help.ts) made ready to read in the help card: what is Markdown, what is a table and what
  * is plain text, and the excerpt of a search result as plain text. The docs are wrapped at a fixed width, link to files of the
  * repository and hold tables; the small Markdown of dp (markdown.ts) keeps line breaks, links only to the web and knows no table. Pure:
- * the server (the excerpt) and the UI (the opened section) share it. What `dp help` and BMO print is made elsewhere (helpSnippet.ts).
+ * the server (the excerpt, also what `dp help`, `dp find` and the chat print) and the UI (the opened section) share it.
  */
 
 import { inlineMarkdown, inlineText, markdownBlocks, type MdBlock } from "./markdown.js";

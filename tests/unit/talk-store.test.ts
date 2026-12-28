@@ -84,6 +84,14 @@ describe("the change a request brings", () => {
     expect(secret).toMatch(/^Your answer looks like it holds a secret value .*, so nothing was saved\./);
     expect(secret + long).not.toContain(SECRET.slice(8));
   });
+
+  it("a sentence that only looks like it holds a secret is refused with the way out: other words, and those are taken", () => {
+    const reply = (text: string) => parse({ do: "reply", turn: 1, question: 1, reply: { text } });
+    const said = refusal(ModelError, () => reply("Password: every customer sets their own, at least 12 characters."));
+    expect(said).toContain('If there is none in it, other words help: dp takes what stands after a word like "password:" for a value.');
+    expect(said).not.toContain("customer");
+    expect(reply("Every customer sets their own password, at least 12 characters.")).toMatchObject({ do: "reply" });
+  });
 });
 
 describe("a talk that is changed", () => {
@@ -325,10 +333,28 @@ describe("the talk as its owner gets it", () => {
     expect(state()).toBe("done"); // each question has its reply
     t.do({ do: "reply", turn: 1, question: 2, reply: null });
     expect(state()).toBe("asked");
-    t.do({ do: "open", round: "shop", more: true });
-    expect(state()).toBe("waiting");
     t.do({ do: "enough", enough: true });
     expect(show(t).enough).toBe(true);
+  });
+
+  it("a part with an answer stays done, or stays at its questions, while more questions are prepared, and is asked again once they are there", () => {
+    const t = new Talk();
+    const state = () => [round(t, "shop").state, show(t).finished];
+    t.round("shop", "Who?");
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["asked", 0]);
+    // Done because the person said so.
+    t.do({ do: "done", round: "shop", done: true });
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["done", 1]);
+    // Done because each question has its reply.
+    t.do({ do: "done", round: "shop", done: false });
+    t.do({ do: "reply", turn: 1, question: 1, reply: { text: "Ann" } });
+    t.do({ do: "open", round: "shop", more: true });
+    expect(state()).toEqual(["done", 1]);
+    expect(round(t, "shop").turns.map((x) => x.state)).toEqual(["answered", "waiting"]);
+    t.answer(2, askedOf("When?"));
+    expect(state()).toEqual(["asked", 0]);
   });
 
   it("an answer that comes to a round that was skipped or done meanwhile shows it again", () => {
@@ -479,6 +505,8 @@ describe("the file of a talk", () => {
     bad("a round that is told nothing", (c) => delete c.turns[1].selectors.talk);
     bad("a round that says it is a question", (c) => (c.turns[0].kind = "ask"));
     bad("a waiting round with an answer", (c) => (c.turns[1].answer = c.turns[0].answer));
+    bad("an answered round whose prompt is in files", (c) => (c.turns[0].written = true));
+    bad("files that are not written", (c) => (c.turns[1].written = false));
     bad("a field of an import", (c) => (c.turns[0].warnings = []));
     expect(fs.readFileSync(path.join(folder(), `${made.id}.json`), "utf-8")).toBe(text);
     // And a chat takes nothing of a talk.
@@ -486,6 +514,7 @@ describe("the file of a talk", () => {
     const inChat = (change: (c: any) => void) => expect(() => s.update(asked.id, (c) => (change((c = structuredClone(c))), c))).toThrow(BmoError);
     inChat((c) => (c.talk = made.talk));
     inChat((c) => c.turns.push(made.turns[1]));
+    inChat((c) => c.turns.push({ ...chat(2, false), written: true }));
     inChat((c) => (c.turns[0].replies = made.turns[0]!.replies));
     // What only a round has of its selectors is not written with a question.
     expect(s.update(asked.id, (c) => ({ ...c, turns: [{ ...c.turns[0]!, selectors: { ...c.turns[0]!.selectors, element: "api" } }] }))!.turns[0]!.selectors).toEqual({

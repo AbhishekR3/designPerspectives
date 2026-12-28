@@ -11,7 +11,7 @@
  * holds only what no component inside has, and what is shown of the container is put together from its record and theirs. One changed file makes one
  * record out of date, and with it the container around it and the map.
  *
- * **Which files count**: code (`classOf`). Tests, samples, docs and data are only counted. That is judged below the part's code path, so a part whose
+ * **Which files count**: code (`classOf`). Tests, samples, docs, data and files of types dp does not know are only counted. That is judged below the part's code path, so a part whose
  * code path itself lies in `examples/` keeps its files. What dp may not open (`fileGate`, with dp's built-in dot paths only, since the digests are
  * shared), and what git ignores, is as if it were not there.
  *
@@ -30,14 +30,14 @@ import { codeGateOf, fileGate } from "../assistant/fileGate.js";
 import { codeOf } from "../assistant/localKey.js";
 import { namesClosed } from "../assistant/openNow.js";
 import { redactText, secretIn } from "../assistant/redact.js";
-import { classOf } from "../assistant/retrieval/files.js";
+import { classOf, type FileClass } from "../assistant/retrieval/files.js";
 import { cleanRel, codeFolderNow, diskCodeOf, FILES_MAX, MAX_BYTES, NO_CODE_FOLDER, realCodeRoot, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { READER_VERSION } from "../core/codePatterns.js";
 import { definitionsIn, entryPointIn } from "../core/codeReader.js";
 import { BINARY_PROBE, pathsOf } from "../core/codeSearch.js";
 import { hideFolders } from "../core/codeView.js";
 import { NO_DOTS } from "../core/dotPaths.js";
-import { isCodeFile, languageOf } from "../core/fileTypes.js";
+import { isCodeFile, languageOf, unknownEnding } from "../core/fileTypes.js";
 import { gitIgnored } from "../core/gitIgnored.js";
 import { ImportReader, readsImports } from "../core/importReader.js";
 import { logError } from "../core/logContext.js";
@@ -75,6 +75,9 @@ import {
   mapMarkdown,
   markOf,
   namesOf,
+  unknownIn,
+  othersCount,
+  othersOf,
   parseRecord,
   RECORD_MAX_BYTES,
   recordHash,
@@ -94,7 +97,7 @@ import {
   type PartView,
 } from "./digestFacts.js";
 import { digestFile, leftoverOf, mapFile, openDigestFolder, readBuilt, readRecord, readText, removeFiles, strayNames, textInPlace, writeBuilt, writeIfNew, type Leftover } from "./digestStore.js";
-import { readAccepted, readProposal, sameSummary, summaryHash } from "./digestSummaries.js";
+import { acceptedFile, acceptedIn, readProposal, sameSummary, summaryHash } from "./digestSummaries.js";
 import type { Intake } from "./intake.js";
 import { cmp, lastName, pathIndex, push, TOP } from "./interviewGround.js";
 import { openOnly, openPaths } from "./openOnly.js";
@@ -210,7 +213,7 @@ function partsOf(ws: Workspace): Parts {
 }
 
 /** Whether a file is code, one of the others that are counted, or nothing (`classOf`), as the part sees it that has it by the code path `path`. */
-function classIn(file: string, codePath: string): "code" | keyof OtherFiles | null {
+function classIn(file: string, codePath: string): FileClass | null {
   const cls = classOf(file);
   if (cls !== "late" || codePath === TOP) return cls;
   // What makes it a test or a sample can lie in the code path itself: then the part is about just that.
@@ -223,6 +226,10 @@ function classIn(file: string, codePath: string): "code" | keyof OtherFiles | nu
   if (withLast !== "late") return withLast;
   return file === codePath && isCodeFile(file) ? "code" : "late";
 }
+
+/** What a file is counted as (`othersOf`). `classOf` calls everything data that is neither code nor text. */
+const kindOf = (file: string, cls: FileClass): string => (cls === "data" ? (unknownEnding(file) ?? cls) : cls);
+const addOne = (kinds: Map<string, number>, kind: string): void => void kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
 
 // ------------------------------------------------------------------ what dp may open
 
@@ -342,7 +349,7 @@ async function listCode(project: Project, source: CodeSource, rules: Rules, part
   }
   const ignored = await ignoredOf(project, allowed, slices);
   const files = ignored.size ? allowed.filter((f) => !ignored.has(f)) : allowed;
-  const owned = new Map<string, Owned>();
+  const tally = new Map<string, { code: string[]; kinds: Map<string, number> }>();
   let shares = 0;
   for (const file of files) {
     const owners = parts.ownersOf(file);
@@ -350,12 +357,13 @@ async function listCode(project: Project, source: CodeSource, rules: Rules, part
     for (const { part, path: by } of owners) {
       const cls = classIn(file, by);
       if (cls === null) continue;
-      const of = owned.get(part.id) ?? { code: [], others: { docs: 0, data: 0, late: 0 } };
-      owned.set(part.id, of);
+      const of = tally.get(part.id) ?? { code: [], kinds: new Map<string, number>() };
+      tally.set(part.id, of);
       if (cls === "code") of.code.push(file);
-      else of.others[cls]++;
+      else addOne(of.kinds, kindOf(file, cls));
     }
   }
+  const owned = new Map<string, Owned>([...tally].map(([id, { code, kinds }]) => [id, { code, others: othersOf(kinds) }]));
   await slices.breathe();
   // Then a build would write empty digests over good ones.
   const isCode = (f: string): boolean => parts.ownersOf(f).some((o) => classIn(f, o.path) === "code");
@@ -453,7 +461,7 @@ async function foldersShut(folders: readonly string[], o: { project: Project; ru
 }
 
 const NOTHING: Owned = { code: [], others: { docs: 0, data: 0, late: 0 } };
-const hasFiles = ({ code, others }: Owned): boolean => code.length + others.docs + others.data + others.late > 0;
+const hasFiles = ({ code, others }: Owned): boolean => code.length + othersCount(others) > 0;
 
 /** A file written in the last moments can be written again with the same times, on a disk that keeps them roughly. */
 const SETTLED_NS = 2_000_000_000n;
@@ -741,16 +749,13 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
       containers: [...s.containers].sort(cmp).map((id) => {
         const part = parts.all.get(id)!;
         const record = shown(id);
-        const inside = [...part.inside].sort(cmp).flatMap((x) => {
-          const of = shown(x);
-          if (!of) missing++;
-          return of ? [{ part: shelf.live(parts.all.get(x)!), record: of }] : [];
-        });
-        if (!record && ownRecordDue(part, listed)) missing++;
-        return { part: shelf.live(part), record, inside };
+        const inside = [...part.inside].sort(cmp).map((x) => ({ part: shelf.live(parts.all.get(x)!), record: shown(x) }));
+        const due = !record && ownRecordDue(part, listed);
+        missing += inside.filter((x) => !x.record).length + Number(due);
+        return { part: shelf.live(part), record, due, inside };
       }),
     }));
-  const folders = new Map<string, { code: number; other: number }>();
+  const folders = new Map<string, { code: number; kinds: Map<string, number> }>();
   const loose = new Map<string, number>();
   for (const file of listed.files) {
     const owners = parts.ownersOf(file);
@@ -759,10 +764,10 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
     const segments = file.split("/").slice(0, -1);
     for (let depth = 0; depth <= Math.min(MAP_DEPTH, segments.length); depth++) {
       const folder = segments.slice(0, depth).join("/") || TOP;
-      const at = folders.get(folder) ?? { code: 0, other: 0 };
+      const at = folders.get(folder) ?? { code: 0, kinds: new Map<string, number>() };
       folders.set(folder, at);
       if (cls === "code") at.code++;
-      else at.other++;
+      else addOne(at.kinds, kindOf(file, cls));
     }
     const place = segments.slice(0, MAP_DEPTH).join("/") || TOP;
     if (cls === "code" && !owners.length) loose.set(place, (loose.get(place) ?? 0) + 1);
@@ -770,7 +775,7 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
   const inOrder = <T>(m: ReadonlyMap<string, T>): [string, T][] => [...m].sort(([a], [b]) => cmp(a === TOP ? "" : a, b === TOP ? "" : b));
   return {
     systems,
-    folders: inOrder(folders).map(([p, n]) => ({ path: p, ...n })),
+    folders: inOrder(folders).map(([p, { code, kinds }]) => ({ path: p, code, others: othersOf(kinds) })),
     loose: inOrder(loose).map(([p, files]) => ({ path: p, files })),
     missing,
     cut: listed.cut,
@@ -827,10 +832,27 @@ export interface LookOptions {
 interface Standing {
   state: DigestState;
   why: string;
+  /** What else there is to say, whatever the state: a sentence. */
+  also?: string;
   change?: DigestChange;
 }
 
-const SAME: Readonly<DigestChange> = { changed: 0, added: 0, gone: 0, paths: [], counted: true, unnamed: false, others: false, codePaths: false, facts: false, reader: false, inside: 0, missing: 0 };
+const SAME: Readonly<DigestChange> = {
+  changed: 0,
+  added: 0,
+  gone: 0,
+  moved: 0,
+  left: 0,
+  paths: [],
+  counted: true,
+  unnamed: false,
+  others: false,
+  codePaths: false,
+  facts: false,
+  reader: false,
+  inside: 0,
+  missing: 0,
+};
 const PATHS_SHOWN = 10;
 
 /**
@@ -846,6 +868,8 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
   const standings = new Map<string, Standing>();
   let map: DigestMapState = { state: "not-checked", why: "" };
   let gone: GoneDigest[] = [];
+  let rows: DigestRow[] = [];
+  const rowAt = (id: string): DigestRow => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true);
   try {
     if (problem === null) {
       const involved = new Set(asked.flatMap((id) => [id, ...parts.all.get(id)!.inside]));
@@ -855,20 +879,27 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
       if (o.listing && !o.ids && look && !("problem" in look)) o.listing.listed = look.listed;
       problem = !look ? words.NO_CODE_HERE : "problem" in look ? look.problem : null;
       const files = look && !("problem" in look) ? look : null;
-      const rows = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
-      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? "", rows));
+      const now = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
+      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? "", now));
       for (const id of asked) {
         const part = parts.all.get(id)!;
         if (part.inside.length) standings.set(id, together(shelf, part, standings));
       }
       if (!o.ids) map = mapState(shelf, files, [...standings.values()]);
+      // Each row reads the text of its digest.
+      const made: DigestRow[] = [];
+      for (const id of asked) {
+        made.push(rowAt(id));
+        await slices.breathe();
+      }
+      rows = made;
     }
   } catch (e) {
     // A look has no answer to give when nobody waits, and one sentence when something on the disk is not as it should be.
     problem = e instanceof ModelError ? e.message : words.cannotRead(codeOf(e));
     if (!(e instanceof ModelError)) logError("dp could not look at the digests", e);
   }
-  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true));
+  if (rows.length < asked.length) rows = asked.map(rowAt);
   return {
     rows,
     map: map.why || map.state !== "not-checked" ? map : { ...map, why: problem ?? words.MAP_NOT_ASKED },
@@ -896,11 +927,13 @@ async function leftovers(dir: string, parts: Parts, slices: Slices): Promise<Lef
 
 const goneOf = (l: Leftover): GoneDigest => ({ id: l.id, files: [...l.own, ...l.kept].sort(cmp), summary: l.summary });
 
-function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing, proposals: boolean): DigestRow {
+function rowOf(shelf: DigestShelf, part: Part, { state, why, also, change }: Standing, proposals: boolean): DigestRow {
   // Nothing of a closed digest is told, not even its numbers.
   const records = state === "closed" || state === "unreadable" ? [] : shelf.records(part.id);
-  const { accepted, proposal } = records.length ? summariesOf(shelf, part.id, proposals) : NO_SUMMARIES;
+  const { accepted, proposal, hiddenSummary }: SummariesOf = records.length ? summariesOf(shelf, part.id, proposals) : NO_SUMMARIES;
   const summary = proposal ?? accepted;
+  const unknown = unknownIn(records);
+  const place = records.length && shelf.dir !== null ? textInPlace(digestFile(shelf.dir, part.id, "text"), stemOf(part.id)) : "own";
   return {
     id: part.id,
     name: part.name,
@@ -908,42 +941,68 @@ function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing,
     parent: part.parent,
     paths: [...part.paths],
     files: records.length ? fileCount(records) : null,
+    ...(unknown ? { unknown } : {}),
     built: records.map((r) => r.built).sort(cmp)[0] ?? null,
     here: records.length > 0 && shelf.builtHere(part.id),
     state,
-    why,
+    why: [why, also].filter(Boolean).join(" "),
     ...(change ? { changed: change } : {}),
+    ...(place === "own" ? {} : { textProblem: words.textProblem(place, path.basename(digestFile("", part.id, "text"))) }),
     summary: summary && {
       state: summary === proposal ? "proposed" : "accepted",
       ...(summary.by === null ? {} : { by: summary.by }),
       at: summary.at,
       ...(summary.outOfDate ? { outOfDate: true } : {}),
     },
+    ...(hiddenSummary ? { hiddenSummary } : {}),
   };
 }
 
+type SummariesOf = Pick<DigestResponse, "accepted" | "proposal" | "hiddenSummary">;
 const NO_SUMMARIES = { accepted: null, proposal: null } as const;
 
 /**
  * The summaries of a digest that may be shown itself. Ask for its state first (`digestStates` with this shelf): that closes a digest of a file that git
- * ignores by now, and with it what was written about it. A summary that names a path of its own that is closed by now is not there either.
+ * ignores by now, and with it what was written about it. A summary that names a path of its own that is closed by now is not shown either: of an
+ * accepted one, which is a file of the project, `hiddenSummary` says so.
  */
-export function summariesOf(shelf: DigestShelf, id: string, proposals = true): Pick<DigestResponse, "accepted" | "proposal"> {
+export function summariesOf(shelf: DigestShelf, id: string, proposals = true): SummariesOf {
   const { state, fingerprint } = shelf.digest(id);
   if (state !== "ready" || shelf.dir === null) return NO_SUMMARIES;
-  const had = readAccepted(shelf.dir, id);
+  const there = acceptedIn(shelf.dir, id);
+  const had = typeof there === "string" ? null : there;
   const shown = (which: "proposed" | "accepted", s: { text: string; by: string | null; at: string; fingerprint: string }): DigestSummaryText | null =>
     shelf.namesClosed(s.text) ? null : { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(which, s, which === "proposed" ? had : null) };
   const kept = proposals ? readProposal(shelf.project.root, id) : null;
   // One that was accepted and could not be removed is no proposal any more.
   const proposal = kept && !(had && sameSummary(kept, had)) ? shown("proposed", kept) : null;
-  return { accepted: had && shown("accepted", had), proposal: proposal && { ...proposal, model: kept!.model } };
+  const accepted = had && shown("accepted", had);
+  const hidden = there !== "none" && !accepted;
+  return {
+    accepted,
+    proposal: proposal && { ...proposal, model: kept!.model },
+    ...(hidden ? { hiddenSummary: { why: words.hiddenSummaries(had !== null, [acceptedFile(id)]), ...(had ? { hash: summaryHash("accepted", had) } : {}) } } : {}),
+  };
+}
+
+/** The names of the accepted summaries of these parts that are not shown (`summariesOf`): those that name a closed path, and what is not in the form that dp writes. */
+async function hiddenOnes(shelf: DigestShelf, ids: Iterable<string>, slices: Slices): Promise<{ closed: string[]; notDps: string[] }> {
+  const out = { closed: [] as string[], notDps: [] as string[] };
+  for (const id of shelf.dir === null ? [] : ids) {
+    const there = acceptedIn(shelf.dir!, id);
+    if (there === "not dp's") out.notDps.push(acceptedFile(id));
+    else if (there !== "none" && shelf.namesClosed(there.text)) out.closed.push(acceptedFile(id));
+    await slices.breathe();
+  }
+  return out;
 }
 
 interface Look {
   listed: Listed;
   facts: ReadonlyMap<string, DigestFact[]> | null;
-  /** What the digests name, is still there, and is ignored by git by now. */
+  /** What the digests name, is still on the disk, and is not among the files listed. */
+  there: ReadonlySet<string>;
+  /** Of these, what git ignores by now. */
   ignored: ReadonlySet<string>;
 }
 
@@ -974,7 +1033,7 @@ async function lookAtCode(shelf: DigestShelf, involved: ReadonlySet<string>, onl
       there.push(...withRealpathMemo(() => all.slice(at, at + PATHS_AT_ONCE).filter((p) => source.kind(p) !== null)));
       await slices.breathe();
     }
-    return { listed, facts, ignored: await ignoredOf(project, there, slices) };
+    return { listed, facts, there: new Set(there), ignored: await ignoredOf(project, there, slices) };
   } catch (e) {
     if (e instanceof DigestsRefused && e.message !== words.NOBODY_WAITS) return { problem: e.message };
     throw e;
@@ -1030,8 +1089,16 @@ function codeIsElsewhere(shelf: DigestShelf, part: Part, record: DigestRecord, l
   return record.paths.every((p) => (p === TOP ? !listed.hasCode : !hasBelow(listed.names, p)));
 }
 
-/** Where the record of one part stands. A container that is told by the parts inside alone, and has no record, is `current` here. */
+/** Where the record of one part stands, and which of its code paths lead to nothing: its digest is up to date then, and says nothing of them. */
 async function standingOf(shelf: DigestShelf, part: Part, look: Look | null, noLook: string, rows: RowsNow): Promise<Standing> {
+  const at = await recordStands(shelf, part, look, noLook, rows);
+  if (!look || at.state === "closed" || at.why === words.NOT_HERE) return at;
+  const empty = part.paths.filter((p) => p !== TOP && !hasBelow(look.listed.names, p));
+  return empty.length ? { ...at, also: words.noFileAt(empty) } : at;
+}
+
+/** A container that is told by the parts inside alone, and has no record, is `current` here. */
+async function recordStands(shelf: DigestShelf, part: Part, look: Look | null, noLook: string, rows: RowsNow): Promise<Standing> {
   const own = shelf.own(part.id);
   if (own !== "none" && "problem" in own) return { state: "unreadable", why: words.problemText(own.problem) };
   if (own === "none") {
@@ -1049,11 +1116,17 @@ async function standingOf(shelf: DigestShelf, part: Part, look: Look | null, noL
   if (codeIsElsewhere(shelf, part, record, look.listed)) return { state: "not-checked", why: words.NOT_HERE };
   const { code, others } = look.listed.owned.get(part.id) ?? NOTHING;
   const files = compareFiles(record, await rows.of(code, look.listed.stamps));
+  // A disk that ignores letter case still finds a file under its old name after a renaming in case only: the old name is gone all the same.
+  const renamed = new Set(files.added.map((f) => f.toLowerCase()));
+  const there = files.gone.filter((f) => hasBelow(look.listed.names, f) || (look.there.has(f) && !renamed.has(f.toLowerCase())));
+  const moved = there.filter((f) => shelf.ownersOf(f).length && !shelf.ownersOf(f).some((o) => o.id === part.id)).length;
   const change: DigestChange = {
     ...SAME,
     changed: files.changed.length,
     added: files.added.length,
-    gone: files.gone.length,
+    gone: files.gone.length - there.length,
+    moved,
+    left: there.length - moved,
     paths: [...files.changed, ...files.added, ...files.gone].sort(cmp).slice(0, PATHS_SHOWN),
     counted: files.counted,
     unnamed: files.unnamed,
@@ -1067,11 +1140,16 @@ async function standingOf(shelf: DigestShelf, part: Part, look: Look | null, noL
   return files.counted ? { state: "current", why: "" } : { state: "not-checked", why: words.NOT_REACHED };
 }
 
-const isSame = (c: DigestChange): boolean => !(c.changed || c.added || c.gone || c.unnamed || c.others || c.codePaths || c.facts || c.reader || c.inside || c.missing);
+const isSame = (c: DigestChange): boolean => !(c.changed || c.added || c.gone || c.moved || c.left || c.unnamed || c.others || c.codePaths || c.facts || c.reader || c.inside || c.missing);
 
 /** A container: where its own record and those of the parts inside stand, together. */
 function together(shelf: DigestShelf, part: Part, standings: ReadonlyMap<string, Standing>): Standing {
   const own = standings.get(part.id)!;
+  const at = allStand(shelf, part, own, standings);
+  return own.also === undefined || at.state === "closed" ? at : { ...at, also: own.also };
+}
+
+function allStand(shelf: DigestShelf, part: Part, own: Standing, standings: ReadonlyMap<string, Standing>): Standing {
   const inside = part.inside.map((id) => standings.get(id)!);
   const all = [own, ...inside];
   const closed = all.find((s) => s.state === "closed");
@@ -1091,8 +1169,10 @@ function together(shelf: DigestShelf, part: Part, standings: ReadonlyMap<string,
 }
 
 function mapState(shelf: DigestShelf, look: Look | null, standings: readonly Standing[]): DigestMapState {
-  const text = shelf.dir === null ? null : readText(mapFile(shelf.dir));
-  if (text === null) return { state: "none", why: words.MAP_NOT_BUILT };
+  const file = shelf.dir === null ? null : mapFile(shelf.dir);
+  const text = file && readText(file);
+  if (!file || !text) return { state: "none", why: words.MAP_NOT_BUILT };
+  if (textInPlace(file, MAP_STEM) === "other") return { state: "changed", why: words.textProblem("other", path.basename(file)) };
   if (standings.some((s) => s.state === "changed")) return { state: "changed", why: words.MAP_OLD_DIGESTS };
   if (!look) return { state: "not-checked", why: "" }; // the answer says why
   if (standings.some((s) => s.why === words.NOT_HERE)) return { state: "not-checked", why: words.MAP_NOT_HERE };
@@ -1231,6 +1311,7 @@ async function build(project: Project, o: BuildOptions): Promise<DigestBuildResu
   // Also when only a part that was not asked for has its code elsewhere: the map is of all of them.
   const map = away.length && readText(mapFile(shelf.dir!)) !== null ? null : withMark(MAP_STEM, toFile(mapMarkdown(input)), mapMark(input));
   const left = whole && shelf.dir !== null ? await leftovers(shelf.dir, shelf.parts, slices) : [];
+  const hidden = await hiddenOnes(shelf, chosen, slices);
   await slices.breathe();
 
   // From here on nothing waits: what is asked holds for all that is written.
@@ -1282,6 +1363,8 @@ async function build(project: Project, o: BuildOptions): Promise<DigestBuildResu
   if (map === null) result.notes.push(away.length ? words.MAP_KEPT : words.MAP_NOT_MADE);
   if (mapWhy !== null) result.notes.push(`${path.basename(mapFile(dir))}: ${mapWhy}`);
   if (anew.length) result.notes.push(words.writtenAnew(anew));
+  if (hidden.closed.length) result.notes.push(words.hiddenSummaries(true, hidden.closed));
+  if (hidden.notDps.length) result.notes.push(words.hiddenSummaries(false, hidden.notDps));
   for (const was of left) {
     const l = was.own.length ? leftoverOf(dir, was.stem, was.endings).left : was; // what can go, as it is now
     const why = l && tried(() => removeFiles(dir, l.own));

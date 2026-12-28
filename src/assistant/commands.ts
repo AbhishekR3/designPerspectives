@@ -22,6 +22,7 @@ import { buildIndex, NOTES_KEY, type Index } from "../core/modelEdits.js";
 import { notesOf } from "../core/notesList.js";
 import type { Workspace } from "../core/workspace.js";
 import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
+import { helpExcerpt } from "../shared/helpText.js";
 import { HIDDEN_TARGET } from "../shared/hidingWords.js";
 import { effectivePermissions, PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
 import { trimTrailingNewlines } from "../shared/text.js";
@@ -151,6 +152,9 @@ function snippetOf(text: string, words: readonly string[]): string {
   const hit = lines.find((l) => tokenize(l).some((t) => words.includes(t))) ?? lines[0] ?? "";
   return cut(oneLine(hit), SNIPPET);
 }
+
+/** The same for a section of dp's own docs, as plain text: no Markdown, and an image by its words. */
+const docSnippet = (file: string, text: string, words: readonly string[]): string => helpExcerpt(file, text, (p) => tokenize(p).some((t) => words.includes(t)), SNIPPET);
 
 const KIND_ORDER: readonly FindKind[] = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"];
 
@@ -296,12 +300,14 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
 
   const words = [...new Set(tokenize(query))].sort();
   const hits = search(buildWordIndex(docs), query);
-  const out = hits.map((h) => {
-    const i = info.get(h.id)!;
-    return { ...i, snippet: snippetOf(text.get(h.id) ?? "", words), score: h.score } as BmoFindHit;
-  });
+  const out = hits.map((h) => ({ ...info.get(h.id)!, key: h.id, score: h.score }));
   out.sort((a, b) => b.score - a.score || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return out.slice(0, limit);
+  // Only for what is shown: a section of the docs is read as Markdown for its excerpt.
+  const docFiles = new Map(c.corpus.map((s) => [s.id, s.file]));
+  return out.slice(0, limit).map(({ key, ...hit }) => {
+    const body = text.get(key) ?? "";
+    return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(body, words) } as BmoFindHit;
+  });
 }
 
 function nameOfTarget(idx: Index, ws: Workspace, t: CommentThread): string | undefined {
@@ -364,7 +370,7 @@ export function runHelp(c: Pick<CommandContext, "corpus">, query: string): BmoCo
     kind: "doc",
     id: h.section.id,
     title: h.section.heading,
-    snippet: snippetOf(h.section.text, words),
+    snippet: docSnippet(h.section.file, h.section.text, words),
     score: h.score,
   }));
   if (!hits.length) return result("help", query, false, lines([`No section of dp's docs matches "${query}".`]));

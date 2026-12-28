@@ -2,11 +2,12 @@
 .app {
   display: grid;
   grid-template-columns: var(--layout-left-default) var(--layout-resizer) minmax(0, 1fr) var(--layout-resizer) var(--layout-right-default);
-  height: 100vh;
+  height: 100%;
   background: var(--bg);
 }
 .sidebar,
 .panel {
+  position: relative;
   background: var(--panel);
   overflow-y: auto;
   overflow-x: hidden;
@@ -748,7 +749,9 @@ button.link.tree-link .tree-mark {
 
 /* Sign-in page and the user chip (Stage P4). */
 .signin-page {
-  min-height: 100%;
+  position: relative;
+  height: 100%;
+  overflow-y: auto;
   display: grid;
   place-items: center;
   padding: 24px 16px;

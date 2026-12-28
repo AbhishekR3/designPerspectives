@@ -1,7 +1,7 @@
 /** Stage P5: nothing spills, overlaps or is cut off at the usual window sizes, with long names. Geometry, not pixels. */
 import { type Locator, type Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, outsideWindow, ROLE_USERS, sizeTo, test, type Server } from "./fixtures.js";
 
 type Box = { x: number; y: number; width: number; height: number };
 const SIZES = [
@@ -12,6 +12,8 @@ const SIZES = [
 const KEY = "containers-internet-banking-system";
 const LONG = "Mobile application for retail and business customers on iOS and Android with offline support and many more words to fill the line";
 const TOKEN = "x".repeat(80);
+/** A line of the demo that uses a contract: the listener that reads the message of the payments service. */
+const CONTRACT_LINE = "event-listener--payment-events";
 
 const box = async (l: Locator): Promise<Box> => (await l.boundingBox())!;
 const byId = (page: Page, id: string) => page.getByTestId(id);
@@ -47,7 +49,7 @@ async function openRightPanel(page: Page) {
   if (await byId(page, "panel-open").isVisible()) await byId(page, "panel-open").click();
   await expect(byId(page, "panel")).toBeVisible();
 }
-const noPageScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth);
+const noPageScroll = async (page: Page) => (await outsideWindow(page)).x <= 0;
 const noScrollX = (l: Locator) => l.evaluate((e) => e.scrollWidth <= e.clientWidth);
 const bars = (page: Page) => ({ nav: byId(page, "bar-nav"), actions: byId(page, "bar-actions"), tools: byId(page, "bar-tools"), flows: byId(page, "flows-menu") });
 /** The visible buttons of a bar that stick out of it (a bar's box can stay in place while its buttons run on under the next bar). */
@@ -833,6 +835,107 @@ test.describe("layout limits: the window attributes on <html>", () => {
       expect(await attr(page, c.name)).toBe(false);
     });
   }
+});
+
+test.describe("the app never scrolls as a page: each screen scrolls inside itself", () => {
+  /** Scroll everything that scrolls to its end, then turn the wheel on over each. How many there were. */
+  async function scrollPastTheEnd(page: Page): Promise<number> {
+    const at = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("#root *")]
+        .filter((e) => !e.closest(".react-flow") && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight && e.clientHeight > 40)
+        .map((e) => {
+          e.scrollTop = e.scrollHeight;
+          const r = e.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }),
+    );
+    for (const { x, y } of at) {
+      await page.mouse.move(x, y);
+      for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 2000);
+      await page.waitForTimeout(60);
+    }
+    return at.length;
+  }
+  /** The app is as high as the window and stands still. The area of the diagram, which holds the pages over it, holds no more than it shows. */
+  async function expectStill(page: Page, what: string) {
+    expect(await page.evaluate(() => [window.scrollX, window.scrollY]), what).toEqual([0, 0]);
+    expect((await outsideWindow(page)).y, what).toBeLessThanOrEqual(0);
+    const wrap = page.getByTestId("canvas-wrap");
+    if (await wrap.count()) expect(await wrap.evaluate((e) => [e.scrollTop, Math.max(0, e.scrollHeight - e.clientHeight)]), what).toEqual([0, 0]);
+    // On a Mac the window would bounce past the end of a scroll, and the whole app with it.
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY), what).toBe("none");
+  }
+
+  for (const size of [SIZES[2], { width: 1280, height: 720 }]) {
+    test(`at ${size.width}x${size.height}, the panel of a box with ratings and of a line with a contract`, async ({ page }) => {
+      await sizeTo(page, size.width, size.height);
+      await openDiagram(page, KEY);
+      await node(page, "payments-service").click();
+      await expect(byId(page, "characteristics")).toBeVisible();
+      expect(await scrollPastTheEnd(page)).toBeGreaterThan(0);
+      await expectStill(page, "a box");
+      await expect(byId(page, "topbar")).toBeInViewport({ ratio: 1 });
+
+      await openDiagram(page, "components-notification-service");
+      await byId(page, `edge-${CONTRACT_LINE}`).click();
+      await expect(byId(page, "contract-used")).toBeVisible();
+      expect(await scrollPastTheEnd(page)).toBeGreaterThan(0);
+      await expectStill(page, "a line");
+      await expect(byId(page, "topbar")).toBeInViewport({ ratio: 1 });
+    });
+  }
+
+  test("in a small window (1280x720 at a zoom of 200%), the pages", async ({ page }) => {
+    await sizeTo(page, 640, 360);
+    await openDiagram(page, KEY);
+    const go = async (hash: string, top: Locator) => {
+      await page.evaluate((h) => (window.location.hash = h), hash);
+      await expect(top, hash).toBeVisible();
+      // Once the page has its content it is longer than this window (this project has no notes and no history).
+      if (!/notes|history/.test(hash)) await expect.poll(() => scrollPastTheEnd(page), hash).toBeGreaterThan(0);
+      await expectStill(page, hash);
+      await expect(top, hash).toBeInViewport({ ratio: 1 });
+    };
+    for (const p of ["decisions", "notes", "findings", "metrics", "rules", "review/new", "characteristics", "access", "reference", "import", "import/describe", "import/talk"])
+      await go(`#/d/${KEY}?p=${p}`, page.locator(".page .page-head").first());
+    for (const p of ["home", "catalog", "history", "settings/credentials"]) await go(`#/${p}`, byId(page, "rail-home"));
+  });
+
+  test("a message that the app could not load, longer than the window: Retry can be reached", async ({ page }) => {
+    await page.route("**/api/me", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "The project could not be read. ".repeat(40) }) }));
+    await sizeTo(page, 350, 250);
+    await page.reload();
+    await byId(page, "retry-load").scrollIntoViewIfNeeded();
+    await expect(byId(page, "retry-load")).toBeInViewport({ ratio: 1 });
+    await expectStill(page, "could not load");
+  });
+
+  test("the card that says that something went wrong, in a small window: Reload can be reached", async ({ page }) => {
+    // An answer that the app cannot draw.
+    await page.route("**/api/state", async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...(await answer.json()), elements: [null] } });
+    });
+    await sizeTo(page, 350, 250);
+    await page.reload();
+    const reload = page.getByRole("button", { name: "Reload" });
+    await reload.scrollIntoViewIfNeeded();
+    await expect(reload).toBeInViewport({ ratio: 1 });
+    await expectStill(page, "the card");
+  });
+
+  test.describe("with sign-in on", () => {
+    test.use({ users: { list: ROLE_USERS } });
+    test("the sign-in page in a window lower than its card: its button can be reached", async ({ page }) => {
+      await sizeTo(page, 350, 250);
+      await expect(byId(page, "sign-in")).toBeVisible();
+      await byId(page, "sign-in-submit").scrollIntoViewIfNeeded();
+      await expect(byId(page, "sign-in-submit")).toBeInViewport({ ratio: 1 });
+      await expectStill(page, "sign-in");
+      await byId(page, "sign-in-name").focus();
+      await expect(byId(page, "sign-in-name")).toBeInViewport({ ratio: 1 });
+    });
+  });
 });
 
 test("the production page has no layout tuner", async ({ page }) => {

@@ -6,8 +6,8 @@
  *   reason, and options that are left out: a small slip never costs the round. What is too long or of a wrong type is an error with its place.
  * - `askedOf` makes the questions a person gets. The reason of each is checked like a statement (`verifyAnswer`): with a cite that holds the
  *   question is "cited", without any it says "no evidence given", and when none of its cites holds it is held back, never to be answered. A
- *   question that was asked before in this talk, and what is over the number that was asked for, is left out and counted. Nothing here is
- *   evidence for anything: a question is BMO's words.
+ *   question that was asked before in this talk, and what is over the number that was asked for, is left out and counted. One that stands
+ *   twice in the answer is one question, and nothing is counted. Nothing here is evidence for anything: a question is BMO's words.
  */
 
 import { pointer } from "../import/schema.js";
@@ -103,15 +103,14 @@ export const filesNamed = (refs: readonly string[]): string[] => refs.filter((r)
 export function askedOf(questions: readonly AnswerQuestion[], index: CiteIndex, { cap, before, ...opts }: AskedOptions): BmoTalkAsked {
   const checked = verifyAnswer({ statements: questions.map((q) => q.why), unknowns: [] }, index, opts);
   const why = new Map<number, BmoStatement>([...checked.shown, ...checked.heldBack].map((s) => [s.index, s]));
-  const asked = new Set(before.map(sameWords));
+  const earlier = new Set(before.map(sameWords));
+  const here = new Set<string>();
   const [shown, held]: [Omit<BmoTalkQuestion, "n">[], Omit<BmoTalkQuestion, "n">[]] = [[], []];
   const leftOut = { over: 0, repeated: 0 };
   questions.forEach((q, i) => {
     const key = sameWords(q.text) || q.text;
-    if (asked.has(key)) {
-      leftOut.repeated++;
-      return;
-    }
+    if (earlier.has(key)) leftOut.repeated++;
+    if (earlier.has(key) || here.has(key)) return;
     const reason = why.get(i);
     const about = q.about ? index.objects.get(q.about) : undefined;
     const names = filesNamed(refersTo([q.text, ...(q.kind === "choice" ? q.options : [])].join("\n"), index));
@@ -129,7 +128,7 @@ export function askedOf(questions: readonly AnswerQuestion[], index: CiteIndex, 
       held.push(made);
       return;
     }
-    asked.add(key);
+    here.add(key);
     if (shown.length === cap) leftOut.over++;
     else shown.push(made);
   });

@@ -459,7 +459,8 @@ describe("the prompts of the other tasks", () => {
     try {
       const { built, problems } = await buildCases(fx, cases, { provider: "handoff", model: null, host: null });
       expect(problems).toEqual([]);
-      expect(combinedHash(built)).toBe("5b56588001c2f9a60c2fa55659ede15be946a5a6");
+      // Another one since the two summaries of a digest are asked for without "Simple Markdown is fine"; the other 49 are the bytes they were.
+      expect(combinedHash(built)).toBe("7bafa780b7b2b89cf4b4fbcfdeee68316622acbd");
     } finally {
       fx.dispose();
     }

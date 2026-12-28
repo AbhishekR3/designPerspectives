@@ -127,6 +127,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       className="dreview-row"
       data-testid={`review-row-${id}`}
       data-review-row={id}
+      data-return={id}
       data-state={state}
       onFocus={(e) => (inRow.current = !e.target.closest(".findings"))}
       // A button that is disabled while it sends loses the focus, and nobody left the row.

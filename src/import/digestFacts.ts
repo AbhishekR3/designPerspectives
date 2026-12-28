@@ -29,8 +29,8 @@ import { languageName } from "../core/fileTypes.js";
 import { LANGUAGE_PACKS } from "../core/languagePacks/index.js";
 import { EXPLICIT_ID } from "../core/modelEdits.js";
 import { isObj, ONE_LINE_BAD } from "../core/util.js";
-import { andMore, BY_PATTERN, count, counted, LEVEL_LABEL, NOT_READ, othersText, type NotReadWhy, type RecordProblem } from "../shared/digestWords.js";
-import type { DigestLevel, KeyCodeEntry } from "../shared/types.js";
+import { andMore, BY_PATTERN, count, counted, LEVEL_LABEL, NOT_READ, othersText, unknownText, type NotReadWhy, type RecordProblem } from "../shared/digestWords.js";
+import type { DigestLevel, KeyCodeEntry, UnknownFiles } from "../shared/types.js";
 import { cmp, dirOf, TOP } from "./interviewGround.js";
 
 export const DIGEST_SCHEMA = 1;
@@ -50,6 +50,7 @@ export const DIGEST_LIMITS = {
   definitions: 40,
   names: 15,
   notRead: 40,
+  endings: 20,
 } as const;
 /** The size of a record. */
 export const RECORD_MAX_BYTES = 2_000_000;
@@ -94,6 +95,8 @@ export interface OtherFiles {
   data: number;
   /** Tests, fixtures, samples and generated code. */
   late: number;
+  /** Files of types that dp does not know, which it neither reads nor calls data. Not there when there are none. */
+  unknown?: UnknownFiles;
 }
 
 export interface DigestRecord {
@@ -166,6 +169,40 @@ function fitting<T>(all: readonly T[], max: number, texts: (x: T) => readonly st
   return { kept: plain, left, odd: odd + kept.length - plain.length };
 }
 
+// ------------------------------------------------------------------ what lies beside the code
+
+const ENDING = /^\.(?=[0-9_+-]*[a-z])[a-z0-9_+-]{1,12}$/;
+/** For `othersOf`: a file of an unknown type whose ending is not named. */
+const NO_ENDING = ".";
+const byNumber = (a: readonly [string, number], b: readonly [string, number]): number => b[1] - a[1] || cmp(a[0], b[0]);
+
+/** The numbers of the other files, from how many there are of each kind: "docs", "data", "late", or the ending of a type dp does not know. */
+export function othersOf(kinds: ReadonlyMap<string, number>): OtherFiles {
+  const of = (kind: string): number => kinds.get(kind) ?? 0;
+  const unknown = [...kinds].filter(([kind]) => kind.startsWith("."));
+  const files = unknown.reduce((n, [, m]) => n + m, 0);
+  const endings = unknown
+    .filter(([ending]) => ENDING.test(ending))
+    .sort(byNumber)
+    .slice(0, DIGEST_LIMITS.endings);
+  return { docs: of("docs"), data: of("data"), late: of("late"), ...(files ? { unknown: { files, endings } } : {}) };
+}
+
+/** Those of several records together. */
+function othersTogether(all: readonly OtherFiles[]): OtherFiles {
+  const kinds = new Map<string, number>();
+  const add = (kind: string, n: number): void => void kinds.set(kind, (kinds.get(kind) ?? 0) + n);
+  for (const o of all) {
+    for (const kind of ["docs", "data", "late"] as const) add(kind, o[kind]);
+    if (!o.unknown) continue;
+    for (const [ending, n] of o.unknown.endings) add(ending, n);
+    add(NO_ENDING, o.unknown.files - o.unknown.endings.reduce((n, [, m]) => n + m, 0));
+  }
+  return othersOf(kinds);
+}
+
+export const othersCount = (o: OtherFiles): number => o.docs + o.data + o.late + (o.unknown?.files ?? 0);
+
 // ------------------------------------------------------------------ files and the fingerprint
 
 /** The rows a record names, and those it only counts. `rows` in path order. The same rows are always split the same way. */
@@ -191,8 +228,10 @@ export function splitRows(rows: readonly FileRow[]): Pick<DigestRecord, "files" 
 export const factsHash = (facts: readonly DigestFact[]): string => sha256(JSON.stringify(facts.map((f) => [f.id, f.path, !!f.folder, f.line])));
 
 export type Fingerprinted = Pick<DigestRecord, "reader" | "paths" | "files" | "rest" | "others" | "factsHash">;
-export const fingerprintOf = (r: Fingerprinted): string =>
-  sha256(JSON.stringify([DIGEST_SCHEMA, r.reader, r.paths, r.files, r.rest && [r.rest.files, r.rest.hash], [r.others.docs, r.others.data, r.others.late], r.factsHash]));
+export function fingerprintOf({ others: o, ...r }: Fingerprinted): string {
+  const others = [o.docs, o.data, o.late, ...(o.unknown ? [o.unknown.files, o.unknown.endings] : [])];
+  return sha256(JSON.stringify([DIGEST_SCHEMA, r.reader, r.paths, r.files, r.rest && [r.rest.files, r.rest.hash], others, r.factsHash]));
+}
 
 /** Of a container: over its own fingerprint and those of the parts inside, each with its ID. */
 export const joinedFingerprint = (parts: readonly { id: string; fingerprint: string }[]): string =>
@@ -465,10 +504,24 @@ function readFile(v: unknown): FileRow {
   return [filePath(path), null, whole(bytes), oneOf(why, FILE_WHYS)];
 }
 
+function readUnknown(v: unknown): UnknownFiles {
+  const u = fields(v, ["files", "endings"]);
+  const out = {
+    files: whole(u.files),
+    endings: list(u.endings, DIGEST_LIMITS.endings, (x) => {
+      const [ending, n] = tuple(x, 2);
+      return [text(ending, NAME_CHARS), whole(n)] as const;
+    }),
+  };
+  must(out.files > 0 && out.endings.reduce((n, [, m]) => n + m, 0) <= out.files);
+  must(out.endings.every(([ending, n], i) => ENDING.test(ending) && n > 0 && out.endings.findIndex(([e]) => e === ending) === i));
+  return out;
+}
+
 function readRecord(v: unknown): DigestRecord {
   const r = fields(v, KEYS);
   must(r.schemaVersion === DIGEST_SCHEMA);
-  const others = fields(r.others, ["docs", "data", "late"]);
+  const others = fields(r.others, ["docs", "data", "late"], ["unknown"]);
   const left = fields(r.left, ["entryPoints", "facts", "imports", "definitions", "notRead", "odd"]);
   const rest = r.rest === null ? null : fields(r.rest, ["files", "hash"]);
   const L = DIGEST_LIMITS;
@@ -484,7 +537,7 @@ function readRecord(v: unknown): DigestRecord {
     paths: list(r.paths, L.codePaths, (p) => (p === TOP ? TOP : filePath(p))),
     files: list(r.files, L.files, readFile),
     rest: rest && { files: whole(rest.files), hash: hash(rest.hash, 64) },
-    others: { docs: whole(others.docs), data: whole(others.data), late: whole(others.late) },
+    others: { docs: whole(others.docs), data: whole(others.data), late: whole(others.late), ...(others.unknown === undefined ? {} : { unknown: readUnknown(others.unknown) }) },
     languages: list(r.languages, L.languages, (x) => {
       const [id, n] = tuple(x, 2);
       return [text(id, NAME_CHARS), whole(n)] as const;
@@ -642,10 +695,16 @@ function filesText(records: readonly DigestRecord[]): string {
   const languages = languagesOf(records);
   // One language needs no number of its own, and with parts that share files the languages count some twice: then only which they are is said.
   const said = languages.map(([id, files]) => (records.length > 1 || languages.length === 1 ? languageText(id) : `${languageText(id)} ${count(files)}`)).join(", ");
-  const others = { docs: 0, data: 0, late: 0 };
-  for (const { others: o } of records) for (const k of ["docs", "data", "late"] as const) others[k] += o[k];
-  const beside = othersText(others);
+  const beside = othersText(othersTogether(records.map((r) => r.others)));
   return `${counted(n, "code file")}${said ? ` (${said})` : ""}${beside ? `; beside them ${beside}` : ""}`;
+}
+
+/** The files of types that dp does not know, of several records together. */
+export const unknownIn = (records: readonly DigestRecord[]): UnknownFiles | undefined => othersTogether(records.map((r) => r.others)).unknown;
+/** "3 code files", and with them the files of types dp does not know: a part can consist of nothing else. */
+function codeCount(records: readonly DigestRecord[]): string {
+  const unknown = unknownIn(records);
+  return `${counted(fileCount(records), "code file")}${unknown ? ` and ${unknownText(unknown)}` : ""}`;
 }
 
 /** The imports out of a part, with the parts they lead to: for a container, those of all its records that leave it. */
@@ -699,7 +758,7 @@ export function digestMarkdown(v: PartView): string {
     ...section(
       "Parts inside",
       bullets(
-        v.inside.map((x) => `${span(x.part.name)}: ${counted(fileCount([x.record]), "code file")} in ${codePathsText(x.record.paths, 3)}`),
+        v.inside.map((x) => `${span(x.part.name)}: ${codeCount([x.record])} in ${codePathsText(x.record.paths, 3)}`),
         SECTION_BYTES.inside,
       ),
       v.missing ? `${counted(v.missing, "more part")} inside ${v.missing === 1 ? "has" : "have"} no digest.` : undefined,
@@ -798,7 +857,7 @@ export function digestLines(v: PartView, max: number = SHORT_CHARS): DigestLine[
   const lines: DigestLine[] = [
     { id: "files", text: filesText(records), ...code },
     ...(record ? [{ id: "paths", text: `code paths: ${codePathsText(record.paths, 4)}`, ...model }] : []),
-    ...v.inside.slice(0, SHORT_LINES.inside).map((x) => ({ id: `part:${x.part.id}`, text: `has the part ${span(x.part.name, 80)}, ${counted(fileCount([x.record]), "code file")}`, ...model })),
+    ...v.inside.slice(0, SHORT_LINES.inside).map((x) => ({ id: `part:${x.part.id}`, text: `has the part ${span(x.part.name, 80)}, ${codeCount([x.record])}`, ...model })),
     ...(record?.entryPoints ?? []).slice(0, SHORT_LINES.entry).map((e) => ({ id: `entry:${e.path}`, text: `entry point ${span(e.path)}: ${span(e.why)}`, ...code })),
     ...v.part.keyCode.slice(0, SHORT_LINES.key).map((k) => ({ id: `key:${k.path}${k.name ? `#${k.name}` : k.line ? `:${k.line}` : ""}`, text: `key code ${keyCodeText(k)}`, ...model })),
     ...[
@@ -834,7 +893,7 @@ export interface MapInput {
   /** In a fixed order, each with its containers, and those with the parts inside. A container without a record of its own has null. */
   systems: readonly { id: string; name: string; containers: readonly MapPart[] }[];
   /** How many files each folder has, itself and below, down to `MAP_DEPTH`: code, and others. */
-  folders: readonly { path: string; code: number; other: number }[];
+  folders: readonly { path: string; code: number; others: OtherFiles }[];
   /** The folders with code that belongs to no part, and how many such files. */
   loose: readonly { path: string; files: number }[];
   /** How many parts with code have no digest that may be shown. */
@@ -846,8 +905,14 @@ export interface MapInput {
 export interface MapPart {
   part: LivePart;
   record: DigestRecord | null;
-  inside: readonly { part: LivePart; record: DigestRecord }[];
+  /** The part has code of its own and no digest that may be shown. */
+  due: boolean;
+  /** The parts inside, all of them. Null: no digest that may be shown. */
+  inside: readonly { part: LivePart; record: DigestRecord | null }[];
 }
+
+/** What the map says of a part with code and no digest. */
+const NO_DIGEST = "no digest";
 
 /** How deep the folders of the map go. */
 export const MAP_DEPTH = 2;
@@ -873,11 +938,14 @@ export function mapMarkdown(m: MapInput, bare = false): string {
   const parts = m.systems.flatMap((s) => [
     `- ${bare ? span(s.id) : span(s.name, 80)}`,
     ...s.containers.flatMap((c) => {
-      const records = [...(c.record ? [c.record] : []), ...c.inside.map((x) => x.record)];
+      const records = [c.record, ...c.inside.map((x) => x.record)].filter((r) => r !== null);
       const where = c.record ? ` in ${codePathsText(c.record.paths, 4)}` : "";
+      // Files are counted from the digests, so what has none is said and never counted as nothing.
+      const without = Number(c.due) + c.inside.filter((x) => !x.record).length;
+      const notCounted = !without ? "" : c.due ? ", and code of its own that has no digest" : `, without ${counted(without, "part")} that ${without === 1 ? "has" : "have"} no digest`;
       return [
-        `  - ${said(c.part)}: ${counted(fileCount(records), "code file")}${where}`,
-        ...c.inside.map((x) => `    - ${said(x.part)}: ${counted(fileCount([x.record]), "code file")} in ${codePathsText(x.record.paths, 3)}`),
+        `  - ${said(c.part)}: ${records.length || !without ? `${codeCount(records)}${where}${notCounted}` : NO_DIGEST}`,
+        ...c.inside.map((x) => `    - ${said(x.part)}: ${x.record ? `${codeCount([x.record])} in ${codePathsText(x.record.paths, 3)}` : NO_DIGEST}`),
       ];
     }),
   ]);
@@ -912,7 +980,9 @@ export function mapMarkdown(m: MapInput, bare = false): string {
       "Folders",
       table(
         ["Folder", "Code files", "Other files"],
-        m.folders.map((f) => row(f.path === TOP ? "the code folder" : span(f.path), count(f.code), count(f.other))),
+        m.folders.map((f) =>
+          row(f.path === TOP ? "the code folder" : span(f.path), count(f.code), `${count(othersCount(f.others))}${f.others.unknown ? `, of them ${unknownText(f.others.unknown)}` : ""}`),
+        ),
         MAP_LINES.folders,
       ),
       m.cut ? "The code folder has more files than dp lists: only the code paths of the model are counted here." : undefined,

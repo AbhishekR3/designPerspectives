@@ -44,7 +44,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.12.0/designperspectives-0.12.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
 dp --version
 ```
 
@@ -145,6 +145,8 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
   `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
   your own agent or chat app and bring the result back; dp checks it as it checks a direct answer. dp calls no
   model, needs no key and makes no network call. `demo/bmo-example/` has four prompts, each with a reply to try.
+  The folder `bmo/` holds one prompt and its answer. **Write the files** for the same prompt again keeps an answer that is there and not read yet, so **Read the answer** still finds it, also after a reload. Before another
+  prompt takes the place of such an answer, dp asks.
 - **Paste box.** For a chat app that cannot read files, paste its reply into dp. dp checks it and says what is wrong (cut off, wrapped in prose, not valid JSON, several blocks, too large, or written for another prompt) in a message you can paste back to the chat app. The chat app limit you type is kept in this browser.
 - **Command.** dp runs your own agent program from a list of arguments you set (`dp bmo set --backend command --command-arg ARG --command-timeout SECONDS`, or the BMO settings): no shell, a cleaned environment, the prompt on standard input, output and time capped. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.
 - **Direct.** dp calls the Claude API, the OpenAI API, Ollama, or another server that speaks the OpenAI chat API
@@ -280,17 +282,19 @@ A digest is a short text on what the code of one container or component holds: i
 
 **See where they stand.** The list on the page, and `dp digest status`, say for each one:
 
-- **up to date**, or **out of date** with the reason, such as "1 file changed: sample_code/payments/orchestrator.ts". A changed, new or gone file does that, and so do other code paths or a new scan.
+- **up to date**, or **out of date** with the reason, such as "1 file changed: sample_code/payments/orchestrator.ts". A changed, new or gone file does that, and so do a file that belongs to another part now, other code paths or a new scan.
 - **not built**.
 - **names a closed path**: you closed one of its files to BMO since, or git ignores it now. Nothing of it is shown or sent until you build it again.
 - **cannot be read**: its file is damaged, a link, or made by a newer dp.
-- **not checked**: dp did not get to all the files within 2 seconds, or the code is not on this computer. Press **Look again** to go on. `dp digest status` has no such limit.
+- **not checked**: dp did not get to all the files within 2 seconds, or the code is not on this computer. Press **Look again** to go on. `dp digest status` has no such limit. Without the code you can still open the digests that are there.
+
+The line of a digest says so too when its `.md` file is missing or was changed by hand, when a code path leads to no file, and when dp does not show its [summary](#a-summary-written-by-bmo).
 
 **Build the 2 out of date again** builds what needs it and nothing else. dp says when a digest is out of date, and tells BMO so, but it never repairs one without being asked. Press **Open** to read a digest.
 
 **The files.** Digests are text files in `architecture/import/digests/`. Commit them with the model: `dp commit` takes them along. `MAP.md` there is the map of the whole code: its folders, where programs start, which part imports which, and the code that belongs to no part. The same code gives the same files, so a build that finds nothing new changes nothing. Do not edit them, because the next build writes them again. A file there that dp did not write stays as it is, and dp says so. A digest that came with a clone was not built on your computer. The page and `dp digest status` say that, and BMO gets it as text that it cannot cite. Build it again to change that.
 
-**What is not in them.** Files that git ignores, files you closed on the Import code page, and values that look secret. Tests, samples, documents and data are only counted. dp finds imports and names by pattern, so some can be missing. A digest that is in git's history stays there when you close one of its files later.
+**What is not in them.** Files that git ignores, files you closed on the Import code page, files whose name says that they hold secrets (such as `credentials.ts` or `.env`), and values that look secret. Tests, samples, documents and data are only counted. So are files of types dp does not know, such as `.vue` or `.dart`: a digest names their endings, and dp neither reads them nor notices a change in them. dp finds imports and names by pattern, so some can be missing. A digest that is in git's history stays there when you close one of its files later.
 
 **What BMO gets.** When you ask about an object, or let BMO explain it: its digest and those of up to 12 parts beside it. When the question names no object: the map, and the digests of the boxes on the open diagram. They stand beside the code of the object itself, and take at most 5% of the prompt, from the room there is for code. The preview lists them under "What the prompt holds", as "Digests of the code", and in the prompt each says whether it is up to date. Imports, reviews and the other tasks get none. A request made in a draft gets the digests of the main model, one about an older version none. BMO can cite a line of a digest only when your computer read it in the code and it is up to date.
 
@@ -300,9 +304,9 @@ A digest lists what is there; it does not say what it is for. BMO can write that
 
 1. Open a digest and press **Summarise with BMO…**. This needs an LLM, or your own agent or chat app. The digest must be up to date and built on your computer. You see the prompt first, as always.
 2. The summary waits for you, on this computer only. Read it, then press **Accept** or **Discard**. **Next** goes on with the next part that has no summary.
-3. An accepted summary is a file beside the digest (`<id>.summary.md`), with your name and the date. From then on BMO gets it with the digest, marked as something an LLM wrote and a person accepted, and cannot cite it. **Remove…** takes it out again.
+3. An accepted summary is a file beside the digest (`<id>.summary.md`), with your name and the date. From then on BMO gets it with the digest, marked as something an LLM wrote and a person accepted, and cannot cite it. **Remove…** takes it out again. When you close a file that it names, dp neither shows nor sends it, and says so.
 
-BMO can be wrong, so check a summary before you accept it. It does not change the description of the object. dp does not keep one that holds what looks like a secret, or that names a closed file.
+BMO can be wrong, so check a summary before you accept it. It does not change the description of the object. dp does not keep one that holds what looks like a secret, or that names a closed file. When the code changed before BMO answered, the summary is kept and marked out of date. When the digest was built again meanwhile, you see the answer and dp does not keep it. Your own agent's reply is treated in the same way, however late you read it, unless you closed a file whose code was in its prompt meanwhile: then ask again.
 
 In a terminal: `dp digest build --component payment-orchestrator --summary` builds that digest and shows what would be sent, and `--yes-send` sends it. `dp digest accept payment-orchestrator` shows the summary and asks.
 
@@ -323,7 +327,7 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR` (default: the folder a hub names for the project, else the project folder); `--hub` serve a hub folder; `--accept-code-folders` (with `--hub`, not with `--read-only`: accept the code folders outside the hub that `hub.json` names, then end); `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub); `--own-history` make a git repository in the project folder, with no commit (not with `--hub` or `--demo`, and not inside another repository)                                                                                                                                                                                                                     |
-| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
+| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line, which says OK or Failed. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                    | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself; then the [design reviews](#design-review-by-hand), each row with its verdict and note. The counts at the end leave the rows out. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
 | `dp contracts [PATH]`                 | List the contracts on the model's relationships: the file, who makes it, who uses it, and whether it changed since somebody checked it. Read-only: mark them as checked in the browser ([Contracts](#contracts)). Exit code 0 OK, 1 `--fail-on` failed, 2 no model or a model that cannot be read. | `--json` (the same answer as JSON; the exit codes stay); `--fail-on breaking\|any` (fail on an open finding, see [Contracts](#contracts)); `--code-root DIR` (the folder with the contract files; default: the one the hub names for the project, else the project folder) |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies, and a section **Consumers to tell** when a change reaches somebody who uses a contract.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
@@ -349,7 +353,7 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 | `dp users init [PATH]`                | Turn on sign-in: create architect, engineer and viewer with random passwords (printed once). The architect holds the hub permissions.                                                                                                                                                                                                                              | `--users FILE`                                                                                                                                                                                                                                                                                                       |
 | `dp users add NAME [PATH]`            | Add a user.                                                                                                                                                                                                                                                                                                               | `--role ROLE` (architect, engineer, viewer, or a role the project defines); `--password-stdin`                                                                                                                                                                                                                                                             |
 | `dp users passwd NAME [PATH]`         | Set a new password. Signs that user out.                                                                                                                                                                                                                                                                                  | `--password-stdin`                                                                                                                                                                                                                                                                                                   |
-| `dp users remove NAME [PATH]`         | Remove a user (not the last one who can manage a project or the hub). Their stored BMO conversations are removed too.                                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                                                                      |
+| `dp users remove NAME [PATH]`         | Remove a user (not the last one who can manage a project or the hub). Their stored BMO conversations are removed too. So is a prompt of theirs that waits for their own agent. In a hub that covers the projects on its list; dp says where to look in one that was taken off.                                                                          |                                                                                                                                                                                                                                                                                                                      |
 | `dp users role NAME ROLE [PATH]`      | Set a role (a role ID of the project) everywhere, or in one hub project.                                                                                                                                                                                                                                                                             | `--project ID`: `none` (no access) or `default` (remove the project role)                                                                                                                                                                                                                                            |
 | `dp users list [PATH]`                | List users and roles.                                                                                                                                                                                                                                                                                                     |                                                                                                                                                                                                                                                                                                                      |
 | `dp users hub NAME [PATH]`            | Set the hub permissions a user holds (`hub.admin`, `credentials`, `bmo.settings`); the hub keeps one `hub.admin` holder.                                                                                                                                                                                                  | `--set LIST` (or `none`)                                                                                                                                                                                                                                                                                             |
@@ -807,7 +811,7 @@ model and some of it is not meant for them. It needs sign-in. Stop 34 of [the de
 **Set it.**
 
 1. Give the elements a tag: a value of a tag group, such as **Lifecycle: Planned**, or a plain tag.
-2. Open **People and permissions**, then **Roles**. The last rows of the table are what each role **Cannot see**.
+2. Open **People and permissions**, then **Roles**. The last row of the table is **Tags the role cannot see**.
 3. Type the tag in **Add a tag…** or pick it from the list, and press Enter. Write a value of a tag group as `Group: Value`. One word
    alone stands for a plain tag, and for that value in any tag group. The **×** takes a tag out again.
 4. Press **Save**. dp shows the change in words before it counts.
@@ -1210,6 +1214,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 | **Security** | The people who look for weak points | Landscape, context, containers, components | Technology, characteristics, details, notes, tradeoffs, usage, sensitive information, contracts | The Security stars, where the project's list of characteristics has Security |
 | **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
 
+- In every lens, whatever its levels, the list of diagrams also has the lines with stages inside, marked ⇢.
 - The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
   Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) counts as no choice. Your pick is remembered per project folder.
 - You can add your own (visible levels, default overlay, hidden tag groups, what each box
@@ -1318,7 +1323,7 @@ hub, and not against a draft.
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
 - **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
-  project, and lists them first in the version picker. It never opens one by itself.
+  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
@@ -1354,6 +1359,8 @@ hub, and not against a draft.
   counts the open and resolved threads and `dp diff` the new threads and replies.
 - **Unsaved work is not lost by accident**: every form with a Save button asks before its changes are
   dropped, when you move to another diagram, page or selection, press Back, or reload the page.
+- **Back returns to a page**: a link on a page that opens over the diagram (Findings, Review, Talk it through and the others) shows its part
+  on the diagram, and the browser's Back brings you to the page again.
 - **Checklist**: **Checklist** in the top bar, or press **L**. Start from a list (_Starting a project_,
   _Importing a codebase_) or add your own items. Tick, skip, answer, edit in place, link an item to the
   selected box or line, and clear done items. Items that dp checks itself (no line says "Uses", every
@@ -1589,7 +1596,7 @@ comments and code excerpts, as the request shows. When you ask about problems an
 findings, who set stars, what you list under **Sensitive information**, or attached files. (Data that an element lists goes in by name, marked
 sensitive where you ticked it, as in every request to BMO.) dp does not store the answer: on a started review it is
 gone when you reload the page or sign out, else when you close the window. The run log keeps that you asked, and with your own agent
-the prompt and its answer stay in the hand-off folder until the next one.
+the prompt and its answer stay in the hand-off folder until the next one. Before another prompt takes the place of an answer that nobody has read, dp asks. It also asks about an answer to the same prompt when it cannot tell that it wrote that prompt here, for example after you moved the project: choose **Keep the answer**, then **Read the answer**.
 
 **Who may ask.** Everyone with `bmo.run`. On a read-only server this works with an LLM that dp calls directly. A person who cannot start a review finds **Ask BMO about a part**
 on the Review page. Taking an answer over needs `checklist`, or `comment` for a comment.
@@ -1616,25 +1623,26 @@ through** BMO goes through your system with you, one part at a time. It says wha
 Your answers go into its later questions. It needs an LLM, or your own agent or chat app ([BMO](#bmo-the-optional-assistant)). Stop 37 of [the demo tour](../demo/README.md) tries it without either.
 
 **Start.** Open **Import code** and press **Talk it through**. Or right-click a software system, a container or a component and choose
-**Talk about this part…**. You need a model first; whether you imported it or drew it makes no difference.
+**Talk about this part…**. With a role that may ask BMO and not import, the button in the toolbar is **Talk it through** itself. You need a model first; whether you imported it or drew it makes no difference.
 
 **The rounds.** The list on the left has one round for each part worth a talk: your systems, their containers, and the components that have many
 lines, much code or a loop. dp plans it from the model and the last scan, without an LLM. Each round says why it is there. You can add a
-round for any other part of your system: under **Go deeper** in the round of the part it is in, under **Parts without a round**, or with a right-click on its box. You need not keep to the order. **Skip this part** leaves one out.
+round for any other part of your system: with a right-click on its box, or under **Go deeper** in the round of the part it is in. In a large model with more parts than dp plans rounds for (40), the list ends
+with **Parts without a round**, where you can add them too. You need not keep to the order. **Skip this part** leaves one out.
 
 **A round.**
 
 1. Press **Ask BMO about this part**. The usual window shows what will be sent. Send it, or give it to your own agent.
-2. Read what BMO sees. A chip leads to what it cites. **Keep** beside a statement tells it to BMO again in later rounds.
+2. Read what BMO sees. A chip leads to what it cites, and Back brings you to the talk again. A chip of a part that is gone says so. **Keep** beside a statement tells it to BMO again in later rounds.
 3. Answer the questions. Beside each stands why BMO asks. Pick an answer or use your own words, or press **Skip** or **I don't know**. You can change an answer later. An answer is saved
-   when you press **Save answer** (or Ctrl/Cmd+S). dp asks before **Skip** or **I don't know** drops what you typed.
+   when you press **Save answer** (or Ctrl/Cmd+S). It can have up to 4,000 characters: a longer one stays whole in the box, and the page says how much is too long. dp asks before **Skip** or **I don't know** drops what you typed.
 4. Go on with **Next part**, or press **More questions** to ask about the same part again.
 
 BMO may ask 3 to 8 questions in a round, more about a large or tangled part. **More questions** gives up to 4 at a time, at most 16 for one part.
 "no evidence given" means that BMO named nothing that made it ask. A question under **held back** points to something that dp did not send, so you cannot answer it.
 
 **Stop and come back.** Everything is kept. **That is enough for now** only notes that you stopped. **Start again** deletes the talk: BMO's questions and your answers.
-What you made of them stays. When dp cannot read a talk that you had, for example because its file came from another computer, the page says so and a new one starts.
+What you made of them stays. When dp cannot delete the files it wrote for your own agent, as on a read-only server, the page names their folder. When dp cannot read a talk that you had, for example because its file came from another computer, the page says so and a new one starts.
 
 **Use your answers.** Nothing goes into the project by itself. Each of these shows what it will write, and waits for you:
 
@@ -1645,8 +1653,8 @@ What you made of them stays. When dp cannot read a talk that you had, for exampl
 | **Turn into model changes…** | Everything you typed in this round goes into the box **Describe the system** on the Import page. Read it over there and ask for a draft, which you review like any import. | `import` and `draft.create` |
 | **Add to the checklist**, under a question without an answer | An open task, "Find out: …" | `checklist` |
 
-In a note or a decision BMO's question goes along, marked "not checked". The answers you picked are BMO's sentences, so **Turn into model changes…** leaves them out and says how many. A note or
-a decision goes into the version you are looking at, the main model or a draft.
+In a note or a decision BMO's question goes along, marked "not checked". The answers you picked are BMO's sentences, so **Turn into model changes…** leaves them out and says how many, also when you typed something beside them. A note or
+a decision goes into the version you are looking at, the main model or a draft. Under an answer the page says what that version holds of it: the note, the decision or the task on the checklist. dp knows them by BMO's question in them.
 
 **Who sees it.** With sign-in on, only you see your talk; nobody can open it in dp, whatever their role. It is one file on the computer dp runs on, in `.dp/bmo/conversations/`, outside git. It is not
 encrypted, so a person who can read that folder can read it. What you put into the project with one of the four actions, everyone who can open the project can read.
@@ -1659,7 +1667,8 @@ BMO's own sentences that name it, or that come from it, are not told again.
 
 - The talk is always about the main model, also while you look at a draft.
 - An answer that looks like a password or a key is refused, and nothing of it is saved.
-- While a prompt waits for your own agent you can go on answering. The answers go into the next prompt; **Prepare it again with what was said since** makes a new one.
+- While a prompt waits for your own agent you can go on answering. What you say then is not in the files that are written, and the page says so; **Prepare it again with what was said since** makes a new prompt. A round that you only looked at is made anew by itself when you ask BMO. A part that is done stays done until more questions are there.
+- When the talk was started again in another window while you were typing, your text stays on the page, to be copied.
 - When a part is removed from the model, its round stays with what was said, and cannot be asked again.
 - The checklist **Importing a codebase** has the item "Talk through the system with BMO until you're satisfied." You tick it yourself; at the end of a talk its page offers that.
 - On a read-only server you can talk with an LLM that dp calls directly. Writing a prompt for your own agent and the four actions need a server that may write.
@@ -1667,6 +1676,7 @@ BMO's own sentences that name it, or that come from it, are not told again.
 
 **In a terminal.** `dp bmo run talk` lists the parts that have a round (and ends with exit code 1, because it asked nothing). `dp bmo run talk --element payments-service` shows what a round would send, and
 with `--yes-send` it sends it and prints what BMO sees and asks. By hand-off it writes the prompt for your own agent instead, and `--read-result` prints the answer. It stores no talk: to answer, open the page.
+When the hand-off folder holds an answer to another prompt that nobody has read, `dp bmo run` writes nothing and says so (exit code 1): read that answer first, or delete the file. It does the same for an answer to the same prompt when it cannot tell that it wrote that prompt here, for example after you moved the project: `--read-result` reads it.
 
 ### Using the app
 

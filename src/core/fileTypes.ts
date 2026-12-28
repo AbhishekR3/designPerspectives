@@ -20,6 +20,13 @@ const DATA_TYPES: readonly Language[] = [
   { id: "text", name: "Text", extensions: [".txt"] },
 ];
 
+/** Endings of data, settings and project files that no page names by a language of their own. */
+const DATA_ENDINGS: ReadonlySet<string> = new Set([
+  ...[".json5", ".jsonc", ".jsonl", ".ndjson", ".geojson", ".webmanifest", ".xml", ".xsd", ".csv", ".tsv", ".parquet", ".avro", ".xls", ".xlsx", ".ods", ".dat", ".log"],
+  ...[".ini", ".cfg", ".conf", ".config", ".properties", ".env", ".plist", ".po", ".pot", ".resx"],
+  ...[".csproj", ".fsproj", ".vbproj", ".props", ".targets", ".sln", ".slnx", ".nuspec", ".gradle", ".sbt", ".mod", ".work"],
+]);
+
 /** The data types a code diagram shows beside code. */
 const SHOWN_DATA = new Set(["sql", "yaml", "json", "markdown"]);
 
@@ -50,6 +57,12 @@ export const packOf = (file: string): LanguagePack | null => typeOf(file)?.pack 
 
 /** Whether a file is source code of a language with a pack. */
 export const isCodeFile = (file: string): boolean => packOf(file) !== null;
+
+/** The ending of a file whose type dp does not know, in lower case (".vue"): neither code it reads nor data. Null for the others, and for a name without an ending. */
+export function unknownEnding(file: string): string | null {
+  const ending = path.posix.extname(file).toLowerCase();
+  return ending.length < 2 || BY_EXTENSION.has(ending) || DATA_ENDINGS.has(ending) ? null : ending;
+}
 
 /** The extensions of the files a code diagram shows. */
 export const SHOWN_EXT: ReadonlySet<string> = new Set([...BY_EXTENSION].filter(([, t]) => t.pack !== null || SHOWN_DATA.has(t.language.id)).map(([ext]) => ext));

@@ -35,7 +35,7 @@ function files(dir: string): Record<string, string> {
 }
 
 describe("dp check --fail-on", () => {
-  it("warn fails on a warning as --strict does; error, and no option, do not", () => {
+  it("warn fails on a warning as --strict does, and the last line says so with the counts; error, and no option, do not", () => {
     const dir = bare(1);
     const run = (...options: string[]): [number | null, string] => {
       const r = dp("check", dir, ...options);
@@ -43,14 +43,20 @@ describe("dp check --fail-on", () => {
     };
     const line = "! 1 element has no description: Box 1.\n";
     for (const options of [[], ["--fail-on", "error"]]) expect(run(...options), options.join(" ")).toEqual([0, `${line}OK (1 warning)\n`]);
-    for (const options of [["--strict"], ["--fail-on", "warn"], ["--strict", "--fail-on", "warn"]]) expect(run(...options), options.join(" ")).toEqual([1, line]);
+    const failed = (option: string): string => `${line}Failed (1 warning): with ${option} a warning fails the check\n`;
+    expect(run("--strict")).toEqual([1, failed("--strict")]);
+    for (const options of [
+      ["--fail-on", "warn"],
+      ["--strict", "--fail-on", "warn"],
+    ])
+      expect(run(...options), options.join(" ")).toEqual([1, failed("--fail-on warn")]);
   });
 
   it("a rule made a problem fails the check with no option, as a problem of the model does", () => {
     const dir = bare(1);
     rules(dir, { overrides: { descriptions: { severity: "error" } } });
     const text = dp("check", dir);
-    expect([text.status, text.stdout]).toEqual([1, "- 1 element has no description: Box 1.\n"]);
+    expect([text.status, text.stdout]).toEqual([1, "- 1 element has no description: Box 1.\nFailed (1 problem)\n"]);
     const json = dp("check", dir, "--json", "--fail-on", "error");
     expect(json.status).toBe(1);
     expect(JSON.parse(json.stdout)).toMatchObject({ errors: ["1 element has no description: Box 1."], warnings: [] });
@@ -81,7 +87,11 @@ describe("dp check --fail-on", () => {
     const plain = dp("check", hub, "--hub");
     expect(plain.status, plain.stdout).toBe(0);
     expect(plain.stdout).toMatch(/^! \[payments\] \d+ elements? ha(s|ve) no description: .*Bare One/m);
-    expect(dp("check", hub, "--hub", "--fail-on", "warn").status).toBe(1);
+    const strict = dp("check", hub, "--hub", "--fail-on", "warn");
+    expect([strict.status, strict.stdout.trim().split("\n").at(-1)]).toEqual([
+      1,
+      expect.stringMatching(/^Failed \(\d+ warnings?(, \d+ acknowledged)?\): with --fail-on warn a warning fails the check$/),
+    ]);
     const json = dp("check", hub, "--hub", "--json", "--fail-on", "warn");
     expect(json.status).toBe(1);
     expect(JSON.parse(json.stdout).warnings.length).toBeGreaterThan(0);
@@ -95,7 +105,7 @@ describe("dp check --preset", () => {
     const before = files(dir);
     expect(dp("check", dir, "--strict").stdout).toBe('i Switched off in this project: "C4 basics".\nOK\n');
     const with1 = dp("check", dir, "--strict", "--preset", "c4-basics");
-    expect([with1.status, with1.stdout]).toEqual([1, "! 2 elements have no description: Box 1, Box 2.\n"]);
+    expect([with1.status, with1.stdout]).toEqual([1, "! 2 elements have no description: Box 1, Box 2.\nFailed (1 warning): with --strict a warning fails the check\n"]);
     expect(dp("check", dir, "--preset", "c4-basics", "--preset", "c4-basics").stdout).toBe("! 2 elements have no description: Box 1, Box 2.\nOK (1 warning)\n");
     expect(files(dir)).toEqual(before);
   });

@@ -38,15 +38,28 @@ export function headText(d: Pick<DigestsResponse, "rows">): string {
   return `${words.partsText(d.rows)}.`;
 }
 /** Where the map stands; null before the first build, which makes it. */
-export const mapText = (d: Pick<DigestsResponse, "rows" | "map">): string | null =>
-  noneBuilt(d.rows) && d.map.state === "none" ? null : `Map of the code: ${words.STATE_LABEL[d.map.state]}.${d.map.why ? ` ${sentence(d.map.why)}` : ""}`;
+export const mapText = (d: Pick<DigestsResponse, "rows" | "map" | "problem">): string | null =>
+  noneBuilt(d.rows) && d.map.state === "none" ? null : `Map of the code: ${words.STATE_LABEL[d.map.state]}.${d.map.why && d.map.why !== d.problem ? ` ${sentence(d.map.why)}` : ""}`;
 
-/** Why a digest is not up to date; "" where its state says it all. */
-export const whyText = (r: Pick<DigestRow, "why">): string => (r.why === words.NOT_BUILT ? "" : r.why);
+/** Why a digest is not up to date; "" where its state says it all. `problem`: what stands above the list already, once for all. */
+export const whyText = (r: Pick<DigestRow, "why">, problem?: string): string => (r.why === words.NOT_BUILT || r.why === problem ? "" : r.why);
+
+/** Whether the list shows: also when dp cannot look at the code, as long as there is a digest to read. */
+export const listShows = (d: Pick<DigestsResponse, "rows" | "problem">): boolean => (d.problem === undefined ? d.rows.length > 0 : d.rows.some((r) => r.built !== null));
+
+/** What a build did stands above the list as long as the digests stand as they did after it: `after` is the first look since, `now` the last. */
+export const sameStand = (after: Pick<DigestsResponse, "rows" | "map" | "problem">, now: Pick<DigestsResponse, "rows" | "map" | "problem">): boolean => {
+  const of = (d: typeof now): string => JSON.stringify([d.problem ?? null, d.map.state, d.rows.map((r) => [r.id, r.state, r.why, r.built, r.textProblem, r.hiddenSummary?.why])]);
+  return of(after) === of(now);
+};
 
 /** What there is to know about a digest that is there. */
-export function aboutText(r: Pick<DigestRow, "files" | "built" | "here">): string {
-  return [...(r.files === null ? [] : [words.counted(r.files, "code file")]), ...(r.built === null ? [] : [`built ${r.built}`, ...(r.here ? [] : ["not built on this computer"])])].join(" · ");
+export function aboutText(r: Pick<DigestRow, "files" | "unknown" | "built" | "here">): string {
+  return [
+    ...(r.files === null ? [] : [words.counted(r.files, "code file")]),
+    ...(r.unknown ? [words.unknownText(r.unknown)] : []),
+    ...(r.built === null ? [] : [`built ${r.built}`, ...(r.here ? [] : ["not built on this computer"])]),
+  ].join(" · ");
 }
 /** It is there, and came from another computer. */
 export const cameWithProject = (r: Pick<DigestRow, "built" | "here">): boolean => r.built !== null && !r.here;
@@ -79,7 +92,7 @@ type DueRow = Pick<DigestRow, "id" | "level" | "parent" | "state" | "changed">;
  */
 function isOnlyInside(r: DueRow, rows: readonly DueRow[]): boolean {
   const c = r.changed;
-  if (r.level !== "c2" || !c || c.changed || c.added || c.gone || c.unnamed || c.others || c.codePaths || c.facts || c.reader) return false;
+  if (r.level !== "c2" || !c || c.changed || c.added || c.gone || c.moved || c.left || c.unnamed || c.others || c.codePaths || c.facts || c.reader) return false;
   return c.missing === rows.filter((x) => x.parent === r.id && x.state === "none").length;
 }
 
@@ -199,14 +212,18 @@ export interface DigestGroup {
   parts: DigestRow[];
 }
 
-const needsLook = (r: DigestRow): boolean => r.state !== "current" || waits(r);
+/** Something of its summary is for a person to look at. */
+const summaryDue = (r: DigestRow): boolean => waits(r) || !!r.hiddenSummary;
+/** The same of anything beside where the digest stands: also the file with its text, or a code path that leads to nothing. */
+const moreDue = (r: DigestRow): boolean => summaryDue(r) || !!r.textProblem || (r.state === "current" && r.why !== "");
+const needsLook = (r: DigestRow): boolean => r.state !== "current" || moreDue(r);
 /** Where all stand the same (nothing built, all made by another version of dp), the containers say it. */
 const allTheSame = (rows: readonly DigestRow[]): boolean => rows.every((r) => r.state === rows[0]!.state);
 
 /** The IDs to show first: those `used`, and what needs a look, each with its container, then the other containers, as far as there is room. */
 function first(rows: readonly DigestRow[], used: ReadonlySet<string>): ReadonlySet<string> {
   const keep = new Set<string>();
-  for (const r of [...rows.filter((x) => used.has(x.id)), ...rows.filter(allTheSame(rows) ? waits : needsLook)]) {
+  for (const r of [...rows.filter((x) => used.has(x.id)), ...rows.filter(allTheSame(rows) ? moreDue : needsLook)]) {
     if (keep.size >= FIRST) break;
     if (r.level === "c3" && r.parent !== null) keep.add(r.parent);
     keep.add(r.id);
@@ -221,16 +238,16 @@ export function shownText(shown: readonly DigestRow[], rows: readonly DigestRow[
   const ids = new Set(shown.map((r) => r.id));
   const containers = rows.every((r) => r.level !== "c2" || ids.has(r.id)) ? "the containers" : "the first containers";
   const all = (of: readonly DigestRow[]): boolean => of.length > 0 && of.every((r) => ids.has(r.id));
-  const waiting = rows.filter(waits);
+  const waiting = rows.filter(moreDue);
   const what = all(rows.filter(needsLook))
     ? `what needs a look, and ${containers}`
     : !allTheSame(rows)
       ? "the first of what needs a look"
       : waiting.length
-        ? `${all(waiting) ? "" : "the first of "}those with a summary that waits, and ${containers}`
+        ? `${all(waiting) ? "" : "the first of "}those with ${waiting.every(waits) ? "a summary that waits" : waiting.every(summaryDue) ? "a summary to look at" : "something else to look at"}, and ${containers}`
         : containers;
   // Nothing else brings a component that needs no look into the short list.
-  const stay = shown.some((r) => r.level === "c3" && !(allTheSame(rows) ? waits(r) : needsLook(r)));
+  const stay = shown.some((r) => r.level === "c3" && !(allTheSame(rows) ? moreDue(r) : needsLook(r)));
   return `${words.count(shown.length)} of ${words.count(rows.length)} parts are shown: ${what}.${stay ? " Those you opened or built stay in the list." : ""}`;
 }
 

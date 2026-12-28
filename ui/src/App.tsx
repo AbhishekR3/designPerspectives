@@ -11,7 +11,7 @@ import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
@@ -116,6 +116,7 @@ import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
+import { TALK_INTRO } from "./common/talkText";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
 import { plural } from "./common/plural";
 import { CallPanel } from "./testing/CallPanel";
@@ -208,13 +209,20 @@ export default function App({
     },
     [setSelection],
   );
+  // Back to a page over the same diagram: the selection goes, as when a page is opened, so the diagram's keys cannot act on it unseen.
+  const pageBefore = useRef(page);
+  useEffect(() => {
+    const opened = pageBefore.current === null && page !== null;
+    pageBefore.current = page;
+    if (opened) setSelectionApp(null);
+  }, [page, setSelectionApp]);
   /** Appears in: the box or line to select once the diagram it opens is loaded, keyed by that diagram. */
   const pendingSelect = useRef<{ key: string; select: { type: "node" | "edge"; id: string } } | null>(null);
   /** Counts the openings that wait for a selection, so the effect that makes it runs again even when nothing else changed. */
   const [pendingTick, setPendingTick] = useState(0);
   /**
-   * Open a diagram; a page over the diagram closes. On another diagram the page goes with the entry the new diagram
-   * writes, so Back returns to the page; asking for the one already open closes the page in place.
+   * Open a diagram; a page over the diagram closes, and Back returns to it. On another diagram the page goes with the entry
+   * the new diagram writes; asking for the one already open closes the page with an entry of its own.
    */
   const open = useCallback(
     (k: string, select?: { type: "node" | "edge"; id: string }) =>
@@ -222,7 +230,7 @@ export default function App({
         // A selection to make once that diagram has loaded (the effect below); none: the selection clears, as it always did.
         pendingSelect.current = select ? { key: k, select } : null;
         if (select) setPendingTick((t) => t + 1);
-        setPage(null, k === keyRef.current ? { replace: true } : { withNextEntry: true });
+        setPage(null, { withNextEntry: k !== keyRef.current });
         openKey(k);
       }),
     [keyRef, setPage, openKey],
@@ -457,11 +465,12 @@ export default function App({
     [state, diagram, keyRef],
   );
   const revealNow = useCallback(
-    (id: string, opts: { home?: boolean } = {}) => {
-      // On another diagram the page goes with the new entry, so Back returns to it (as with `open`).
+    (id: string, opts: { home?: boolean; app?: boolean } = {}) => {
+      // The page closes with the entry of another diagram, or with one of its own, so Back returns to it (as with `open`).
+      // A move of the app is no step of the person's: on the same diagram the page closes in place.
       const target = state ? revealTarget(state, diagram, id, opts) : null;
       const other = !!target && target !== keyRef.current;
-      setPage(null, other ? { withNextEntry: true } : { replace: true });
+      setPage(null, other ? { withNextEntry: true } : { replace: opts.app });
       revealOnDiagram(id, opts);
     },
     [revealOnDiagram, setPage, state, diagram, keyRef],
@@ -471,7 +480,7 @@ export default function App({
   /** The same, made by the app (after a paste or a move, a link's element at start): not while it would leave unsaved work. */
   const revealApp = useCallback(
     (id: string, opts: { home?: boolean } = {}) => {
-      if (mayMove(revealPlace(id, opts))) revealNow(id, opts);
+      if (mayMove(revealPlace(id, opts))) revealNow(id, { ...opts, app: true });
     },
     [revealPlace, revealNow],
   );
@@ -727,8 +736,8 @@ export default function App({
       const talk = await api.talk();
       if (!talk.rounds.some((r) => r.id === id)) await api.talkChange({ rev: talk.rev, do: "add", round: id });
     } catch (e) {
-      // The page opens all the same, and says that there is no round.
-      notify.error(errorMessage(e));
+      // The page opens all the same, and says that there is no round. Of a part that only this version has it says why (404).
+      if (!(e instanceof ApiError && e.status === 404)) notify.error(errorMessage(e));
     }
     await openImportAt(talkPath(id));
   };
@@ -824,11 +833,11 @@ export default function App({
   // The checklist card and the BMO chat take the same place: opening one closes the other.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
-  /** Open the checklist card; it closes a page over the diagram. */
+  /** Open the checklist card; it closes a page over the diagram, and Back returns to that page. */
   const openChecklist = () =>
     void move({ page: null }, () => {
       setChatOpen(false);
-      setPage(null, { replace: true });
+      setPage(null);
       setChecklistOpen(true);
     });
   /** The same, at one item of it. */
@@ -1162,18 +1171,27 @@ export default function App({
     const edge = { type: "edge", id: line.edgeId } as const;
     return line.key === key && !page ? select(edge) : open(line.key, edge);
   };
+  /** Whether the version shown has this element or relationship: what is cited or linked may be gone. */
+  const inVersion = (id: string): boolean => state.elements.some((e) => e.id === id) || state.relationships.some((r) => r.id === id);
+  /** There is nothing to show: a page over the diagram stays. */
+  const sayGone = () => notify.info("This part is not in the version you are looking at.");
   /** Show an object the chat refers to: an element (on its diagram), or a relationship (its line, here or on a diagram that draws it; else its source). */
   const revealRef = (id: string) => {
     if (state.elements.some((e) => e.id === id)) void reveal(id);
     else if (!revealLine(id)) {
       const rel = state.relationships.find((r) => r.id === id);
-      if (rel) void reveal(rel.sourceId);
+      if (!rel) return sayGone();
+      void reveal(rel.sourceId);
     }
     if (!rightOpen) toggleRight();
   };
 
   /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
   const revealFromPage = (id: string): Promise<boolean> => {
+    if (!inVersion(id) && !diagram?.nodes.some((n) => n.id === id)) {
+      sayGone();
+      return Promise.resolve(false);
+    }
     const rel = state.relationships.find((r) => r.id === id);
     if (!rel) return reveal(id);
     return revealLine(id, true) ?? revealLine(id) ?? reveal(rel.sourceId);
@@ -1891,6 +1909,20 @@ export default function App({
                           <Icon name="code" size={14} /> <span className="diagrams-label">Import code</span>
                         </button>
                       )}
+                      {/* The way to the talk for who may ask BMO and not import: the others find it on the Import page. */}
+                      {!state.can.import && mayBmo && (
+                        <button
+                          className={`ghost diagrams-btn decisions-btn${importOpen ? " on" : ""}`}
+                          onClick={() => (importOpen ? closePage() : void openImportAt(talkPath()))}
+                          title={`Talk it through: ${TALK_INTRO}`}
+                          aria-label="Talk it through"
+                          aria-pressed={importOpen}
+                          data-page="import"
+                          data-testid="open-talk"
+                        >
+                          <Icon name="comment" size={14} /> <span className="diagrams-label">Talk it through</span>
+                        </button>
+                      )}
                       <button
                         className={`ghost diagrams-btn decisions-btn checklist-btn${checklistOpen ? " on" : ""}`}
                         onClick={() => (checklistOpen ? setChecklistOpen(false) : openChecklist())}
@@ -2076,6 +2108,7 @@ export default function App({
                   describeBox={describeBox.current}
                   chips={{
                     onReveal: (id) => void revealFromPage(id),
+                    has: inVersion,
                     onOpenFile: openFileViewOnly,
                     onOpenDecision: (id) => void openDecision(id),
                     onOpenComment: (id) => void openThread(id),
@@ -2145,7 +2178,7 @@ export default function App({
                   onOpenReference={() => followTo(notePage(null))}
                   onOpenThread={(id) => void openThread(id, true)}
                   onOpenTask={openTask}
-                  onOpenDecision={(id) => void openDecision(id)}
+                  onOpenDecision={(id) => followTo(`decisions/${id}`)}
                   onOpenSticky={openSticky}
                   onOpenDoc={openHelpOn}
                   answers={bmoReviews}
@@ -2178,8 +2211,8 @@ export default function App({
                     if (!rightOpen) toggleRight();
                   }}
                   onOpenDiagram={(k) => void open(k)}
-                  onOpenFindings={findings.shown ? openFindings : undefined}
-                  onOpenImport={state.can.import ? openImport : undefined}
+                  onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
+                  onOpenImport={state.can.import ? () => followTo("import") : undefined}
                   onOpenCharacteristics={characteristicsShown ? () => followTo("characteristics") : undefined}
                 />
               )}
@@ -2223,7 +2256,7 @@ export default function App({
                   opening={loading}
                   onCheck={reviewShown && (mayBmo || (checklist.can && !state.model.ref.startsWith("ref:"))) ? (ids) => openReviewForm({ preset: { decisions: ids } }) : undefined}
                   onAskFollowed={mayBmo && reviewShown ? askFollowed : undefined}
-                  onOpenFindings={findings.shown ? openFindings : undefined}
+                  onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
                   onOpenRule={rulesShown ? openRule : undefined}
                   onOpenDiagram={(k) => void open(k)}
                 />
@@ -2644,7 +2677,7 @@ export default function App({
                     }
                   : undefined
               }
-              onOpenDecision={(id) => void openDecision(id)}
+              onOpenDecision={(id) => followTo(`decisions/${id}`)}
               onOpenComment={openThread}
               onOpenSticky={openSticky}
               onOpenDoc={openHelpOn}

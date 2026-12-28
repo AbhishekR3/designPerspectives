@@ -37,8 +37,15 @@ const whyText = (why: string, said: string | undefined): string => (why && why !
 /** `said`: the reason that stands above the list, which no line repeats. */
 function rowLine(r: DigestRow, said: string | undefined): string {
   // One that came with a clone fits its files and can still say what its author liked.
-  const about = r.files === null ? "" : `${r.here ? "" : `, ${words.PROMPT_STATE.notBuiltHere}`} (${words.counted(r.files, "file")}, built ${r.built})`;
-  const more = [...(r.why && r.why !== said ? [r.why] : []), ...(r.summary ? [words.summaryStands(r.summary)] : [])];
+  const about =
+    r.files === null ? "" : `${r.here ? "" : `, ${words.PROMPT_STATE.notBuiltHere}`} (${words.counted(r.files, "file")}${r.unknown ? ` and ${words.unknownText(r.unknown)}` : ""}, built ${r.built})`;
+  const more = [
+    ...(r.why && r.why !== said ? [r.why] : []),
+    ...(r.textProblem ? [r.textProblem] : []),
+    ...(r.summary ? [words.summaryStands(r.summary)] : []),
+    // While a proposal waits, the command would ask about that one.
+    ...(r.hiddenSummary ? [r.hiddenSummary.why, ...(r.hiddenSummary.hash === undefined || r.summary?.state === "proposed" ? [] : [words.removeWith(r.id)])] : []),
+  ];
   return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${more.length ? `. ${more.join(" ")}` : ""}`;
 }
 
@@ -52,14 +59,18 @@ export function digestStatusText(s: DigestsResponse): string {
   ]);
 }
 
-/** The summary that a person decides about with `dp digest accept` or `discard`: `one`, which is the proposal or, without one, the accepted one. */
-export function summaryText({ name, id, one, proposal, accepted }: Pick<DigestResponse, "name" | "id" | "proposal" | "accepted"> & { one: DigestSummaryText }, what: "accept" | "discard"): string {
+/** The summary that a person decides about with `dp digest accept` or `discard`: `one`, which is the proposal or, without one, the accepted one; null for one that dp does not show. */
+export function summaryText(
+  { name, id, state, one, proposal, accepted, hiddenSummary }: Pick<DigestResponse, "name" | "id" | "state" | "proposal" | "accepted" | "hiddenSummary"> & { one: DigestSummaryText | null },
+  what: "accept" | "discard",
+): string {
+  if (!one) return text([`Summary of ${name} (${id}):`, `  ${hiddenSummary?.why ?? ""}`]);
   return text([
     `Summary of ${name} (${id}):`,
     `  ${one.text}`,
     words.writtenBy(proposal?.model ?? null),
     proposal ? words.askedFor(proposal.by, proposal.at) : `${words.acceptedWords(one.by, one.at)}.`,
-    ...(one.outOfDate ? [words.SUMMARY_OLD] : []),
-    ...(what === "accept" && accepted ? [words.TAKES_PLACE] : []),
+    ...(one.outOfDate ? [words.SUMMARY_OLD] : state === "changed" ? [words.SUMMARY_OLD_CODE] : []),
+    ...(what === "accept" && (accepted || hiddenSummary?.hash !== undefined) ? [words.TAKES_PLACE] : []),
   ]);
 }
