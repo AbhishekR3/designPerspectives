@@ -39,69 +39,13 @@ import {
 import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
-import { KIND_HUE } from "../lineColours";
+import { boxLook, lineLook, type Accent } from "./looks";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
 import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords";
 
-// Accent colour per C4 kind (icon colour on the dark cards).
-export const KIND_COLOR: Record<string, string> = {
-  person: "#cbd5e1",
-  softwareSystem: "#60a5fa",
-  container: "#38bdf8",
-  component: "#7dd3fc",
-  stage: "#c4b5fd",
-  file: "#86efac",
-};
-export const CARD_FILL = "#1c1f24";
-export const CARD_STROKE = "#3a3f47";
-const EXTERNAL_FILL = "#17191d";
 const FREQ_ORDER = ["rarely", "monthly", "weekly", "daily", "hourly", "continuous"];
-/** Symbols drawn as their own outline; every other type is a card with an icon. */
-const OUTLINE_SHAPES = new Set(["database", "cache", "storage", "queue", "cloud", "document", "pipeline"]);
-
-export function textColorFor(bg: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(bg.trim());
-  if (!m) return "#fff";
-  const n = parseInt(m[1], 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.4 ? "#111" : "#fff";
-}
-
-export function darken(hex: string, amount = 0.25): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const n = parseInt(m[1], 16);
-  const f = (v: number) => Math.max(0, Math.round(v * (1 - amount)));
-  return `#${[f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** Mix `hex` into `base` (both #rrggbb); `t` is the share of `hex`. */
-export function mix(hex: string, base: string, t: number): string {
-  const p = (h: string) => {
-    const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
-    const n = m ? parseInt(m[1], 16) : 0;
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const a = p(hex);
-  const b = p(base);
-  return `#${a
-    .map((v, i) =>
-      Math.round(v * t + b[i] * (1 - t))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-}
-
-export function dashFor(s?: Style["strokeStyle"]): string | undefined {
-  return { dashed: "8 5", dotted: "2 4", "dash-dot": "10 4 2 4", "long-dash": "16 6", solid: undefined }[s ?? "solid"];
-}
 
 /** Which way a line leaves a box at an anchor (fractions of the box), for smooth curves. */
 function outward(a: Pt | undefined, from: Pt, to: Pt): Pt {
@@ -169,7 +113,7 @@ export type C4NodeData = {
   /** The diagram has its own colours (a tint per kind of box, a pipeline's hue on its stages); false: plain boxes. */
   colourful: boolean;
   /** The stage of a pipeline's inside view: the pipeline's hue, and how strongly it shows (stronger along the pipeline). */
-  accent: { color: string; strength: number } | null;
+  accent: Accent | null;
   w: number;
   h: number;
   overlay: OverlayInfo | null;
@@ -330,29 +274,10 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.renameNow]);
-  const st = el.style ?? {};
-  const type = el.kind === "person" ? "person" : el.archType || "box";
-  const outline = OUTLINE_SHAPES.has(type);
-  let bg = st.fill ?? (el.external ? EXTERNAL_FILL : CARD_FILL);
-  let stroke = st.stroke ?? CARD_STROKE;
-  const dash = dashFor(st.strokeStyle) ?? (el.external && !st.stroke ? "6 4" : undefined);
-  let sw = st.strokeWidth ?? 1.2;
-  if (overlay?.color) {
-    bg = mix(overlay.color, st.fill ?? CARD_FILL, 0.2);
-    stroke = overlay.color;
-    sw = Math.max(sw, 1.6);
-  }
-  // Colour of its own: a pipeline's hue on a stage, else a quiet tint of the kind. A fill or line colour set by hand and an overlay come first.
-  const hue = data.colourful && !overlay?.color ? (data.accent?.color ?? KIND_HUE[el.kind] ?? null) : null;
-  if (hue) {
-    const k = data.accent ? data.accent.strength : 1;
-    const [bgShare, lineShare] = data.accent ? [0.16 * k, 0.75 * k] : el.external ? [0.04, 0.35] : [0.08, 0.45];
-    if (!st.fill) bg = mix(hue, bg, bgShare);
-    if (!st.stroke) stroke = mix(hue, CARD_STROKE, lineShare);
-  }
-  const fg = st.text ?? (st.fill && !overlay?.color ? textColorFor(bg) : "#e8eaed");
+  const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color });
+  const { type, outline, stroke } = look;
   const inset = outline ? shapeInset(type, w, h) : { top: 10, bottom: 10, left: 12, right: 12 };
-  const fs = st.fontSize ?? 14;
+  const fs = el.style?.fontSize ?? 14;
   const has = (s: Section) => data.sections.includes(s);
   const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
   const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
@@ -397,11 +322,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     .filter(Boolean)
     .join(" ");
   return (
-    <div className={cls} style={{ color: fg, width: w, height: h }} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
+    <div className={cls} style={{ color: look.text, width: w, height: h }} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
-        <Shape type={type} w={w} h={h} s={{ fill: bg, stroke, strokeWidth: sw, dash }} />
+        <Shape type={type} w={w} h={h} s={look} />
       ) : (
-        <div className="card-bg" style={{ background: bg, borderColor: stroke, borderWidth: sw, borderStyle: dash ? "dashed" : "solid" }} />
+        <div className="card-bg" style={{ background: look.fill, borderColor: stroke, borderWidth: look.strokeWidth, borderStyle: look.dash ? "dashed" : "solid" }} />
       )}
       {el.kind === "person" && (
         <div className="person-badge" style={{ borderColor: stroke }} data-tip="Person">
@@ -453,7 +378,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
       <div className="c4-content" style={{ paddingTop: inset.top, paddingBottom: inset.bottom, paddingLeft: inset.left, paddingRight: inset.right }}>
         <div className="c4-title">
           {el.kind !== "person" && (
-            <span className="c4-icon" style={{ color: (data.colourful ? KIND_HUE : KIND_COLOR)[el.kind] }} data-tip={symbolName}>
+            <span className="c4-icon" style={{ color: look.icon }} data-tip={symbolName}>
               <Icon name={iconFor(el.kind, el.archType)} size={Math.round(fs + 2)} />
             </span>
           )}
@@ -777,26 +702,6 @@ export type C4EdgeData = {
   /** Right-click on the label (drawn in its own layer, so the line's own handler does not see it). */
   onContextMenu(id: string, client: Pt): void;
 };
-
-export const FLOW_CURRENT = "#5ee1f5";
-const FLOW_PAST = "#2a7f8f";
-
-export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }): string {
-  return d.style.stroke ?? d.auto?.color ?? (d.derived ? "#4f565f" : "#6b727c");
-}
-
-// Inline (not only CSS) so SVG/PNG export keeps the lines.
-function edgeStyle(d: C4EdgeData, selected: boolean): React.CSSProperties {
-  let stroke = edgeColor(d);
-  let strokeWidth = d.style.strokeWidth ?? (d.auto?.group === "pipeline" ? 2.2 : 1.6);
-  let strokeDasharray: string | undefined = dashFor(d.style.strokeStyle) ?? (d.derived ? "6 5" : d.auto?.dash);
-  if (d.changeColor) [stroke, strokeWidth] = [d.changeColor, Math.max(2.2, strokeWidth)];
-  if (d.ghost) strokeDasharray = "3 5";
-  if (d.highlight === "past") [stroke, strokeWidth] = [FLOW_PAST, 2];
-  if (d.highlight === "current") [stroke, strokeWidth, strokeDasharray] = [FLOW_CURRENT, 2.6, undefined];
-  if (selected) [stroke, strokeWidth] = ["#f59e0b", Math.max(3, strokeWidth)];
-  return { stroke, strokeWidth, strokeDasharray, fill: "none", opacity: d.dimmed ? 0.2 : d.ghost ? 0.6 : 1 };
-}
 
 /**
  * Where a line that is not a right-angle line is drawn: its two ends on the box borders (towards the bend point, or towards the
@@ -1181,7 +1086,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 
   return (
     <>
-      <BaseEdge id={id} path={path} className={cls} style={edgeStyle(data, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1350,8 +1255,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 export const nodeTypes = { c4: C4Node, boundary: BoundaryNode };
 export const edgeTypes = { c4: C4Edge };
 
-/** Arrowheads beyond the two built into the canvas library. They take the colour of their line. */
-export const CUSTOM_HEADS = ["diamond", "diamond-open", "circle", "bar"] as const;
+/** The arrowheads of `CUSTOM_HEADS`. They take the colour of their line. */
 export function MarkerDefs() {
   const common = { viewBox: "0 0 20 20", markerWidth: 14, markerHeight: 14, orient: "auto-start-reverse", markerUnits: "userSpaceOnUse" } as const;
   return (

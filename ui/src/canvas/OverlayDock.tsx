@@ -8,6 +8,7 @@ import {
   formatMoney,
   isRated,
   legendItems,
+  noValueLabel,
   overlayable,
   overlayOf,
   sameSpec,
@@ -18,7 +19,7 @@ import {
   type OverlaySpec,
 } from "../colourOverlays";
 import { COUNTED_ON, coverageNote, FIGURES, METRIC_FIGURES } from "../../../src/shared/metricFigures";
-import { noneLabel, type MetricMarks } from "../common/metricsText";
+import type { MetricMarks } from "../common/metricsText";
 import type { AppState, Diagram, MetricLevel, MetricsResponse, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
@@ -358,24 +359,7 @@ export function Dock({
           {active && c && (
             <div className="dock-values">
               {items.map((it, i) => chip(it.key, it.label, it.color, c.byKey.get(it.key) ?? 0, active.kind === "cost" ? bandRange(i, state.costSettings) : undefined))}
-              {chip(
-                NONE,
-                active.kind === "char"
-                  ? "Not rated"
-                  : active.kind === "gap"
-                    ? "Not rated, or none needed"
-                    : active.kind === "cost"
-                      ? "No cost"
-                      : active.kind === "changes"
-                        ? "Unchanged"
-                        : active.kind === "findings"
-                          ? "No finding"
-                          : active.kind === "metric"
-                            ? noneLabel(active.name)
-                            : "No value",
-                null,
-                c.none,
-              )}
+              {chip(NONE, noValueLabel(active), null, c.none)}
               {/* The cost tab says it beside its total. */}
               <VisibleOnly on={!!state.partial && tab !== "cost"} />
             </div>

@@ -6,7 +6,7 @@
 import { CHAR_OVERLAY, GAP_BANDS, GAP_OVERLAY, gapBand, gapOf, gapText, neededFor, noGapText, overlayCharacteristic, type GapBandKey } from "../../src/shared/characteristics.js";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
 import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
-import { bandOf, chipSpoken, chipText, metricBands, metricLabel, type MetricMarks } from "./common/metricsText.js";
+import { bandOf, chipSpoken, chipText, metricBands, metricLabel, noneLabel, type MetricMarks } from "./common/metricsText.js";
 import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
 export type OverlaySpec =
@@ -95,6 +95,17 @@ export function specLabel(s: OverlaySpec): string {
   if (s.kind === "metric") return metricLabel(s.name);
   if (s.kind === "gap") return `${s.name} gap`;
   return s.name;
+}
+
+/** What the boxes without a value are called beside the values of an overlay, in the dock and in the key. */
+export function noValueLabel(s: OverlaySpec): string {
+  if (s.kind === "char") return "Not rated";
+  if (s.kind === "gap") return "Not rated, or none needed";
+  if (s.kind === "cost") return "No cost";
+  if (s.kind === "changes") return "Unchanged";
+  if (s.kind === "findings") return "No finding";
+  if (s.kind === "metric") return noneLabel(s.name);
+  return "No value";
 }
 
 export function formatMoney(v: number, currency: string): string {

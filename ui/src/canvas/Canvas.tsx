@@ -24,29 +24,16 @@ import { viewToShow } from "./viewToShow";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import {
-  CUSTOM_HEADS,
-  FLOW_CURRENT,
-  MarkerDefs,
-  edgeColor,
-  edgeTypes,
-  layoutPoints,
-  lineShape,
-  nodeTypes,
-  pointAlong,
-  type C4EdgeData,
-  type C4NodeData,
-  type NodeActions,
-  type OverlayInfo,
-  type Rect4,
-} from "./BoxesAndLines";
+import { CUSTOM_HEADS, FLOW_CURRENT, edgeColor } from "./looks";
+import { MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
+import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
 import { CHANGE_COLORS } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
 import { estimateLabelSize } from "./labelSize";
-import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions";
+import { conditionChipText, type LineFilter } from "../../../src/shared/conditions";
 import { plural } from "../common/plural";
 import { edgeBadgeTexts } from "../testing/TestingBadges";
 import type { TestingDecor } from "../testing/testingDecor";
@@ -469,7 +456,7 @@ export function Canvas({
       const p = positions[n.id];
       if (!p) continue;
       const dec = decorate(n);
-      if (dec.hidden) continue;
+      if (!boxDrawn(dec)) continue;
       const sz = sizeOf(n.id);
       const stageAt = n.kind === "stage" && diagram.connector ? stageNodes.indexOf(n.id) : -1;
       const data: C4NodeData = {
@@ -585,8 +572,7 @@ export function Canvas({
   /** How many lines the line filter leaves out (lines between boxes that are shown). */
   const hiddenByFilter = useMemo(() => {
     if (lineFilter === "all") return 0;
-    const ids = new Set(nodes.map((n) => n.id));
-    return diagramEdges.filter((e) => ids.has(e.source) && ids.has(e.target) && !lineFilterKeeps(lineFilter, e.conditions)).length;
+    return linesDrawn(diagramEdges, new Set(nodes.map((n) => n.id)), lineFilter).filtered;
   }, [nodes, diagramEdges, lineFilter]);
 
   const edges: Edge[] = useMemo(() => {
@@ -595,7 +581,7 @@ export function Canvas({
       const k = [e.source, e.target].sort().join("|");
       groups.set(k, [...(groups.get(k) ?? []), e.id]);
     }
-    const pastSteps = new Set(flow && flowStep !== null ? flow.steps.slice(0, flowStep).map((s) => s.relationshipId) : []);
+    const pastSteps = stepsPlayed(flow, flowStep);
     const shown = new Set(nodes.map((n) => n.id));
     const unfocused = new Set(diagram.nodes.filter((n) => decorate(n).outOfFocus).map((n) => n.id));
     // A change of the line filter plans every line again: the lines that stay take the room the hidden ones leave.
@@ -616,7 +602,7 @@ export function Canvas({
     }
     // Technology on lines is a setting of the diagram (CAN-06): off, the labels have no technology, in size or in drawing.
     const lineTech = (e: { technologies: string[] }) => (diagram.lineTechnology === false ? [] : e.technologies);
-    const visible = diagramEdges.filter((e) => shown.has(e.source) && shown.has(e.target) && lineFilterKeeps(lineFilter, e.conditions));
+    const visible = linesDrawn(diagramEdges, shown, lineFilter).lines;
     // Right-angle lines are planned together so lines that meet one side of a box get separate slots. The boxes are
     // the same rectangles React Flow measures for the nodes (position and the size set on them above).
     const boxes: Record<string, Box> = {};

@@ -16,6 +16,8 @@ export const lineOffDiagram = (e: Pick<DiagramEdge, "id" | "derived" | "relation
 /** What its chip says, in place of "Removed". */
 export const OFF_DIAGRAM = "Not on this diagram";
 
+/** The name of the value "Removed" where some of what has it only left the diagram. */
+export const REMOVED_OR_OFF = "Removed or not on this diagram";
+
 /** The name of the value "Removed" beside its count, which counts such boxes too. */
-export const removedLabel = (nodes: Pick<DiagramNode, "id" | "ghost">[], state: Pick<AppState, "elements">): string =>
-  nodes.some((n) => onlyOffDiagram(n, state)) ? "Removed or not on this diagram" : "Removed";
+export const removedLabel = (nodes: Pick<DiagramNode, "id" | "ghost">[], state: Pick<AppState, "elements">): string => (nodes.some((n) => onlyOffDiagram(n, state)) ? REMOVED_OR_OFF : "Removed");

@@ -1,6 +1,6 @@
-/** The colours a diagram has by itself (ui/src/lineColours.ts): lines by connection kind or technology, a pipeline's own hue, summary lines, and the legend. */
+/** The colours a diagram has by itself (ui/src/lineColours.ts): lines by connection kind or technology, a pipeline's own hue, and summary lines. */
 import { describe, expect, test } from "vitest";
-import { CONNECTION_LOOK, PIPELINE_HUES, autoLine, lineLegend, pipelineColor, relationshipKinds, stageAccent } from "../../ui/src/lineColours.js";
+import { CONNECTION_LOOK, PIPELINE_HUES, autoLine, pipelineColor, relationshipKinds, stageAccent } from "../../ui/src/lineColours.js";
 import { CONNECTOR_KINDS } from "../../src/core/modelEdits.js";
 import { kindOfLine, LINE_KINDS } from "../../src/shared/lineKinds.js";
 import type { Diagram } from "../../src/shared/types.js";
@@ -98,19 +98,5 @@ describe("stageAccent", () => {
     expect(first.strength).toBeLessThan(last.strength);
     expect(last.strength).toBe(1);
     expect(stageAccent("r9", 0, 1).strength).toBe(1);
-  });
-});
-
-describe("lineLegend", () => {
-  test("lists each kind present once with its count, pipelines last", () => {
-    const d = {
-      level: "container",
-      edges: [edge({ id: "1", kind: "sync-api" }), edge({ id: "2", technologies: ["HTTPS"] }), edge({ id: "3", kind: "batch", stageCount: 2 }), edge({ id: "4" })],
-    } as unknown as Diagram;
-    const l = lineLegend(d);
-    expect(l.map((i) => [i.key, i.n])).toEqual([
-      ["sync-api", 2],
-      ["pipeline", 1],
-    ]);
   });
 });

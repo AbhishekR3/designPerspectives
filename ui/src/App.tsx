@@ -47,6 +47,7 @@ import { findingMarks, openFindings as openOf, toLookAt } from "./common/finding
 import { FindingsPage } from "./pages/FindingsPage";
 import { useContracts } from "./hooks/useContracts";
 import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
+import { diagramKey, drawnParts } from "./common/diagramKey";
 import type { ContractsPanel } from "./panels/ContractSection";
 import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
@@ -67,7 +68,7 @@ import { metricMarks as marksOfMetrics } from "./common/metricsText";
 import { useNotices } from "./hooks/useNotices";
 import { ContextMenu, type MenuItem } from "./canvas/ContextMenu";
 import { Dock } from "./canvas/OverlayDock";
-import { ColourLegend } from "./canvas/ColourLegend";
+import { DiagramKey } from "./canvas/DiagramKey";
 import { relationshipKinds } from "./lineColours";
 import { CharacteristicsEditor, CostSettingsEditor, LensEditor, TagGroupEditor } from "./panels/SettingsDialogs";
 import { FlowCard } from "./canvas/FlowPlayer";
@@ -782,6 +783,13 @@ export default function App({
     const parent = new Map(state.elements.map((e) => [e.id, e.parentId]));
     return diagramContractMarks(contracts.data, diagram.edges, new Set(diagram.nodes.map((n) => n.id)), (id) => parent.get(id));
   }, [contractsInLens, contracts.data, diagram, state]);
+  // The key (MOD-15): what the canvas draws, with the same inputs. Neither depends on the selection or on where a box is, so a click or a drag does not work them out again.
+  const drawn = useMemo(() => (diagram ? drawnParts(diagram, decorate, lineFilter) : null), [diagram, decorate, lineFilter]);
+  const shownContracts = testingOn ? null : contractMarks;
+  const keyRows = useMemo(
+    () => (diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : []),
+    [diagram, drawn, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
+  );
   /** Mark as checked: an edit of the model, after which the findings and the list are read again. */
   const markContracts = async (relationshipId: string, items: { id: string; hash: string | null }[]) => {
     const ok = await findings.after(async () => contracts.put(await api.contractsChecked(relationshipId, items)));
@@ -1779,7 +1787,7 @@ export default function App({
                     handleRef={canvasRef}
                     commentCounts={comments.counts}
                     testing={decor}
-                    contracts={testingOn ? null : contractMarks}
+                    contracts={shownContracts}
                     onContract={openContract}
                     onComments={(t) => showComments(t, { type: "node", id: t.id }, false)}
                     readOnly={state.readOnly || testingOn}
@@ -2079,7 +2087,7 @@ export default function App({
                     metrics={metrics.shown ? { marks: figureMarks, data: metrics.data, error: metrics.error, onOpen: () => openMetrics(), onTab: setCouplingTab } : undefined}
                   />
                 )}
-                {diagram && diagram.level !== "code" && diagram.level !== "flow" && <ColourLegend diagram={diagram} relKinds={relKinds} on={colourful} setOn={setColourful} />}
+                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} />}
               </div>
 
               {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}
