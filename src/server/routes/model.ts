@@ -1,4 +1,4 @@
-/** Model routes: diagram positions, workspace, elements and relationships, plus flows and linked catalog copies. */
+/** Model routes: diagram positions, workspace, elements and relationships, plus flows, linked catalog copies and `POST /api/notes`. */
 
 import type { Context, Hono } from "hono";
 import { emptyLayout } from "../../core/designPerspectivesFile.js";
@@ -81,6 +81,22 @@ export function registerModel(app: Hono, ctx: Ctx): void {
       }
       if ("description" in patch) ws.description = str(patch.description) || null;
     });
+    return ok(c);
+  });
+
+  // ------------------------------------------------------------ notes
+
+  // `POST /api/notes` `{target: {type, id}, text}` (Wave 20): add to what the notes of an element or a relationship say, in one edit, so that
+  // nobody's note is written over by a copy the page read earlier.
+  app.post("/api/notes", async (c) => {
+    const b = await objBody(c);
+    const { target, text } = b;
+    if (Object.keys(b).some((k) => k !== "target" && k !== "text") || typeof text !== "string" || !isObj(target) || Object.keys(target).some((k) => k !== "type" && k !== "id"))
+      throw new HttpError(422, 'Send "target" ({"type", "id"}) and "text", and nothing else.');
+    const { type } = target;
+    if (type !== "element" && type !== "relationship") throw new HttpError(422, '"target.type" must be "element" or "relationship".');
+    const id = needStr(target, "id");
+    edit((ws) => ops.appendNote(ws, { type, id }, text));
     return ok(c);
   });
 

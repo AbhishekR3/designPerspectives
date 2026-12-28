@@ -53,6 +53,8 @@ export function hideFolders(source: CodeSource, hidden: SkipTest): CodeSource {
     list: (rel): CodeEntry[] => (hidden(rel) ? [] : inner.list(rel).filter((e) => !hidden(join(rel, e.name)))),
     read: (rel) => (hidden(rel) ? null : inner.read(rel)),
   };
+  const dotName = inner.dotName?.bind(inner);
+  if (dotName) out.dotName = (name) => !hidden(name) && dotName(name);
   const sizeOf = inner.sizeOf?.bind(inner);
   if (sizeOf) out.sizeOf = (rel) => (hidden(rel) ? null : sizeOf(rel));
   const resolved = inner.resolved?.bind(inner);

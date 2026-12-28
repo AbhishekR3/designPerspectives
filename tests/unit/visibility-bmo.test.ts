@@ -152,6 +152,7 @@ const ASKED: Record<Exclude<BmoTaskId, (typeof WHOLE)[number]>, { body: object; 
   ],
   "check-decisions": [{ body: { element: "shop" } }],
   "propose-ratings": [{ body: { element: "shop" } }],
+  talk: [{ body: { element: "shop" } }, { body: { element: "api" } }, { body: { element: "orders" } }],
 };
 const ROWS = Object.entries(ASKED).flatMap(([task, list]) => list.map((x): [string, object, boolean] => [task, { task, ...x.body }, !!x.draft]));
 

@@ -136,6 +136,7 @@ import {
   type DataAccess,
   type DataAsset,
   type DataKind,
+  type NoteTarget,
 } from "../shared/types.js";
 import type {
   CharacteristicDef,
@@ -158,7 +159,8 @@ import { nameTypeProblem } from "../shared/attachmentNames.js";
 import { CATEGORY_MAX, impactHalves, LIST_MAX, MEASURE_MAX, NAME_MAX, nameFinder, overlayCharacteristic, renamedImpacts, withoutPerson } from "../shared/characteristics.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 import { SAMPLE_MAX, sampleTooLong } from "../shared/samples.js";
-import { trimNewlines, trimSample } from "../shared/text.js";
+import { trimNewlines, trimSample, trimTrailingNewlines } from "../shared/text.js";
+import { NOTE_ADD_MAX } from "../shared/talkWords.js";
 
 export const OWNER_KEY = "dp.owner";
 export const LINKS_KEY = "dp.links";
@@ -1995,6 +1997,29 @@ export function cleanCodeEnd(value: unknown, end: Element, verb: "leaves" | "arr
     throw new ModelError(`"${raw}" is not in the code of "${end.name}" (the ${role} of this relationship). Choose a file under: ${paths.join(", ")}.`);
   }
   return p;
+}
+
+/**
+ * Add `text` after the notes of an element or a relationship, with one blank line between (Wave 20). The old note stays as it
+ * is (but for line feeds at its end), so nothing a person wrote is written over. `text` is kept with "\n" line breaks.
+ */
+export function appendNote(ws: Workspace, target: NoteTarget, text: string): void {
+  const idx = buildIndex(ws);
+  const holder = target.type === "element" ? idx.el(target.id) : idx.rel(target.id);
+  const added = trimSample(text.replace(/\r\n?/g, "\n"));
+  if (!added) throw new ModelError("Write something first: the note is empty.");
+  if (added.length > NOTE_ADD_MAX)
+    throw new ModelError(`At most ${NOTE_ADD_MAX.toLocaleString("en-US")} characters can be added to a note at once (this text has ${added.length.toLocaleString("en-US")}).`);
+  const old = getProps(holder)[NOTES_KEY] ?? "";
+  // As a paragraph (or several) of its own: a short text that a sentence happens to hold is not there yet.
+  const paragraphs = (t: string): string =>
+    `\n\n${t
+      .split(/\r\n?|\n/)
+      .map((l) => l.trimEnd())
+      .join("\n")
+      .trim()}\n\n`;
+  if (paragraphs(old).includes(paragraphs(added))) throw new ModelError("This is in the note already.");
+  setProp(holder, NOTES_KEY, old.trim() ? `${trimTrailingNewlines(old)}\n\n${added}` : added);
 }
 
 export function updateRelationship(ws: Workspace, relId: string, patch: Obj): void {

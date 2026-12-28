@@ -86,7 +86,8 @@
             "antipattern-review",
             "check-decisions",
             "propose-ratings",
-            "digest-summary"
+            "digest-summary",
+            "talk"
           ],
           "flags": "--task <task>",
           "value": "required"
@@ -1290,12 +1291,20 @@
         "may": [],
         "must": ["cited", "general", "heldBack", "partly", "total"]
       },
+      "asked": {
+        "may": [],
+        "must": ["heldBack", "leftOut", "questions"]
+      },
+      "asked.leftOut": {
+        "may": [],
+        "must": ["over", "repeated"]
+      },
       "cite": {
         "may": ["lines", "problem", "target"],
         "must": ["kind", "ok", "ref"]
       },
       "conversation": {
-        "may": ["draft"],
+        "may": ["draft", "talk"],
         "must": ["created", "id", "task", "title", "turns", "updated", "version"]
       },
       "draft": {
@@ -1322,17 +1331,41 @@
         "may": ["suggestedWindow"],
         "must": ["at", "kind"]
       },
+      "question": {
+        "may": ["about", "options", "why"],
+        "must": ["evidence", "kind", "n", "text"]
+      },
+      "question.about": {
+        "may": [],
+        "must": ["id", "name"]
+      },
+      "reply": {
+        "may": ["choice", "skip", "text", "unknown"],
+        "must": ["at"]
+      },
       "rest": {
         "may": [],
         "must": ["at", "n"]
       },
       "selectors": {
-        "may": ["container", "diagram", "docs", "include", "lens", "level", "part", "refs", "text", "threads"],
+        "may": ["container", "diagram", "docs", "element", "include", "lens", "level", "part", "refs", "talk", "text", "threads"],
         "must": ["task"]
       },
       "selectors.part": {
         "may": ["rest"],
         "must": ["by", "ids", "index", "of", "others"]
+      },
+      "selectors.talk": {
+        "may": ["asked", "cited", "kept", "more", "told"],
+        "must": ["cap"]
+      },
+      "selectors.talk.kept": {
+        "may": [],
+        "must": ["round", "text"]
+      },
+      "selectors.talk.told": {
+        "may": ["picked", "typed", "unknown"],
+        "must": ["question", "round"]
       },
       "split": {
         "may": ["covers", "index", "short"],
@@ -1345,6 +1378,10 @@
       "statement": {
         "may": [],
         "must": ["cites", "index", "refersTo", "status", "text"]
+      },
+      "talk": {
+        "may": ["enough"],
+        "must": ["added", "done", "rev", "skipped"]
       },
       "target:answer": {
         "may": [],
@@ -1379,8 +1416,33 @@
         "must": ["diagram", "id", "to"]
       },
       "turn": {
-        "may": ["answer", "at", "estTokens", "file", "hash", "leftOut", "limits", "model", "problem", "provider", "rests", "sight", "split", "template", "version", "warnings"],
+        "may": [
+          "about",
+          "answer",
+          "asked",
+          "at",
+          "estTokens",
+          "file",
+          "hash",
+          "kept",
+          "leftOut",
+          "limits",
+          "model",
+          "problem",
+          "provider",
+          "replies",
+          "rests",
+          "sight",
+          "split",
+          "template",
+          "version",
+          "warnings"
+        ],
         "must": ["kind", "n", "selectors", "state"]
+      },
+      "turn.about": {
+        "may": [],
+        "must": ["kind", "name"]
       },
       "warning": {
         "may": [],
@@ -1390,8 +1452,11 @@
     "path": ".dp/bmo/conversations/<owner>/<id>.json",
     "values": {
       "citeKind": ["answer", "attachment", "comment", "decision", "doc", "fact", "file", "model", "note", "sticky"],
+      "partKind": ["component", "container", "system"],
+      "questionEvidence": ["cited", "none"],
+      "questionKind": ["choice", "text"],
       "statementStatus": ["bad-cite", "cited", "general", "no-citation", "partly-cited"],
-      "turnKind": ["ask", "combine", "part"],
+      "turnKind": ["ask", "combine", "part", "round"],
       "turnState": ["answered", "waiting"],
       "windowSource": ["reported", "table", "typed"]
     },
@@ -1806,6 +1871,16 @@
       "method": "PUT",
       "path": "/api/bmo/settings",
       "permission": "bmo.settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bmo/talk",
+      "permission": "open"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/bmo/talk",
+      "permission": "bmo.run"
     },
     {
       "method": "POST",
@@ -2456,6 +2531,11 @@
       "method": "GET",
       "path": "/api/notes",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/notes",
+      "permission": "edit"
     },
     {
       "method": "GET",

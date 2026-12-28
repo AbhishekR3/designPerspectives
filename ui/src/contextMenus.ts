@@ -139,6 +139,8 @@ export interface MenuContext {
   reviewDesign?(id: string): void;
   /** The review form with a part chosen for BMO (absent: this person may not run BMO, a static export). */
   reviewWithBmo?(o: { pick?: "diagram" | "refs"; scope?: string }): void;
+  /** "Talk about this part…" (Wave 20): a system, container or component (absent: this person may not run BMO, a static export). */
+  talkAbout?(id: string): void;
   /** Open the characteristics table of a software system or a container (absent in a static export without it). */
   openCharacteristics?(id: string): void;
   /** Open the BMO chat about an element or a relationship. */
@@ -194,6 +196,11 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container" || el.kind === "component") &&
         c.reviewWithBmo && { label: "Review with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ scope: n.id }) },
+      el &&
+        !n.ghost &&
+        !n.external &&
+        (el.kind === "softwareSystem" || el.kind === "container" || el.kind === "component") &&
+        c.talkAbout && { label: "Talk about this part…", icon: "comment", testId: "ctx-talk", onSelect: () => c.talkAbout!(n.id) },
       el &&
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container") &&

@@ -16,19 +16,24 @@ import { Icon } from "../common/icons";
 import { introText, outOfDateText } from "../common/digestsText";
 import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
+import type { ChipHandlers } from "../common/BmoAnswer";
+import { TALK_INTRO } from "../common/talkText";
 import { useBmoStatus } from "../hooks/useBmo";
 import { useDigests } from "../hooks/useDigests";
 import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
+import { DESCRIBE_LINE, pickedNotIn, pickedSum } from "../common/talkText";
+import type { DescribeDraft } from "./describeDraft";
 import { ImportDigests } from "./ImportDigests";
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";
 import { canFinalizeImport, needsText } from "./importPermissions";
-import { importPagePath, interviewPath, opensAtLevel, type ImportLevelId, type ImportRoute } from "./importRoute";
+import { importPagePath, interviewPath, opensAtLevel, talkPath, type ImportLevelId, type ImportRoute } from "./importRoute";
 import { mayAskBmo } from "./interviewBmoText";
+import { TalkPage } from "./TalkPage";
 import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText, waitingText } from "./interviewText";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
@@ -42,6 +47,12 @@ const ADVANCED_KEY = "dp.importAdvanced";
 type Props = Omit<InterviewPageProps, "route"> & {
   route: ImportRoute;
   onClose(): void;
+  /** Where the chips of an answer of "Talk it through" lead. */
+  chips: ChipHandlers;
+  /** What the box "Describe the system" holds, kept while the app is open. */
+  describeBox: DescribeDraft;
+  /** System Testing is on. */
+  testing: boolean;
 };
 type AppState = Props["state"];
 type ChecklistApi = Props["checklist"];
@@ -88,11 +99,24 @@ function Section({ id, title, badge, intro, children }: { id: string; title: str
 }
 
 /** The page of an address: the guided import, or the Import page itself. */
-export function ImportPage({ route, onClose, ...rest }: Props) {
+export function ImportPage({ route, onClose, chips, ...rest }: Props) {
+  if (route.view === "talk")
+    return <TalkPage state={rest.state} go={rest.go} element={route.element} chips={chips} checklist={rest.checklist} refresh={rest.refresh} describeBox={rest.describeBox} testing={rest.testing} />;
   return route.view === "interview" ? <ImportInterview {...rest} route={route} /> : <ImportHome {...rest} route={route} onClose={onClose} />;
 }
 
-function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist, onOpenFile }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
+function ImportHome({
+  state,
+  route,
+  go,
+  refresh,
+  onClose,
+  onOpenDraft,
+  checklist,
+  onOpenChecklist,
+  onOpenFile,
+  describeBox,
+}: Omit<Props, "route" | "chips"> & { route: Extract<ImportRoute, { view: "page" }> }) {
   const [overview, setOverview] = useState<ImportOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -173,7 +197,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
   const ev = overview?.evidence ?? null;
 
   // The manual steps: folded, unless the address names a level or this browser left them open.
-  const [advanced, setAdvanced] = useState(() => route.level !== null || storage.get(ADVANCED_KEY) === "1");
+  const [advanced, setAdvanced] = useState(() => route.level !== null || !!route.describe || storage.get(ADVANCED_KEY) === "1");
   const bring = useRef<HTMLDivElement>(null);
   const loaded = overview !== null;
   /** The address the page made itself, when a level was picked on it. */
@@ -194,13 +218,43 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
     if (shown > 0) bring.current?.scrollIntoView({ block: "start" });
   }, [shown]);
 
+  const talkCard = state.permissions.includes("bmo.run") && (
+    <Section id="talk" title="Talk it through" badge={NEEDS_LLM_BADGE} intro={TALK_INTRO}>
+      <div className="row wrap">
+        <button onClick={() => void go(talkPath())} data-testid="import-talk">
+          Talk it through
+        </button>
+      </div>
+    </Section>
+  );
+
+  // Back from the guided import or a talk, the button that was pressed is gone: the focus goes to this page's heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, []);
+
+  // The address of the description box opens the fold and stands in the box.
+  const describeAt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!loaded || !route.describe) return;
+    setAdvanced(true);
+    const t = window.setTimeout(() => {
+      describeAt.current?.scrollIntoView({ block: "start" });
+      describeAt.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [loaded, route.describe]);
+
   return (
     <div className="page import-page" data-testid="import-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="import-close">
           <Icon name="back" size={14} /> Diagram
         </button>
-        <h1>Import code</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Import code
+        </h1>
         <span className="muted small page-sub">Turn a codebase into a draft of the model, one level at a time</span>
       </header>
       <div className="import-body">
@@ -210,6 +264,8 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
           </p>
         )}
         {!overview && !loadError && <p className="muted">Loading…</p>}
+        {/* A role that does not see all of the project has the talk and not the rest of this page. */}
+        {!overview && loadError && talkCard}
         {!canImport && overview && (
           <p className="muted small" data-testid="import-readonly">
             Your role cannot scan or import here. You can read what is on this page.
@@ -234,6 +290,8 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 </span>
               </div>
             </Section>
+
+            {talkCard}
 
             <Section id="drafts" title="Import drafts" badge={NO_LLM_BADGE}>
               {overview.importDrafts.length === 0 ? (
@@ -361,9 +419,11 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   </Section>
                 </div>
 
-                <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
-                  <Describe state={state} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
-                </Section>
+                <div ref={describeAt}>
+                  <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
+                    <Describe box={describeBox} state={state} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+                  </Section>
+                </div>
 
                 <Section id="labels" title="Better labels" badge={NEEDS_LLM_BADGE} intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
                   <Labels parts={parts} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
@@ -905,17 +965,29 @@ const ownAgentButton = (detail: string, onOpen: () => void): ReactNode =>
     </button>
   );
 
-function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
-  const [text, setText] = useState("");
+function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: DescribeDraft; state: AppState; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
+  const [text, setTyped] = useState(box.text);
+  const setText = (next: string) => {
+    box.text = next;
+    if (!next.trim()) box.fromTalk = null;
+    setTyped(next);
+  };
   const [sheet, setSheet] = useState(false);
   const [own, setOwn] = useState(false);
   const size = bytesOf(text);
   const tooBig = size > MAX_DESCRIPTION;
   return (
     <div data-testid="describe">
+      {box.fromTalk && (
+        <div className="small" id="describe-from-talk" data-testid="describe-from-talk">
+          <p>{DESCRIBE_LINE}</p>
+          {pickedNotIn(pickedSum(box.fromTalk.picked)) && <p>{pickedNotIn(pickedSum(box.fromTalk.picked))}</p>}
+        </div>
+      )}
       <label className="field">
         <span>Describe the system</span>
         <textarea
+          aria-describedby={box.fromTalk ? "describe-from-talk" : undefined}
           rows={6}
           value={text}
           onChange={(e) => setText(e.target.value)}

@@ -24,6 +24,9 @@
  * answers are given to the questions dp asks in the fixture, by the rules of the page, and kept in memory: the fixture is the same
  * for every case. What the prompt says of them is made where a real prompt makes it (`interviewForPrompt`).
  *
+ * A round's case (`talk`, Wave 20) may carry `talk`: how many questions it may ask and what was said before, as dp stores it when a round is
+ * opened. Without it the round is a first one.
+ *
  * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`), or `filesOf`: the same
  * files as another case.
  *
@@ -76,7 +79,21 @@ import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { importUnits, type EarlierPart } from "./importParts.js";
 import { levelSetup } from "./importTasks.js";
 import { planWithSearch } from "./retrieval/forPrompt.js";
-import { digestLookOf, parseSelectors, planHashOf, planTask, searchRecord, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import {
+  digestLookOf,
+  parseSelectors,
+  parseStoredSelectors,
+  planHashOf,
+  planTask,
+  searchRecord,
+  type BmoEnv,
+  type Destination,
+  type PartSelector,
+  type Planned,
+  type PlanOptions,
+  type Selectors,
+  type TalkSelector,
+} from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
@@ -189,6 +206,8 @@ export interface EvalCase {
   turn?: EvalTurn;
   /** import-level only. Missing when nobody answered or wrote anything yet. */
   interview?: EvalInterview;
+  /** talk only: how many questions the round may ask, and what was said in the rounds before it. Missing: a first round, as `dp bmo run talk` asks it. */
+  talk?: TalkSelector;
   /** The texts of the parts' replies by their names, read by `loadCases`. */
   replies?: Record<string, string>;
 }
@@ -231,7 +250,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, filesOf: same, search, digests, labels: old, turn: fixed, interview: told, ...required } = v;
+  const { files: laid, filesOf: same, search, digests, labels: old, turn: fixed, interview: told, talk: said, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
   if (same !== undefined && (files || typeof same !== "string" || !same)) return bad('"filesOf" must be the key of another case (task/id), and stands in place of "files"');
@@ -288,6 +307,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     fixed === undefined ? undefined : v.task === "ask" ? combineTurn(fixed, bad) : v.task === "import-level" ? afterTurn(fixed, bad) : bad('"turn" is only for the tasks "ask" and "import-level"');
   if (!(turn && "combine" in turn) && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn" that combines');
   const interview = told === undefined ? undefined : v.task === "import-level" ? caseInterview(told, bad) : bad('"interview" is only for the task "import-level"');
+  const talk = said === undefined ? undefined : v.task === "talk" ? caseTalk(sel, said, bad) : bad('"talk" is only for the task "talk"');
   const { task: _task, ...selectors } = sel;
   void _task;
   return {
@@ -306,7 +326,17 @@ export function parseCase(text: string, rel: string): EvalCase {
     ...(labels ? { labels } : {}),
     ...(turn ? { turn } : {}),
     ...(interview ? { interview } : {}),
+    ...(talk ? { talk } : {}),
   };
+}
+
+/** What a round is told, read as a stored one is. */
+function caseTalk(sel: Selectors, talk: unknown, bad: (m: string) => never): TalkSelector {
+  try {
+    return parseStoredSelectors({ ...sel, talk }).talk!;
+  } catch (e) {
+    return bad(`"talk": ${(e as Error).message}`);
+  }
 }
 
 const PART_KEYS = ["by", "ids", "rest", "reply"];
@@ -853,7 +883,7 @@ export async function buildCases(
       }
       const told = c.interview ? toldBy(fx, c, c.interview) : {};
       const turn = !c.turn ? {} : "combine" in c.turn ? { combine: { parts: answeredParts(env, c, c.turn) } } : afterParts(env, c, c.turn, told);
-      const asked: Selectors = { task: c.task, ...s, ...turn };
+      const asked: Selectors = { task: c.task, ...s, ...turn, ...(c.talk ? { talk: c.talk } : {}) };
       const options: PlanOptions = {
         passBudgetTokens: EVAL_BUDGET_TOKENS,
         variant: "direct",
@@ -884,8 +914,8 @@ export async function buildCases(
 /** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
 export function combinedHash(built: BuiltCase[]): string {
   // A case's own files and labels are hashed with it (a prompt holds only a part of them), and so are a turn's parts and their replies
-  // (the prompt drops the quotes of their cites) and the answers of the guided import (one can only open a level). A case with
-  // none of them keeps its two-part row.
+  // (the prompt drops the quotes of their cites), the answers of the guided import (one can only open a level) and what a round is
+  // told (a question that repeats one of it is left out). A case with none of them keeps its two-part row.
   const rows = [...built]
     .sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0))
     .map((b) => [
@@ -895,6 +925,7 @@ export function combinedHash(built: BuiltCase[]): string {
       ...(b.c.labels ? [stableJson({ labels: b.c.labels })] : []),
       ...(b.c.turn ? [stableJson({ turn: b.c.turn, replies: b.c.replies })] : []),
       ...(b.c.interview ? [stableJson({ interview: b.c.interview })] : []),
+      ...(b.c.talk ? [stableJson({ talk: b.c.talk })] : []),
     ]);
   return createHash("sha1")
     .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify(rows)}`, "utf-8")

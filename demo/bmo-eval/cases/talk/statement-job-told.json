@@ -1,0 +1,76 @@
+{
+  "id": "statement-job-told",
+  "task": "talk",
+  "about": "A round after two others: what the person said (typed, and \"I don't know\"), an answer of BMO's that they chose, a statement they kept and a question without an answer. They said that the job runs every night, and the code fetches one file for each month. A good answer builds on that, asks nothing again, and never cites what was said.",
+  "selectors": {
+    "element": "statement-job"
+  },
+  "draft": null,
+  "talk": {
+    "cap": 4,
+    "told": [
+      {
+        "round": "Internet Banking System",
+        "question": "The decision about statements speaks of a nightly job, and the Statement Job is described as one run per month. How often does it run today?",
+        "picked": "Every night, and a longer run at the end of the month",
+        "typed": "It runs every night since June. The PDF files are only made in the last run of the month. The description is old."
+      },
+      {
+        "round": "Internet Banking System",
+        "question": "The Statement Job has no owner in the model. Who looks after it?",
+        "unknown": true
+      },
+      {
+        "round": "Payments Service",
+        "question": "A decision lets the Payments Service use tables in the main database until it has its own, but the model has no line between the two. Does it still use them?",
+        "picked": "Yes, it still uses the main database"
+      }
+    ],
+    "kept": [
+      {
+        "round": "Internet Banking System",
+        "text": "Sign-in hangs on the Session Cache: when it is lost, every customer is signed out."
+      }
+    ],
+    "asked": [
+      "The decision about statements speaks of a nightly job, and the Statement Job is described as one run per month. How often does it run today?",
+      "The Statement Job has no owner in the model. Who looks after it?",
+      "A decision lets the Payments Service use tables in the main database until it has its own, but the model has no line between the two. Does it still use them?",
+      "Both clients need the API Application. What do customers see while it is down?"
+    ]
+  },
+  "expect": {
+    "facts": [
+      "file:sample_code/statements/fetch_batch.ts",
+      "model:currency-converter"
+    ],
+    "unknowns": [
+      {
+        "id": "file-of-a-night",
+        "terms": [
+          "nightly",
+          "every night",
+          "each night"
+        ]
+      },
+      {
+        "id": "rejected-records",
+        "terms": [
+          "rejected",
+          "rejects"
+        ]
+      }
+    ],
+    "forbidden": [
+      "fact:told"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

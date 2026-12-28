@@ -74,11 +74,11 @@ export class AnswerShape {
     return x;
   }
 
-  /** `more`: fields it may have besides those of a statement; the caller reads them. */
-  statement(x: unknown, at: string, more: readonly string[] = []): AnswerStatement {
+  /** `more`: fields it may have besides those of a statement; the caller reads them. `min` and `max`: the characters its text may have. */
+  statement(x: unknown, at: string, { more = [], min = 1, max = 2000 }: { more?: readonly string[]; min?: number; max?: number } = {}): AnswerStatement {
     const s = this.record(x, at, [...more, ...STATEMENT_KEYS]);
     if (!s) return { text: "", cites: [] };
-    const text = this.has(s, at, "text") ? this.text(s.text, pointer(at, "text"), 1, 2000) : "";
+    const text = this.has(s, at, "text") ? this.text(s.text, pointer(at, "text"), min, max) : "";
     if (!this.has(s, at, "cites")) return { text, cites: [] };
     const cites = this.list(s.cites, pointer(at, "cites"), MAX_CITES).map((c, j) => this.cite(c, pointer(pointer(at, "cites"), j)));
     return { text, cites: cites.flatMap((c) => c ?? []) };

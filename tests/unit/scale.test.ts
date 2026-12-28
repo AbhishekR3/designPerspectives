@@ -25,19 +25,21 @@ import { queryWords } from "../../src/assistant/retrieval/query.js";
 import { bringUpToDate, INDEX_BYTES_MAX, rank, type UpToDate } from "../../src/assistant/retrieval/search.js";
 import { WordStore } from "../../src/assistant/retrieval/store.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, CHARS_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, buildIndex, CHARS_KEY, CODE_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
-import { scanRepo } from "../../src/import/scan.js";
+import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
 import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
 import {
+  BMO_TALK_LIMITS,
   CHECKLIST_RULES,
   type AppState,
+  type BmoTalk,
   type CharacteristicsResponse,
   type CommitState,
   type DesignReviewResponse,
@@ -54,6 +56,8 @@ import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/inte
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
 import { parseSettings } from "../../src/assistant/settings.js";
 import { planSplit } from "../../src/assistant/turns.js";
+import { ConversationStore, ownerOf } from "../../src/assistant/conversations.js";
+import { planTalk, talkFacts } from "../../src/assistant/talkPlan.js";
 import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { createApp } from "../../src/server/app.js";
@@ -61,6 +65,7 @@ import { acceptHubCode, createHubApp } from "../../src/server/hub.js";
 import { Client, client, writeTestUsers, type Res } from "./helpers.js";
 import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
+import { Talk } from "./talkFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, largeWorkspace, scaleFactor, SIZE_L, SIZE_M, wordyCodeTree, writeLargeProject } from "./largeModel.js";
 
@@ -163,6 +168,11 @@ const BASE_BUDGET = {
   wordsLoad: 350, // measured 139 to 167 ms: the stored index read by another process
   wordsRank: 250, // measured 52 to 63 ms: one ranking for a question of three words and a pair; floor
   commitSecond: 1_400, // measured 231 to 264 ms, at least 5x like the first: the same again, with the IDs kept
+  // Wave 20, arm64, Apple M6, 2026-12-27, about 5x: "Talk it through", with a scan and with every container and component naming the same
+  // code folder.
+  talkPlan: 350, // measured 56 to 68 ms: the facts and the plan of model M with 20,000 source files (1,900 ms when each file was given to each part that names its folder)
+  talkPlanLarge: 900, // measured 142 to 199 ms: the same for model L with 50,000 source files (26,000 ms before)
+  talkPatch: 400, // measured 63 to 75 ms: PATCH /api/bmo/talk on model M with that scan and a talk of 40 rounds with 16 answered questions each
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -322,6 +332,56 @@ describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", ()
     const res = await timed("M edit via route", BUDGET.editRoute, () => c.post("/api/elements", { kind: "component", parentId: "s01-c02", name: "Added by the route" }));
     expect(res.status).toBe(200);
     expect((await c.post("/api/undo")).status).toBe(200);
+  });
+});
+
+/** A project whose containers and components all name the code folder "src", with a scan that holds `files` source files in it. */
+function talkProject(size: typeof SIZE_M, files: number): { root: string; env: Parameters<typeof talkFacts>[0] } {
+  const root = tmp();
+  writeLargeProject(root, size);
+  const project = new Project(root);
+  project.edit((ws) => {
+    for (const [id, el] of buildIndex(ws).elements) if (id.includes("-c")) setProp(el, CODE_KEY, JSON.stringify(["src"]));
+  });
+  const code = new DiskCode(root);
+  const scanned = scanRepo(code, defaultIntake());
+  const source = (i: number) => ({ id: `file-${i}`, level: "c4" as const, kind: "source-file", name: `f${i}.ts`, path: `src/mod${i % 500}/f${i}.ts` });
+  writeEvidence(root, { ...scanned, facts: Array.from({ length: files }, (_, i) => source(i)) });
+  return { root, env: { project, view: { src: project, ref: "main", code } } };
+}
+
+describe('"Talk it through" on large models with a scan (Wave 20)', () => {
+  it("works out the plan of model M, and changes a stored talk of 40 answered rounds", { timeout: TIMEOUT }, async () => {
+    const { root, env } = talkProject(SIZE_M, 20_000);
+    const facts = await timedBest("M talk plan", BUDGET.talkPlan, () => {
+      const read = talkFacts(env);
+      planTalk(read);
+      return read;
+    });
+    expect(facts.parts.find((p) => p.id === "system-01")?.files).toBe(20_000);
+    const talk = new Talk();
+    talk.facts = facts;
+    const questions = Array.from({ length: 16 }, (_, i) => `Question ${i + 1}: who looks after it, and why is it so? >> Each week|Each year`);
+    const turns = planTalk(facts).rounds.map((r) => talk.round(r.id, ...questions));
+    expect(turns).toHaveLength(BMO_TALK_LIMITS.rounds);
+    for (const turn of turns) for (let q = 1; q <= questions.length; q++) talk.do({ do: "reply", turn, question: q, reply: { text: "The team that runs it looks after it." } });
+    const owner = ownerOf({ loginRequired: false, user: null, usersFile: "" })!;
+    new ConversationStore({ projectRoot: root, owner }).createTalk(talk.held!);
+    const c = client(root);
+    let rev = talk.held!.talk.rev;
+    const res = await timedBest("M talk PATCH", BUDGET.talkPatch, async () => {
+      const r = await c.patch("/api/bmo/talk", { rev, do: "reply", turn: turns[0], question: 1, reply: { unknown: true } });
+      rev = (r.json() as BmoTalk).rev;
+      return r;
+    });
+    expect(res.status, res.text).toBe(200);
+    expect((res.json() as BmoTalk).rounds).toHaveLength(BMO_TALK_LIMITS.rounds);
+  });
+
+  it.runIf(RUN_L)("works out the plan of model L", { timeout: 300_000 }, async () => {
+    const { env } = talkProject(SIZE_L, 50_000);
+    const plan = await timedBest("L talk plan", BUDGET.talkPlanLarge, () => planTalk(talkFacts(env)));
+    expect(plan.rounds).toHaveLength(BMO_TALK_LIMITS.rounds);
   });
 });
 

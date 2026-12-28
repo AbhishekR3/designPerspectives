@@ -58,6 +58,11 @@ export interface CodeSource {
    * source, or judges a path of it (the file gate, a walk, a route), asks this rule, so they always agree about a path.
    */
   readonly dots?: DotRule;
+  /**
+   * Whether there is a file or a folder with this name (it starts with a dot) at the root, also one that `dots` closes. Only to tell a
+   * path in a text from a word that starts with a dot (`namesClosed`): never to show, and it says nothing of what is in it.
+   */
+  dotName?(name: string): boolean;
   kind(rel: string): "file" | "dir" | null;
   /** Direct children of a folder ("" is the root). A dot name is given only when `dots` covers it. */
   list(rel: string): CodeEntry[];
@@ -498,6 +503,15 @@ export class DiskCode implements CodeSource {
     const a = this.abs(rel);
     return a ? statKind(a) : null;
   }
+  dotName(name: string): boolean {
+    const { codeRoot } = this.place;
+    if (codeRoot === null || !/^\.[^/\\]*[^./\\][^/\\]*$/.test(name)) return false;
+    try {
+      return fs.lstatSync(path.join(codeRoot, name), { throwIfNoEntry: false }) !== undefined;
+    } catch {
+      return false; // a name that no file can have (too long, a NUL), or a folder dp may not look into
+    }
+  }
   resolved(rel: string): string | null {
     try {
       return safeTarget(this.place, rel, this.dots).rel; // the root resolved once (the gate asks this of every file)
@@ -784,6 +798,9 @@ export class OverlayCode implements CodeSource {
     if (!this.planned.has(rel)) return this.base.leadsTo?.(rel);
     return this.hasRoot ? this.base.resolved?.(rel) : null;
   }
+  dotName(name: string): boolean {
+    return this.base.dotName?.(name) ?? false;
+  }
   kind(rel: string) {
     if (isHidden(rel)) return closedDot(this.dots, rel) ? null : this.base.kind(rel);
     const p = this.planned.get(rel);
@@ -986,6 +1003,11 @@ export class GitCode implements CodeSource {
     for (const [rel, id] of this.commit.dotFiles) if (this.dots.file(rel)) addPath(dotted, rel, id);
     this.trees = [ordinary, dotted];
     return this.trees;
+  }
+  dotName(name: string): boolean {
+    if (name.includes("/")) return false;
+    this.indexOf();
+    return [...this.commit.dotFiles.keys()].some((rel) => rel === name || rel.startsWith(`${name}/`));
   }
   kind(rel: string) {
     const trees = this.load();

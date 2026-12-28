@@ -33,6 +33,9 @@
  *   through BMO's handoff `import` too), before anything is sent. With `into: "cards"` that is `bmo.run` and `import`: the person
  *   means to put the answers onto the cards. It is not stored, and the answers can go either way: each has its own right.
  * - **On the cards** the answers are everyone's in the project; the conversation stays its owner's. Deleting it leaves them there.
+ * - **A round of a talk** (Wave 20; bmoTalk.ts has the routes that plan and open it) is asked by `conversation` and `turn` too. Its selectors
+ *   were fixed when it was opened, and it is about the main model whatever is shown: with another version the request is refused. Its
+ *   answer is kept with its questions. The other routes here take no talk: it is in no list, and only DELETE knows its ID.
  * - **A person whose role has a "Cannot see" list** (Wave 19): each turn keeps what their role saw of its version (`shownKey`). When that is
  *   not what it sees now, or a turn has none, the turn is not shown, not sent on, not asked again and not planned again; the conversation
  *   can be deleted. A person without a list keeps and reads all of theirs, as before.
@@ -44,11 +47,13 @@ import type { Context, Hono } from "hono";
 import { BmoError } from "../../assistant/backend.js";
 import {
   answerToStore,
+  askedToStore,
   ConversationStore,
   earlierTurns,
   fullProblem,
   importToStore,
-  isImportTurn,
+  IS_TALK,
+  kindOf,
   leftOutToStore,
   noRoomFor,
   NOT_SHOWN,
@@ -62,11 +67,13 @@ import {
   type StoredTurn,
   type TurnAt,
 } from "../../assistant/conversations.js";
+import { clearBmoHandoffOf } from "../../assistant/handoffBackend.js";
 import { labelsStillWanted, mergedImport, withoutGonePaths } from "../../assistant/importParts.js";
 import { levelSetup } from "../../assistant/importTasks.js";
 import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
 import { shownKey } from "../../assistant/sight.js";
+import { NOT_SHOWN_ROUND, selectorsAnswered, talkAnswered } from "../../assistant/talkStore.js";
 import type { ImportLevelInput } from "../../assistant/tasks.js";
 import { readForSplit } from "../../assistant/retrieval/forPrompt.js";
 import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
@@ -169,13 +176,13 @@ export function turnRef({ chat }: Asked): { turn?: BmoTurnRef } {
 const versionWords = (ref: string): string => (ref === "main" ? "the main model" : ref.startsWith("draft:") ? `the draft ${ref.slice(6)}` : `the git version ${ref.replace(/^ref:/, "")}`);
 
 const onVersion = (turn: StoredTurn, version: string, { refFor }: Pick<Chats, "refFor">): void => {
-  if (isImportTurn(turn)) return; // about the main model, whatever is shown
+  if (kindOf(turn) !== "ask") return; // about the main model, whatever is shown
   if (turn.version !== undefined && turn.version !== version) throw new HttpError(409, `This turn was planned on ${versionWords(refFor(turn.version))}. Switch to it, or ask the question again.`);
 };
 
 /** 409 for a turn that the person may not read now: it was made of parts of the project that they may not see any more. */
 function needRead(turns: readonly StoredTurn[], mayRead: MayRead): void {
-  if (mayRead && !turns.every(mayRead)) throw new HttpError(409, NOT_SHOWN);
+  if (mayRead && !turns.every(mayRead)) throw new HttpError(409, turns.some((t) => kindOf(t) === "talk") ? NOT_SHOWN_ROUND : NOT_SHOWN);
 }
 
 /** The turns of a turn's split. */
@@ -183,10 +190,11 @@ const splitOf = (conv: StoredConversation, turn: StoredTurn): StoredTurn[] => co
 
 /**
  * A turn of a split that has its answer can be asked again while nothing rests on that answer: a part until the answers were put
- * together, the turn that combines them until another question follows. A part of an import always can.
+ * together, the turn that combines them until another question follows. A part of an import always can, and a round of a talk never: the
+ * person has answered its questions, and there is "More questions".
  */
 const canAskAgain = (conv: StoredConversation, turn: StoredTurn): boolean =>
-  isImportTurn(turn) || (turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting"));
+  kindOf(turn) === "import" || (turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting"));
 
 /**
  * The other turns of a split that a run of this one rests on, each with the time of its answer: the parts for the turn that
@@ -215,13 +223,14 @@ interface Split {
 
 /** The last split of a conversation, when what waits of it can be planned again; 409 says why it cannot. */
 function splitToPlan(conv: StoredConversation, version: string, mayRead: MayRead, refs: Pick<Chats, "refFor">): Split {
+  if (kindOf(conv) === "talk") throw new HttpError(409, `${IS_TALK}: its rounds are planned there, one part of the model after the other.`);
   const group = conv.turns.findLast((t) => t.split)?.split!.group;
   const turns = conv.turns.filter((t) => group !== undefined && t.split?.group === group);
   needRead(turns, mayRead);
   const parts = turns.filter((t) => t.kind === "part");
   const waiting = parts.filter((t) => t.state === "waiting");
   // What the parts of an import no longer cover is only known once its candidates are looked at (a scan since, a changed ignore list).
-  const imports = parts.length > 0 && isImportTurn(parts[0]!);
+  const imports = parts.length > 0 && kindOf(parts[0]!) === "import";
   if (group === undefined || (!waiting.length && !imports)) throw new HttpError(409, "No part of a question waits for an answer in this conversation, so there is nothing to plan again.");
   if (conv.turns.at(-1)!.n !== turns.at(-1)!.n) throw new HttpError(409, "Another question follows the parts that wait, so they are not planned again. Ask their question again instead.");
   const first = waiting[0] ?? parts[0]!;
@@ -361,6 +370,7 @@ export function chatsOf(ctx: Ctx): Chats {
   const newQuestion = (c: Context, b: Obj, extra: readonly string[]): Asked => {
     if (b.conversation === undefined) return { selectors: parseSelectors(b, extra), chat: null };
     if (b.task === "import-level" || b.task === "suggest-labels") throw new HttpError(422, 'A part of an import is asked with "conversation" and "turn": the number of the stored part.');
+    if (b.task === "talk") throw new HttpError(422, 'A round of a talk is asked with "conversation" and "turn": open it first, then give the number of its turn.');
     if (typeof b.conversation !== "string") throw new HttpError(422, `"conversation" must be "${NEW}" or the ID of one of your conversations.`);
     // The ID is looked up and never judged by its form: a wrong one is answered like one that is not there.
     const { conversation: _new, ...selectors } = parseSelectors({ ...b, conversation: NEW }, extra);
@@ -387,6 +397,19 @@ export function chatsOf(ctx: Ctx): Chats {
     return turn.selectors.task === "import-level" ? earlier.map((t) => ({ n: t.n, at: t.at! })) : [];
   };
 
+  /** The selectors of a round of a talk: the element and what it was told when it was opened, with the masked items that this one run sends as they are. */
+  const roundOf = (conv: StoredConversation, turn: StoredTurn, b: Obj): Selectors => {
+    if (turn.state === "answered") throw new HttpError(409, "BMO has answered this already. Open your talk again to see it, or ask for more questions about the part.");
+    if (b.localFile !== undefined) throw new HttpError(422, '"localFile" is not taken here: a round of a talk reads no file of your computer.');
+    const { talk, ...kept } = turn.selectors;
+    const selectors = parseSelectors({ ...kept, sendAsIs: b.sendAsIs });
+    if (selectors.sendAsIs === "all")
+      throw new HttpError(422, '"sendAsIs": "all" is not taken for a round of a talk: its answer has to be stored for the rounds after it. Choose the masked items one by one.');
+    const full = noRoomFor(conv, turn);
+    if (full) throw new HttpError(422, full);
+    return { ...selectors, talk, conversation: conv.id };
+  };
+
   /** A stored turn: its own selectors, with what the request may add for this one run. */
   const storedTurn = (c: Context, b: Obj, extra: readonly string[]): Asked => {
     const allowed = ["conversation", "turn", "again", "task", "sendAsIs", "localFile", ...extra];
@@ -401,9 +424,11 @@ export function chatsOf(ctx: Ctx): Chats {
     const turn = conv.turns.find((t) => t.n === b.turn);
     if (!turn) throw new HttpError(404, `There is no turn ${b.turn} in this conversation. Open it again: its turns may have been planned anew.`);
     const readable = mayRead();
-    needRead(turn.kind === "ask" ? [turn] : splitOf(conv, turn), readable);
+    needRead(turn.split ? splitOf(conv, turn) : [turn], readable);
     if (b.task !== undefined && b.task !== turn.selectors.task) throw new HttpError(422, `"task" is the stored turn's, "${turn.selectors.task}" (it may be left out).`);
-    const imports = isImportTurn(turn);
+    const kind = kindOf(turn);
+    if (kind === "talk") return { selectors: roundOf(conv, turn, b), chat: { store, owner, id: conv.id, turn, rests: "", version: "main", saw: sees("main") } };
+    const imports = kind === "import";
     const { part, ...kept } = turn.selectors;
     const selectors: Selectors = { ...parseSelectors({ ...kept, sendAsIs: b.sendAsIs, localFile: b.localFile }), ...(part ? { part } : {}), conversation: conv.id };
     if (turn.kind !== "ask" && selectors.sendAsIs === "all")
@@ -444,11 +469,14 @@ export function chatsOf(ctx: Ctx): Chats {
     const no = (reason: string): BmoStoredTurn => ({ stored: false, reason });
     try {
       const sent = plan.context.redaction?.sentValues() ?? { values: [], complete: true };
-      let given: Pick<StoredTurn, "answer" | "file" | "warnings" | "rests">;
+      const round = chat.turn && kindOf(chat.turn) === "talk" ? chat.turn : null;
+      let given: Pick<StoredTurn, "answer" | "asked" | "file" | "warnings" | "rests"> & Partial<Pick<StoredTurn, "selectors">>;
       if (result.output === "text") {
         const answer = answerToStore(result.answer, sent);
-        if (!answer) return no(NOT_STORED_AS_IS);
-        given = { answer };
+        const questions = round && askedToStore(result.asked ?? { questions: [], heldBack: [], leftOut: { over: 0, repeated: 0 } }, sent);
+        if (!answer || (round && !questions)) return no(NOT_STORED_AS_IS);
+        // What the round was told stands in the turns before it, so it is not kept twice.
+        given = { answer, ...(round && questions ? { asked: questions, selectors: selectorsAnswered(round.selectors) } : {}) };
       } else {
         const file = importToStore(part![0], part![1], sent);
         if ("why" in file) return no(file.why);
@@ -495,14 +523,19 @@ export function chatsOf(ctx: Ctx): Chats {
           was.at !== turn.at ||
           was.kind !== turn.kind ||
           was.split?.of !== turn.split?.of ||
+          // A round is asked with what it was told when it was opened: another dp can have opened it anew.
+          (round && JSON.stringify(was.selectors) !== JSON.stringify(round.selectors)) ||
           restsOn(conv, turn) !== chat.rests ||
           (was.state === "answered" && !canAskAgain(conv, was))
         )
           throw new BmoError("refused", CHANGED);
-        const { problem: _problem, split, ...rest } = was; // what the old answer of a turn asked again had is written over by `how`
+        // What the old answer of a turn asked again had is written over by `how`. What was hidden from the person when the turn was made is
+        // no word on what this answer was made from: `how` says that, and says nothing for a person who sees the whole project.
+        const { problem: _problem, sight: _sight, split, ...rest } = was;
         const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
         const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
-        return { ...conv, version: chat.version, turns: conv.turns.map((t) => (t === was ? answered : t)) };
+        const talk = round && conv.talk ? { talk: talkAnswered(conv.talk, round.selectors.element!) } : {};
+        return { ...conv, ...talk, version: chat.version, turns: conv.turns.map((t) => (t === was ? answered : t)) };
       });
       return next ? { stored: true, conversation: chat.id, turn: n } : no(DELETED);
     } catch (e) {
@@ -645,6 +678,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     own(200, (c) => {
       const conv = chats.storeFor(c).store.get(idOf(c));
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
+      if (kindOf(conv) === "talk") throw new HttpError(409, `${IS_TALK}: it is under "Talk it through".`);
       return shown(conv);
     }),
   );
@@ -652,7 +686,15 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
   app.delete(
     `${PATH}/:id`,
     own(200, (c) => {
-      if (!chats.storeFor(c).store.delete(idOf(c))) throw new HttpError(404, NO_CONVERSATION);
+      const id = idOf(c);
+      if (!chats.storeFor(c).store.delete(id)) throw new HttpError(404, NO_CONVERSATION);
+      // A prompt that was written for the person's own agent holds what they said, in a folder that is not private.
+      if (!ctx.readOnly)
+        try {
+          clearBmoHandoffOf(ctx.project.root, id);
+        } catch (e) {
+          logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
+        }
       return { ok: true };
     }),
   );
@@ -766,10 +808,10 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       const id = idOf(c);
       const conv = store.get(id);
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
-      if (!conv.turns.some(isImportTurn))
+      if (!conv.turns.some((t) => kindOf(t) === "import"))
         throw new HttpError(
           409,
-          `This conversation holds a question: ${what === "draft" ? "a draft is made from the parts of an import" : "only the parts of an import are added to the questions of the guided import"}.`,
+          `${kindOf(conv) === "talk" ? IS_TALK : "This conversation holds a question"}: ${what === "draft" ? "a draft is made from the parts of an import" : "only the parts of an import are added to the questions of the guided import"}.`,
         );
       const held: (() => void)[] = [];
       try {
@@ -867,7 +909,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
   const cardsOf = (c: Context, _store: ConversationStore, conv: StoredConversation): ImportCardsResult => {
     needCards(ctx);
     const { task, level, container, file, warnings, template, backend, model } = mergedAnswer(conv, "cards");
-    needCardsTask(task); // a level or the labels, as `isImportTurn` says
+    needCardsTask(task); // a level or the labels, as `kindOf` says
     // Each part was looked through for what may not be stored when its answer was kept.
     return { cards: putOnCards(ctx, c, { task, ...(level ? { level } : {}), ...(container ? { container } : {}), template, backend, model }, file, warnings) };
   };

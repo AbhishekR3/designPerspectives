@@ -7,7 +7,8 @@
  * - text: the citation check that ran in the task's `validate` (`citations.ts`): cites accepted, forged (pointing at
  *   something not sent), misquoted, malformed; statements held back; an expected fact counts as cited when an accepted
  *   cite points at it (`citeKeys`), and one that names a line when the cited lines hold it; a forbidden ref is hit by any cite that names it, accepted or not; an accepted cite of a
- *   part's statement (the combine turn, Wave 33) also points at what that statement cites;
+ *   part's statement (the combine turn, Wave 33) also points at what that statement cites. A question of a round of a talk (Wave 20)
+ *   is an item too: the cites of its reason count with those of the statements, and a question held back for them is held back here;
  * - import file: the file is applied in memory as `importToDraft` applies it (`Project.dryEdit`, nothing written), and each
  *   object and relationship it creates or changes gets the level its import draft's review would give (`subjectIn`,
  *   `reviewLevel`: the ids the importer writes, its code paths, the import-edge check between components with mapped
@@ -20,7 +21,7 @@
  *   draft, and named in the row's detail; a forbidden file counts there as well;
  * - decision: the ids in `affects` (read from the JSON even when `validate` refuses it); one not in the draft is forged.
  * Expected unknowns are found by whole-term match of any of their terms in BMO's unknowns (an import file's
- * `questions`), letter case ignored (`mentionsTerm`): approximate, as the report says.
+ * `questions`; the text, the options and the reason of a question of a round), letter case ignored (`mentionsTerm`): approximate, as the report says.
  *
  * A reply is complete when text came back and its JSON can be read; text that cannot be read counts as cut off or not
  * JSON. `full` is every check passing; there is no weighted total. The report holds no time, usage, temporary path or
@@ -178,14 +179,22 @@ function linesHit(facts: string[], c: BmoCheckedCite): string[] {
   });
 }
 
+/** The texts of the questions of a round as they were written. */
+const writtenQuestions = (v: unknown): string[] =>
+  (Array.isArray(v) ? v.filter(isRecord) : []).flatMap((q) => [...strings([q.text]), ...strings(q.options), ...(isRecord(q.why) ? strings([q.why.text]) : [])]);
+
 function textParts(b: BuiltCase, reply: Reply): Parts {
   const out: Parts = { items: { total: 0, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };
   const r = reply.result;
   if (r?.ok && r.output === "text") {
     const a = r.answer;
-    out.items = { total: a.counts.total, shown: a.shown.length, heldBack: a.heldBack.length };
+    const asked = r.asked;
+    // A question of a round is an item as a statement is: it can be held back for its reason, whose cites count as those of a statement.
+    const questions = asked ? [...asked.questions, ...asked.heldBack] : [];
+    const held = asked?.heldBack.length ?? 0;
+    out.items = { total: a.counts.total + questions.length, shown: a.shown.length + questions.length - held, heldBack: a.heldBack.length + held };
     const all = [...a.shown, ...a.heldBack].sort((x, y) => x.index - y.index);
-    for (const s of all)
+    for (const s of [...all, ...questions.flatMap((q) => q.why ?? [])])
       for (const c of s.cites) {
         // A cite of a part's statement (the combine turn) also reaches what that statement cites: the original object or file.
         const behind = c.target?.to === "answer" ? c.target.cites.filter((x) => x.ok).flatMap(citeKeys) : [];
@@ -197,14 +206,21 @@ function textParts(b: BuiltCase, reply: Reply): Parts {
           for (const k of [...keys, ...linesHit(b.c.expect.facts, c)]) out.hits.add(k);
         } else out.cites[why]++;
       }
-    out.entries = a.unknowns;
+    out.entries = [...a.unknowns, ...(asked?.questions.flatMap((q) => [q.text, ...(q.options ?? []), q.why?.text ?? ""]) ?? [])];
+    const citesOf = (cites: readonly BmoCheckedCite[]) => cites.map((c) => ({ keys: citeKeys(c), ok: c.ok, ...(c.problem ? { problem: c.problem } : {}) }));
     out.detail = {
-      statements: all.map((s) => ({ index: s.index, status: s.status, cites: s.cites.map((c: BmoCheckedCite) => ({ keys: citeKeys(c), ok: c.ok, ...(c.problem ? { problem: c.problem } : {}) })) })),
+      statements: all.map((s) => ({ index: s.index, status: s.status, cites: citesOf(s.cites) })),
+      ...(asked
+        ? {
+            questions: questions.map((q, i) => ({ n: q.n, kind: q.kind, status: i < asked.questions.length ? q.evidence : "held-back", cites: citesOf(q.why?.cites ?? []) })),
+            leftOut: asked.leftOut,
+          }
+        : {}),
     };
   } else {
     // Refused by the check: no statement is checked, but the questions back can still be read.
     const v = parsed(reply.raw);
-    out.entries = isRecord(v) ? strings(v.unknowns) : [];
+    out.entries = isRecord(v) ? [...strings(v.unknowns), ...writtenQuestions(v.questions)] : [];
   }
   return out;
 }

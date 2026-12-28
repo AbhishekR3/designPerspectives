@@ -257,6 +257,23 @@ describe("the shipped cases", () => {
     expect(parse(raw.interview, { id: "x", task: "explain", selectors: { element: "payments-service" } }, "explain/x.json")).toThrow(/only for the task "import-level"/);
   });
 
+  it("talk: what was said before is read as dp stores it, only for a round, and the combined hash covers it", async () => {
+    const said = cases.find((c) => c.key === "talk/statement-job-told")!;
+    const raw = JSON.parse(fs.readFileSync(file(said), "utf-8")) as { talk: Record<string, unknown> } & Record<string, unknown>;
+    const parse =
+      (talk: unknown, over: object = {}, rel = "talk/statement-job-told.json") =>
+      () =>
+        parseCase(JSON.stringify({ ...raw, talk, ...over }), rel);
+    expect(parse(raw.talk)().talk).toEqual(raw.talk);
+    for (const bad of [null, [], "x", {}, { ...raw.talk, cap: 0 }, { ...raw.talk, who: "Ann" }]) expect(parse(bad), JSON.stringify(bad)).toThrow(/"talk"/);
+    expect(parse(raw.talk, { id: "x", task: "explain" }, "explain/x.json")).toThrow(/only for the task "talk"/);
+    const told = said.talk!.told;
+    const other: EvalCase = { ...said, talk: { ...said.talk!, told: told.slice(1) } };
+    const both = await Promise.all([said, other].map(async (c) => (await buildCases(fx, [c], DEST)).built));
+    expect(both.map((b) => b.length)).toEqual([1, 1]);
+    expect(combinedHash(both[0]!)).not.toBe(combinedHash(both[1]!));
+  });
+
   it("interview: the prompt is the one a project gets where a person gave these answers on the page, and nothing is written", async () => {
     const told: Record<"c1" | "c2", EvalInterview> = {
       c1: {
@@ -391,7 +408,7 @@ describe("the shipped cases", () => {
         .filter((x) => x.digests)
         .map((x) => x.task)
         .sort(),
-    ).toEqual(["ask", "digest-summary", "digest-summary", "explain"]);
+    ).toEqual(["ask", "digest-summary", "digest-summary", "explain", "talk", "talk"]);
     const without = { ...c };
     delete without.digests;
     const again = await buildCases(fx, [without, c], DEST);

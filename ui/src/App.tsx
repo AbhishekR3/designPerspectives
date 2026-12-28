@@ -30,7 +30,8 @@ import { BmoChat, type BmoChatSeed } from "./common/BmoChat";
 import { mentionTargets } from "./common/bmoChatText";
 import { useBmoChatLog, type BmoRequest } from "./hooks/useBmo";
 import { ImportPage } from "./pages/ImportPage";
-import { importRoute, interviewPath } from "./pages/importRoute";
+import { emptyDescribe } from "./pages/describeDraft";
+import { importRoute, interviewPath, talkPath } from "./pages/importRoute";
 import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
@@ -114,7 +115,7 @@ import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
-import { notify, Toasts } from "./common/notify";
+import { errorMessage, notify, Toasts } from "./common/notify";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
 import { plural } from "./common/plural";
 import { CallPanel } from "./testing/CallPanel";
@@ -255,6 +256,8 @@ export default function App({
   const importOpen = importAt !== null;
   /** Set below, where the move to another version is: `useModel` offers it after an undo. */
   const openDraftRef = useRef<(id: string) => void>(() => undefined);
+  /** The box "Describe the system" of the Import page: kept when the page is left (Wave 20b). */
+  const describeBox = useRef(emptyDescribe());
   const { endComparison, recent, state, diagram, gone, version, versionRef, loading, settled, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -718,6 +721,17 @@ export default function App({
     go();
     return Promise.resolve(true);
   };
+  /** "Talk about this part…" (Wave 20): the round of the part, added when the plan made none. */
+  const talkAbout = async (id: string) => {
+    try {
+      const talk = await api.talk();
+      if (!talk.rounds.some((r) => r.id === id)) await api.talkChange({ rev: talk.rev, do: "add", round: id });
+    } catch (e) {
+      // The page opens all the same, and says that there is no round.
+      notify.error(errorMessage(e));
+    }
+    await openImportAt(talkPath(id));
+  };
   /** The import draft that was just opened, until its review has taken the focus. */
   const [reviewFocus, setReviewFocus] = useState<string | null>(null);
   /**
@@ -896,7 +910,9 @@ export default function App({
       at !== null
         ? at.view === "interview"
           ? "Guided import"
-          : "Import code"
+          : at.view === "talk"
+            ? "Talk it through"
+            : "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
           : page === "access"
@@ -1256,6 +1272,7 @@ export default function App({
         ...(checklist.can && reviewShown && !state.model.ref.startsWith("ref:") ? { reviewDesign: (id: string) => followTo(newReviewPage(id)) } : {}),
         ...(characteristicsShown ? { openCharacteristics } : {}),
         ...(mayBmo && reviewShown ? { reviewWithBmo: openReviewForm } : {}),
+        ...(mayBmo ? { talkAbout: (id: string) => void talkAbout(id) } : {}),
         placeNote: (at) => key && setNoteDraft({ key, at }),
         canSticky,
         addSticky: (d) => key && setStickyDraft({ key, ...d }),
@@ -2049,12 +2066,22 @@ export default function App({
                   route={importAt}
                   go={openImportAt}
                   state={panelState}
+                  testing={testingOn}
                   refresh={refresh}
                   onClose={closePage}
                   onOpenDraft={openImportDraft}
                   checklist={checklist}
                   onOpenChecklist={openChecklist}
                   onOpenFile={openFileViewOnly}
+                  describeBox={describeBox.current}
+                  chips={{
+                    onReveal: (id) => void revealFromPage(id),
+                    onOpenFile: openFileViewOnly,
+                    onOpenDecision: (id) => void openDecision(id),
+                    onOpenComment: (id) => void openThread(id),
+                    onOpenSticky: openSticky,
+                    onOpenDoc: openHelpOn,
+                  }}
                 />
               )}
               {referenceOpen && (

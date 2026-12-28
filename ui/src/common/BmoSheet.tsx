@@ -24,6 +24,7 @@ import {
   type BmoSummaryMade,
   BMO_CONVERSATION_LIMITS,
   type BmoLeftOut,
+  type BmoTalkAsked,
   type Permission,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
@@ -263,7 +264,15 @@ export function BmoSheet({
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}
       {status && !blocked && !route && phase.name !== "running" && phase.name !== "done" && (
-        <ConnectedLlm status={status} makesImport={status.tasks.find((t) => t.id === request.task)?.output === "import-file"} onChange={onRerouted ?? rerouted} />
+        <ConnectedLlm
+          status={status}
+          makesImport={status.tasks.find((t) => t.id === request.task)?.output === "import-file"}
+          onChange={() => {
+            // The sheet forgets what was let through for the other route, whatever the page does besides.
+            rerouted();
+            onRerouted?.();
+          }}
+        />
       )}
       {status && mode === "connect" && (
         <div data-testid="bmo-explainer">
@@ -767,6 +776,31 @@ function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpe
 
 const focusHere = (el: HTMLElement | null) => el?.focus();
 
+/** A round of a talk whose answer dp does not keep: why, and BMO's questions, to read here. */
+function NotStoredQuestions({ asked, reason }: { asked: BmoTalkAsked; reason: string }) {
+  return (
+    <div data-testid="bmo-talk-not-stored">
+      <p className="warn-note" tabIndex={-1} ref={focusHere}>
+        This answer is not stored, so it cannot be answered in the talk: {reason}
+      </p>
+      {asked.questions.length > 0 && (
+        <>
+          <h3>BMO's questions</h3>
+          <ol>
+            {asked.questions.map((q) => (
+              <li key={q.n}>
+                <p>{q.text}</p>
+                {q.options && q.options.length > 0 && <p className="small">Options: {q.options.join(" · ")}</p>}
+                {q.why && <p className="small muted">Why BMO asks: {q.why.text}</p>}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ResultView({
   result,
   provider,
@@ -846,6 +880,7 @@ function ResultView({
             onOpenSticky={onOpenSticky}
             onOpenDoc={onOpenDoc}
           />
+          {result.asked && result.conversation?.stored === false && <NotStoredQuestions asked={result.asked} reason={result.conversation.reason} />}
           <div className="row wrap">
             <CopyButton text={result.text} testId="bmo-copy" />
             {textActions?.(result.text, onClose)}
@@ -1129,9 +1164,12 @@ export function PreviewMeta({ preview, askAgain }: { preview: BmoPreview; askAga
     <div className="small muted bmo-preview-meta" data-testid="bmo-preview-meta">
       <p data-testid="bmo-template">
         Template <code>{preview.template}</code>
-        <span data-testid="bmo-scope">
-          {" · "}Diagram: {diagram ? `“${diagram.title}”` : "none"} · Lens: {lens ? lens.name : "none"}
-        </span>
+        {/* A round of a talk is made from the main model alone: no diagram and no lens to name. */}
+        {preview.task !== "talk" && (
+          <span data-testid="bmo-scope">
+            {" · "}Diagram: {diagram ? `“${diagram.title}”` : "none"} · Lens: {lens ? lens.name : "none"}
+          </span>
+        )}
       </p>
       <p id={holds}>What the prompt holds</p>
       <ul className="bmo-holds" aria-labelledby={holds} data-testid="bmo-holds">

@@ -3806,3 +3806,211 @@ button.fold[aria-expanded="false"] .fold-mark {
 .dec-followed button {
   min-height: 24px;
 }
+
+/* "Talk it through" (Wave 20): the rounds on the left, one round on the right. The head's `.page` rules are the Import page's. */
+.talk-head {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 900px;
+}
+.talk-head p {
+  margin: 0;
+}
+.talk-note {
+  padding: 0 16px;
+}
+.talk-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.talk-nav {
+  width: 260px;
+  flex: none;
+  overflow: auto;
+  padding: 10px;
+  border-right: 1px solid var(--line);
+}
+.talk-rounds {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.talk-depth-1 {
+  padding-left: 14px;
+}
+.talk-depth-2 {
+  padding-left: 28px;
+}
+.talk-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+.talk-item.active {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.talk-item-name {
+  overflow-wrap: anywhere;
+}
+.talk-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 400;
+}
+.talk-fold {
+  margin-bottom: 10px;
+}
+.talk-fold ul {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.talk-fold li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.talk-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 14px 20px 40px;
+}
+.talk-round {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.talk-round h2,
+.talk-round header p {
+  margin: 0 0 4px;
+}
+.talk-turn {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.talk-keep {
+  vertical-align: baseline;
+}
+.talk-keep.active {
+  border-color: var(--accent);
+}
+.talk-questions {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.talk-question {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.talk-question.open {
+  border-color: var(--accent);
+}
+.talk-question h4,
+.talk-question p {
+  margin: 0 0 4px;
+}
+.talk-options {
+  border: 0;
+  margin: 6px 0;
+  padding: 0;
+}
+.talk-why {
+  margin: 4px 0;
+}
+.talk-answered {
+  justify-content: space-between;
+}
+.talk-answered p {
+  overflow-wrap: anywhere;
+}
+.talk-next {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.talk-next p,
+.talk-next h3 {
+  margin: 0;
+}
+:where(:root[data-narrow]) .talk-body,
+:where(.canvas-wrap[data-cw="xs"]) .talk-body {
+  flex-direction: column;
+  overflow: auto;
+}
+:where(:root[data-narrow]) .talk-nav,
+:where(.canvas-wrap[data-cw="xs"]) .talk-nav {
+  width: auto;
+  max-height: 40vh;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+:where(:root[data-narrow]) .talk-main,
+:where(.canvas-wrap[data-cw="xs"]) .talk-main {
+  overflow: visible;
+}
+.talk-tangles {
+  margin: 0;
+  padding-left: 18px;
+}
+.talk-turn > p {
+  margin: 0 0 6px;
+}
+.talk-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.talk-use-menu,
+.talk-use-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.talk-why summary {
+  cursor: pointer;
+  padding: 3px 0;
+  min-height: 24px;
+}
+.talk-page button.tiny {
+  min-height: 24px;
+}
+.talk-page summary {
+  min-height: 24px;
+  line-height: 24px;
+}
+/* "On the checklist" says what was done, so it is not dimmed as an action that is off. */
+.talk-use button[data-there] {
+  opacity: 1;
+}
+/* A long name of a part breaks and does not push the round wider than the window. */
+.talk-round {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.talk-round button:not(.chip) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

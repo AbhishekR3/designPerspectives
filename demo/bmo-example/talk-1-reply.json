@@ -1,0 +1,208 @@
+{
+  "statements": [
+    {
+      "text": "The Mainframe Banking System is behind almost everything that customers do here: the API Application asks it about accounts, the Payments Service sends it each payment, and the monthly statements start with a file from it.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "mainframe-banking-system",
+          "quote": "Stores all of the core banking information about customers, accounts, transactions, etc."
+        },
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--mainframe-banking-system"
+        },
+        {
+          "kind": "model",
+          "ref": "mainframe-banking-system--statement-store",
+          "quote": "Delivers month-end statements to"
+        }
+      ]
+    },
+    {
+      "text": "It is also the slowest part to change: the mainframe is released once a quarter, and the Payments Service several times a week.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "mainframe-banking-system",
+          "quote": "Quarterly release window"
+        },
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "several releases a week"
+        }
+      ]
+    },
+    {
+      "text": "The model names two parts whose failure reaches every customer: the API Application, and the Session Cache, which sign-in needs and whose failover signs customers out.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "api-application",
+          "quote": "Single point of failure for all digital channels."
+        },
+        {
+          "kind": "decision",
+          "ref": "0007",
+          "quote": "The Session Cache is now needed for sign-in"
+        },
+        {
+          "kind": "model",
+          "ref": "session-cache",
+          "quote": "Failover signs customers out"
+        }
+      ]
+    },
+    {
+      "text": "Customers hear of a payment through the Notification Service. When it is down, the messages wait on the topic, and the confirmations come late.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "notification-service",
+          "quote": "A backlog on the topic delays payment confirmations."
+        },
+        {
+          "kind": "model",
+          "ref": "event-listener--payment-events"
+        }
+      ]
+    },
+    {
+      "text": "People are a part of the payments: about 300 a day wait for a Fraud Analyst, and those customers are told by SMS.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-detection-system",
+          "quote": "about 300 held payments a day"
+        },
+        {
+          "kind": "note",
+          "ref": "fraud-detection-system",
+          "quote": "the customer is told by SMS"
+        }
+      ]
+    },
+    {
+      "text": "The statements have a fault that is still open: the printed closing balance is a cent off for accounts in a foreign currency.",
+      "cites": [
+        {
+          "kind": "note",
+          "ref": "mainframe-banking-system--statement-store",
+          "quote": "the printed closing balance is a cent off for foreign-currency accounts"
+        }
+      ]
+    },
+    {
+      "text": "The Statement Job has no owner of its own, so the Digital Channels team counts as its owner. The Statement Store that it fills belongs to the Payments team.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "statement-job"
+        },
+        {
+          "kind": "model",
+          "ref": "internet-banking-system",
+          "quote": "Digital Channels team"
+        },
+        {
+          "kind": "model",
+          "ref": "statement-store",
+          "quote": "Payments team"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "The Mainframe Banking System works in batch windows, and the Payments Service sends it each payment at once. What happens to a payment that a customer makes during such a window?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The model says that the windows limit how fresh the balances are, and it does not speak of payments.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "mainframe-banking-system",
+            "quote": "Batch windows limit how fresh balances can be."
+          },
+          {
+            "kind": "model",
+            "ref": "payment-orchestrator--mainframe-banking-system"
+          }
+        ]
+      },
+      "about": "payments-service"
+    },
+    {
+      "text": "When the Session Cache fails over, every customer is signed out. Is that going to change?",
+      "kind": "choice",
+      "options": [
+        "Yes, it is planned for next year",
+        "No, it happens too rarely",
+        "Nobody has decided yet"
+      ],
+      "why": {
+        "text": "Its fault tolerance has 3 stars and needs 4, and no decision says what will be done about it.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "session-cache",
+            "quote": "Failover signs customers out"
+          },
+          {
+            "kind": "decision",
+            "ref": "0007",
+            "quote": "it runs with a replica"
+          }
+        ]
+      },
+      "about": "session-cache"
+    },
+    {
+      "text": "When a night of the Statement Job fails, it is run again the next morning. Who starts it then?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The decision says that it is run again and not by whom, and the job has no owner of its own.",
+        "cites": [
+          {
+            "kind": "decision",
+            "ref": "0003",
+            "quote": "A failed night is re-run the next morning."
+          },
+          {
+            "kind": "model",
+            "ref": "statement-job"
+          }
+        ]
+      },
+      "about": "statement-job"
+    },
+    {
+      "text": "Does anybody besides the customers read the files in the Statement Store, for example an auditor?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "Nothing in the material made me ask. Files that are kept for years often have more readers than a diagram shows.",
+        "cites": []
+      },
+      "about": "statement-store"
+    },
+    {
+      "text": "The API Gateway runs as one instance. What do customers see when it stops?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The model shows one instance of the API Gateway.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "api-gateway",
+            "quote": "1 instance"
+          }
+        ]
+      }
+    }
+  ]
+}

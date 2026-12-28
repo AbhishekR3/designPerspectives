@@ -74,6 +74,8 @@ import type {
   BmoRunResult,
   BmoSettingsData,
   BmoStatus,
+  BmoTalk,
+  BmoTalkChange,
   BmoTaskId,
   ContextResponse,
   FindResponse,
@@ -345,6 +347,9 @@ async function attachmentBlob(hash: string): Promise<Blob> {
   return res.blob();
 }
 
+/** A BMO call that is about main whatever version is shown: suggestions for the guided import, and a round of a talk. */
+const aboutMain = (body: { task: BmoTaskId; into?: "cards" }): boolean => !!body.into || body.task === "talk";
+
 export const api = {
   me: () => request<MeResponse>("GET", "/me", undefined, { auth: true }),
   login: (name: string, password: string) => request<{ user: SessionUser }>("POST", "/login", { name, password }, { auth: true }),
@@ -585,6 +590,8 @@ export const api = {
   linkCatalog: (id: string, catalogId: string) => request("POST", `/elements/${enc(id)}/catalog`, { catalogId }),
   syncCatalog: (id: string, project?: string) => request("POST", `/elements/${enc(id)}/catalog/sync`, {}, project ? { project, main: true } : {}),
   unlinkCatalog: (id: string) => request("DELETE", `/elements/${enc(id)}/catalog`),
+  /** Wave 20b: adds a text after what an element's or a line's note holds, in the version shown. */
+  addNote: (target: { type: "element" | "relationship"; id: string }, text: string) => request("POST", "/notes", { target, text }),
   createDecision: (body: DecisionInput & { attachments?: AttachmentChange }) => request<{ id: string }>("POST", "/decisions", body),
   updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }) => request("PUT", `/decisions/${enc(id)}`, body),
   setDecisionStatus: (id: string, status: DecisionStatus) => request("PATCH", `/decisions/${enc(id)}/status`, { status }),
@@ -650,12 +657,18 @@ export const api = {
   context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>
     request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
   // `into`: for the cards of the guided import, which is about the main model whatever version is shown.
-  bmoPreview: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal, main: !!body.into }),
-  bmoRun: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal, main: !!body.into }),
+  bmoPreview: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal, main: aboutMain(body) }),
+  bmoRun: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) =>
+    request<BmoRunResult>("POST", "/bmo/run", body, { signal, main: aboutMain(body) }),
   /** Wave 25a: write the previewed prompt for the person's own agent or chat app (the preview was made with route "handoff"). */
-  bmoHandoff: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body, { main: !!body.into }),
+  bmoHandoff: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body, { main: aboutMain(body) }),
   /** Read the answer back (result.json, or a pasted `reply`); checked as a direct answer is. */
-  bmoHandoffResult: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body, { main: !!body.into }),
+  bmoHandoffResult: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body, { main: aboutMain(body) }),
+  /** Wave 20: "Talk it through". Always about main, whatever version is on screen. */
+  /** The main model, whatever version is shown. */
+  stateOfMain: () => request<AppState>("GET", "/state", undefined, { main: true }),
+  talk: (signal?: AbortSignal) => request<BmoTalk>("GET", "/bmo/talk", undefined, { main: true, signal }),
+  talkChange: (change: BmoTalkChange) => request<BmoTalk>("PATCH", "/bmo/talk", change, { main: true }),
   /** Wave 33: the person's own stored conversations. */
   bmoConversations: () => request<BmoConversationList>("GET", "/bmo/conversations"),
   bmoConversation: (id: string) => request<BmoConversation>("GET", `/bmo/conversations/${enc(id)}`),

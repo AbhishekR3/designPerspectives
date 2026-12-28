@@ -140,6 +140,7 @@ describe("on by default (no LLM connected), and the settings", () => {
       "propose-ratings",
       "resolve-imports",
       "suggest-labels",
+      "talk",
     ]);
     expect(st.tasks.find((t: any) => t.id === "explain")).toEqual({ id: "explain", title: "Explain", output: "text" });
     expect(st.settings).toMatchObject({ enabled: true });

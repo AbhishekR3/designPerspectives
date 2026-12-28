@@ -21,6 +21,9 @@
  * - **A part of an import** (or of the relationship labels) keeps its checked import file in place of an answer, whole: a value
  *   cannot be taken out of it, as the draft is made from it. `importToStore` refuses a file that holds one a "send as it is" choice
  *   let through, or anything that looks like a secret. `rests` says which earlier answers it was made with.
+ * - **A talk** (Wave 20, "Talk it through") is a conversation of its own kind, at most one for each person and project, under an ID that
+ *   starts with `talk-`. It is not among the `kept`, is never pruned and is in no list. What a change does to it is in `talkStore.ts`;
+ *   the plan of its rounds is worked out at each look and never stored.
  *
  * Synchronous on purpose: within one process a read, the change and the write are never interleaved with another request's.
  */
@@ -37,6 +40,7 @@ import { MASK } from "../shared/secretFields.js";
 import {
   BMO_ASK_LIMITS,
   BMO_CONVERSATION_LIMITS,
+  BMO_TALK_LIMITS,
   type BmoCheckedCite,
   type BmoCiteTarget,
   type BmoCitedAnswer,
@@ -49,6 +53,10 @@ import {
   type BmoLeftOut,
   type BmoRunLimits,
   type BmoStatement,
+  type BmoTalkAsked,
+  type BmoTalkKind,
+  type BmoTalkQuestion,
+  type BmoTalkReply,
   type BmoTaskId,
   type BmoTurn,
   type BmoTurnProblem,
@@ -61,7 +69,7 @@ import { proposalOf } from "./importParts.js";
 import { codeOf, CONVERSATION_KEY_FILE, isMissing, isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem, type KeyWords } from "./localKey.js";
 import { redactText, type SentValues } from "./redact.js";
 import { parseStoredSelectors, type Selectors } from "./runTask.js";
-import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
+import { STORED_KEYS, STORED_PART, STORED_SAID, STORED_TALK } from "./storedSelectors.js";
 import { TASK_IDS, TASKS } from "./tasks.js";
 
 export { CONVERSATION_KEY_FILE, type SentValues };
@@ -76,6 +84,27 @@ export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs
   rests?: TurnAt[];
   /** What the person's role saw of the turn's version when it was planned or answered (Wave 19, `shownKey` in sight.ts); not there for a person who saw everything. */
   sight?: string;
+  /** A round (Wave 20): the part it is about, as it was called when the round was opened. Its ID is `selectors.element`. */
+  about?: { name: string; kind: BmoTalkKind };
+  /** An answered round: the questions of the answer, what the person said to them (by question number), and the statements they keep (their `index`). */
+  asked?: BmoTalkAsked;
+  replies?: Record<string, StoredReply>;
+  kept?: number[];
+}
+
+/** What the person said to a question of a round, and when. */
+export type StoredReply = BmoTalkReply & { at: string };
+
+/** What a talk holds besides its turns (Wave 20): element IDs of rounds. */
+export interface StoredTalk {
+  /** Goes up with each change. It starts at the time the talk was made, in milliseconds, so that no number of a deleted talk comes back in the next one. */
+  rev: number;
+  added: string[];
+  skipped: string[];
+  /** Rounds the person called done with questions left. */
+  done: string[];
+  /** The person said it is enough for now. */
+  enough?: true;
 }
 
 /** Whether the person may still read a turn: what their role sees of its version is what it saw then. Null: they see everything, so all of them. */
@@ -102,10 +131,35 @@ export interface StoredConversation {
   turns: StoredTurn[];
   /** An import in parts: the last draft made from it. */
   draft?: BmoConversationDraft;
+  /** A talk, and only a talk. */
+  talk?: StoredTalk;
 }
 
-/** Whether a stored turn is a part of an import (or of the relationship labels) and not of a question. */
-export const isImportTurn = (t: Pick<StoredTurn, "selectors">): boolean => t.selectors.task !== "ask";
+/** What a conversation holds: questions of the chat, the parts of an import (or of the relationship labels), or the rounds of a talk. */
+export type ConversationKind = "ask" | "import" | "talk";
+
+/** The kind of conversation that the turns of each task belong to; null: no turn of it is stored. Every task is named, so a new one is taken for no other. */
+const KIND_OF: Readonly<Record<BmoTaskId, ConversationKind | null>> = {
+  ask: "ask",
+  "import-level": "import",
+  "suggest-labels": "import",
+  talk: "talk",
+  "describe-to-model": null,
+  explain: null,
+  challenge: null,
+  "draft-summary": null,
+  "decision-from-draft": null,
+  help: null,
+  "propose-key-code": null,
+  "resolve-imports": null,
+  "antipattern-review": null,
+  "check-decisions": null,
+  "propose-ratings": null,
+  "digest-summary": null,
+};
+
+/** The kind of a conversation, or of a turn by its selectors. */
+export const kindOf = (x: Pick<StoredConversation, "task"> | Pick<StoredTurn, "selectors">): ConversationKind | null => KIND_OF["task" in x ? x.task : x.selectors.task];
 
 /** What the person is told when a run's answer cannot be stored because of a "send as it is" choice (`answerToStore` gave null). */
 export const NOT_STORED_AS_IS = "This run sent a value as it is that dp cannot take out of the answer with certainty, so the answer is shown but not stored.";
@@ -121,6 +175,11 @@ const ID_RE = /^[a-z0-9-]{1,40}$/;
 const FOLDERS = [".dp", "bmo", "conversations"] as const;
 const REL = FOLDERS.join("/");
 const TITLE_MAX = 80;
+/** How the ID of a talk starts, so that it is found by its file's name. The others are hex digits. */
+const TALK_ID = "talk-";
+const TALK_TITLE = "Talk it through";
+/** Rounds a talk remembers as skipped, or as done. */
+const TALK_IDS_MAX = 1000;
 /** Entries of an owner's folder looked at (dp keeps `kept` files): a folder someone filled cannot keep the server busy. */
 const LOOK_MAX = 1000;
 /** Left-out items stored with one answer: a question about large folders leaves out over a thousand files. */
@@ -182,17 +241,32 @@ export const CONVERSATION_FILE = {
   version: 1,
   objects: {
     file: { must: ["seal", "v", "conversation"], may: [] },
-    conversation: { must: ["id", "title", "task", "version", "created", "updated", "turns"], may: ["draft"] },
+    conversation: { must: ["id", "title", "task", "version", "created", "updated", "turns"], may: ["draft", "talk"] },
+    // A talk (Wave 20).
+    talk: { must: ["rev", "added", "skipped", "done"], may: ["enough"] },
     draft: { must: ["id", "at", "parts"], may: [] },
     turn: {
       must: ["n", "kind", "state", "selectors"],
       // `file` is an import file, as `IMPORT_SCHEMA` has it.
-      may: ["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem", "sight"],
+      may: [
+        ...["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem", "sight"],
+        ...["about", "asked", "replies", "kept"],
+      ],
     },
+    // A round of a talk (Wave 20): `replies` has the number of a question for each key.
+    "turn.about": { must: ["name", "kind"], may: [] },
+    asked: { must: ["questions", "heldBack", "leftOut"], may: [] },
+    "asked.leftOut": { must: ["over", "repeated"], may: [] },
+    question: { must: ["n", "text", "kind", "evidence"], may: ["options", "why", "about"] },
+    "question.about": { must: ["id", "name"], may: [] },
+    reply: { must: ["at"], may: ["choice", "text", "skip", "unknown"] },
     warning: { must: ["pointer", "message"], may: [] },
     rest: { must: ["n", "at"], may: [] },
     selectors: { must: ["task"], may: STORED_KEYS.filter((k) => k !== "task") },
     "selectors.part": STORED_PART,
+    "selectors.talk": STORED_TALK,
+    "selectors.talk.told": STORED_SAID,
+    "selectors.talk.kept": { must: ["round", "text"], may: [] },
     split: { must: ["group", "of"], may: ["index", "covers", "short"] },
     "split.covers": { must: ["id", "name"], may: [] },
     problem: { must: ["kind", "at"], may: ["suggestedWindow"] },
@@ -213,11 +287,14 @@ export const CONVERSATION_FILE = {
     "target:answer": { must: ["to", "part", "statement", "text", "cites"], may: [] },
   },
   values: {
-    turnKind: ["ask", "part", "combine"],
+    turnKind: ["ask", "part", "combine", "round"],
     turnState: ["waiting", "answered"],
     windowSource: ["typed", "reported", "table"],
     citeKind: ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment", "answer"],
     statementStatus: ["cited", "partly-cited", "general", "no-citation", "bad-cite"],
+    partKind: ["system", "container", "component"],
+    questionKind: ["choice", "text"],
+    questionEvidence: ["cited", "none"],
   },
 } as const satisfies { path: string; version: number; objects: Record<string, Shape>; values: Record<string, readonly string[]> };
 
@@ -400,23 +477,103 @@ function readDraft(v: unknown): BmoConversationDraft {
   return { id: text(o.id, 200), at: matching(o.at, ISO_RE), parts: list(o.parts, (x) => whole(x, 1), LIMITS.parts) };
 }
 
+function readQuestion(v: unknown): BmoTalkQuestion {
+  const o = fields(v, HOLDS.question);
+  const about = (x: unknown) => {
+    const a = fields(x, HOLDS["question.about"]);
+    return { id: text(a.id), name: text(a.name) };
+  };
+  return {
+    n: whole(o.n, 1),
+    text: text(o.text),
+    kind: oneOf(o.kind, VALUES.questionKind),
+    ...opt(o, "options", (x) => list(x, (y) => text(y))),
+    ...opt(o, "why", readStatement),
+    evidence: oneOf(o.evidence, VALUES.questionEvidence),
+    ...opt(o, "about", about),
+  };
+}
+
+function readAsked(v: unknown): BmoTalkAsked {
+  const o = fields(v, HOLDS.asked);
+  const n = fields(o.leftOut, HOLDS["asked.leftOut"]);
+  const asked: BmoTalkAsked = { questions: list(o.questions, readQuestion), heldBack: list(o.heldBack, readQuestion), leftOut: { over: whole(n.over), repeated: whole(n.repeated) } };
+  if (new Set(asked.questions.map((q) => q.n)).size !== asked.questions.length) throw new NotStored("two questions with one number");
+  return asked;
+}
+
+/** A reply says one thing: that the question is skipped, that the person does not know, or an option of it, words of their own, or both. */
+function readReply(v: unknown, q: BmoTalkQuestion): StoredReply {
+  const o = fields(v, HOLDS.reply);
+  const at = matching(o.at, ISO_RE);
+  const said = Object.keys(o).filter((k) => k !== "at");
+  for (const k of ["skip", "unknown"] as const) {
+    if (o[k] === undefined) continue;
+    if (o[k] !== true || said.length !== 1) throw new NotStored(k);
+    return k === "skip" ? { skip: true, at } : { unknown: true, at };
+  }
+  if (!said.length || (o.choice !== undefined && !q.options?.some((x) => x === o.choice))) throw new NotStored("not a reply to its question");
+  return { ...opt(o, "choice", (x) => text(x)), ...opt(o, "text", (x) => text(x, BMO_TALK_LIMITS.answerChars)), at };
+}
+
+function readReplies(v: unknown, asked: BmoTalkAsked | undefined): Record<string, StoredReply> {
+  if (!isObj(v)) throw new NotStored("replies");
+  const byNumber = new Map(asked?.questions.map((q) => [String(q.n), q]));
+  return Object.fromEntries(
+    Object.entries(v).map(([n, x]) => {
+      const q = byNumber.get(n);
+      if (!q) throw new NotStored("a reply to no question");
+      return [n, readReply(x, q)];
+    }),
+  );
+}
+
+function readKept(v: unknown, answer: BmoCitedAnswer | undefined): number[] {
+  const kept = list(v, (x) => whole(x));
+  if (new Set(kept).size !== kept.length || kept.some((i) => !answer?.shown.some((s) => s.index === i))) throw new NotStored("not a statement of the answer");
+  return kept;
+}
+
+function readTurnAbout(v: unknown): NonNullable<StoredTurn["about"]> {
+  const o = fields(v, HOLDS["turn.about"]);
+  return { name: text(o.name, 1000), kind: oneOf(o.kind, VALUES.partKind) };
+}
+
+/** What only the turns of one kind of conversation have. A field of another kind makes the file unreadable. */
+const ONLY_IN: Readonly<Record<ConversationKind, readonly (keyof StoredTurn)[]>> = {
+  ask: ["answer", "split"],
+  import: ["file", "warnings", "rests", "split"],
+  talk: ["answer", "about", "asked", "replies", "kept"],
+};
+const ONLY_IN_ONE = [...new Set(Object.values(ONLY_IN).flat())];
+
 function readTurn(v: unknown): StoredTurn {
   const o = fields(v, HOLDS.turn);
   const state = oneOf(o.state, VALUES.turnState);
+  const kind = oneOf(o.kind, VALUES.turnKind);
   const selectors = parseStoredSelectors(o.selectors);
-  const imports = isImportTurn({ selectors });
-  if (imports && !selectors.part) throw new NotStored("an import is stored in parts only");
-  const has = imports ? o.file : o.answer;
-  if ((state === "answered") !== (has !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
-  if ((imports ? o.answer : (o.file ?? o.warnings ?? o.rests)) !== undefined) throw new NotStored("the answer of another task");
+  const of = kindOf({ selectors });
+  if (!of) throw new NotStored("a task that no conversation holds");
+  if (of === "import" && !selectors.part) throw new NotStored("an import is stored in parts only");
+  if ((of === "talk") !== (kind === "round") || (of === "talk") !== (selectors.element !== undefined)) throw new NotStored("a round, and only a round, is about an element");
+  if (of === "talk" && (!selectors.talk || o.about === undefined)) throw new NotStored("a round says what it is told, and about which part");
+  if ((state === "answered") !== ((of === "import" ? o.file : o.answer) !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
+  if (of === "talk" && (o.answer === undefined) !== (o.asked === undefined)) throw new NotStored("the answer of a round has its questions");
+  if (ONLY_IN_ONE.some((k) => o[k] !== undefined && !ONLY_IN[of].includes(k))) throw new NotStored("the answer of another task");
+  const answer = opt(o, "answer", readAnswer);
+  const asked = opt(o, "asked", readAsked);
   return {
     n: whole(o.n, 1),
-    kind: oneOf(o.kind, VALUES.turnKind),
+    kind,
     state,
     selectors,
     ...opt(o, "split", readSplit),
     ...opt(o, "estTokens", whole),
-    ...opt(o, "answer", readAnswer),
+    ...opt(o, "about", readTurnAbout),
+    ...answer,
+    ...asked,
+    ...opt(o, "replies", (x) => readReplies(x, asked.asked)),
+    ...opt(o, "kept", (x) => readKept(x, answer.answer)),
     ...opt(o, "file", readFile),
     ...opt(o, "warnings", (x) => list(x, readWarning)),
     ...opt(o, "rests", (x) => list(x, readRest, LIMITS.parts)),
@@ -441,26 +598,43 @@ function readTurn(v: unknown): StoredTurn {
   };
 }
 
+function readTalk(v: unknown): StoredTalk {
+  const o = fields(v, HOLDS.talk);
+  if (o.enough !== undefined && o.enough !== true) throw new NotStored("enough");
+  const ids = (x: unknown) => list(x, (y) => text(y, 500), TALK_IDS_MAX);
+  return { rev: whole(o.rev, 1), added: ids(o.added), skipped: ids(o.skipped), done: ids(o.done), ...(o.enough ? { enough: true as const } : {}) };
+}
+
 function readConversation(v: unknown): StoredConversation {
   const o = fields(v, HOLDS.conversation);
   const turns = list(o.turns, readTurn, LIMITS.turns);
   if (turns.some((t, i) => i > 0 && t.n <= turns[i - 1]!.n)) throw new NotStored("the turns are not in order");
+  const id = matching(o.id, ID_RE);
+  const task = oneOf(o.task, TASK_IDS);
+  // A talk is one by its ID, its task, what it holds and each of its turns, or it is none.
+  const talk = kindOf({ task }) === "talk";
+  if ([id.startsWith(TALK_ID), o.talk !== undefined, ...turns.map((t) => kindOf(t) === "talk")].some((is) => is !== talk)) throw new NotStored("not a talk, or not all of it");
   return {
-    id: matching(o.id, ID_RE),
+    id,
     title: text(o.title, 1000),
-    task: oneOf(o.task, TASK_IDS),
+    task,
     version: text(o.version, 500),
     created: matching(o.created, ISO_RE),
     updated: matching(o.updated, ISO_RE),
     turns,
     ...opt(o, "draft", readDraft),
+    ...opt(o, "talk", readTalk),
   };
 }
+
+/** The selectors that only a round has. */
+const TALK_KEYS: readonly (typeof STORED_KEYS)[number][] = ["element", "talk"];
 
 /** A turn as it is written: only what is kept of its selectors (never a picked local file, a "send as it is" choice, the earlier
  *  turns or a combine turn's answers), and its question masked. */
 function turnToWrite(t: StoredTurn): StoredTurn {
-  const kept = Object.fromEntries(STORED_KEYS.filter((k) => t.selectors[k] !== undefined).map((k) => [k, t.selectors[k]])) as unknown as Selectors;
+  const talk = kindOf(t) === "talk";
+  const kept = Object.fromEntries(STORED_KEYS.filter((k) => t.selectors[k] !== undefined && (talk || !TALK_KEYS.includes(k))).map((k) => [k, t.selectors[k]])) as unknown as Selectors;
   return { ...t, selectors: kept.text === undefined ? kept : { ...kept, text: masked(kept.text) } };
 }
 
@@ -540,10 +714,33 @@ export class ConversationStore {
     return { all: all.sort(newestFirst), skipped: names.length - all.length };
   }
 
-  /** The owner's conversations, newest first (empty when `problem` says why; the route puts the two together). */
+  /** The owner's conversations, newest first (empty when `problem` says why; the route puts the two together). A talk is not one of them: it has a page of its own. */
   list(mayRead: MayRead = null): Omit<BmoConversationList, "problem"> {
     const { all, skipped } = this.#all();
-    return { conversations: all.map((c) => summaryOf(c, mayRead)), skipped };
+    return { conversations: all.filter((c) => kindOf(c) !== "talk").map((c) => summaryOf(c, mayRead)), skipped };
+  }
+
+  /** The owner's talk (Wave 20), or null. Were there ever two (two dp on one folder), it is always the one that was made first. */
+  talk(): StoredConversation | null {
+    return this.#talks().talk;
+  }
+
+  /** Whether the owner has no talk because dp cannot read the file of one: what they said is not simply gone without a word. */
+  talkNotRead(): boolean {
+    const { talk, files } = this.#talks();
+    return talk === null && files > 0;
+  }
+
+  #talks(): { talk: StoredConversation | null; files: number } {
+    try {
+      const { dir, key } = this.#open();
+      if (!dir) return { talk: null, files: 0 };
+      const ids = fs.readdirSync(dir).flatMap((n) => (n.startsWith(TALK_ID) && n.endsWith(".json") && ID_RE.test(n.slice(0, -5)) ? [n.slice(0, -5)] : []));
+      const talks = ids.slice(0, LOOK_MAX).flatMap((id) => this.#read(dir, key, id) ?? []);
+      return { talk: talks.sort((a, b) => (a.created !== b.created ? (a.created < b.created ? -1 : 1) : a.id < b.id ? -1 : 1))[0] ?? null, files: ids.length };
+    } catch {
+      return { talk: null, files: 0 }; // `problem` says why
+    }
   }
 
   /** One conversation; null when it is not there, not the owner's or not valid: the answer never says which. */
@@ -567,6 +764,12 @@ export class ConversationStore {
     const made = this.#write({ id: crypto.randomBytes(16).toString("hex"), title: c.title, task: c.task, version: c.version, created: at, updated: at, turns: c.turns });
     this.#prune(made.id);
     return made;
+  }
+
+  /** Store the owner's talk with what the first change made of an empty one. Nothing is deleted for it: it does not count among the `kept`. BmoError "refused" as for `create`. */
+  createTalk(c: { talk: StoredTalk; turns: StoredTurn[] }): StoredConversation {
+    const at = this.#now().toISOString();
+    return this.#write({ id: `${TALK_ID}${crypto.randomBytes(16).toString("hex")}`, title: TALK_TITLE, task: "talk", version: "main", created: at, updated: at, turns: c.turns, talk: c.talk });
   }
 
   /**
@@ -594,10 +797,11 @@ export class ConversationStore {
 
   /** Write one conversation and give it as it is read back. */
   #write(c: StoredConversation): StoredConversation {
-    if (c.turns.length > LIMITS.turns) throw new BmoError("refused", `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. Start a new conversation.`);
+    const talk = kindOf(c) === "talk";
+    if (c.turns.length > LIMITS.turns) throw new BmoError("refused", talk ? TALK_TURNS : `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. Start a new conversation.`);
     let kept: StoredConversation;
     try {
-      const raw = { id: c.id, title: titleOf(c.title), task: c.task, version: c.version, created: c.created, updated: c.updated, turns: c.turns.map(turnToWrite), draft: c.draft };
+      const raw = { id: c.id, title: titleOf(c.title), task: c.task, version: c.version, created: c.created, updated: c.updated, turns: c.turns.map(turnToWrite), draft: c.draft, talk: c.talk };
       kept = readConversation(JSON.parse(JSON.stringify(raw)));
     } catch {
       // Not written: `list` would skip it. A cite with its quote ends here too (an answer that did not go through `answerToStore`).
@@ -606,7 +810,8 @@ export class ConversationStore {
     try {
       const key = keyForWriting(this.#keys(), WORDS);
       const bytes = sealedFile(key, this.#owner, kept);
-      if (bytes.length > LIMITS.bytes) throw new BmoError("refused", `This conversation would be larger than ${LIMITS.bytes / 1_000_000} MB, the most dp keeps in one. Start a new conversation.`);
+      if (bytes.length > LIMITS.bytes)
+        throw new BmoError("refused", talk ? TALK_FULL : `This conversation would be larger than ${LIMITS.bytes / 1_000_000} MB, the most dp keeps in one. Start a new conversation.`);
       const first = openFolder(this.#root, this.#owner, false) === null;
       const dir = openFolder(this.#root, this.#owner, true)!;
       if (first && !this.#readOnly) {
@@ -624,9 +829,9 @@ export class ConversationStore {
     return kept;
   }
 
-  /** Delete the oldest beyond `kept`, never `made` (a clock that was set back) and never a file `list` skips. */
+  /** Delete the oldest beyond `kept`, never `made` (a clock that was set back), never a talk and never a file `list` skips. */
   #prune(made: string): void {
-    const others = this.#all().all.filter((c) => c.id !== made);
+    const others = this.#all().all.filter((c) => c.id !== made && kindOf(c) !== "talk");
     for (const c of others.slice(LIMITS.kept - 1)) {
       try {
         this.delete(c.id);
@@ -642,7 +847,7 @@ export class ConversationStore {
 /** What an import in parts is about, and the last draft made from it. */
 function importOf(c: StoredConversation): { about?: BmoImportAbout; draft?: BmoConversationDraft } {
   const first = c.turns[0];
-  if (!first || !isImportTurn(first)) return {};
+  if (!first || kindOf(first) !== "import") return {};
   const { level, container } = first.selectors;
   return { about: { ...(level === "c2" || level === "c3" ? { level } : {}), ...(container !== undefined ? { container } : {}) }, ...(c.draft ? { draft: c.draft } : {}) };
 }
@@ -738,7 +943,7 @@ const sending = new Set<string>();
  * question in the conversation. Gives the release (harmless when called twice); BmoError "busy" (409) when it is taken.
  */
 export function reserveTurn(projectRoot: string, owner: string, id: string, n: number | "next"): () => void {
-  const key = JSON.stringify([realLoose(projectRoot), owner, id, n]);
+  const key = sendingKey(projectRoot, owner, id, n);
   if (sending.has(key)) {
     throw new BmoError("busy", `${n === "next" ? "The next turn of this conversation" : "This turn"} is being sent from another tab or window. Wait for its answer, then open the conversation again.`);
   }
@@ -749,6 +954,11 @@ export function reserveTurn(projectRoot: string, owner: string, id: string, n: n
     held = false; // a second call must not free the turn for whoever holds it by then
   };
 }
+
+/** Whether a turn is being sent now. */
+export const isSending = (projectRoot: string, owner: string, id: string, n: number): boolean => sending.has(sendingKey(projectRoot, owner, id, n));
+
+const sendingKey = (projectRoot: string, owner: string, id: string, n: number | "next"): string => JSON.stringify([realLoose(projectRoot), owner, id, n]);
 
 // ------------------------------------------------------------------ removal
 
@@ -809,12 +1019,8 @@ export function textToStore(s: string, sent?: SentValues): string {
   return masked(find ? s.replace(find, MASK) : s);
 }
 
-/**
- * An answer as it may be stored: no cite keeps its quote, the values the run let through with "send as it is" are masked wherever
- * they stand, then whatever looks like a secret. Null when dp cannot list those values (`complete` false): the answer is then
- * shown and not stored (`NOT_STORED_AS_IS`). Statuses, kinds and line numbers of targets are dp's own words and stay.
- */
-export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCitedAnswer | null {
+/** Cleans the texts and the statements of an answer for the store; null when dp cannot list the values that a choice let through (`complete` false). */
+function cleanerOf(sent: SentValues): { clean: (s: string) => string; statement: (s: BmoStatement) => BmoStatement } | null {
   if (!sent.complete) return null;
   const find = finderOf(sent.values);
   const clean = (s: string): string => masked(find ? s.replace(find, MASK) : s);
@@ -855,7 +1061,18 @@ export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCite
     ...(c.problem !== undefined ? { problem: clean(c.problem) } : {}),
     ...(c.target ? { target: target(c.target) } : {}),
   });
-  const statement = (s: BmoStatement): BmoStatement => ({ index: s.index, text: clean(s.text), status: s.status, cites: s.cites.map(cite), refersTo: s.refersTo.map(clean) });
+  return { clean, statement: (s) => ({ index: s.index, text: clean(s.text), status: s.status, cites: s.cites.map(cite), refersTo: s.refersTo.map(clean) }) };
+}
+
+/**
+ * An answer as it may be stored: no cite keeps its quote, the values the run let through with "send as it is" are masked wherever
+ * they stand, then whatever looks like a secret. Null when dp cannot list those values: the answer is then shown and not stored
+ * (`NOT_STORED_AS_IS`). Statuses, kinds and line numbers of targets are dp's own words and stay.
+ */
+export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCitedAnswer | null {
+  const cleaner = cleanerOf(sent);
+  if (!cleaner) return null;
+  const { clean, statement } = cleaner;
   return {
     template: answer.template,
     shown: answer.shown.map(statement),
@@ -863,6 +1080,27 @@ export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCite
     unknowns: answer.unknowns.map(clean),
     counts: { total: answer.counts.total, cited: answer.counts.cited, partly: answer.counts.partly, general: answer.counts.general, heldBack: answer.counts.heldBack },
   };
+}
+
+/** The questions of a round's answer as they may be stored, by the same rules (Wave 20). Two options that are the same once a value is masked are one. */
+export function askedToStore(asked: BmoTalkAsked, sent: SentValues): BmoTalkAsked | null {
+  const cleaner = cleanerOf(sent);
+  if (!cleaner) return null;
+  const { clean, statement } = cleaner;
+  const question = (q: BmoTalkQuestion): BmoTalkQuestion => {
+    const options = [...new Set((q.options ?? []).map(clean))];
+    const choice = q.kind === "choice" && options.length > 1;
+    return {
+      n: q.n,
+      text: clean(q.text),
+      kind: choice ? "choice" : "text",
+      ...(choice ? { options } : {}),
+      ...(q.why ? { why: statement(q.why) } : {}),
+      evidence: q.evidence,
+      ...(q.about ? { about: { id: clean(q.about.id), name: clean(q.about.name) } } : {}),
+    };
+  };
+  return { questions: asked.questions.map(question), heldBack: asked.heldBack.map(question), leftOut: { over: asked.leftOut.over, repeated: asked.leftOut.repeated } };
 }
 
 /**
@@ -889,19 +1127,31 @@ export function leftOutToStore(leftOut: readonly BmoLeftOut[]): BmoLeftOut[] {
   return more > 0 ? [...leftOut.slice(0, LEFT_OUT_KEPT), { what: `${more} more`, reason: "not listed here" }] : [...leftOut];
 }
 
+/** What is said of a talk where only a question or an import has a place. */
+export const IS_TALK = "This is your talk with BMO about the system";
+const TALK_AGAIN = "Start again to go on. That deletes what was said so far.";
+const TALK_TURNS = `Your talk has ${LIMITS.turns} runs, the most dp keeps. ${TALK_AGAIN}`;
+const TALK_FULL = `Your talk has no room for more: dp keeps at most ${LIMITS.bytes / 1_000_000} MB of it. ${TALK_AGAIN}`;
+
 /** Why a conversation takes no further question, or null. Asked before the run: an answer that is paid for should find room. */
 export function fullProblem(c: StoredConversation): string | null {
   const next = "Start a new conversation for the next question.";
-  if (c.turns.some(isImportTurn)) return "This conversation holds the parts of an import, so it takes no question. Start a new conversation for it.";
+  if (kindOf(c) === "talk") return `${IS_TALK}, so it takes no question of the chat. Start a new conversation for it.`;
+  if (c.turns.some((t) => kindOf(t) === "import")) return "This conversation holds the parts of an import, so it takes no question. Start a new conversation for it.";
   if (c.turns.length >= LIMITS.turns) return `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. ${next}`;
   return Buffer.byteLength(JSON.stringify(c)) > LIMITS.fullBytes ? `This conversation is full: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one, and the next answers need room. ${next}` : null;
 }
 
-/** Why a part of an import is not sent: its answer might find no room. What it has now is replaced, so it does not count. */
+/**
+ * Why a part of an import or a round of a talk is not sent: its answer might find no room. What it has now is replaced, so it does not
+ * count. A round also needs room for what the person says to its questions.
+ */
 export function noRoomFor(c: StoredConversation, turn: StoredTurn): string | null {
   const { file: _file, warnings: _warnings, ...without } = turn;
   const now = Buffer.byteLength(JSON.stringify({ ...c, turns: c.turns.map((t) => (t.n === turn.n ? without : t)) }));
-  if (now + TASKS[turn.selectors.task].maxOutputTokens * 4 <= LIMITS.bytes) return null;
+  const replies = (turn.selectors.talk?.cap ?? 0) * BMO_TALK_LIMITS.answerChars * 4;
+  if (now + TASKS[turn.selectors.task].maxOutputTokens * 4 + replies <= LIMITS.bytes) return null;
+  if (kindOf(c) === "talk") return TALK_FULL;
   return `This conversation has no room for another answer: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one. Make the draft from the parts you have, apply it, and import the rest after that.`;
 }
 
@@ -934,7 +1184,7 @@ function shared(texts: readonly string[], max: number): string[] {
  * The earlier turns that go into the prompt of a turn, oldest first and within the ask limits: per answered question what the
  * person asked and what BMO answered; for a split its combined answer, or while there is none the answers its parts gave.
  * `beforeGroupOf`: the turn the prompt is for. What stands before its question counts, so every part of a split gets the same.
- * A turn that the person may not read now is not sent on.
+ * A turn that the person may not read now is not sent on, and only the turns of a question are: never a round of a talk.
  */
 export function earlierTurns(c: StoredConversation, beforeGroupOf?: number, mayRead: MayRead = null): BmoTurn[] {
   const forTurn = c.turns.find((t) => t.n === beforeGroupOf);
@@ -942,6 +1192,7 @@ export function earlierTurns(c: StoredConversation, beforeGroupOf?: number, mayR
   const out: BmoTurn[] = [];
   const seen = new Set<number>();
   for (const t of c.turns) {
+    if (kindOf(t) !== "ask") continue;
     const start = t.split?.group ?? t.n;
     if (start >= end || seen.has(start)) continue;
     seen.add(start);

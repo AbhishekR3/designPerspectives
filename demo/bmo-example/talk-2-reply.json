@@ -1,0 +1,159 @@
+{
+  "statements": [
+    {
+      "text": "A payment needs the mainframe twice: the Payment Validator asks it for the balance, and the Payment Orchestrator submits the payment at the end. Without the first answer, a payment goes no further.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-validator--mainframe-banking-system",
+          "quote": "Checks the available balance with"
+        },
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator--mainframe-banking-system",
+          "quote": "Submits approved payments to"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/validator.ts",
+          "lines": "12",
+          "quote": "await availableBalance(user, p.accountId)"
+        }
+      ]
+    },
+    {
+      "text": "The code shown catches no error of the mainframe. The customer's request then fails, and no outcome of the payment is published.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "19-20",
+          "quote": "const mainframeReference = await submitToMainframe(payment);"
+        }
+      ]
+    },
+    {
+      "text": "Nothing in the code shown stores a payment, although the decision about the main database says that the service writes its own tables there.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "11-21",
+          "quote": "export async function runPayment"
+        },
+        {
+          "kind": "decision",
+          "ref": "0005",
+          "quote": "The Payments Service reads and writes its own tables in the main schema"
+        }
+      ]
+    },
+    {
+      "text": "A missing fraud score leaves no trace in the code shown: it counts as 0.5, and nothing is logged. The note on the call says that it is logged and that somebody is alerted.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "16-18",
+          "quote": "return FALLBACK_SCORE;"
+        },
+        {
+          "kind": "note",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "this is logged and alerted on when it exceeds 1% of payments"
+        }
+      ]
+    },
+    {
+      "text": "The topic has two names: `payments.outcomes.v1` in the code, and `payment.outcomes` in the model.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/publisher.ts",
+          "lines": "10",
+          "quote": "topic: \"payments.outcomes.v1\""
+        },
+        {
+          "kind": "model",
+          "ref": "event-publisher--payment-events",
+          "quote": "payment.outcomes"
+        }
+      ]
+    },
+    {
+      "text": "The service is released several times a week and tested against a stub of the mainframe, not against the mainframe itself.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Contract tests against a mainframe stub"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "text": "You said that operations enters the payments of that hour by hand. How do they know which payments those are?",
+      "kind": "choice",
+      "options": [
+        "They read the log of the Payments Service",
+        "The customers call, and somebody writes it down",
+        "The mainframe makes a list of what it refused"
+      ],
+      "why": {
+        "text": "The code shown stores no payment and publishes no outcome when the mainframe does not answer.",
+        "cites": [
+          {
+            "kind": "file",
+            "ref": "sample_code/payments/orchestrator.ts",
+            "lines": "11-21",
+            "quote": "const mainframeReference = await submitToMainframe(payment);"
+          }
+        ]
+      },
+      "about": "payments-service"
+    },
+    {
+      "text": "A customer who saw the error may send the payment again, and operations enters the first one in the morning. What keeps it from being paid twice?",
+      "kind": "text",
+      "options": [],
+      "why": {
+        "text": "The note promises this for a request that is sent again with its key. A payment that somebody enters by hand is no such request.",
+        "cites": [
+          {
+            "kind": "note",
+            "ref": "payments-service",
+            "quote": "a retried request returns the first outcome instead of paying twice"
+          }
+        ]
+      },
+      "about": "payment-orchestrator"
+    },
+    {
+      "text": "The Fraud Check Client goes on without a score when none comes in time. Would anybody notice today if that happened all day?",
+      "kind": "choice",
+      "options": [
+        "Yes, the alert is made outside this code",
+        "The fraud team would see it in its own figures",
+        "No, nobody would notice"
+      ],
+      "why": {
+        "text": "The note speaks of a log and an alert, and the code shown has neither.",
+        "cites": [
+          {
+            "kind": "note",
+            "ref": "fraud-check-client--fraud-detection-system",
+            "quote": "this is logged and alerted on when it exceeds 1% of payments"
+          },
+          {
+            "kind": "file",
+            "ref": "sample_code/payments/fraud-client.ts",
+            "lines": "16-18",
+            "quote": "return FALLBACK_SCORE;"
+          }
+        ]
+      },
+      "about": "fraud-check-client"
+    }
+  ]
+}

@@ -63,6 +63,20 @@ export function ratingsAnswer(ratings: { name: string; current: number | null; n
   return JSON.stringify({ ratings: ratings.map(({ statements = [], ...r }) => ({ ...r, statements: statements.map(withCites) })), unknowns });
 }
 
+/** The JSON text of an answer of `talk` (Wave 20): a question with `options` is a choice. */
+export function talkAnswer(statements: FakeStatement[], questions: { text: string; options?: string[]; why?: FakeStatement; about?: string }[] = []): string {
+  return JSON.stringify({
+    statements: statements.map(withCites),
+    questions: questions.map(({ text, options, why, about }) => ({
+      text,
+      kind: options ? "choice" : "text",
+      options: options ?? [],
+      why: withCites(why ?? { text: "" }),
+      ...(about === undefined ? {} : { about }),
+    })),
+  });
+}
+
 /** The JSON text of a cited text answer (the citation contract), for canned answers in tests. */
 export function citedAnswer(statements: FakeStatement[], unknowns: string[] = []): string {
   return JSON.stringify({ statements: statements.map(withCites), unknowns });

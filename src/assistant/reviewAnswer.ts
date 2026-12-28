@@ -118,7 +118,7 @@ export function readReview(v: unknown, of: "problems" | "decisions", kinds: read
       if (isNone(x)) return out;
       const ex = pointer(at, extra);
       if (extra === "remedy") return { ...out, remedy: add(s.statement(x, ex)) };
-      const reason = add(s.statement(x, ex, ["status"]));
+      const reason = add(s.statement(x, ex, { more: ["status"] }));
       const status = isObj(x) ? SUGGESTED_STATUSES.find((w) => w === x.status) : undefined;
       if (status === undefined) {
         s.error(pointer(ex, "status"), `Must be one of: ${SUGGESTED_STATUSES.join(", ")}.`);

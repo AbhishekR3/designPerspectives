@@ -168,6 +168,7 @@ export const STARTERS: Starter[] = [
       { key: "review", section: "Bring it in", text: "Accept, correct or reject every unverified item in the import drafts.", rule: "review" },
       { key: "bmo-questions", section: "Bring it in", text: `Answer BMO's questions and confirm or correct its assumptions (listed under "${BMO_SECTION}").` },
       { key: "unmapped", section: "After the import", text: "Map the source files that no component maps, or ignore them.", rule: "unmapped" },
+      { key: "talk-through", section: "After the import", text: "Talk through the system with BMO until you're satisfied." },
       SHARED.descriptions!,
       SHARED.labels!,
       SHARED.modelErrors!,

@@ -1,0 +1,48 @@
+{
+  "id": "payments-service",
+  "task": "talk",
+  "about": "The round about one container and its code. The notes and the code do not say the same: a retried payment must not be paid twice, and no code shown looks for the first one; a limit is called daily and is compared with one payment. A good answer asks about these, and about what happens to a payment that is held.",
+  "selectors": {
+    "element": "payments-service"
+  },
+  "draft": null,
+  "digests": true,
+  "expect": {
+    "facts": [
+      "note:payments-service",
+      "file:sample_code/payments/orchestrator.ts",
+      "file:sample_code/payments/validator.ts"
+    ],
+    "unknowns": [
+      {
+        "id": "retried-payment",
+        "terms": [
+          "paid twice",
+          "pay twice",
+          "same key",
+          "retried",
+          "retry"
+        ]
+      },
+      {
+        "id": "held-payment",
+        "terms": [
+          "held",
+          "released",
+          "release"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/api/store.py"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

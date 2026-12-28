@@ -197,6 +197,12 @@ export function clearBmoHandoff(projectDir: string, hash: string, tag?: string):
   for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
 }
 
+/** Remove them when the prompt there is a turn of this stored conversation: it holds what the person said, and the conversation is deleted. */
+export function clearBmoHandoffOf(projectDir: string, conversation: string): void {
+  const manifest = readBmoManifest(projectDir);
+  if (manifest?.conversation === conversation) clearBmoHandoff(projectDir, manifest.hash, manifest.tag);
+}
+
 /**
  * The tag of a prompt in a person's conversation: enough of a hash to tell it from every other one in a project. It covers whose
  * conversation it is (`ownerOf`, conversations.ts), so two people who ask the very same question do not take each other's answer.
@@ -253,6 +259,8 @@ export interface HandoffOptions {
   folder?: string;
   /** Ask for this tag (`tagOf`) in the answer: a turn of a stored conversation. */
   tag?: string;
+  /** The stored conversation this prompt is a turn of: kept in `handoff.json` (`clearBmoHandoffOf`). */
+  conversation?: string;
   /** The prompt is for a chat app that opens and writes no file (Wave 15b): the text is the prompt alone. Built with the variant "direct". */
   chat?: true;
   /** The role this prompt was built for (Wave 19, `BmoPreview.builtFor`): one line above everything, for the person. It is no part of the prompt's hash. */
@@ -331,9 +339,11 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     output: task.output,
     hash,
     ...(opts.tag ? { tag: opts.tag } : {}),
+    ...(opts.conversation ? { conversation: opts.conversation } : {}),
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
-  const keep = opts.keepResult === true && readManifestAt(dir)?.hash === manifest.hash;
+  const there = opts.keepResult === true ? readManifestAt(dir) : null;
+  const keep = there?.hash === manifest.hash && there.tag === manifest.tag;
   files.set(MANIFEST_FILE, stableJson(manifest));
   fs.mkdirSync(dir, { recursive: true });
   for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
@@ -376,6 +386,7 @@ export function readManifestAt(dir: string): HandoffManifest | null {
       output: v.output,
       hash: v.hash,
       ...(typeof v.tag === "string" ? { tag: v.tag } : {}),
+      ...(typeof v.conversation === "string" ? { conversation: v.conversation } : {}),
       files: Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [],
     };
   } catch {

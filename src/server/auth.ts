@@ -171,6 +171,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "DELETE /api/diagrams/:key/stickies/:id": "edit",
   "PATCH /api/workspace": "edit",
   "POST /api/elements": "edit",
+  "POST /api/notes": "edit",
   "PATCH /api/elements/:id": "edit",
   "POST /api/elements/:id/move": "edit",
   "POST /api/elements/delete": "edit",
@@ -327,6 +328,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   // The same answers onto the cards of the guided import, for everyone in the project (Wave 15b); the handler asks for `bmo.run` too.
   "POST /api/bmo/conversations/:id/cards": "import",
   "DELETE /api/bmo/conversations/:id": "bmo.run",
+  // routes/bmoTalk.ts (Wave 20): a change to the person's own talk, in the same folder. It sends nothing and changes nothing of the project
+  "PATCH /api/bmo/talk": "bmo.run",
   // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
   // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub
   // or the hub permissions); the role definitions of this project are `people.manage`

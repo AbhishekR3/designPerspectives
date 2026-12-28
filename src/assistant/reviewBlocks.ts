@@ -11,7 +11,7 @@
  *   element lists (`dp.data`) goes in with the element, marked sensitive, as in every pack.
  */
 
-import { REVIEW_LIST, involvedIn, inScope, noteRow, outsideTest, reviewRuleState, rulesOfRow, type CheckScope, type ReviewRun } from "../core/designReview.js";
+import { REVIEW_LIST, involvedIn, noteRow, outsideTest, reviewRuleState, rulesOfRow, scopeTest, type CheckScope, type ReviewRun } from "../core/designReview.js";
 import { titleOf, parseKey } from "../core/diagrams.js";
 import { inPageOrder, type FindingItem } from "../core/findings.js";
 import type { MeasuredModel } from "../core/metrics.js";
@@ -279,9 +279,10 @@ export const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencryp
 export function findingItems(run: ReviewRun, scope: ReviewScope): PackItem[] {
   const { workspace: ws, index: idx, own } = run;
   if (!idx) return [];
+  const inside = scopeTest(ws, idx, scope.check);
   const here = ({ finding: f, involved }: FindingItem): boolean => {
     const named = involvedIn({ finding: f, line: null, ...(involved ? { involved } : {}) });
-    return !f.acknowledged && (inScope(ws, idx, scope.check, f.target, named) || (f.target.type === "project" && !named.length));
+    return !f.acknowledged && (inside(f.target, named) || (f.target.type === "project" && !named.length));
   };
   const isOutside = outsideTest(idx, scope.check);
   const items = inPageOrder(run.run, run)
