@@ -9,6 +9,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `workspace.json`, `designperspectives.json` | The demo model (the files `dp serve --demo` puts in `architecture/`)                                                  |
 | `decisions/`                                | The demo's decision records                                                                                           |
 | `checklist/`                                | The demo's checklist: one assumption, which a decision rests on                                                       |
+| `comments/`                                 | Three comment threads, copied to `architecture/comments/` (stop 25)                                                   |
 | `reference/`                                | The starter reference notes (patterns and anti-patterns), copied to `architecture/reference/`                         |
 | `attachments/`                              | Attached files: a sketch on the comment and a runbook on the Payments Service, copied to `architecture/attachments/`  |
 | `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
@@ -22,6 +23,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
 | `bmo-example/`                              | Example prompts with replies to try BMO without a key: an explanation, a review and a talk in two rounds (stop 37)    |
 | `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests (GitHub Actions and GitLab CI)             |
+| `LICENSE-APACHE-2.0`                        | The licence of the example that the demo model started from (see [Credits](#credits))                                 |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
 
@@ -69,7 +71,7 @@ C4 diagrams nest. Double-click to go inside; use the breadcrumb (top left) or **
 1. Double-click **Internet Banking System**. These are its containers: the things you deploy. The production parts are here: Payments Service, Notification Service, Payment Events (a Kafka topic), Session Cache (Redis) and Statement Store (S3), next to the web, mobile and API applications.
 2. Look at the diagram list at the left (**Diagrams**, top left, shows and hides it). It lists every diagram by C4 level. The **C1** context diagram for Internet Banking System shows the system on its own with everything it talks to; open it, then come back to the containers.
 3. Double-click **Payments Service** to see its five components and how a payment moves between them.
-4. Double-click **Payments Controller**. This is the **code** level: the files mapped to the component and the imports between them. Double-click `controller.ts` to read it in the browser. On the right, tick **Only files on a line to another element**: one of the three files is left, the one that hands payments to the Payment Orchestrator. **Show all** at the bottom brings the others back.
+4. Double-click **Payments Controller**. This is the **code** level: the files mapped to the component and the imports between them. On the right, tick **Only files on a line to another element**: one of the three files is left, `controller.ts`, which hands payments to the Payment Orchestrator. **Show all** at the bottom brings the others back. Double-click `controller.ts` to read it in the browser.
 
 The symbol on each box (service, database, queue, cache, storage, cloud) comes from its type, which you can change from the bar above a selected box.
 
@@ -129,7 +131,7 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 - **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.
 - **Finance**: cost overlay; cost, usage and notes in the panel, no technology on the boxes.
 
-The first five come with dp; the other four belong to this demo. A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest. What a role cannot see is set elsewhere (stop 34).
+The first five come with dp; the other four belong to this demo. In every lens, the list of diagrams at the left also has the two lines of stop 7 that you can open, marked ⇢. A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest. What a role cannot see is set elsewhere (stop 34).
 
 ### 7. Look inside a connector
 
@@ -182,7 +184,7 @@ The demo already has one: under **Drafts**, open _Tell customers when a payment 
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
 5. In a draft, **Changes** in the dock is on already: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
-7. **Apply** merges the draft into the main model as one step you can undo; **Discard** throws it away. Stop 32 shows what happens when the main model changed meanwhile.
+7. **Apply** merges a draft into the main model as one step you can undo; **Discard** throws it away. Press **Discard** here and confirm: later stops count the demo's parts as they were. Stop 32 applies a draft, and shows what happens when the main model changed meanwhile.
 
 ### 12. Compare with git
 
@@ -203,16 +205,19 @@ dp check                 # model problems (exit code 1 if any)
 dp diff --base HEAD      # what changed since the commit, as Markdown for a pull request
 ```
 
+When you are done, press **Stop comparing** at the top, then Ctrl+Z (Cmd+Z on a Mac) once for each of your edits: later stops count on the demo as it was.
+
 ### 13. Try the roles
 
-Sign-in is off by default. Turn it on to see what each role can do. Stop dp with Ctrl+C first:
+Sign-in is off by default. Turn it on to see what each role can do. Leave dp running, and run this in a second terminal, in the demo folder:
 
 ```bash
 dp users init            # creates architect, engineer and viewer, and prints their passwords once
-dp serve
 ```
 
-Sign in as **engineer**: you can read everything and make drafts, but you cannot change the main model or apply a draft. An engineer changes and discards only the drafts they started. The sample draft belongs to "Demo", so for an engineer it is read-only; start a draft of your own to change one. An **architect** changes any draft. Sign in as **viewer**: you can read everything, comment, attach files to comments and ask BMO, but you cannot change the model.
+Reload the page and sign in as **engineer**: you can read everything and make drafts, but you cannot change the main model or apply a draft. An engineer changes and discards only the drafts they started. The sample draft belongs to "Demo", so for an engineer it is read-only; start a draft of your own to change one. An **architect** changes any draft. Sign in as **viewer**: you can read everything, comment, attach files to comments and ask BMO, but you cannot change the model.
+
+Turn sign-in off again before you go on, because later stops need it off: stop dp with Ctrl+C, delete the file `.dp/users.json` in the demo folder, and start dp again.
 
 ### 14. Import code
 
@@ -246,7 +251,7 @@ The tab **Use your own coding agent** writes a prompt and files to `architecture
 BMO is the assistant. It is on by default. Handoff works without an LLM: BMO writes the prompt and you run it yourself. To have dp send the prompt directly, an architect connects an LLM in the **BMO** section of **Credentials** (_direct_: dp sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
 
 - **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft. **Review this diagram…** is stop 30, and **Ask BMO…** opens the chat. A longer talk, in which BMO asks the questions, is stop 37.
-- **A question that names no object.** In the chat, ask "Where is the fraud score checked, and what happens when it is too high?". dp searches the sample code for the words of the question, with no LLM. The preview lists the few files that fit, such as `sample_code/payments/fraud-client.ts`, each marked "found by search" with the words that found it.
+- **A question that names no object.** In the chat, ask "Where is the fraud score checked, and what happens when it is too high?". With no LLM connected, dp answers with a search. To see what BMO would get, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more. dp searches the sample code for the words of the question. In the preview, open the line that counts the file excerpts: it lists the few files that fit, such as `sample_code/payments/fraud-client.ts`, each marked "found by search" with the words that found it.
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
 - **Propose with BMO** in a component's **Key code** section: BMO proposes main files and names, and dp checks every row against the code that was sent. Only a checked row has **Pin**; a row whose file, lines or name do not hold says why.
@@ -262,9 +267,9 @@ When no LLM is connected, a run says "This needs an LLM: connect one", and when 
 
 #### BMO without a key
 
-A first visit needs no key to see what BMO does. While no route is chosen, every BMO button opens a card with the ways to connect one, and the home page has a line "BMO has no LLM yet: **Connect**" that opens it too. Try it with the example in `bmo-example/`, which is beside this file (in the repository and in the installed package, not in the folder that `dp init --demo` makes):
+A first visit needs no key to see what BMO does. While no route is chosen, every BMO button opens a card with the ways to connect one, and the home page has a line "BMO has no LLM yet: **Connect**" that opens it too. Try it with the example in `bmo-example/`, which is beside this file: in the repository, and in the installed package (`$(npm root -g)/designperspectives/demo/`), not in the folder that `dp init --demo` makes.
 
-1. Open the **Session Cache** (container diagram of the Internet Banking System) and press **Explain** in its panel. Choose **Use my own agent or chat app** and **Write the files**.
+1. Open the **Session Cache** (container diagram of the Internet Banking System) and press **Explain** in its panel. Choose **Use my own agent or chat app** (dp asks only while no other way is chosen), then **Write the files**.
 2. Open **or paste the answer here**, paste the whole of `bmo-example/reply.json` and press **Read the answer**. Or copy `reply.json` to `architecture/import/handoff/bmo/result.json` and press **Read the answer**.
 3. dp checks that the files were written for this exact prompt (the hash), that the reply has the right format, and every citation. The statements are shown with chips that lead to the objects, the decision and the note they cite; nothing is stored.
 
@@ -285,7 +290,7 @@ The demo ships no accounts or passwords. To try the page, work in a copy of the 
 
 1. Open **People and permissions** from your name at the top right, or from the side bar of the home page.
 2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can do. A role change shows its effect in words before you send it.
-3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had, and the Architect also holds `commit` and `push`. The rows **Cannot see** at the end are stop 34. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
+3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had, and the Architect also holds `commit` and `push`. The last row, **Tags the role cannot see**, is stop 34. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
 4. Try to make the architect a **Viewer**, a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
 5. In your name's menu, **What can I do here?** lists your own role and permissions.
 
@@ -298,7 +303,7 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
 4. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick the demo project and name the copy. It gets the model, its decision records and the files attached to the model, but not the roles, comments, drafts, checklist, reference notes, acknowledged findings, code or git history.
 5. Back on the **Demo bank** card, press **Remove…** again and choose **Also delete the files…**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. To see a whole folder go instead, do the same on the card of the copy: dp made that folder, so it deletes all of it.
-6. Give a project its own history and code. Outside any git repository, press **New project**, name it, keep **By hand**, tick **Give this project its own history** and create it: **History** offers its first commit. Back on the home page, press **Settings…** on its card. **Code folder** takes another folder, such as `../my-code` beside `HUB`; before you save, the dialog lists what the change does.
+6. Give a project its own history and code. Outside any git repository, press **New project**, name it (in **Folder and ID** a letter such as ü becomes "-"; you can type another ID), keep **By hand**, tick **Give this project its own history** and create it: **History** offers its first commit. Back on the home page, press **Settings…** on its card. **Code folder** takes another folder, such as `../my-code` beside `HUB`; before you save, the dialog lists what the change does.
 
 ### 19. Export a read-only snapshot
 
@@ -323,11 +328,11 @@ The export is one project in one version, never a draft. Its folder holds no `.d
 
 No LLM is needed for any of these.
 
-1. Open the help card and type `apply a draft` in its search box. The sections of dp's own docs that match are listed; pick one to read it.
-2. In a terminal, run `dp help apply a draft` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
+1. Open the help card and type `undo an apply` in its search box. The sections of dp's own docs that match are listed; pick one to read it.
+2. In a terminal, run `dp help undo an apply` in the demo folder. The same sections print, best first. Exit code 0 means something matched.
 3. Run `dp context api-application`. It prints the pack BMO would read to explain that container: its fields, relationships, decisions, notes and sticky notes. No system text is printed, and nothing is sent.
 4. Run `dp context payments-service`. Its attached-files block lists `payments-runbook.md`, the file attached to that container, and shows its lines. The made-up sandbox token in it is shown as •••: BMO masks values that look secret before anything is sent.
-5. In the BMO settings, turn **Use an LLM** off and press **Save**. Type `API` in the BMO chat: plain words run as a search, and BMO says "Searched; no LLM is on." (`find API` runs the same search as a command). Nothing is written to `architecture/import/handoff/`.
+5. In the BMO settings, turn **Use an LLM** off and press **Save**. Type `API` in the BMO chat: plain words run as a search, and BMO says "Searched; no LLM is on." (`find API` runs the same search as a command). Nothing is written to `architecture/import/handoff/`. Turn the switch on again and press **Save**: later stops need it.
 
 ### 22. Reference notes and a decision with links
 
@@ -338,7 +343,7 @@ No LLM is needed for any of these.
 ### 23. Data access, conditions and variants
 
 1. Press **Data access** in the toolbar. On the **People** tab, find **Personal Banking Customer**. Its letters are greyed: the customer has no letters on lines of its own, and reaches them through the Single-Page Application or the Mobile App. Press a cell to see the path behind each letter (one path is shown, also where there are more).
-2. Switch to the **Containers** tab and find **API Application**. Its Security Component's line to **Database** has `access_log` as an old write, so that cell shows "old write": a legacy write, not yet narrowed. Open that line and press **Keep C, U and D**: the cell then shows CUD and the marker goes, because the letters have now been confirmed.
+2. Switch to the **Containers** tab and find **API Application**. Its Security Component's line to **Database** has `access_log` as an old write, so that cell shows "old write": a legacy write, not yet narrowed. Press the cell, then **Show on diagram**, and in the panel of the line press **Keep C, U and D**. Back on the Data access page, under **Containers**, the cell shows CUD without the marker, because the letters have now been confirmed. Press Ctrl+Z (Cmd+Z on a Mac) to take this back.
 3. Back on the Data access page, press **CSV** and open the file in a spreadsheet. It has one row for each row and data item, with the letters, the reach and the legacy write in their own columns.
 4. Open the **Payments Service** component diagram. The line from **Payment Orchestrator** to **Fraud Check Client** has a chip under its label, `instant-low-value = off`; hover it for the full text, "always on for payments of £30 or more". In the diagram panel, set **Show lines** to **Lines with a condition**, then to **Lines without a condition**, then back to **All lines**. A note on the canvas says how many lines the filter hides.
 5. Open the flows menu. **Make a payment** is one group with two variants: A is the usual path; B is the same payment under £30 to a saved payee, which skips the fraud score. Open variant A, go to step 3, then press the tab for variant B: the step stays 3. Press **Compare with** and choose A: B only leaves steps out, so none of its steps is marked, and the card says variant A has 3 steps this one does not. Go back to the tab for A and compare it with B: steps 8 to 10, the fraud check, are marked "Only in this variant".
@@ -352,8 +357,8 @@ No LLM is needed for any of these.
 4. Select **Mainframe Banking System** and look at **Appears in** in its panel. Each entry opens that diagram with the system selected.
 5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: its panel lists the six users in a "Used by 6" line above Incoming.
 6. Open the Download menu and press **Elements as CSV**, then open `elements.csv` in a spreadsheet. In a terminal, run `dp export csv` in the demo folder: the same rows print to standard output. Add `--out elements.csv` to write a file instead.
-7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Press Ctrl+S with nothing selected: dp says "Everything is saved; nothing to do".
-8. Commit the demo folder to git as in stop 12, open an older version under Drafts → Git, then go back to main. Open the version picker: the version you opened is listed first, under **Recent**.
+7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Click an empty place of the diagram and press Ctrl+S: dp says "Everything is saved; nothing to do". Press Ctrl+Z (Cmd+Z) to take your change back.
+8. Under **Drafts** in the side bar, press **Open** beside **Git**: dp shows the last commit, read-only. Press **Back to main**. At the top of **Drafts**, the list **Recent** now starts with the version you opened.
 9. In the demo hub (`dp init --hub --demo HUB`, then `dp serve --hub HUB`), open the **Payments** project and select the linked copy **Identity Provider**. Press **Open in catalog**: the Catalog page opens on that entry, and its usage chips name the projects that have a copy.
 
 ### 25. Since you looked
@@ -414,7 +419,7 @@ The demo says how good some parts are and how good they need to be, as stars fro
 
 ### 30. Let BMO review a part of the design
 
-BMO can look at the same problems as a review by hand (stop 28), and dp shows its own check beside each answer. You need no LLM for this stop: `bmo-example/` holds a reply that was written by hand.
+BMO can look at the same problems as a review by hand (stop 28), and dp shows its own check beside each answer. You need no LLM for this stop: `bmo-example/` holds a reply that was written by hand (stop 15 says where that folder is).
 
 1. On the containers of **Internet Banking System**, right-click **API Application** and choose **Review this design**.
 2. Press **None** beside **Reference notes**, so that only dp's list of 12 is ticked. Press **Start the review**: the rows are on the checklist, for the team.
@@ -439,7 +444,7 @@ A decision can name a rule of dp in its **Compliance** section. dp then says whe
 While you work on a draft, others change the main model. This stop makes such a conflict, settles it, and then undoes the apply. Leave the draft _Tell customers when a payment is held_ (stop 11) as it is.
 
 1. In the main model, open the containers of **Internet Banking System** and click **Payments Service**. Change its **Description**, for example to _Takes payments and sends them on, also at night._, and click outside the field.
-2. Under **Drafts**, open _Tell customers when a payment is held_. The strip above the diagram says **main +1** and has a new button. Press **Update from main…**.
+2. Under **Drafts**, open _Tell customers when a payment is held_. The strip above the diagram says **main +1** (more, if you also changed other parts) and has a new button. Press **Update from main…**.
 3. **Payments Service** has one row, because you and the draft both changed it. You see what each side changed. dp never blends two texts, so you choose: press **Keep the draft's**. Below, dp lists what the draft will still change in the main model. Press **Update the draft**. **main +1** is gone, and Undo would take the update back.
 4. Go back to the **Main model** and change the **Owner** of **Payments Service**. Open the draft and press **Update from main…** again. This time you changed a field that the draft did not touch, so there is a third choice. Press **Keep both**, then **Update the draft**: the draft has your owner and its own description.
 5. Press **Apply…**. The dialog names the code file that will be written, and under **Consumers to tell** who reads what it changes (stop 35). Press **Apply**. The draft is gone from the list, the main model has its changes and the planned file is in `sample_code/`.
@@ -491,7 +496,7 @@ The third line copies `roles-example.json` from this folder, where a global inst
 2. Open a private browser window, so that both people stay signed in, and sign in as **pat**. The page opens in the **Business** lens, which the role names, on the same landscape without **Analytics Platform**.
 3. As Pat, choose the **Architect** lens and open the containers of **Internet Banking System**. **Mobile App** is not there. A small crossed-out eye on **API Application** says that it connects to parts you cannot see, and not to which ones. Pat's name at the top right opens a menu that says the same of the whole project.
 4. Still as Pat, open the comment on this diagram. It speaks of the mobile app. dp leaves out elements, not words that somebody wrote: comments are there for everyone who can open the project.
-5. As **architect**, open **People and permissions**, then **Roles**. The last rows of the table are what each role **Cannot see**. Remove the entry for Partner, press **Save** and confirm, and reload Pat's window: everything is back. Put **Lifecycle: Planned** in again before you go on.
+5. As **architect**, open **People and permissions**, then **Roles**. The last row of the table is **Tags the role cannot see**. Remove the entry for Partner, press **Save** and confirm, and reload Pat's window: everything is back. Put **Lifecycle: Planned** in again before you go on.
 
 Stop the server and go back up with `cd ..`. A snapshot for the partner leaves out the same parts:
 
@@ -512,7 +517,7 @@ A contract is what one part sends and another reads: an OpenAPI file for calls, 
 
 1. In the main model, open the containers of **Internet Banking System** and double-click **Payments Service**. Click the line from **Single-Page Application** to **Payments Controller**. Its section **Contract** names `openapi.json` and the two calls that the line makes, checked by Ana Lima. dp also says that it cannot tell whether one more line uses it. That is the Mobile App's, which has no endpoints: dp counts what the model does not say, and does not guess.
 2. Click the line from **Event Publisher** to **Payment Events**. Its contract is `events.schema.json`, the message on the topic. Nobody drew a line from the publisher to who reads it: dp finds the **Event Listener** of the Notification Service through the topic's data, which the listener reads. Tom Becker checked it.
-3. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). It plans a new version of `events.schema.json` without the field `type`. The change list says under **Consumers to tell** that the Event Listener reads it. In the containers or in the components of **Notification Service**, the listener's side has the badge **contract changed**, and **Findings** says that the change can break it. It can: `sample_code/notifications/templates.ts` picks the text of a message by `type`. Press **Apply…** to see the same list before anything is written, then **Cancel**.
+3. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). It plans a new version of `events.schema.json` without the field `type`. The change list says under **Consumers to tell** that the Event Listener reads it. In the containers or in the components of **Notification Service**, the listener's side has the badge **contract changed**, and **Findings** says that the change can break it. It can: `sample_code/notifications/templates.ts` picks the text of a message by `type`.
 4. Now change a contract in the code, without the model. Go back to the **Main model**. In the demo folder, open `sample_code/payments/events.schema.json` in your editor, change `"mainframeReference":` to `"reference":`, save the file and reload the page.
 5. The line of the **Event Listener** has the badge **contract changed**. The bell lists it as new, the Findings button shows 1, and the finding says that `mainframeReference` is gone from the message.
 6. In a terminal, in the demo folder, run `dp contracts`: each contract, who reads it and how it stands. Then run `dp contracts --fail-on breaking; echo $?`. The last line is `1`, so a CI job fails here (see `ci-examples/`).
@@ -526,7 +531,7 @@ A digest is a short text on what the code of one part holds: its files, the name
 1. In the main model, open **Import code** and scroll to **Digests of the code**. It counts 5 containers and 27 components with code, 32 of them not built. Press **Build digests**. After a moment all 32 are **up to date**, and so is the map of the code.
 2. Press **Show all 32 parts**, then **Open** beside **Payment Orchestrator**. You see its three files, the names defined in them, and which files of the Event Publisher, the Fraud Check Client and the Payment Validator it imports. Close it.
 3. Now change the code. In the demo folder, open `sample_code/payments/orchestrator.ts` in your editor, add the line `// A note of mine.` at the end and save. Back on the page, press **Look again**. Two digests are **out of date**: Payment Orchestrator, with the name of the file that changed, and Payments Service, because a part inside it is. Do not build them yet.
-4. Press **Diagram** to leave the page, then **BMO** and **Ask BMO…**, and type `What does [Payment Orchestrator] do before it sends a payment?`. With no LLM connected, dp answers with a search and sends nothing. To see what BMO would get, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more.
+4. Press **Diagram** to leave the page, then **BMO** and **Ask BMO…**, and type `What does [Payment Orchestrator] do before it sends a payment?`. If dp answers with a search, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more: you see what BMO would get, and dp sends nothing.
 5. The preview lists under **What the prompt holds** six **Digests of the code**. Open **Show the full prompt** and look for `The digest of the component`: Payment Orchestrator says "out of date", and the four other components beside it say "up to date". So BMO knows how each one stands, and it can cite only those that are up to date. Press **Discard**, or press **Write the files** and give the prompt to your own agent.
 6. Go back to **Import code** and press **Build the 2 out of date again**. Then take your line out of the file, press **Look again** and build the two once more. The demo is as it was.
 
@@ -536,7 +541,7 @@ In a terminal, `dp digest status` says the same as the page, and `dp digest buil
 
 ### 37. Talk it through: BMO asks, you answer
 
-BMO can go through a system with you, one part at a time. In each round it says what it sees in one part, and asks what the model and the code do not say. You need no LLM for this stop: `bmo-example/` holds replies that were written by hand.
+BMO can go through a system with you, one part at a time. In each round it says what it sees in one part, and asks what the model and the code do not say. You need no LLM for this stop: `bmo-example/` holds replies that were written by hand (stop 15 says where that folder is).
 
 1. In the main model, open **Import code** and press **Talk it through**. dp planned the rounds from the model, with no LLM: one for each part worth a talk, nine here. Press a few in the list. Each says why it is there: **Internet Banking System** holds 11 containers and is in a loop with 3 other parts, and **Channel Router** has 5 lines to other parts.
 2. Go back to **Internet Banking System** and press **Ask BMO about this part**. Choose **Use my own agent or chat app** (dp asks only while no other way is chosen). The sheet shows what would be sent. Press **Write the files**, open **or paste the answer here**, paste the whole of `bmo-example/talk-1-reply.json` and press **Read the answer**.
