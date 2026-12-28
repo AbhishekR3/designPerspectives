@@ -58,7 +58,7 @@ Stop 5 of the tour downloads a diagram. The user guide says what the key and a p
 
 ## How it was checked
 
-- **CI.** The full CI steps are run on this computer before the merge.
+- **CI.** The full CI steps, run on this computer, passed on the last commit that changes code (`acd531fe`): 12,236 unit, API and command-line tests and 1,332 browser tests, with no failure. Only documentation changed after it.
 - **Tests.** 141 more than before the wave (99 unit, 8 API, 34 in the browser), 10,283 in all in `tests/TESTS.csv`, where a test that runs over a list is one row. New files: `looks.test.ts`, `diagram-key.test.ts`, `picture.test.ts` and `rules-c4-unconnected.test.ts` in `tests/unit/`, and `picture.spec.ts` in `tests/browser/`.
 - **Each new test was seen to fail** without the code it is for: 53 deliberate breaks of the page's code, 39 for the unit tests of the key, 20 for the rule.
 - **The diagram looks as before.** Pictures of 15 scenes, before and after the last changes to the canvas, were compared pixel by pixel in Chromium and WebKit.
