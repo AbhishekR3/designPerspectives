@@ -101,7 +101,7 @@ describe("dp serve", () => {
       expect((await looking.stop("SIGTERM")).code).toBe(0);
       expect(textIn(folder)).toBe(held);
 
-      const end = await s.stop("SIGTERM");
+      const end = await s.stop("SIGHUP"); // the terminal's window is closed
       expect([end.code, end.err]).toEqual([0, ""]);
       expect(filesIn(folder)).toEqual([]);
     },
@@ -138,9 +138,9 @@ describe("dp serve", () => {
     LONG,
   );
 
-  it(
-    "that stops while the command answers about a call ends the command and leaves none of its files",
-    async () => {
+  it.each(["SIGTERM", "SIGHUP"] as const)(
+    "that stops with %s while the command answers about a call ends the command and leaves none of its files",
+    async (signal) => {
       const { dir, folder, testing } = await callPlace();
       await testing.close();
       const began = path.join(tmpDir(), "began");
@@ -153,7 +153,7 @@ describe("dp serve", () => {
       const run = s.api("POST", "/api/bmo/run", { ...CALL, hash }).catch(() => "ended");
       await vi.waitUntil(() => fs.existsSync(began), { timeout: 15_000 });
       expect(textIn(folder)).toContain("Jo Example");
-      await s.stop("SIGTERM");
+      await s.stop(signal);
       expect(await run).toBe("ended");
       expect(filesIn(folder)).toEqual([]);
       const pid = Number(fs.readFileSync(began, "utf-8"));
