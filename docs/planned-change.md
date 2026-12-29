@@ -43,6 +43,8 @@ land model and code together. Everything here runs locally; git is the only coll
 1. In the coding plan, set the **Branch** the code will be written on (e.g. `feature/audit-log`).
    It is saved in `draft.json`.
 2. Write the code on that branch, by hand or with a coding agent; the plan's Markdown is a good brief.
+   An agent that you [connected to dp](user-guide.md#connect-a-coding-agent) reads the plan by itself, checked against
+   the code folder.
 
 ### 4. Check the code against the plan
 

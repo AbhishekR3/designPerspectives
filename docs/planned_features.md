@@ -90,7 +90,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: M to L.
   - Links: PRO-01, COD-02, COD-03, COD-08, COD-09, COD-10, COD-11.
   - Trade-offs: a subscription user with no API credits gets a working BMO. A "ready" label for a route that needs a copy-and-paste step may mislead. Text answers through a file are slower than a direct call.
-- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is planned for 1.0.0 (PRO-12, [Wave 36](waves/wave-36-mcp.md)).
+- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is built (`dp mcp`, PRO-12, [Wave 36](waves/wave-36-mcp.md)): there the person's own agent asks dp, and dp calls no LLM.
 
 ---
 
@@ -800,7 +800,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Proposal: [interpretation] Add one well-known YAML parser as a dependency and use it for contract files only. Read the types that JSON has and refuse the rest with a sentence (tags of a language, a file with several documents). Keep the limits: 1 MB, and a limit on aliases, which can make a small file very large. Validate with one contract in both forms: it has to give the same fingerprint, so that changing from the exported JSON to the YAML file asks nobody to check again.
 - Technical Notes:
   - Size: S to M.
-  - Trade-off: the server has three runtime dependencies, and each one more has to be kept up to date and trusted with files from a repository. The owner decided on JSON only for the first version (Wave 13, Q13.1) and decides on the dependency when this is built.
+  - Trade-off: dp has five runtime dependencies (two of them only for `dp mcp`), and each one more has to be kept up to date and trusted with files from a repository. The owner decided on JSON only for the first version (Wave 13, Q13.1) and decides on the dependency when this is built.
   - A mark names its file, so a contract that moves from `openapi.json` to `openapi.yaml` is a file that moved (MOD-21).
   - Links: MOD-21, STK-02.
   - Open: which parser; whether dp shows the line in the YAML file where a field is.

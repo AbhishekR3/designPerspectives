@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts) · [Static export](#static-export)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Connect a coding agent](#connect-a-coding-agent) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts) · [Static export](#static-export)
 
 ## At a glance
 
@@ -23,6 +23,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Find by words.** `find` in the BMO chat, or `dp find`, searches the model, the notes, the records and dp's own docs, and then the files: the code, the documents in the code folder and the attached files, best match first, each with the line that fits best. No LLM and nothing sent.
 - **Code search and key code.** Find a function, class or file name in the code (`dp find NAME --code`, or `where NAME` in the BMO chat): the files and lines that hold it, in three labelled tiers, the lines that look like its definition marked and their files first, with secret-looking values masked, no LLM and nothing sent. A component keeps **Key code**: the main files and named things in them that you pin (at most 12), checked against the code each time, with a warning in `dp check` when one is gone. **Suggest files** lists files dp thinks may matter, and BMO can propose rows that dp checks before you pin them.
 - **Digests of the code.** dp can write a short text on the code of each container and component: its files, the names in them, what it imports. It says which are out of date, and BMO gets them for the parts around your question. No LLM is needed. BMO can add a summary, which counts after you accept it. [More](#digests-of-the-code).
+- **[Your coding agent can use the model](#connect-a-coding-agent).** An agent that writes code can ask dp who uses a part and what was decided, build what a draft designs, and propose a change in a draft. You see what it changed, and take out what you do not want. It never changes the main model.
 - **Code files** open in dp labelled as the original or as a planned change, with a compare view in a draft, and **Open in your editor** opens a source file in your own editor. dp changes code files only when a draft is applied.
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project, importing a codebase, or making diagrams that others can
@@ -38,7 +39,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   found beside each. No LLM. [BMO can look at the same problems](#ask-bmo-to-review-a-part) as a second opinion.
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
 - **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
-  written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below), or you push your commits to a remote ([Pushing to a remote](#pushing-to-a-remote)).
+  written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below), you allow a [coding agent](#what-to-know-before-you-allow-one), whose AI app gets what the agent reads, or you push your commits to a remote ([Pushing to a remote](#pushing-to-a-remote)).
 
 ## Install
 
@@ -324,6 +325,135 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 - dp writes over the file only when it wrote it and nobody changed it since. Your own `AGENTS.md` is safe.
 - As soon as a role has a "Cannot see" list, the command needs [`--as ROLE`](#for-one-role). A file for a role that sees more than another role must go outside the project and its code folder. A file you wrote before the list was made still holds everything: delete it, or write it again.
 
+An agent that can use tools does not need this file: it can [ask dp itself](#connect-a-coding-agent), and then it always gets the model as it is now.
+
+## Connect a coding agent
+
+A coding agent is an AI app that reads and writes code, such as Claude Code. You can let yours use the model. It then asks dp by itself while it works. The way it asks is called MCP (Model Context Protocol), which many AI apps know. dp needs no LLM of its own for this.
+
+It is for three jobs:
+
+1. **Build what a draft designs.** The agent reads the plan of a draft, writes the code, and looks again to see what is left.
+2. **Keep to the design.** Before the agent changes a file, it asks which part the file belongs to, who uses that part, and what was decided about it.
+3. **Propose a change.** The agent writes a change of the architecture into a draft. You [look at it](#what-the-agent-changed), change it, and apply it or not.
+
+The agent never changes the main model.
+
+### Allow it and connect it
+
+You do this once for each project, in a terminal, on the computer where the agent runs (macOS or Linux, as for all of dp).
+
+1. In the project's folder, run `dp mcp accept --as architect`. You can name any role of the project: it decides [what the agent may see and do](#whose-agent-it-is).
+2. dp says what this agent may see and change, what no agent can do, and that what the agent reads goes to the LLM of its AI app. Then it asks "Let this agent use …?". Type `y` and press Enter.
+3. dp prints the lines for your AI app. Add them to the app's list of MCP servers, as the table below says.
+4. Start the app again. Then ask the agent something, such as "What does our architecture say about the payments service?".
+
+The lines look like this:
+
+```json
+{
+  "mcpServers": {
+    "designperspectives": {
+      "command": "/usr/local/bin/node",
+      "args": ["/usr/local/lib/node_modules/designperspectives/dist/cli.js", "mcp", "/home/sam/shop", "--as", "architect"]
+    }
+  }
+}
+```
+
+They name Node.js and dp by the place where they are now. When one of them moves, which an update can do, run `dp mcp accept` again: it prints the new lines. They are for your computer only. Everybody in a team runs `dp mcp accept` on their own.
+
+In the table, COMMAND is the `command` that dp printed, and ARGS are its `args`, one after the other with a space between them.
+
+| AI app | How to add dp |
+| ------ | ------------- |
+| Claude Code | In a terminal: `claude mcp add designperspectives -- COMMAND ARGS`. Options of Claude Code go before the `--`: `--scope project` writes the file `.mcp.json` in the project, and `--scope user` adds dp for all your projects. Or put the lines into `.mcp.json` yourself. `/mcp` in a session, or `claude mcp list`, shows whether dp is connected. |
+| Claude Desktop | **Settings… > Developer > Edit Config** opens the file `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Linux: `~/.config/Claude/`). Put the lines there, quit the app fully and start it again. Its logs are in `~/Library/Logs/Claude/`, in the files `mcp*.log`. |
+| VS Code | Run **MCP: Add Server** from the Command Palette and choose **Command (stdio)**. The file for all workspaces is `~/.copilot/mcp-config.json`: the same lines, with `"type": "stdio"` and `"tools": ["*"]` beside `command` and `args`. **MCP: List Servers** shows it. |
+| Cursor | `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json`: the same lines, with `"type": "stdio"` beside `command` and `args`. |
+| Codex CLI | In a terminal: `codex mcp add designperspectives -- COMMAND ARGS`. Or write a table `[mcp_servers.designperspectives]` with `command = "…"` and `args = ["…"]` into `~/.codex/config.toml`. `codex mcp list` shows it. |
+
+**Tried with dp:** Claude Code, on 2026-12-29. The other four follow the documentation of each app, read on that day. Nobody has tried them with dp yet.
+
+For the example above, the line for Claude Code is:
+
+```bash
+claude mcp add designperspectives -- /usr/local/bin/node /usr/local/lib/node_modules/designperspectives/dist/cli.js mcp /home/sam/shop --as architect
+```
+
+### What the agent can ask for
+
+The agent has five tools. It chooses among them by itself. You can also name one: "Read the plan with `get_plan`."
+
+| Tool | What for | What the role needs |
+| ---- | -------- | ------------------- |
+| `search` | Find parts, lines, decisions, notes and comments of the model by words, and pieces of code and documents. | `open` |
+| `get_context` | What the model says about a part, a line, a diagram or a decision, or about the part that a file belongs to: what it uses, who uses it, its contracts and data, the decisions about it, and where its code is. Without any of these: an overview of the whole model. | `open` |
+| `get_plan` | The list of drafts, or the plan of one: what to build, change, connect and remove, and what of it the code has already. | `open` |
+| `check` | What dp's rules find in the main model or in a draft. For a draft it starts with what is new there. | `open` |
+| `propose_draft` | Add, change and remove parts and lines, in a new draft or in one that is there, also one that you made. | `draft.create` for a new draft; `draft.edit` for one that is there (with sign-in on, `draft.edit.any` for one that somebody else started) |
+
+An answer has at most 40,000 characters and says what was left out. `get_context` has no comments: `search` finds them by their words. As in BMO's prompts, values that look like secrets are hidden, and no piece of a file that you closed to BMO is shown.
+
+**What an agent can never do**, whatever its role holds: change the main model, apply or discard a draft, commit, push, run BMO, test calls, or touch credentials, roles or settings.
+
+**What it cannot change in a draft:** flows, decisions, ratings, cost, links and attached files. When it removes a line, the steps of flows along that line go too. A person has to add them again, or [bring the line back](#what-the-agent-changed) and the steps with it. dp tells the agent which flows lost steps, and asks it to tell you. One call holds at most 500 changes, and either all of them are made or none. An agent starts no new draft while 50 are open that an agent made or changed: apply or discard some first.
+
+### Whose agent it is
+
+| Sign-in | How the agent is started | What it may do |
+| ------- | ------------------------ | -------------- |
+| Off | `--as ROLE` (the ID or the name of a role; `dp roles list` shows them) | What that role may see and do, within the limits above. It may change any draft when the role holds `draft.edit`. |
+| Off | Neither `--as` nor `--user` | Only read. As soon as a role of the project has a ["Cannot see" list](#what-a-role-cannot-see), it gets nothing, and a role has to be named. |
+| On | `--user NAME`, which is required | What that person may see and do here, within the limits above. |
+
+- A role that holds neither `draft.create` nor `draft.edit`, such as Viewer, only reads.
+- What the role cannot see is left out of every answer, and the answer says "parts you cannot see are left out". As soon as a role has a list, `architecture/roles.json` must be the accepted copy (`dp roles accept`), as [for the commands](#for-one-role).
+- An agent decides nothing about who sees what. A tag that a "Cannot see" list names stays on its part, and dp refuses a change that would show a hidden part to people with such a role.
+
+### What ends the OK
+
+Your OK is for one project, for one role or person, and on this computer. It ends when:
+
+- you run `dp mcp revoke` in the project's folder, which takes back every OK for the project;
+- the role may see or do something else now, or the person has another role;
+- the code folder or the users file is another one;
+- the project's files are deleted from a hub, or a new project is made in the folder.
+
+It counts from the agent's next call on. The agent then tells you which command to run, and nothing has to be started again after it.
+
+With **Use an LLM** off in the BMO settings, an agent gets nothing either.
+
+### In a hub
+
+For a project that a hub lists, always name the hub. `dp mcp accept --hub HUB --as architect` asks about each project of the hub in turn, and `--project ID` asks about that one only. The lines that dp prints then start `dp mcp --hub HUB`: one entry in your AI app for all projects of the hub that you allowed. The agent says with each call which project it means. It may leave that out while there is only one that it can use.
+
+### What to know before you allow one
+
+- **What the agent reads goes to the LLM of its AI app.** dp shows no preview, as it does before BMO sends something. Your OK stands in its place.
+- **The role is no protection against somebody at this computer.** It holds for what the agent gets from dp. The files of the project are open to whoever uses the computer, and to an agent that reads them itself.
+- **An agent can follow a text that it reads.** Somebody may have written an instruction into a description or a note. dp marks all such texts as data, and that is no guarantee. What protects your model is that an agent changes drafts only, and that you look at a draft before you apply it.
+- **dp and the agent can work at the same time.** You can have the project open in `dp serve` while the agent works: one save waits for the other, at most 5 seconds. "Another dp is saving this project at the moment, so this was not saved. Try again." means what it says.
+
+### What the agent changed
+
+A draft that an agent changed says so: "Changed by an agent, 5 min ago". This stands under the draft's title in the **Drafts** list and in the strip above the diagram. Point at it to read for whom the agent worked.
+
+Open the draft and press **What the agent changed** in the strip. A list opens at the top of the panel at the right, with every change of the agent and the texts before and after.
+
+- **Previous** and **Next**, or the arrow keys, go from one change to the next and show each on its diagram. So does a click on its name.
+- **Edit** opens the panel or the editor of the thing, where you change it as you want to have it.
+- **Take out** undoes this one change, also when you changed something else in the draft since. For something that the agent removed, the button is **Bring back**. When other things hang on it, dp first says what goes or comes with it, and the button says so too: "Take out, with 4 lines". You take out one change at a time.
+- **Put back…** takes the whole draft to how it was before the agent began. dp first says what that takes away. What people changed in the draft after the agent is lost with it.
+
+Each of them is one step: **Undo** (Ctrl/Cmd+Z) in the draft brings back what it took away. You need the right to change the draft. A person whose role cannot see everything does not get this list.
+
+**Changes made in one go.** All that an agent changes in a draft is one go, until a person or another agent changes the draft. After several goes, a box at the top of the list lets you choose one.
+
+**How long this works.** It rests on copies that dp makes before an agent changes a draft: the last 5 goes of each draft, for 30 days, and only on the computer where the agent worked. They go when the draft is applied or discarded. Without them, the list says "What the agent changed is not kept on this computer, or not any more, so nothing can be taken out here." The change list of the draft still shows everything that is new, changed or removed compared with the main model, and you can edit it as in any draft.
+
+**While you look at the Apply dialog,** an agent can go on working. When the draft or the main model changed since the dialog was opened, **Apply** does nothing: the dialog says that an agent or somebody else changed it, and shows the new state. Look at it, then press **Apply** again.
+
 ## Commands
 
 | Command                               | What it does                                                                                                                                                                                                                                                                                                              | Main options                                                                                                                                                                                                                                                                                                         |
@@ -351,8 +481,11 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 | `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask` or `help` (both with `--question TEXT`), `propose-key-code` or `resolve-imports` (these two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`, or `digest-summary` (with `--element ID`: a [summary](#a-summary-written-by-bmo) of the digest of one container or component, which then waits for `dp digest accept`), or `talk` (with `--element ID`: one round of [Talk it through](#talk-it-through); it prints BMO's questions and stores nothing). Shows what would be sent, each file with its lines and the words that found it where dp searched, and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task but `talk`: read that draft's model); `--as ROLE` ([below](#for-one-role)); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--question TEXT` (`ask`, `help`; with `ask`, `--element` and `--relationship` name the objects); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
 | `dp find WORDS... [--path PATH]`      | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs, then the files of the code folder and the attached files by the words in them. Computed, no LLM. Exit 1 when nothing matches. `--json` prints `{query, hits, files}`. It keeps an index of the files in `.dp/index/`. The folder goes behind `--path`, because every word after `find` is searched for. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
 | `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
-| `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. It does not search the code, so a run can hold parts of files that are not here. `--for explain\|review\|code` says which pack: `code` adds code excerpts and the [digests](#digests-of-the-code). `--as ROLE` prints what that role would get ([below](#for-one-role)). |
+| `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. It does not search the code, so a run can hold parts of files that are not here. `--for explain\|review\|code\|agent` says which pack: `code` adds code excerpts and the [digests](#digests-of-the-code); `agent` is what a [coding agent](#connect-a-coding-agent) gets about it: who uses it, its contracts and data, what was decided, and where its code is, with no code in it. `--as ROLE` prints what that role would get ([below](#for-one-role)). |
 | `dp context [PATH] --write [FILE]`    | Write the whole main model as one Markdown file for coding agents ([more](#a-file-for-coding-agents)); without FILE, `architecture/CONTEXT.md`. A file that dp did not write, or that somebody changed, stays as it is. Exit code 0 written or nothing to change, 1 refused, 2 no model. | `--as ROLE` ([below](#for-one-role)); `--code-root DIR` |
+| `dp mcp [PATH]`                       | Let a [coding agent](#connect-a-coding-agent) read the model and propose changes in drafts, over MCP. An AI app starts this and talks to it over standard input and output, so you do not run it yourself. It opens no port. A person has to allow the agent first, with the next command. | `--as ROLE` (with sign-in off) or `--user NAME` (with sign-in on); without them the agent only reads; `--hub` (PATH is the folder of a hub); `--users FILE`; `--code-root DIR` (not with `--hub`) |
+| `dp mcp accept [PATH]`                | Show what an agent started with these options may see and do, ask whether it may, and print the lines for the AI app. It needs a terminal: no option answers for you. Exit code 0 accepted, also when it was before, 1 nothing accepted. | the options of `dp mcp`, and `--project ID` (with `--hub`: ask about this project only; repeat for more) |
+| `dp mcp revoke [PATH]`                | Take back every OK for agents in the project, on this computer. An agent that is running gets nothing from its next call on. Exit code 0 taken back, also when there was none, 1 refused. | `--hub` (all projects of the hub); `--project ID` (with `--hub`: only this one; repeat for more) |
 | `dp users init [PATH]`                | Turn on sign-in: create architect, engineer and viewer with random passwords (printed once). The architect holds the hub permissions.                                                                                                                                                                                                                              | `--users FILE`                                                                                                                                                                                                                                                                                                       |
 | `dp users add NAME [PATH]`            | Add a user.                                                                                                                                                                                                                                                                                                               | `--role ROLE` (architect, engineer, viewer, or a role the project defines); `--password-stdin`                                                                                                                                                                                                                                                             |
 | `dp users passwd NAME [PATH]`         | Set a new password. Signs that user out.                                                                                                                                                                                                                                                                                  | `--password-stdin`                                                                                                                                                                                                                                                                                                   |
@@ -382,6 +515,8 @@ dp check --preset structure            # with the rules of the preset Structure,
 dp check --json                        # the same result as JSON, with the findings and the comment counts
 dp digest build && dp digest status    # write the digests of the code, then see where they stand
 dp context --write                     # the model as one file for coding agents, architecture/CONTEXT.md
+dp mcp accept --as engineer            # let your coding agent use the model with this role, and print what its app needs
+dp mcp revoke                          # no agent gets anything from this project any more
 dp checklist                           # what is still open on the checklist
 dp contracts --fail-on breaking        # exit 1 when a contract changed in a way that can break someone who uses it
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
@@ -428,6 +563,7 @@ it is for, by its ID or its name, and dp leaves out what that role [cannot see](
   [digests](#digests-of-the-code) into a prompt, starts no agent program of yours and reads no answer from the hand-off folder.
 - `dp context --write` for a role that sees more than another role does not write into the project or its code folder, because people with that
   other role may read there.
+- `dp mcp` needs a role in the same way, for the [coding agent](#whose-agent-it-is) that it answers.
 - Every other command, such as `dp find`, `dp check` and `dp diff`, reads the files as they are and hides nothing.
 
 ## Home page, hub and shared catalog
@@ -905,13 +1041,16 @@ would show again without anyone having decided it. Change the list first.
 | `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics (a name, what it means, how it is measured, and `category: "quality"` for a quality), cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`, `impacts`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
 | `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
-| `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link` and `changed`: who last changed the draft when it was not its author, and when; written only with sign-in on) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
+| `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link`, `changed`: who last changed the draft when it was not its author, and when, written only with sign-in on, and `agent`: when a [coding agent](#connect-a-coding-agent) last changed it, and for whom) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `.dp/testing.json`                     | System Testing: the port of each intercept point, breakpoints (and, with sign-in on, who set each), watched fields, and the settings. Not in git; mode 0600. |
 | `.dp/testing-log.jsonl`                | The optional log of testing calls, off by default: one line for each call, never a body or a header. `testing-log.1.jsonl` is the one old file. Not in git; mode 0600. |
 | `.dp/roles-accepted.json`              | The role definitions dp acts on (a changed `architecture/roles.json` waits until accepted). Not in git.                                                                                                                                                                                                                                                                                                                                                                   |
 | `.dp/trash/apply-<n>/`                 | What an apply of a draft took away, for Undo: the last 5. dp deletes those older than 30 days when it starts and after an apply. Not in git; it can hold secrets from the code. |
+| `.dp/trash/drafts/<id>/<n>/`           | A draft as it was before a coding agent changed it, and as the agent left it, for [What the agent changed](#what-the-agent-changed): the last 5 goes of a draft. They go when the draft is applied or discarded, and dp deletes those older than 30 days when it starts and after an apply. Not in git. |
+| `.dp/lock/`                            | A short lock, so that two dp programs that have the project open do not save at the same moment. A file is there only while dp saves. Not in git. |
+| `~/.config/dp/mcp-accepted.json`       | The OKs for [coding agents](#connect-a-coding-agent), for each project, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. `dp mcp revoke` takes them out. |
 | `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
 | `~/.config/dp/credentials.key`         | The key that seals credentials when `DP_SECRET_KEY` is not set (32 random bytes, mode 0600). Created on the first save; outside every project and hub. Back it up with `dp credentials backup`. |
 | `.dp/push.json`                        | An address of the remote that somebody proposed and nobody has accepted yet, with who and when. Not in git; mode 0600. |
@@ -1402,7 +1541,12 @@ project has its own session; the shared catalog has none. Not against a draft.
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
   code edits"); it starts unticked when the draft has a branch. **Undo** after an apply brings back the model,
   the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running, for
-  the last 5 applies ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
+  the last 5 applies ([more](planned-change.md#undo-an-apply)). Discard deletes the draft. When somebody else, or a
+  coding agent, changes the draft or the main model while the dialog is open, Apply does nothing: the dialog says so and
+  shows the new state. Look at it, then press **Apply** again.
+- **Changes by a coding agent**: a draft that an agent changed has the mark "Changed by an agent". The button **What the
+  agent changed** in the draft strip lists what it did. You can edit each change, take it out, or put the whole draft back
+  ([more](#what-the-agent-changed)).
 - **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
   change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
   whether an import exists, the step is listed to check by hand). Set the branch
