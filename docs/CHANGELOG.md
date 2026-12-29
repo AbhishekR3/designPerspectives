@@ -34,7 +34,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Attached files could not be opened in a read-only panel: with `--read-only`, without the permission to edit, and during System Testing (REC-07).
 - With the Download menu open, the arrow keys moved the selected box. A line of a diagram can be selected by keyboard now, and more menus and errors are read out by a screen reader.
 - After an error message was dismissed with the keyboard, the focus was lost. It goes back to where it was.
-- When somebody else removed the part that you had open, what you typed there was lost. A form or a comment stays until you save, post or discard it, and the text of a field that dp could not save can be copied from the message (DRF-03).
+- When somebody else removed the part that you had open, what you typed there was lost. A form or a comment stays open now until you are done with it, and the text of a field that dp could not save can be copied from the message (DRF-03).
 - What another program changed was not shown while the cursor stood in a field. The page now looks again when you leave the field (DRF-03).
 
 ### Changed

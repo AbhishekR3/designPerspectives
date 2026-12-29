@@ -421,7 +421,7 @@ test("a new comment that is not posted stays when the agent removes the part it 
 
   agent(server, id, [{ op: "remove", id: SERVICE }]);
   await comeBack(page);
-  await expect(page.getByTestId("error")).toContainText("What you typed is still here, but it has nothing to be saved to: copy it if you need it");
+  await expect(page.getByTestId("error")).toContainText("What you typed is still here. A comment can still be posted or saved.");
   await expect(text).toHaveValue("Is this behind the gateway?");
   await text.fill("");
   await page.getByTestId("new-comment-text").blur();
@@ -457,6 +457,25 @@ test("a draft that is discarded elsewhere takes no typed text with it: a comment
   await expect(page.getByTestId("error")).toContainText("Showing the main model.");
   await page.getByTestId("error-action").click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Holds what looks wrong");
+});
+
+test("the message is right: a comment can be posted after the agent removed the part from the draft, and the page follows", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click({ button: "right" });
+  await page.getByTestId("ctx-comment").click();
+  await page.getByTestId("new-comment-text").fill("Is this behind the gateway?");
+  const name = page.getByTestId("new-comment-name");
+  if (await name.count()) await name.fill("Sam");
+  await page.getByTestId("new-comment-submit").focus();
+  agent(server, id, [{ op: "remove", id: SERVICE }]);
+  await comeBack(page);
+  await expect(page.getByTestId("error")).toContainText("A comment can still be posted or saved.");
+  await page.getByTestId("new-comment-submit").click();
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+  await expect(page.getByTestId("error")).toHaveCount(0);
+  const { threads } = (await call(server, "GET", "/comments")) as { threads: { target: { id?: string }; missing?: boolean }[] };
+  expect(threads.filter((t) => t.target.id === SERVICE && !t.missing)).toHaveLength(1);
 });
 
 test("where the browser gives no clipboard, the text that was not saved is shown to be copied by hand", async ({ page, server }) => {
@@ -510,6 +529,46 @@ test("the page does not look for changes while a box is being dragged, and does 
   await expect(page.getByTestId("strip-agent")).toBeVisible();
 });
 
+test("a drag that begins while the page is looking is not disturbed, and Safari's end of a drag counts as the mouse let go", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  agent(server, id, [{ op: "change", id: "session-cache", set: { owner: "Cache team" } }]);
+  await page.route("**/api/state", async (r) => {
+    await new Promise((later) => setTimeout(later, 250));
+    await r.fallback();
+  });
+  // The press that brings the window back is the start of the drag.
+  await comeBack(page);
+  const box = (await node(page, "session-cache").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 40, { steps: 8 });
+  await page.waitForTimeout(1_200); // time for the answer and a reload
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  // Safari ends a drag from the palette with this event alone.
+  await page.evaluate(() => window.dispatchEvent(new Event("dragend")));
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+  await page.mouse.up();
+});
+
+test("backtracking that is closed with Escape lets the page look", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await page.reload();
+  await openDiagram(page, "connector-mainframe-banking-system--statement-store");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  await page.getByTestId("pd-backtrack-7").click();
+  await expect(page.getByTestId("backtrack")).toBeVisible();
+  agent(server, id, [{ op: "change", id: "session-cache", set: { owner: "Cache team" } }]);
+  await comeBack(page);
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("backtrack")).toHaveCount(0);
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+});
+
 test("a dialog that closes lets the page look, also when the button that opened it is gone", async ({ page, server }) => {
   const id = await newDraft(server);
   await showDraft(page, id);
@@ -556,6 +615,16 @@ test("a text that dp could not save, because another dp was saving, can be copie
   await expect(field).toHaveValue(was);
   await page.getByTestId("error-action").click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Holds what looks wrong");
+
+  // The next refusal is about something else: no button that would copy this text.
+  await page.route("**/api/diagrams/**", (r) => (r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 422, json: { detail: `${busy} (2)` } })));
+  const box = (await node(page, "session-cache").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId("error")).toContainText(`${busy} (2)`);
+  await expect(page.getByTestId("error-action")).toHaveCount(0);
 });
 
 test("the agent's change waits while the cursor is in a field, and is shown as soon as the person leaves it", async ({ page, server }) => {

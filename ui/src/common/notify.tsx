@@ -62,9 +62,8 @@ function logged(kind: LogEntry["kind"], message: string): Pick<Snapshot, "log" |
 let reported = 0;
 /** The button that copies a text which was not saved (`offerTyped`). */
 let typedOffer: ErrorAction | null = null;
-const setError = (message: string | null, next: ErrorAction | null = null) => {
+const setError = (message: string | null, action: ErrorAction | null = null) => {
   if (suspended && message !== null) return;
-  const action = next ?? (message !== null && snap.errorAction === typedOffer ? typedOffer : null);
   if (message !== null) reported++;
   if (snap.error !== message || snap.errorAction !== action)
     set({ error: message, errorAction: message === null ? null : action, ...(message !== null && snap.error !== message ? logged("error", message) : {}) });
@@ -88,7 +87,7 @@ export const notify = {
   clearReport: (only?: string) => snap.report && (only === undefined || snap.report.message === only) && set({ report: null }),
   /** `only`: when it is this one. Another error may stand there by now. */
   clearError: (only?: string) => (only === undefined || snap.error === only) && setError(null),
-  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. It stays when another error takes the place of this one. */
+  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. Another error has nothing to do with that text, and takes the button away. */
   offerTyped: (text: string) => {
     if (snap.error === null || (snap.errorAction && snap.errorAction !== typedOffer)) return;
     const copy = async () => {
@@ -102,6 +101,8 @@ export const notify = {
     typedOffer = { label: "Copy what you typed", run: () => void copy() };
     set({ errorAction: typedOffer });
   },
+  /** That button, while it is on screen: for a second message about the same loss. */
+  typedOffer: (): ErrorAction | null => (snap.errorAction === typedOffer ? typedOffer : null),
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */
   info: (message: string) => toast(message, "info"),

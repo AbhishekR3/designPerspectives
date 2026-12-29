@@ -229,6 +229,10 @@ export function watchDialogs(onClosed: () => void): () => void {
   closeWatchers.add(onClosed);
   return () => void closeWatchers.delete(onClosed);
 }
+/** For a screen that counts as a dialog and does not use `useModalBehavior`. */
+export function useTellClosed(): void {
+  useEffect(() => () => closeWatchers.forEach((w) => w()), []);
+}
 
 /**
  * The behaviour every modal dialog shares; attach the returned ref to the element that has role="dialog": focus

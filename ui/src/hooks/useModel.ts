@@ -20,7 +20,7 @@ const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
 const comparesDraft = (v: Version): boolean => !!v.compare?.startsWith("draft:");
 
 const PART_IS_GONE =
-  "The part you have open was removed meanwhile, by an agent or somebody else. What you typed is still here, but it has nothing to be saved to: copy it if you need it, then discard it, and the page shows the model as it is now.";
+  "The part you have open was removed meanwhile, by an agent or somebody else. What you typed is still here. A comment can still be posted or saved. Anything else has nothing to be saved to: copy it if you need it, then discard it.";
 
 /** Replace the current history entry's hash (no new entry); nothing if it is already that. */
 function replaceHash(h: string): void {
@@ -497,6 +497,8 @@ export function useModel(p: {
     let looking = false;
     /** The person was at work when dp wanted to look: it looks when they leave the field or the dialog. */
     let lookLater = false;
+    /** The button of the mouse, or a finger, is down: a box may be on its way, and new boxes under it would throw it back. */
+    let isPressed = false;
     const look = async () => {
       const cur = stateRef.current;
       if (inFlight.current > 0) {
@@ -505,7 +507,7 @@ export function useModel(p: {
       }
       const v = versionRef.current;
       const busy = () => {
-        const is = dialogOpen() || typingNow();
+        const is = isPressed || dialogOpen() || typingNow();
         if (is) lookLater = true;
         return is;
       };
@@ -548,7 +550,7 @@ export function useModel(p: {
           if (mayMove({ version: versionKey("main", null) }) && !unsentText()) {
             heldBack = false;
             await switchVersion("main", null, { keepError: true });
-            setError(`${said} Showing the main model.`);
+            setError(`${said} Showing the main model.`, notify.typedOffer());
           } else if (!heldBack) {
             heldBack = true;
             setError(`${said} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
@@ -587,8 +589,6 @@ export function useModel(p: {
     };
     recheck.current = () => void check();
     const onFocus = () => void check();
-    /** The button of the mouse, or a finger, is down: a box may be on its way, and new boxes under it would throw it back. */
-    let isPressed = false;
     // The focus goes to nothing for a moment on its way to the next field.
     const onMoved = () =>
       lookLater &&
@@ -597,18 +597,21 @@ export function useModel(p: {
         lookLater = false;
         void check();
       }, 0);
-    const onPress = () => {
-      isPressed = true;
+    // The menu of the browser, on the other button, can keep its release for itself.
+    const onPress = (e: PointerEvent) => {
+      isPressed = e.button === 0 && !e.ctrlKey;
     };
     const onRelease = () => {
       isPressed = false;
       onMoved();
     };
-    const releases = ["pointerup", "pointercancel"] as const;
+    // Safari tells the end of a drag from the palette by `dragend` alone.
+    const releases = ["pointerup", "pointercancel", "dragend"] as const;
     const onVisible = () => document.visibilityState === "visible" && void check();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     document.addEventListener("focusout", onMoved);
+    document.addEventListener("focusin", onMoved); // Safari sends no focusout for a field that is taken away
     window.addEventListener("pointerdown", onPress, true);
     for (const e of releases) window.addEventListener(e, onRelease, true);
     const unwatchDialogs = watchDialogs(onMoved);
@@ -620,6 +623,7 @@ export function useModel(p: {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
       document.removeEventListener("focusout", onMoved);
+      document.removeEventListener("focusin", onMoved);
       window.removeEventListener("pointerdown", onPress, true);
       for (const e of releases) window.removeEventListener(e, onRelease, true);
       unwatchDialogs();
