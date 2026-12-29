@@ -1,9 +1,9 @@
 /* Right panel: fields, editors, change list, diffs, coding plan. */
 .panel-body {
-  padding: 4px 14px 12px;
+  padding: var(--space-1) var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
 }
 .panel-body > * {
@@ -30,7 +30,7 @@
 }
 .panel h4,
 .modal h4 {
-  margin: 6px 0 2px;
+  margin: var(--space-2) 0 2px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -39,7 +39,7 @@
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 12px;
+  gap: var(--space-1) var(--space-4);
   margin: 0;
 }
 .facts dt {
@@ -82,7 +82,7 @@
 .check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .check > input {
   flex: none;
@@ -114,7 +114,7 @@
 }
 .connections li,
 .rel-list li {
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   border-bottom: 1px solid var(--line);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -138,11 +138,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-top: 4px;
+  padding-top: var(--space-1);
 }
 .connection-add {
-  margin-top: 6px;
-  padding: 8px;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: 6px;
 }
@@ -150,22 +150,22 @@
   width: 100%;
 }
 .add-connection {
-  margin-top: 6px;
+  margin-top: var(--space-2);
   align-self: flex-start;
 }
 .panel-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  padding-top: 8px;
+  padding-top: var(--space-3);
   border-top: 1px solid var(--line);
 }
 .steps {
   margin: 0;
-  padding-left: 22px;
+  padding-left: var(--list-indent);
 }
 .steps li {
-  padding: 6px 0;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
 }
 .steps li.current {
@@ -174,7 +174,7 @@
 .step-head {
   display: flex;
   justify-content: space-between;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .step-tools {
   white-space: nowrap;
@@ -182,16 +182,16 @@
 .add-step {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  padding: 3px 5px;
+  padding: 3px var(--space-1);
   background: var(--raise);
 }
 .chip {
@@ -204,11 +204,11 @@
   background: var(--chip-bg);
   color: var(--chip-text);
   border-radius: 5px;
-  padding: 1px 2px 1px 8px;
+  padding: 1px 2px 1px var(--space-3);
   font-size: 12px;
 }
 .chip .icon {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border: none;
   background: transparent;
   min-width: 0;
@@ -234,20 +234,20 @@
   border: none;
   background: transparent;
   font-weight: 600;
-  padding: 7px 0;
+  padding: var(--space-2) 0;
 }
 .p-section-head:hover:not(:disabled) {
   background: transparent;
   color: var(--accent);
 }
 .p-section-head .count {
-  margin-left: 6px;
+  margin-left: var(--space-2);
 }
 .p-section-body {
-  padding-bottom: 8px;
+  padding-bottom: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 /* Key code of an element (Wave 5a): rows with a chip that opens the file at the line, a check in words, a note. */
 .key-code {
@@ -280,7 +280,7 @@
 }
 button.key-code-chip {
   border: none;
-  padding: 1px 8px;
+  padding: 1px var(--space-3);
   cursor: pointer;
   text-align: left;
   min-height: 0;
@@ -343,9 +343,9 @@ button.key-code-chip:focus-visible {
 }
 .rowed {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: flex-start;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .rowed > input,
 .rowed > .stack {
@@ -356,7 +356,7 @@ button.key-code-chip:focus-visible {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .rowed .row input {
   min-width: 0;
@@ -365,8 +365,8 @@ button.key-code-chip:focus-visible {
 .char-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 0;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
 }
 /* In the narrowest panel the buttons go below the name. */
@@ -444,7 +444,7 @@ button.key-code-chip:focus-visible {
 }
 .cost-sum {
   border-top: 1px solid var(--line);
-  padding-top: 6px;
+  padding-top: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -475,7 +475,7 @@ button.key-code-chip:focus-visible {
 .picker {
   list-style: none;
   padding: 0;
-  margin: 6px 0;
+  margin: var(--space-2) 0;
   max-height: 320px;
   overflow: auto;
 }
@@ -485,14 +485,14 @@ button.key-code-chip:focus-visible {
 .detail-table {
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 6px;
-  margin-bottom: 8px;
+  padding: var(--space-2);
+  margin-bottom: var(--space-3);
   overflow-x: auto;
 }
 .detail-table table {
   border-collapse: collapse;
   width: 100%;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .detail-table th input {
   font-weight: 600;
@@ -501,7 +501,7 @@ button.key-code-chip:focus-visible {
 .detail-table th input {
   width: 100%;
   min-width: 70px;
-  padding: 2px 4px;
+  padding: 2px var(--space-1);
 }
 .detail-title {
   flex: 1;
@@ -510,9 +510,9 @@ button.key-code-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 .step-data {
-  margin-top: 8px;
+  margin-top: var(--space-3);
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  padding-top: var(--space-3);
 }
 /* The step view: Input and Output side by side (stacked when the panel is narrow), files, then the details. */
 .step-io {
@@ -539,7 +539,7 @@ button.key-code-chip:focus-visible {
 }
 .step-files ul {
   margin: 0;
-  padding-left: 16px;
+  padding-left: var(--space-5);
 }
 .step-files li {
   margin: 2px 0;
@@ -575,12 +575,12 @@ button.key-code-chip:focus-visible {
   color: var(--well-text);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 8px;
+  padding: var(--space-3);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-word;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .example-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -588,10 +588,10 @@ button.key-code-chip:focus-visible {
 }
 .panel-subtitle {
   font-size: 13px;
-  margin: 16px 0 6px;
+  margin: var(--space-5) 0 var(--space-2);
 }
 .change-list h4 {
-  margin: 10px 0 4px;
+  margin: var(--space-3) 0 var(--space-1);
   font-size: 12px;
 }
 .change-list ul {
@@ -602,7 +602,7 @@ button.key-code-chip:focus-visible {
 button.change-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 6px;
+  column-gap: var(--space-2);
   align-items: center;
   text-align: left;
   width: 100%;
@@ -626,16 +626,16 @@ button.change-item .muted {
 .change-box {
   border: 1px solid var(--chip, var(--line));
   border-radius: 8px;
-  padding: 8px 10px;
-  margin: 10px 12px 0;
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) var(--space-4) 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .change-box-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   font-weight: 600;
 }
 .field-diff .before {
@@ -655,7 +655,7 @@ button.change-item .muted {
 /* What an agent changed in a draft: a block at the top of the details panel. `limited`: something is selected, or the person goes
    through the changes; then it keeps to the upper part, with its own scroll, so that the panel below can be used beside it. */
 .agent-changes {
-  padding: 0 14px var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
   border-bottom: 1px solid var(--line-strong);
   background: var(--panel);
   display: flex;
@@ -740,7 +740,7 @@ button.change-item .muted {
   background: var(--wash-1);
 }
 .agent-row > :not(.change-item) {
-  margin-left: 14px;
+  margin-left: var(--space-4);
 }
 .agent-row[data-state="out"] :is(.change-name, .before, .after) {
   color: var(--muted);
@@ -762,17 +762,17 @@ button.change-item .muted {
 }
 .agent-ask ul {
   list-style: disc;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .conflict-list {
-  margin: 4px 0;
-  padding-left: 18px;
+  margin: var(--space-1) 0;
+  padding-left: var(--list-indent);
 }
 .git-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 .git-row select {
   flex: 1;
@@ -781,9 +781,9 @@ button.change-item .muted {
 .draft-note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   flex-wrap: wrap;
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--accent-line);
   background: var(--accent-bg);
   border-radius: 8px;
@@ -793,7 +793,7 @@ button.change-item .muted {
   flex: 1;
 }
 .plan-controls {
-  gap: 12px;
+  gap: var(--space-4);
   flex-wrap: wrap;
 }
 .field-hint {
@@ -802,10 +802,10 @@ button.change-item .muted {
 .field.inline {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .plan-list h4 {
-  margin: 12px 0 4px;
+  margin: var(--space-4) 0 var(--space-1);
 }
 .plan-list ul {
   list-style: none;
@@ -814,8 +814,8 @@ button.change-item .muted {
 }
 .plan-item {
   display: flex;
-  gap: 8px;
-  padding: 5px 0;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
   border-bottom: 1px solid var(--line);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -958,7 +958,7 @@ button.change-item:disabled {
   color: var(--bg);
   background: var(--link);
   border-radius: 999px;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
 }
 .threads,
 .replies {
@@ -1037,7 +1037,7 @@ button.change-item:disabled {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border-radius: 999px;
   border: 1px solid currentColor;
 }
@@ -1076,7 +1076,7 @@ button.change-item:disabled {
 .ck-btn,
 .discussion .filters .chip {
   font-size: 11px;
-  padding: 1px 8px;
+  padding: 1px var(--space-3);
   min-height: 0;
   border-radius: 999px;
   background: transparent;
@@ -1149,9 +1149,9 @@ button.change-item:disabled {
 .att-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   list-style: none;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   padding: 0;
 }
 .att-item {
@@ -1191,10 +1191,10 @@ button.change-item:disabled {
 .att-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   max-width: 260px;
   min-width: 0;
-  padding: 3px 8px;
+  padding: 3px var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   background: var(--raise);
@@ -1222,7 +1222,7 @@ button.change-item:disabled {
 .att-remove {
   min-width: 0;
   min-height: 0;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
 }
 .att-missing {
   color: var(--muted);
@@ -1232,8 +1232,8 @@ button.change-item:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 4px 0 8px;
+  gap: var(--space-3);
+  margin: var(--space-1) 0 var(--space-3);
 }
 .warning-text {
   color: var(--warn-text);

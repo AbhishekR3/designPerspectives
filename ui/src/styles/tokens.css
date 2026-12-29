@@ -141,6 +141,11 @@
   --space-3: 8px;
   --space-4: 12px;
   --space-5: 16px;
+  --space-6: 24px;
+  --list-indent: 18px; /* room for the dots and numbers of a list */
+  --control-pad: 10px; /* left and right inside a button */
+  --page-pad: clamp(16px, 3vw, 40px); /* left and right of what a page says */
+  --page-end: 64px; /* below the last line of a page, so that it scrolls clear of the edge */
   --radius-sm: 5px;
   --radius: 6px;
   --radius-lg: 10px;

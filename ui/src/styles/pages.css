@@ -25,7 +25,7 @@
 }
 .page-head h1 .muted {
   font-weight: 400;
-  margin-left: 4px;
+  margin-left: var(--space-1);
 }
 .grow {
   flex: 1;
@@ -111,7 +111,7 @@
 .dec-status {
   font-size: 11px;
   border-radius: 999px;
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   line-height: 17px;
   border: 1px solid var(--line-strong);
   color: var(--muted);
@@ -152,14 +152,14 @@
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
+  padding: 0 var(--space-2);
 }
 
 .dec-detail {
   position: relative;
   overflow-y: auto;
   min-height: 0;
-  padding: var(--space-5) clamp(16px, 4vw, 48px) 48px;
+  padding: var(--space-5) var(--page-pad) var(--page-end);
 }
 .dec-record,
 .dec-editor,
@@ -190,7 +190,7 @@
 .dec-meta {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 4px var(--space-4);
+  gap: var(--space-1) var(--space-4);
   margin: 0 0 var(--space-4);
 }
 .dec-meta dt {
@@ -214,7 +214,7 @@
 .chip.link-chip {
   border: none;
   min-height: 0;
-  padding: 1px 8px;
+  padding: 1px var(--space-3);
   cursor: pointer;
 }
 .chip.link-chip:hover:not(:disabled) {
@@ -248,7 +248,7 @@
 }
 .dec-alt ul {
   margin: var(--space-1) 0 0;
-  padding-left: 20px;
+  padding-left: var(--list-indent);
 }
 .dec-alt-name {
   font-weight: 600;
@@ -288,7 +288,7 @@
   margin-top: var(--space-5);
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .dec-editor,
 .dec-new {
@@ -314,7 +314,7 @@
   gap: var(--space-3);
 }
 .dec-hint {
-  margin: -4px 0 0;
+  margin: calc(-1 * var(--space-1)) 0 0;
 }
 .dec-editor .chips select.chip-input {
   flex: 1;
@@ -349,7 +349,7 @@
 }
 .dec-look {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   display: grid;
   gap: var(--space-1);
 }
@@ -438,7 +438,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5) clamp(16px, 3vw, 40px) 64px;
+  padding: var(--space-5) var(--page-pad) var(--page-end);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -475,7 +475,7 @@
 }
 .import-details ul {
   margin: var(--space-2) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   overflow-wrap: anywhere;
 }
 .import-list {
@@ -550,7 +550,7 @@
 }
 .import-parts .bmo-proposal ul {
   margin: var(--space-1) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .warn-note.stack {
   flex-direction: column;
@@ -559,11 +559,11 @@
 }
 .warn-note.stack ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 /* A list that is the note itself keeps its marks inside the box. */
 ul.warn-note.stack {
-  padding-left: calc(var(--space-3) + 18px);
+  padding-left: calc(var(--space-3) + var(--list-indent));
 }
 .import-tabs {
   align-self: flex-start;
@@ -599,7 +599,7 @@ ul.warn-note.stack {
 }
 .import-result ul {
   margin: var(--space-1) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 /* The way in is above; the manual steps are folded below it. */
 .import-advanced > summary {
@@ -634,7 +634,7 @@ ul.warn-note.stack {
 }
 .import-digests-built ul {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   overflow-wrap: anywhere;
 }
 .import-digests-list,
@@ -814,8 +814,8 @@ ul.warn-note.stack {
   position: relative;
   min-width: 0;
   overflow-y: auto;
-  scroll-padding: var(--space-5) 0 88px; /* what the focus moves to is not left behind the bar at the bottom */
-  padding: var(--space-5) clamp(16px, 3vw, 40px) 0;
+  scroll-padding: var(--space-5) var(--page-pad) 0; /* what the focus moves to is not left behind the bar at the bottom */
+  padding: var(--space-5) clamp(var(--space-5), 3vw, var(--space-6)) 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -840,7 +840,7 @@ ul.warn-note.stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding-bottom: 64px;
+  padding-bottom: var(--page-end);
 }
 .iv-card.iv-wide {
   max-width: 1200px;
@@ -892,7 +892,7 @@ ul.warn-note.stack {
 }
 .iv-lines {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .iv-path {
   overflow-wrap: anywhere;
@@ -1291,7 +1291,7 @@ ul.warn-note.stack {
 }
 .field-problems {
   margin: var(--space-1) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   overflow-wrap: anywhere;
 }
 .field-problems.error {
@@ -1303,7 +1303,7 @@ ul.warn-note.stack {
 .field-problems code,
 .bmo-errors code {
   color: var(--muted);
-  margin-right: 4px;
+  margin-right: var(--space-1);
 }
 .problems {
   display: flex;
@@ -1336,7 +1336,7 @@ ul.warn-note.stack {
 }
 .handoff-line {
   font-size: 12px;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-3);
   background: var(--raise);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -1468,7 +1468,7 @@ ul.warn-note.stack {
 }
 .bmo-errors {
   margin: var(--space-2) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   color: var(--danger);
 }
 .bmo-prompt > summary {
@@ -1592,7 +1592,7 @@ ul.warn-note.stack {
 .bmo-md ul,
 .bmo-md ol {
   margin: 0 0 var(--space-2);
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .bmo-md pre {
   margin: 0 0 var(--space-2);
@@ -1648,7 +1648,7 @@ ul.warn-note.stack {
 }
 .bmo-chat-files,
 .bmo-chat-trimmed {
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 /* A long path breaks inside the card instead of making it scroll sideways. */
 .bmo-chat-files {
@@ -1675,7 +1675,7 @@ ul.warn-note.stack {
   align-items: center;
 }
 .chip.bmo-ref {
-  padding: 1px 8px;
+  padding: 1px var(--space-3);
   border: 1px solid transparent;
   cursor: pointer;
 }
@@ -1731,7 +1731,7 @@ ul.warn-note.stack {
 }
 .bmo-turns-rows {
   margin: 0 0 var(--space-2);
-  padding-left: 20px;
+  padding-left: var(--list-indent);
   font-size: 12px;
 }
 .bmo-turns-rows li {
@@ -1989,7 +1989,7 @@ ul.warn-note.stack {
   max-width: 100%;
   min-width: 0;
   min-height: 0;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   font-size: 11px;
   line-height: 17px;
   border: 1px solid var(--line-strong);
@@ -2050,7 +2050,7 @@ button.cl-chip.target:hover {
   display: inline-flex;
 }
 .cl-menu-btn {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
 }
 .cl-menu button.danger {
   color: var(--danger);
@@ -2327,7 +2327,7 @@ button.cl-chip.target:hover {
 .bmo-held-list,
 .bmo-asks ul {
   margin: 0 0 var(--space-2);
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .bmo-statement {
   margin-bottom: var(--space-1);
@@ -2337,8 +2337,8 @@ button.cl-chip.target:hover {
 }
 .chip.bmo-cite {
   font-size: 11px;
-  padding: 0 6px;
-  margin-right: 4px;
+  padding: 0 var(--space-2);
+  margin-right: var(--space-1);
   cursor: pointer;
 }
 .chip.bmo-cite:focus-visible {
@@ -2347,7 +2347,7 @@ button.cl-chip.target:hover {
 }
 span.bmo-cite {
   font-size: 11px;
-  margin-right: 4px;
+  margin-right: var(--space-1);
 }
 .bmo-cite.bad {
   text-decoration: line-through;
@@ -2415,14 +2415,14 @@ span.bmo-cite {
 
 .bmo-command-lines {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .bmo-command-lines li {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   overflow-wrap: anywhere;
 }
 .bmo-command-head {
-  margin: 10px 0 4px;
+  margin: var(--space-3) 0 var(--space-1);
   font-size: inherit;
 }
 .bmo-pick-threads ul {
@@ -2436,32 +2436,32 @@ span.bmo-cite {
 
 /* Wave 25a: the Connect an LLM card, the handoff steps, hidden values and the route part of the BMO settings. */
 .bmo-connect h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 .bmo-connect-routes {
   list-style: none;
-  margin: 8px 0;
+  margin: var(--space-3) 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: var(--space-3);
 }
 .bmo-connect-routes li {
-  padding: 8px 10px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 .bmo-connect-routes li button {
-  margin-top: 6px;
+  margin-top: var(--space-2);
 }
 .bmo-handoff {
-  margin-top: 10px;
+  margin-top: var(--space-3);
   display: grid;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .bmo-masked ul,
 .bmo-not-secret-rows {
   list-style: none;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   padding: 0;
 }
 .bmo-masked li {
@@ -2469,13 +2469,13 @@ span.bmo-cite {
   overflow-wrap: anywhere;
 }
 .bmo-not-secret-rows li {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
 }
 .bmo-route {
-  margin-top: 16px;
+  margin-top: var(--space-5);
 }
 .bmo-route h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 
 /* ---------------------------------------------------------------- reference notes */
@@ -2490,7 +2490,7 @@ span.bmo-cite {
   align-self: flex-start;
   font-size: 11px;
   border-radius: 999px;
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   line-height: 17px;
   border: 1px solid var(--accent-line);
   color: var(--accent);
@@ -2680,7 +2680,7 @@ span.bmo-cite {
 }
 .access-detail ul {
   margin: var(--space-2) 0 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .access-letters {
   display: inline-flex;
@@ -2790,7 +2790,7 @@ span.bmo-cite {
 .finding-unseen ul,
 .findings ul.findings-unchecked {
   list-style: disc;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .finding-ack {
   border-left: 2px solid var(--line-strong);
@@ -2953,7 +2953,7 @@ span.bmo-cite {
 }
 button.metric-chip {
   border: 1px solid var(--line-strong);
-  padding-right: 8px; /* as on the left: no remove button stands here */
+  padding-right: var(--space-3); /* as on the left: no remove button stands here */
   cursor: pointer;
 }
 button.metric-more {
@@ -3004,7 +3004,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 .finding-block > p {
   margin: 0;
   /* Under the words of its heading, not under the mark. */
-  padding-left: calc(12px + var(--space-2));
+  padding-left: calc(var(--space-4) + var(--space-2));
 }
 .finding-block-head {
   display: flex;
@@ -3046,7 +3046,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .rules-others ul {
   margin: var(--space-1) 0 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .rules h2 {
   font-size: 14px;
@@ -3211,7 +3211,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .dreview :where(ul:not([role="list"])) {
   margin: var(--space-1) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .dreview :where(ul[role="list"]) {
   list-style: none;
@@ -3429,7 +3429,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .cl-review-rows {
   margin: var(--space-1) 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -3735,7 +3735,7 @@ button.fold[aria-expanded="false"] .fold-mark {
   padding-left: var(--space-3);
 }
 .bmo-row-body .bmo-review-dp ul {
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .bmo-review-apart {
   display: flex;
@@ -3783,7 +3783,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 /* BMO's proposed stars, and whether a decision is followed (Wave 11). */
 .bmo-rating-tick {
   display: flex;
-  gap: 8px;
+  gap: var(--space-3);
   align-items: baseline;
   min-height: 24px;
   line-height: 24px;
@@ -3792,18 +3792,18 @@ button.fold[aria-expanded="false"] .fold-mark {
 .dec-add-rule {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-3);
   align-items: baseline;
 }
 .dec-add-rule select {
   max-width: 100%;
 }
 .dec-followed ul {
-  margin: 4px 0;
-  padding-left: 20px;
+  margin: var(--space-1) 0;
+  padding-left: var(--list-indent);
 }
 .dec-followed li {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .dec-followed button {
   min-height: 24px;
@@ -3811,11 +3811,11 @@ button.fold[aria-expanded="false"] .fold-mark {
 
 /* "Talk it through" (Wave 20): the rounds on the left, one round on the right. The head's `.page` rules are the Import page's. */
 .talk-head {
-  padding: 10px 16px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   max-width: 900px;
 }
 .talk-head p {
@@ -3823,10 +3823,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .talk-head .talk-lost {
   display: grid;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .talk-note {
-  padding: 0 16px;
+  padding: 0 var(--space-5);
 }
 .talk-body {
   display: flex;
@@ -3838,19 +3838,19 @@ button.fold[aria-expanded="false"] .fold-mark {
   width: 260px;
   flex: none;
   overflow: auto;
-  padding: 10px;
+  padding: var(--space-3);
   border-right: 1px solid var(--line);
 }
 .talk-rounds {
   list-style: none;
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-3);
   padding: 0;
 }
 .talk-depth-1 {
-  padding-left: 14px;
+  padding-left: var(--space-4);
 }
 .talk-depth-2 {
-  padding-left: 28px;
+  padding-left: var(--space-6);
 }
 .talk-item {
   display: flex;
@@ -3871,22 +3871,22 @@ button.fold[aria-expanded="false"] .fold-mark {
 .talk-state {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   font-weight: 400;
 }
 .talk-fold {
-  margin-bottom: 10px;
+  margin-bottom: var(--space-3);
 }
 .talk-fold ul {
   list-style: none;
-  margin: 6px 0;
+  margin: var(--space-2) 0;
   padding: 0;
 }
 .talk-fold li {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-3);
   padding: 2px 0;
   overflow-wrap: anywhere;
 }
@@ -3895,21 +3895,21 @@ button.fold[aria-expanded="false"] .fold-mark {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 14px 20px 40px;
+  padding: var(--space-4) var(--space-5) var(--page-end);
 }
 .talk-round {
   max-width: 760px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
 }
 .talk-round h2,
 .talk-round header p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-1);
 }
 .talk-turn {
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  padding-top: var(--space-3);
 }
 .talk-keep {
   vertical-align: baseline;
@@ -3919,31 +3919,31 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .talk-questions {
   list-style: none;
-  margin: 10px 0;
+  margin: var(--space-3) 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .talk-question {
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 8px 12px;
+  padding: var(--space-3) var(--space-4);
 }
 .talk-question.open {
   border-color: var(--accent);
 }
 .talk-question h4,
 .talk-question p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-1);
 }
 .talk-options {
   border: 0;
-  margin: 6px 0;
+  margin: var(--space-2) 0;
   padding: 0;
 }
 .talk-why {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .talk-answered {
   justify-content: space-between;
@@ -3954,7 +3954,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 .talk-next {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .talk-next p,
 .talk-next h3 {
@@ -3979,24 +3979,24 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .talk-tangles {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--list-indent);
 }
 .talk-turn > p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 .talk-use {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
 }
 .talk-use-menu,
 .talk-use-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .talk-why summary {
   cursor: pointer;

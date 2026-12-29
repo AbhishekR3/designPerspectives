@@ -22,7 +22,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 2px var(--space-3) 2px 14px;
+  padding: 2px var(--space-3) 2px var(--space-4);
   background: var(--panel);
 }
 /* Collapsed: a slim rail with the button that opens it, and a dot when something is selected. */
@@ -42,10 +42,10 @@
   background: var(--amber);
 }
 .sidebar {
-  padding: 12px 14px;
+  padding: var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .brand .product {
   font-size: 11px;
@@ -71,8 +71,8 @@
 }
 .sidebar section {
   border-top: 1px solid var(--line);
-  padding-top: 8px;
-  margin-top: 6px;
+  padding-top: var(--space-3);
+  margin-top: var(--space-2);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -88,7 +88,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
 }
 .tree {
   list-style: none;
@@ -123,7 +123,7 @@
 button.link.tree-link {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   width: 100%;
   min-width: 0;
   text-align: left;
@@ -147,7 +147,7 @@ button.link.tree-link .tree-mark {
   color: var(--muted);
   border: 1px solid var(--line-strong);
   border-radius: 4px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   margin-right: 2px;
   min-width: 24px;
   text-align: center;
@@ -220,12 +220,12 @@ button.link.tree-link .tree-mark {
   background: var(--warn-bg);
   border: 1px solid var(--warn-line);
   border-radius: 6px;
-  padding: 8px 10px;
+  padding: var(--space-3) var(--space-4);
   font-size: 12px;
 }
 .warning ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
+  margin: var(--space-1) 0 0;
+  padding-left: var(--list-indent);
 }
 /* Comment or checklist files the server could not read: a line that opens to the list. */
 .unreadable-files > summary {
@@ -236,14 +236,14 @@ button.link.tree-link .tree-mark {
   overflow-wrap: anywhere;
 }
 .unreadable-files p {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
 }
 .empty-hint {
   max-width: min(460px, 100%);
   color: var(--muted);
   background: var(--float);
   border: 1px dashed var(--line-strong);
-  padding: 14px 18px;
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
   pointer-events: none;
   text-align: center;
@@ -378,14 +378,14 @@ button.link.tree-link .tree-mark {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: var(--space-1);
   min-height: var(--bar-h);
 }
 .bar .divider {
   width: 1px;
   align-self: stretch;
   background: var(--line);
-  margin: 4px 4px;
+  margin: var(--space-1) var(--space-1);
 }
 .bar.tools {
   position: relative;
@@ -398,7 +398,7 @@ button.link.tree-link .tree-mark {
   background: var(--float);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 6px 10px;
+  padding: var(--space-2) var(--control-pad);
   box-shadow: var(--shadow);
   font-weight: 500;
 }
@@ -407,7 +407,7 @@ button.link.tree-link .tree-mark {
   background: var(--accent-bg);
 }
 .float.note {
-  padding: 4px 10px;
+  padding: var(--space-1) var(--control-pad);
   color: var(--warn);
 }
 /* The top area: a row with the breadcrumb bar and the search/lens/help bar, and a second row with the flows
@@ -510,7 +510,7 @@ button.link.tree-link .tree-mark {
 .breadcrumb .crumb button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
 }
@@ -543,7 +543,7 @@ button.link.tree-link .tree-mark {
 .lens-pick {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding-left: var(--space-2);
   color: var(--muted);
   min-width: 0;
@@ -556,7 +556,7 @@ button.link.tree-link .tree-mark {
   border-color: transparent;
   color: var(--text);
   font-weight: 500;
-  padding: 4px 2px;
+  padding: var(--space-1) 2px;
   max-width: 150px;
   min-width: 0;
   text-overflow: ellipsis;
@@ -573,7 +573,7 @@ button.link.tree-link .tree-mark {
 /* Below the widest canvas: less room around each page button, so that the bar does not take another row and push the
    controls under it over the diagram. */
 .canvas-wrap:not([data-cw="lg"]) .diagrams-btn {
-  padding-inline: 5px;
+  padding-inline: var(--space-1);
 }
 .canvas-wrap[data-cw="sm"] .lens-pick select {
   max-width: 120px;
@@ -597,7 +597,7 @@ button.link.tree-link .tree-mark {
 }
 /* The bar of a static export: always shown, never dismissed. */
 .snapshot-banner {
-  padding: 5px var(--space-4);
+  padding: var(--space-1) var(--space-4);
   background: var(--warn-bg);
   border-bottom: 1px solid var(--warn-line);
   color: var(--text);
@@ -613,7 +613,7 @@ button.link.tree-link .tree-mark {
   align-items: center;
   column-gap: var(--space-4);
   row-gap: var(--space-1);
-  padding: 5px var(--space-4);
+  padding: var(--space-1) var(--space-4);
   background: var(--accent-bg);
   border-bottom: 1px solid var(--accent-line);
   color: var(--info);
@@ -687,7 +687,7 @@ button.link.tree-link .tree-mark {
 .change-count {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 0 var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: 999px;
@@ -700,22 +700,22 @@ button.link.tree-link .tree-mark {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  padding: 20px 22px;
+  padding: var(--space-5) var(--space-5);
   pointer-events: auto;
 }
 .empty-start h2 {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-3);
   font-size: 16px;
 }
 .empty-start ol {
-  margin: 0 0 16px;
-  padding-left: 20px;
+  margin: 0 0 var(--space-5);
+  padding-left: var(--list-indent);
   color: var(--muted);
   line-height: 1.6;
 }
 .empty-start-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-3);
   flex-wrap: wrap;
 }
 
@@ -724,7 +724,7 @@ button.link.tree-link .tree-mark {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 4px;
+  column-gap: var(--space-1);
   margin: 3px 0;
 }
 .draft-row .draft-title {
@@ -761,7 +761,7 @@ button.link.tree-link .tree-mark {
 .behind-badge {
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  padding: 0 5px;
+  padding: 0 var(--space-1);
   white-space: nowrap;
   cursor: help;
 }
@@ -781,7 +781,7 @@ button.link.tree-link .tree-mark {
 .draft-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .draft-form .field textarea {
   resize: vertical;
@@ -794,15 +794,15 @@ button.link.tree-link .tree-mark {
   overflow-y: auto;
   display: grid;
   place-items: center;
-  padding: 24px 16px;
+  padding: var(--space-6) var(--space-5);
   background: var(--bg);
 }
 .signin-card {
   width: min(340px, 100%);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 22px 22px 20px;
+  gap: var(--space-4);
+  padding: var(--space-6);
   box-sizing: border-box;
 }
 .signin-card h1 {
@@ -825,7 +825,7 @@ button.link.tree-link .tree-mark {
 .user-chip-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .user-chip {
@@ -843,7 +843,7 @@ button.link.tree-link .tree-mark {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  padding: 1px 6px;
+  padding: 1px var(--space-2);
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   color: var(--muted);
@@ -860,16 +860,16 @@ button.link.tree-link .tree-mark {
 .view-only-badge {
   font-size: 11px;
   color: var(--muted);
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   white-space: nowrap;
 }
 .user-menu {
   --menu-w: 260px;
   width: var(--menu-w);
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-3);
   /* From the left end of the tools bar, where the chip is, or back from its right end when the menu is wider: the bar ends at the right side of the canvas, which cuts off the rest. */
   left: min(0px, 100% - var(--menu-w));
   top: calc(100% + 6px);
@@ -899,10 +899,10 @@ button.link.tree-link .tree-mark {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .fields.loose {
-  gap: 10px;
+  gap: var(--space-3);
 }
 .fields[disabled] .edit-only {
   display: none !important;
@@ -934,7 +934,7 @@ button.link.tree-link .tree-mark {
    wrapped in :where() so their specificity is the same as the media rules they replaced. data-cw on .canvas-wrap is the
    width of the canvas column itself (which also depends on the side panels). */
 :where(:root[data-compact]) .dock-tabs .float-btn {
-  padding: 5px 8px;
+  padding: var(--space-1) var(--space-3);
 }
 :where(:root[data-compact]) .user-chip {
   max-width: 140px;
@@ -950,7 +950,7 @@ button.link.tree-link .tree-mark {
 }
 /* With .palette, because canvas.css, a later file, has the padding of a taller window. */
 :where(:root[data-short]) .palette .palette-item {
-  padding: 3px 8px;
+  padding: 3px var(--space-3);
 }
 :where(:root[data-short]) .palette-hint {
   display: none;
