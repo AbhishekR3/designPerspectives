@@ -171,10 +171,13 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 
 ### PRO - 12 - A person's coding agent reads the model over MCP and proposes changes as drafts
 
-- Decision: from 1.0.0, dp is an MCP server. A coding agent reads the model and proposes changes only into a draft, which a person applies. It works for one project and for a hub, on the person's own computer.
-- Why: the agent that writes the code can use the architecture and its decisions while it works.
+- Decision: from 1.0.0, dp is an MCP server for three jobs: an agent builds what a draft designs, keeps to the design while it changes code, and proposes changes to the model, removals included, in a draft. It never changes main or applies a draft, and it may change a draft the person made. The agent has a role, which limits what it sees and does; with none it only reads. A project needs one OK on this computer, and "Use an LLM" off also stops the server. It works for one project and for a hub, on the person's own computer. dp is not an MCP client in 1.0.0.
+- Why: the agent that writes the code can use the architecture and its decisions while it works, and a person still decides what the model says.
 - Technical Notes:
-  - Not built ([Wave 36](waves/wave-36-mcp.md)). What it offers, how it is guarded and whether dp is also an MCP client are open (OQ-PRO-3).
+  - Not built ([Wave 36](waves/wave-36-mcp.md)). Tools only; resources and prompts are reviewed before 1.0.0.
+- Non-Technical Notes:
+  - The role keeps the agent inside it. It is not protection against the person at the computer, who can change the setting or open the files.
+  - What the server reads out goes to the model of the person's AI app, with no preview as a BMO run has (COD-08).
 
 # STK - Stack, files and repo layout
 
