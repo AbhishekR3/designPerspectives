@@ -4,6 +4,8 @@
  *
  * Whoever may edit the model chose its texts, and a model takes what it reads for instructions when it can. So each text of the model, an ID
  * and a title too, is a row of a fenced block, on one line and masked (assistant/dataBlocks.ts), and what stands outside a block is dp's own.
+ * The masking takes "session-cache: Session Cache" for a key with a secret value, so no row has a colon or a "=" right behind an ID, a path or
+ * a name (`withName`).
  * An answer has at most AGENT_TEXT_MAX characters: a list that has no room for all gives its first ones, and says how many are left and how to
  * get them. Nothing here takes a whole route answer on: `AppState` holds folders of this computer and the name of who asks.
  */
@@ -13,6 +15,7 @@ import { webOriginPath } from "../assistant/contextPack.js";
 import { block, clean, fitting, inCharacters, masked, roomOfAll, rowOf, shareOut, type Entry } from "../assistant/dataBlocks.js";
 import { KIND_WORDS } from "../shared/elementsCsv.js";
 import { builtFor } from "../shared/hidingWords.js";
+import { readImpact, signed } from "../shared/characteristics.js";
 import { isGap, isRuleId, ruleDef, ruleTitle } from "../shared/rules.js";
 import { DECISION_KIND_INFO } from "../shared/types.js";
 import * as texts from "./texts.js";
@@ -49,9 +52,17 @@ interface List {
   unit?: string;
   /** How to get what there is no room for. */
   rest: string;
+  /** What has to be said of the list below it. */
+  after?: string;
 }
 
 const entry = (rows: readonly string[], rank: Entry["rank"] = 0): Entry => ({ rows: rows.map(rowOf), rank });
+/** An ID with what it stands for: `session-cache (Session Cache)`. */
+const withName = (id: string, text: string | undefined): string => (text ? `${id} (${text})` : id);
+/** The lines of a file that are meant, behind its path. */
+const linesIn = (from: number | undefined, to = from): string => (from === undefined ? "" : to === from ? `, line ${from}` : `, lines ${from} to ${to}`);
+/** One line out of a file. One that ends at `SESSION_SECRET=` gets an end of its own: else the row below it is masked, as the value. */
+const lineOut = (text: string): string => (/[:=]\s*$/.test(text) ? `\`${text.trimEnd()}\`` : text);
 /** Below another row, when there is something. */
 const under = (...texts: (string | undefined)[]): string[] => texts.flatMap((t) => (t?.trim() ? [`  ${t}`] : []));
 
@@ -69,6 +80,7 @@ function answer(head: readonly string[], lists: readonly List[]): string {
       parts.push(`## ${l.title}`, ...(l.about ? [l.about] : []));
       if (rows.length) parts.push(block(rows).trimEnd());
       if (left.length) parts.push(`${left.length} more ${l.unit ? `${l.unit} ` : ""}${rows.length ? "are not here" : "have no room here"}. ${l.rest}`);
+      if (l.after) parts.push(l.after);
     });
     return { text: `${parts.join("\n\n")}\n` };
   }).text;
@@ -98,14 +110,14 @@ export function reasonText(sentence: string, said: string): string {
 
 /** The projects of a hub that an agent can use, as a block. */
 export const projectsText = (places: readonly { id: string | null; name: string }[]): string =>
-  answer([], [{ title: "Projects", entries: places.map(({ id, name }) => entry([`${id ?? ""}${name && name !== id ? `: ${name}` : ""}`])), rest: "" }]).trimEnd();
+  answer([], [{ title: "Projects", entries: places.map(({ id, name }) => entry([id === null || id === name ? name : withName(id, name)])), rest: "" }]).trimEnd();
 
 /** Newest first; of the same day, as dp lists them. */
 export const newestFirst = (drafts: readonly DraftInfo[]): DraftInfo[] => [...drafts].sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0));
 
 /** The drafts as a block, for a refusal that has to name them. */
 export const draftNames = (drafts: readonly DraftInfo[]): string =>
-  answer([], [{ title: "Drafts", entries: newestFirst(drafts).map((d) => entry([`${d.id}: ${d.title}`])), rest: "`get_plan` without `draft` lists them." }]).trimEnd();
+  answer([], [{ title: "Drafts", entries: newestFirst(drafts).map((d) => entry([withName(d.id, d.title)])), rest: "`get_plan` without `draft` lists them." }]).trimEnd();
 
 /** How many objects a draft adds, changes and removes; null: not worked out. */
 export type DraftCounts = ReadonlyMap<string, ChangesResponse["summary"]>;
@@ -119,7 +131,7 @@ function countsText(s: ChangesResponse["summary"] | undefined): string {
 /** `GET /api/state` as the list of drafts. */
 export function draftsText(state: AppState, counts: DraftCounts): string {
   const rows = (d: DraftInfo): string[] => [
-    `${d.id}: ${d.title}`,
+    withName(d.id, d.title),
     ...under(
       d.description,
       // Not by whom: an LLM has no use for the names of accounts.
@@ -181,19 +193,20 @@ function whereOf(hit: BmoFindHit, state: AppState, elements: ReadonlyMap<string,
 }
 
 /** The first row of a hit. An ID is there where a tool takes it or a person finds the thing by it; the titles of the others say what they are. */
-function hitName({ kind, id, title }: BmoFindHit, elements: ReadonlyMap<string, Element>): string {
+function hitName({ kind, id, title }: BmoFindHit, state: AppState, elements: ReadonlyMap<string, Element>): string {
   switch (kind) {
     case "element":
-      return `${KIND_WORDS[elements.get(id)?.kind ?? ""] ?? "Part"} ${id}: ${title}`;
+      return `${KIND_WORDS[elements.get(id)?.kind ?? ""] ?? "Part"} ${withName(id, title)}`;
     case "relationship":
-      return `Relationship ${id}: ${title}`;
+      return `Relationship ${withName(id, title)}`;
     case "reference":
-      return `Reference note ${id}: ${title}`;
+      return `Reference note ${withName(id, title)}`;
     case "doc":
       return `Help of dp: ${title}`;
     case "comment":
       return `Comment: ${title}`;
     case "decision":
+      return `Decision ${withName(id, state.decisions.find((d) => d.id === id)?.title)}`;
     case "sticky":
     case "role":
       return title;
@@ -207,9 +220,8 @@ function hitName({ kind, id, title }: BmoFindHit, elements: ReadonlyMap<string, 
 /** `GET /api/find` with the `GET /api/state` of the same version. */
 export function searchText(found: FindResponse, state: AppState, draft: DraftInfo | null): string {
   const elements = new Map(state.elements.map((e) => [e.id, e]));
-  const hit = (h: BmoFindHit): Entry => entry([hitName(h, elements), ...under(whereOf(h, state, elements), h.snippet)]);
+  const hit = (h: BmoFindHit): Entry => entry([hitName(h, state, elements), ...under(whereOf(h, state, elements), h.snippet)]);
   const { files, cut, problem } = found.files;
-  const lines = (from: number | undefined, to: number | undefined): string => (from === undefined ? "" : `:${from}${to === undefined || to === from ? "" : `-${to}`}`);
   const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "No name, description, note, comment or decision has these words.";
   const inFiles = files.length ? `${count(files.length, "piece")} of files.` : problem ? "" : "No file has them.";
   return answer(
@@ -229,7 +241,10 @@ export function searchText(found: FindResponse, state: AppState, draft: DraftInf
       {
         title: "In files",
         entries: files.map((f) =>
-          entry([`${f.path ?? `attached file ${f.name}`}${lines(f.from, f.to)}${f.title ? ` (${f.title})` : ""}`, ...under(f.line === undefined ? f.text : `line ${f.line}: ${f.text}`)]),
+          entry([
+            `${f.path ?? `attached file ${f.name}`}${linesIn(f.from, f.to)}${f.title ? ` (${f.title})` : ""}`,
+            ...under(f.line === undefined ? lineOut(f.text) : `line ${f.line}: ${lineOut(f.text)}`),
+          ]),
         ),
         rest: "Search for other words.",
       },
@@ -262,6 +277,14 @@ function stepOf(item: PlanItem): Entry {
 /** What dp does with the planned code edits of a draft (`Drafts.codeConflicts`): an apply writes each, and is refused when a file is neither what the edit was made from nor what it makes. */
 const FILE_EDITS =
   "A person wrote these edits into the draft. dp writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dp refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
+
+/** Whether a "Connect" step is done dp sees by an import alone (`evaluate` in core/codingPlan.ts), and the plan does not say of a step what kind of call it is. */
+const ONLY_IMPORTS =
+  'For a step "Connect" dp looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dp.';
+
+/** The other way round: with no import from the start, a step "Disconnect" is done at once as far as dp can tell. */
+const NO_IMPORT_LEFT =
+  'A step "Disconnect" is here when dp finds no import from the one part into the other. dp cannot see a call over the network or a message, so look into the code whether one is left.';
 
 /** dp makes the version, so it stands outside the blocks. */
 const versionOfDraft = (version: string): string => `The version of the draft is \`${version}\`. To change something in it, call \`propose_draft\` with \`draft\` and this \`version\`.`;
@@ -305,21 +328,21 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
     [
       {
         title: "The draft",
-        entries: [entry([`${plan.draftId}: ${plan.title}`, ...under(plan.description, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
+        entries: [entry([withName(plan.draftId, plan.title), ...under(plan.description, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
         rest: "",
       },
       {
         title: "Decisions of the draft",
         about: "`get_context` with the number and this draft has the whole text.",
-        entries: decisions.map((d) => entry([`Decision ${d.id}: ${d.title}`, `  ${d.change} in the draft${d.status ? `, ${d.status}` : ""}`])),
+        entries: decisions.map((d) => entry([`Decision ${withName(d.id, d.title)}`, `  ${d.change} in the draft${d.status ? `, ${d.status}` : ""}`])),
         rest: "`search` with the draft and the kind `decision` finds the others.",
       },
-      { title: "To do", entries: of("open"), rest },
+      { title: "To do", about: steps.some((i) => i.status === "open" && i.kind === "connect") ? ONLY_IMPORTS : undefined, entries: of("open"), rest },
       { title: "To check by hand", about: "The model does not say enough for dp to look these up, so each may be done or not.", entries: of("manual"), rest },
       { title: "Not checked", about: "dp could not look these up, so each may be done or not.", entries: of("unchecked"), rest },
       { title: "Code edits that dp makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dp." },
       { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
-      { title: "Done", entries: of("done"), rest: "They need no work." },
+      { title: "Done", about: steps.some((i) => i.status === "done" && i.kind === "disconnect") ? NO_IMPORT_LEFT : undefined, entries: of("done"), rest: "They need no work." },
     ].map((l) => ({ ...l, title: draft.partial && l.title === "The draft" ? "The draft, of which this role sees only a part" : l.title })),
   );
 }
@@ -347,6 +370,9 @@ const alsoGone = ({ leftOut, diagrams, looks }: Removed): string => {
   return more.length ? ` Also gone: ${more.join(", ")}.` : "";
 };
 
+/** No operation of a list changes a flow, so what an agent took out of one it cannot put back. */
+const FLOWS_LOST = "Flow steps cannot be changed with this tool: a person has to add them in dp, so name each flow of this list to the person.";
+
 /** The answer of `POST /api/edits`, or of `POST /api/drafts` with a list (`isNew`). `state`: the main model as the agent sees it, from before. */
 export function proposedText(done: BatchAnswer, state: AppState, draft: { id: string; title: string }, isNew: boolean): string {
   const { added, changed, removed, unchanged, gone, plan } = done;
@@ -367,7 +393,7 @@ export function proposedText(done: BatchAnswer, state: AppState, draft: { id: st
       ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
     ],
     [
-      list("The draft", [`${draft.id}: ${draft.title}`]),
+      list("The draft", [withName(draft.id, draft.title)]),
       list(
         "Added",
         added.map((a) => `${a.id} (${a.type}, operation ${a.place}${a.ref ? `, ${a.ref} in the list` : ""})`),
@@ -380,11 +406,14 @@ export function proposedText(done: BatchAnswer, state: AppState, draft: { id: st
         unchanged.map((u) => `${u.id} (operation ${u.place})`),
         "The draft said this before, so nothing was done.",
       ),
-      list(
-        "Everything that is gone",
-        gone.lines.map((g) => g.line),
-        `What you removed and what went with it, also what people had set on it. Tell the person when it is more than you meant.${alsoGone(gone)}`,
-      ),
+      {
+        ...list(
+          "Everything that is gone",
+          gone.lines.map((g) => g.line),
+          `What you removed and what went with it, also what people had set on it. Tell the person when it is more than you meant.${alsoGone(gone)}`,
+        ),
+        after: gone.lines.some((g) => g.kind === "flow") ? FLOWS_LOST : undefined,
+      },
       ...(plan
         ? [
             {
@@ -449,9 +478,8 @@ function written(text: string): Entry[] {
 
 /** Where a link of a decision leads. A file on somebody's computer is only named: its folder is nobody else's business. */
 function linkOf({ kind, title, target, lines, note }: DecisionLink): string {
-  const at = lines ? `:${lines.from}${lines.to === lines.from ? "" : `-${lines.to}`}` : "";
-  const to = kind === "web" ? webOriginPath(target) : kind === "code" ? `${target}${at}` : `a file on somebody's computer, ${/[^/\\]*$/.exec(target)?.[0]}`;
-  return `${title}: ${to}${note ? ` (${note})` : ""}`;
+  const to = kind === "web" ? webOriginPath(target) : kind === "code" ? `${target}${linesIn(lines?.from, lines?.to)}` : `a file on somebody's computer, ${/[^/\\]*$/.exec(target)?.[0]}`;
+  return `${title}, ${to}${note ? ` (${note})` : ""}`;
 }
 
 /** `GET /api/decisions/:id` with the `GET /api/state` of the same version: all of the decision. Who decided or proposed it is left out. */
@@ -460,11 +488,12 @@ export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: D
   const isLine = new Set(state.relationships.map((r) => r.id));
   const wrong = d.assumptionsWrong?.length ?? 0;
   const text = (title: string, entries: readonly Entry[]): List => ({ title, entries, unit: "lines", rest: "A person can read them on the Decisions page of dp." });
-  const other = (id: string): string => {
-    const found = state.decisions.find((x) => x.id === id);
-    return `${id}${found ? `: ${found.title}` : ""}`;
-  };
-  const impacts = [...d.impacts, ...(d.impactsRaw === undefined ? [] : [d.impactsRaw])];
+  const other = (id: string): string => withName(id, state.decisions.find((x) => x.id === id)?.title);
+  const impacts = d.impacts.map((item) => {
+    const read = readImpact(item);
+    return read ? `${read.name} ${signed(read.change)}` : item;
+  });
+  if (d.impactsRaw !== undefined) impacts.push(d.impactsRaw);
   return answer(
     [
       `# Decision ${d.id}`,
@@ -477,7 +506,7 @@ export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: D
       : [
           text("In short", [
             entry([
-              `${d.id}: ${d.title}`,
+              withName(d.id, d.title),
               ...under(
                 `status: ${d.status}`,
                 `kind: ${DECISION_KIND_INFO[d.kind].label}`,

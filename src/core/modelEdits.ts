@@ -2003,7 +2003,7 @@ export function cleanCodeEnd(value: unknown, end: Element, verb: "leaves" | "arr
     throw new ModelError(`"${raw}" is not a file inside the code folder.`);
   }
   const paths = getJson<string>(end, CODE_KEY).map((x) => normpath(String(x).replace(/\\/g, "/")));
-  if (paths.length === 0) throw new ModelError(`"${end.name}" has no code paths yet. Map its code first, then choose the file where the call ${verb} it.`);
+  if (paths.length === 0) throw new ModelError(`"${end.name}" has no code paths yet. Map its code first, then choose the file where the call ${verb}.`);
   if (!paths.some((x) => x === "." || p === x || p.startsWith(trimEndSlashes(x) + "/"))) {
     throw new ModelError(`"${raw}" is not in the code of "${end.name}" (the ${role} of this relationship). Choose a file under: ${paths.join(", ")}.`);
   }

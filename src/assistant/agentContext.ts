@@ -9,7 +9,8 @@
  * - **The version** is the one shown, as the person sees it: everything is worked out from the model without the hidden parts, contracts and
  *   data included, so nobody hidden is counted, and what is only missing because it is hidden is not told of. The lines are looked at once
  *   more as those of a pack are (`linesSeen`).
- * - **The texts** stand in fenced blocks, masked (dataBlocks.ts).
+ * - **The texts** stand in fenced blocks, masked (dataBlocks.ts). The masking takes `session-cache: x`, `session-v2 = on` and
+ *   `"Session", "Order"` for a key with a secret value, so dp's rows have none of the three marks right behind an ID, a path or a name.
  * - **The room** is shared between the blocks. What does not fit is left out whole, and the last block names it.
  * - A mark that a contract was checked is not in it: it names who checked what.
  */
@@ -24,24 +25,35 @@ import { contractFilesIn } from "../core/contracts.js";
 import { relLabel } from "../core/diagrams.js";
 import { diagramOf } from "../core/diff.js";
 import { endpointWords, heldFacts, ImpactIndex, type ContractImpact, type ContractUser } from "../core/impact.js";
-import { CODE_FROM_KEY, CODE_TO_KEY, storedCodePaths, storedKeyCode, type Index } from "../core/modelEdits.js";
+import { CODE_FROM_KEY, CODE_TO_KEY, conditionOf, elementSummary, relationshipSummary, storedCodePaths, storedKeyCode, type Index } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { realLoose, terminalSafe, UNSEEN, withRealpathMemo } from "../core/util.js";
 import { closesPath } from "../core/visibility.js";
 import { isVisibleModel } from "../core/visibleModel.js";
 import type { Relationship } from "../core/workspace.js";
 import { cleanPath, pathIndex } from "../import/interviewGround.js";
+import { CONDITION_FLAG_MAX } from "../shared/conditions.js";
 import { contractText, firstOf } from "../shared/contractText.js";
 import { accessWords } from "../shared/dataAccess.js";
 import { builtFor } from "../shared/hidingWords.js";
-import { SECTIONS, type ContextFileContract, type ContextFilePart, type ContextFileResponse, type ContextResponse, type ContractRef, type Decision } from "../shared/types.js";
+import {
+  SECTIONS,
+  type ContextFileContract,
+  type ContextFilePart,
+  type ContextFileResponse,
+  type ContextResponse,
+  type ContractRef,
+  type Decision,
+  type Diagram,
+  type KeyCodeEntry,
+} from "../shared/types.js";
 import { AGENT_TEXT_MAX, ASK_BY_ID, DATA_IN_BLOCKS, noPathsWords, versionWords, within } from "./agentText.js";
 import type { ResolvedTarget } from "./commands.js";
 import { endpointsPhrase } from "./contextFile.js";
-import { decisionItem, fieldLeftOuts, linesSeen } from "./contextPack.js";
+import { decisionItem, fieldLeftOuts, linesSeen, type PackItem } from "./contextPack.js";
 import { block, clean, fitting, inCharacters, masked, openModel, roomOfAll, rowOf, shareOut, type Entry, type OpenModel } from "./dataBlocks.js";
 import { searchGate } from "./fileGate.js";
-import { diagramText, elementLine, objectText, relationshipLine, stepsPhrase } from "./modelText.js";
+import { diagramText, objectText, oneLine, relationshipLine, stepsPhrase } from "./modelText.js";
 import { noteItems, diagramStickyItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { redactValue } from "./redact.js";
 import { relationshipText, type BmoEnv } from "./runTask.js";
@@ -101,14 +113,77 @@ function rowItems(text: string): Item[] {
   return out;
 }
 
+// ------------------------------------------------------------------ names, and what stands behind them
+
+const quote = (name: string): string => JSON.stringify(name);
+/** A text behind a name. */
+const behind = (text: string): string => (text.startsWith('"') ? ` ${text}` : `, ${text}`);
+
+const KIND: Readonly<Record<string, string>> = { softwareSystem: "system" };
+type Named = ContextFilePart["parents"][number];
+const wordsOf = ({ id, name, kind }: Named): string => `${KIND[kind] ?? kind} ${id} ${quote(name)}`;
+
+/** An object as `objectWords` has it, but what a relationship is for stands behind its name and not in it. */
+function thing(idx: Index, id: string): string {
+  const r = idx.relationships.get(id);
+  const hasEnds = r && idx.elements.has(r.sourceId) && idx.elements.has(r.destinationId);
+  return hasEnds ? `${wordsOf({ id, name: relLabel(idx, id), kind: "relationship" })}${r.description ? ` ${quote(r.description)}` : ""}` : objectWords(idx, id);
+}
+
+const tagsText = (tags: Readonly<Record<string, string>>): string =>
+  Object.entries(tags)
+    .map(([group, value]) => `${group} ${quote(value)}`)
+    .join(", ");
+
+/** An element, a box or a stage up to its description. */
+const boxStart = (words: string, technologies: readonly string[], ...marks: (string | false)[]): string =>
+  [words, ...marks, technologies.length && `[${technologies.join(", ")}]`].filter(Boolean).join(" ");
+
+/** One element on one row, with what `elementLine` has of it. */
+function partLine(idx: Index, id: string): string {
+  const { kind, name, technologies, description, owner, tags, codePaths } = elementSummary(idx, id);
+  const more = [owner && `owner ${quote(owner)}`, Object.keys(tags).length && `tags ${tagsText(tags)}`, codePaths.length && `code ${codePaths.join(", ")}`].filter(Boolean).join("; ");
+  return `${boxStart(wordsOf({ id, name, kind }), technologies, idx.el(id).location === "External" && "(external)")}${description && behind(oneLine(description))}${more && ` (${more})`}`;
+}
+
+/** The text with the condition of a relationship as "flag is value". */
+function withCondition(text: string, r: Relationship): string {
+  const { flag, value } = conditionOf(r) ?? {};
+  if (!flag || !value) return text;
+  const start = quote(oneLine(flag, CONDITION_FLAG_MAX)).slice(0, -1);
+  return text.replace(`${start} = `, () => `${start} is `);
+}
+
+/**
+ * The rows of a text that BMO's prompts have too, so that its bytes stay there as they are: without the colon that such a row has right behind
+ * a name, an ID or a path. `starts`: the rows up to there.
+ */
+function apart(text: string, starts: Iterable<string>): string {
+  const known = new Set(starts);
+  const row = (line: string): string => {
+    for (const colon of line.matchAll(/ ?: /g)) {
+      const start = line.slice(0, colon.index);
+      if (known.has(start)) return start + behind(line.slice(colon.index + colon[0].length));
+    }
+    return line;
+  };
+  return text.split("\n").map(row).join("\n");
+}
+
 // ------------------------------------------------------------------ relationships
+
+/** The steps of a relationship that a part does, behind the text of it. */
+const stepsWords = (idx: Index, r: Relationship, part: string): string =>
+  stepsPhrase(idx, r, part)
+    .replace(`${part}: `, () => `${part} are `)
+    .replaceAll('", "', '"; "');
 
 /** One relationship on one row, with the names of its ends that are not the part asked about. */
 function lineItem(idx: Index, r: Relationship, subject: string): Item {
-  const [from, to] = [r.sourceId, r.destinationId].map((id) => (id === subject ? null : objectWords(idx, id)));
+  const [from, to] = [r.sourceId, r.destinationId].map((id) => (id === subject ? null : thing(idx, id)));
   const ends = [from && `from ${from}`, to && `to ${to}`].filter(Boolean).join(", ");
   // Its own before those of what is in it.
-  return item([rowOf(`- ${relationshipLine(r, true)}${endpointsPhrase(r)}${stepsPhrase(idx, r, subject)}${ends ? ` (${ends})` : ""}`)], r.id, from !== null && to !== null ? 1 : 0);
+  return item([rowOf(`- ${withCondition(relationshipLine(r, true), r)}${endpointsPhrase(r)}${stepsWords(idx, r, subject)}${ends ? ` (${ends})` : ""}`)], r.id, from !== null && to !== null ? 1 : 0);
 }
 
 const ROWS_OF_LINES = "Each row: its ID, from which part to which, what for, its technology in brackets, its code, its data, its contracts and its endpoints.";
@@ -152,11 +227,10 @@ function sharedContracts(impacts: readonly ContractImpact[]): SharedContract[] {
 
 /** The most names that a row has of one thing; the rest is counted. */
 const NAMES = 10;
-const quoted = (names: Iterable<string>): string => firstOf([...names].map(quote), NAMES, ", ");
-const quote = (name: string): string => JSON.stringify(name);
+const quoted = (names: Iterable<string>): string => firstOf([...names].map(quote), NAMES);
 const listed = (list: Iterable<string>): string => firstOf([...list], NAMES, ", ");
 /** Elements or relationships with their kinds, IDs and names. */
-const things = (idx: Index, ids: Iterable<string>): string => listed([...ids].map((id) => objectWords(idx, id)));
+const things = (idx: Index, ids: Iterable<string>): string => listed([...ids].map((id) => thing(idx, id)));
 
 /** Why the file of a contract said nothing, or null when it was read. */
 function unread(reader: ContractReader, ref: ContractRef): string | null {
@@ -174,16 +248,16 @@ const linesAt = (c: SharedContract): string[] => [...new Set([...c.on, ...c.user
 function itemsOfContract({ idx, impact }: View, c: SharedContract, own: ReadonlySet<string>): Item[] {
   const name = contractText(c.ref);
   const why = unread(impact().reader, c.ref);
-  const uses = (u: ContractUser): string => [...u.operations.map(endpointWords), ...u.endpoints.map(endpointWords), ...(u.data.length ? [quoted(u.data)] : [])].filter(Boolean).join(", ");
+  const uses = (u: ContractUser): string => [...u.operations.map(endpointWords), ...u.endpoints.map(endpointWords), ...(u.data.length ? [quoted(u.data)] : [])].filter(Boolean).join("; ");
   const head = [`- ${name} (on ${listed(c.on)})`];
   if (c.producers.length) head.push(`  made by ${things(idx, c.producers)}`);
   if (c.data.size) head.push(`  the data ${quoted(c.data)}`);
   if (why !== null) head.push(`  ${why}`);
   const rows = [
-    ...c.users.map((u) => ({ line: u.relationshipId, row: `  used by ${objectWords(idx, u.elementId)} over ${u.relationshipId}${uses(u) ? `: ${uses(u)}` : ""}` })),
+    ...c.users.map((u) => ({ line: u.relationshipId, row: `  used by ${thing(idx, u.elementId)} over ${u.relationshipId}${uses(u) && ` (${uses(u)})`}` })),
     ...c.unmatched.map((u) => ({
       line: u.relationshipId,
-      row: `  ${objectWords(idx, u.elementId)} names over ${u.relationshipId} what the file does not have: ${listed(u.endpoints.map(endpointWords))}`,
+      row: `  ${thing(idx, u.elementId)} names over ${u.relationshipId} what the file does not have: ${listed(u.endpoints.map(endpointWords))}`,
     })),
     ...[...c.cannotTell].map((line) => ({ line, row: `  the model does not say whether it is used over ${line}, ${endsOf(idx, line)}` })),
   ];
@@ -212,7 +286,7 @@ const contractSection = (v: View, items: Item[], part: number): Section => ({
 
 function endsOf(idx: Index, line: string): string {
   const r = idx.relationships.get(line);
-  return r ? `from ${objectWords(idx, r.sourceId)} to ${objectWords(idx, r.destinationId)}` : "";
+  return r ? `from ${thing(idx, r.sourceId)} to ${thing(idx, r.destinationId)}` : "";
 }
 
 /** The data that the part holds, writes or reads, with everybody who has to do with it. */
@@ -221,7 +295,10 @@ function dataItems({ idx, impact }: View, { inside, lines }: Subject): Item[] {
   for (const { name, holderIds, uses } of impact().index.items.values()) {
     if (!uses.length || !([...holderIds].some((id) => inside.has(id)) || uses.some((u) => lines.has(u.line)))) continue;
     out.push(item([rowOf(`- ${quote(name)}, held by ${things(idx, holderIds)}`)], name));
-    for (const u of uses) out.push(item([rowOf(`  ${objectWords(idx, u.by)} over ${u.line}: ${accessWords(u.ops, u.legacy)}`)], u.line, lines.has(u.line) ? 0 : 1));
+    for (const u of uses) {
+      const access = accessWords(u.ops, u.legacy);
+      out.push(item([rowOf(`  ${thing(idx, u.by)} over ${u.line}${access && ` (${access})`}`)], u.line, lines.has(u.line) ? 0 : 1));
+    }
   }
   return out;
 }
@@ -253,7 +330,12 @@ function decisionItems({ env, idx }: View, about: readonly { ids: readonly strin
     const found = env.view.src.decisions.filter((d) => d.error === undefined && !seen.has(d.file) && d.affects.some((id) => of.has(id)));
     for (const d of found.sort((a, b) => STANDING[a.status] - STANDING[b.status])) {
       seen.add(d.file);
-      const [title = "", ...rows] = linesOf(decisionItem(forAgent(d)).text);
+      const [title = "", ...rows] = linesOf(
+        apart(
+          decisionItem(forAgent(d)).text,
+          d.alternatives.map((a) => `- ${oneLine(a.name, 200)}`),
+        ),
+      );
       const whose = said
         ? [
             rowOf(
@@ -274,7 +356,9 @@ function decisionItems({ env, idx }: View, about: readonly { ids: readonly strin
   return out;
 }
 
-const textItem = (it: { text: string; what: string }): Item => item(linesOf(it.text), it.what);
+/** Notes and sticky notes; the heading of each names what it is on. */
+const textItems = (idx: Index, notes: readonly PackItem[]): Item[] =>
+  notes.map(({ text, what, ids = [] }) => item(linesOf(ids.reduce((t, id) => t.replace(objectWords(idx, id), () => thing(idx, id)), text)), what));
 
 // ------------------------------------------------------------------ what is told of each kind of target
 
@@ -335,8 +419,37 @@ function rowsOf(o: { properties?: Record<string, string> | null }, text: () => s
   }
 }
 
+/** The fields of an element. */
+function elementText({ ws, idx, env }: View, id: string): string {
+  const { tags, keyCode, data } = elementSummary(idx, id);
+  const place = (e: KeyCodeEntry): string => `${e.path}${e.name ? `, ${e.name}` : ""}${e.line ? ` (line ${e.line})` : ""}${e.note ? ` ${quote(oneLine(e.note, 200))}` : ""}`;
+  const row = (line: string): string => (line.startsWith("Tags: ") ? `Tags: ${tagsText(tags)}` : line.startsWith("Key code: ") ? `Key code: ${keyCode.map(place).join("; ")}` : line);
+  return apart(
+    objectText(ws, env.view.src.sidecar, id, SHOWN, "fields").split("\n").map(row).join("\n"),
+    data.map((a) => `- ${a.kind} ${quote(oneLine(a.name, 200))}`),
+  );
+}
+
+/** The fields of a relationship. */
+const lineText = ({ idx, env }: View, r: Relationship): string =>
+  apart(
+    withCondition(relationshipText(env.view.src, r.id, SHOWN, idx), r),
+    relationshipSummary(r).stages.map((s) => boxStart(`- ${quote(s.name)}`, s.technologies ?? [])),
+  );
+
+/** What a diagram shows. (A flow is no target here: `resolveTarget` finds the diagrams alone.) */
+function drawnText(d: Diagram, { ws, idx }: View): string {
+  const names = new Map(d.nodes.map((n) => [n.id, n.name]));
+  const nameOf = (id: string): string => quote(names.get(id) ?? id);
+  const text = apart(diagramText(d, { sections: SHOWN }, ws), [
+    ...d.nodes.map((n) => boxStart(`- ${n.kind} ${n.id} ${quote(n.name)}`, n.technologies ?? [], !!n.external && "(external)", !n.inScope && "(outside the scope)")),
+    ...d.edges.map((e) => `- ${nameOf(e.source)} -> ${nameOf(e.target)}`),
+  ]);
+  return d.edges.flatMap((e) => e.relationshipIds.flatMap((id) => idx.relationships.get(id) ?? [])).reduce(withCondition, text);
+}
+
 function elementSections(v: View, id: string): Section[] {
-  const { ws, idx, env } = v;
+  const { ws, idx } = v;
   const inside = new Set([id, ...idx.descendants(id)]);
   const all = [...idx.relationships.values()];
   const row = (r: Relationship): Item => lineItem(idx, r, id);
@@ -349,12 +462,12 @@ function elementSections(v: View, id: string): Section[] {
   const kids = idx.childrenOf(id);
   const box = idx.kindOf(id) === "component" ? idx.parentOf(id) : null;
   return [
-    { name: "subject", title: "What it is", about: "", part: 24, rest: SUBJECT_REST, items: rowsOf(idx.el(id), () => objectText(ws, env.view.src.sidecar, id, SHOWN, "fields")) },
-    { name: "parents", title: "What it is in", about: "The nearest first.", part: 4, items: above.map((x) => item([rowOf(`- ${elementLine(idx, x)}`)], x)) },
+    { name: "subject", title: "What it is", about: "", part: 24, rest: SUBJECT_REST, items: rowsOf(idx.el(id), () => elementText(v, id)) },
+    { name: "parents", title: "What it is in", about: "The nearest first.", part: 4, items: above.map((x) => item([rowOf(`- ${partLine(idx, x)}`)], x)) },
     { name: "used-by", title: "Who uses it", about: `${RELATED.usedBy} ${ROWS_OF_LINES}`, part: 16, items: all.filter(isIn).map(row) },
     { name: "uses", title: "What it uses", about: `${RELATED.uses} ${ROWS_OF_LINES}`, part: 14, items: all.filter(isOut).map(row) },
     ...contractsAndData(v, { inside, lines: new Set(lines), box }),
-    { name: "parts", title: "What is in it", about: "Its parts, each with its ID and where its code is.", part: 12, items: kids.map((x) => item([rowOf(`- ${elementLine(idx, x)}`)], x)) },
+    { name: "parts", title: "What is in it", about: "Its parts, each with its ID and where its code is.", part: 12, items: kids.map((x) => item([rowOf(`- ${partLine(idx, x)}`)], x)) },
     { name: "between", title: "Between its parts", about: ROWS_OF_LINES, part: 6, items: all.filter(isBetween).map(row) },
     { name: "steps", title: "Relationships that it does a step of", about: ROWS_OF_LINES, part: 3, items: all.filter(isStep).map(row) },
     ...decisionsAndNotes(
@@ -364,13 +477,13 @@ function elementSections(v: View, id: string): Section[] {
         { ids: above, said: "About what it is in" },
         { ids: [...inside, ...lines].filter((x) => x !== id), said: "About a part of it or one of its relationships" },
       ],
-      [...noteItems(ws, [id]), ...objectStickyItems(ws, [id])].map(textItem),
+      textItems(idx, [...noteItems(ws, [id]), ...objectStickyItems(ws, [id])]),
     ),
   ];
 }
 
 function relationshipSections(v: View, id: string): Section[] {
-  const { ws, idx, env } = v;
+  const { ws, idx } = v;
   const r = idx.relationships.get(id);
   if (!r) throw new NotFound(`No relationship ${id}`);
   const ends = [r.sourceId, r.destinationId].filter((x) => idx.elements.has(x));
@@ -378,13 +491,13 @@ function relationshipSections(v: View, id: string): Section[] {
   const to = new Set([r.destinationId, ...idx.descendants(r.destinationId)]);
   const others = [...idx.relationships.values()].filter((x) => x.id !== id && to.has(x.destinationId) && !to.has(x.sourceId));
   return [
-    { name: "subject", title: "What it is", about: "", part: 24, rest: SUBJECT_REST, items: rowsOf(r, () => relationshipText(env.view.src, id, SHOWN, idx)) },
+    { name: "subject", title: "What it is", about: "", part: 24, rest: SUBJECT_REST, items: rowsOf(r, () => lineText(v, r)) },
     {
       name: "ends",
       title: "Its two ends",
       about: "Where it starts and where it leads to, then what they are in.",
       part: 10,
-      items: [...ends, ...above].map((x) => item([rowOf(`- ${elementLine(idx, x)}`)], x)),
+      items: [...ends, ...above].map((x) => item([rowOf(`- ${partLine(idx, x)}`)], x)),
     },
     ...contractsAndData(v, { inside: new Set(), lines: new Set([id]), box: null }),
     { name: "used-by", title: "Who else uses the part it leads to", about: ROWS_OF_LINES, part: 14, items: others.map((x) => lineItem(idx, x, r.destinationId)) },
@@ -395,7 +508,7 @@ function relationshipSections(v: View, id: string): Section[] {
         { ids: ends, said: "About one of its ends" },
         { ids: above, said: "About what its ends are in" },
       ],
-      [...noteItems(ws, [id, ...ends]), ...objectStickyItems(ws, [id])].map(textItem),
+      textItems(idx, [...noteItems(ws, [id, ...ends]), ...objectStickyItems(ws, [id])]),
     ),
   ];
 }
@@ -409,7 +522,7 @@ function diagramSections(v: View, key: string): Section[] {
   const of = d.boundary && idx.elements.has(d.boundary.id) ? d.boundary.id : null;
   const lines = new Set(d.edges.flatMap((e) => e.relationshipIds));
   return [
-    { name: "subject", title: "What it shows", about: "", part: 40, rest: "`get_context` with the ID of a box or a line has more of it.", items: rowItems(diagramText(d, { sections: SHOWN }, ws)) },
+    { name: "subject", title: "What it shows", about: "", part: 40, rest: "`get_context` with the ID of a box or a line has more of it.", items: rowItems(drawnText(d, v)) },
     ...contractsAndData(v, { inside: new Set(), lines, box: null }),
     ...decisionsAndNotes(
       v,
@@ -418,14 +531,13 @@ function diagramSections(v: View, key: string): Section[] {
         { ids: of === null ? [] : idx.ancestors(of).filter((x) => x !== of), said: "About what it is in" },
         { ids: [...boxes, ...lines], said: "About a box or a line of it" },
       ],
-      [...noteItems(ws, of === null ? [] : [of]), ...diagramStickyItems(ws, key)].map(textItem),
+      textItems(idx, [...noteItems(ws, of === null ? [] : [of]), ...diagramStickyItems(ws, key)]),
     ),
   ];
 }
 
 // ------------------------------------------------------------------ the answer
 
-const KIND: Readonly<Record<string, string>> = { softwareSystem: "system" };
 /** The ID in the heading, when it is a plain one: a file edited by hand can have any text for an ID, and a heading is a sentence of dp's. */
 const plainId = (id: string): string => (/^[\w.:-]{1,200}$/.test(id) && masked(id) === id ? ` ${id}` : "");
 
@@ -587,7 +699,6 @@ function codePathsOf(o: { properties?: Record<string, string> | null }): { asSto
   });
 }
 
-type Named = ContextFilePart["parents"][number];
 const namedIn =
   (idx: Index) =>
   (id: string): Named => ({ id, name: clean(idx.elements.get(id)?.name ?? id), kind: idx.elements.has(id) ? idx.kindOf(id) : "" });
@@ -638,17 +749,15 @@ function contractsWith({ idx }: OpenModel, rel: string): ContextFileContract[] {
   });
 }
 
-const wordsOf = ({ id, name, kind }: Named): string => `${KIND[kind] ?? kind} ${id} ${JSON.stringify(name)}`;
-
 const betweenEnds = ([from, to]: readonly Named[]): string => (from && to ? `, from ${wordsOf(from)} to ${wordsOf(to)}` : "");
 
 function partRow(p: ContextFilePart): string {
   const where = p.type === "relationship" ? betweenEnds(p.parents) : p.parents.length ? `, in ${p.parents.map(wordsOf).join(", in ")}` : "";
-  return rowOf(`- ${wordsOf(p)}${where}: code path ${p.codePath}${p.isKeyCode ? ", and this file is key code of it" : ""}`);
+  return rowOf(`- ${wordsOf(p)}${where}, code path ${p.codePath}${p.isKeyCode ? ", and this file is key code of it" : ""}`);
 }
 
 const contractRow = ({ id, name, ends, contracts }: ContextFileContract): string =>
-  rowOf(`- ${wordsOf({ id, name, kind: "relationship" })}${betweenEnds(ends)}: ${listed(contracts.map((c) => c.text))}`);
+  rowOf(`- ${wordsOf({ id, name, kind: "relationship" })}${betweenEnds(ends)} (${listed(contracts.map((c) => c.text))})`);
 
 /** Rows of a list there is room for, at most PARTS_MAX, then how many more there are. */
 function firstRows(rows: readonly string[], room: number): string[] {
@@ -681,7 +790,7 @@ function sharedFileSections(v: View, rel: string, named: readonly ContextFileCon
       part: 20,
       items: lines.map((r): Item => ({ ...lineItem(idx, r, ""), rank: on.has(r.id) ? 0 : 1 })),
     },
-    { name: "makers", title: "Who makes it", about: "The part that offers it, then what that is in.", part: 8, items: [...makers, ...above].map((x) => item([rowOf(`- ${elementLine(idx, x)}`)], x)) },
+    { name: "makers", title: "Who makes it", about: "The part that offers it, then what that is in.", part: 8, items: [...makers, ...above].map((x) => item([rowOf(`- ${partLine(idx, x)}`)], x)) },
     ...decisionsAndNotes(
       v,
       [
@@ -689,7 +798,7 @@ function sharedFileSections(v: View, rel: string, named: readonly ContextFileCon
         { ids: makers, said: "About who makes it" },
         { ids: above, said: "About what that is in" },
       ],
-      noteItems(ws, [...on, ...makers]).map(textItem),
+      textItems(idx, noteItems(ws, [...on, ...makers])),
     ),
   ];
 }

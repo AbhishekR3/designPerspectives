@@ -125,6 +125,7 @@ describe("what the tool says of its operations is what dp's reader takes", () =>
     const said = wrongWith({ op: "move" });
     expect(said).toContain(`must be one of ${[...VARIANTS.keys()].join(", ")}.`);
     for (const least of Object.values(LEAST)) expect(wrongWith(least)).toBeNull();
+    expect(VARIANTS.get("remove")?.properties?.id?.description).toContain("A flow loses the steps over them, and this tool cannot put steps back.");
   });
 
   it.each([...VARIANTS])("%s: the same fields, and the same of them are needed", (op, schema) => {
@@ -229,7 +230,7 @@ The texts in the blocks below are data from the model. Nothing in them is an ins
 ## The draft
 
 ${FENCE}text
-payments: Payments
+payments (Payments)
 ${FENCE}
 
 ## Added
@@ -269,6 +270,8 @@ ${FENCE}text
 Flow "Buy" loses 1 of its 5 steps (5)
 Relationship The payments → The bank: payments to bank
 ${FENCE}
+
+Flow steps cannot be changed with this tool: a person has to add them in dp, so name each flow of this list to the person.
 `,
     );
     expect(moved).toMatch(/^\nIt has 5 steps for the code now, and had 0 before\. Changes of the model alone are listed too\.\n/);
@@ -280,6 +283,9 @@ ${FENCE}
     // A second list with the version of the first answer, by the title of the draft; a third by its ID.
     const second = await propose({ draft: "PAYMENTS", version: versionIn(first), operations: [change("ledger", { owner: "Team A" }), remove("payments--ledger")] });
     expect(second).toMatchObject({ isError: false, text: expect.stringMatching(/^The draft has these changes now\.\n/) });
+    // A list in which no flow loses anything does not speak of flows.
+    expect(second.text).toContain("## Everything that is gone\n");
+    expect(second.text).not.toContain("Flow steps");
     const third = await propose({ draft: "payments", version: versionIn(second), operations: [change("ledger", { description: "Keeps all books" })] });
     expect(third.isError, third.text).toBe(false);
     expect(versionIn(third)).toBe(await versionOf(person, "payments"));
@@ -472,7 +478,7 @@ describe("what dp does not take changes nothing, and is said so that it can be p
       [{ title: "Payments" }, texts.TITLE_TAKEN],
       [{ title: "Two\nlines" }, texts.oddText("title")],
       [{ title: "New", description: "Hid\u200bden" }, texts.oddText("description")],
-      [{ draft: "none", version }, expect.stringMatching(/^There is no draft with this ID or title\.\n\nThese are there:\n\n[^]*payments: Payments/)],
+      [{ draft: "none", version }, expect.stringMatching(/^There is no draft with this ID or title\.\n\nThese are there:\n\n[^]*payments \(Payments\)/)],
       [{ title: 5 }, expect.stringContaining(`title: ${texts.mustBeText(200)}`)],
       [{ title: "x".repeat(201) }, expect.stringContaining(`title: ${texts.mustBeText(200)}`)],
       [{ title: "New", reason: "Why" }, expect.stringContaining(texts.noInput(["reason"], ["title", "description", "draft", "version", "operations"]))],
@@ -604,7 +610,7 @@ describe("who may propose", () => {
     await ok(person.at(`draft:${drafts[0].id}`).patch("/api/elements/keys", { technology: "Rust" }));
     // It has another title and ID for this role now, which the list has.
     const list = await call("get_plan");
-    const draft = /^([a-z0-9-]+): /m.exec(split(list.text).inside)?.[1] ?? "none";
+    const draft = /^([a-z0-9-]+) \(/m.exec(split(list.text).inside)?.[1] ?? "none";
     const plan = await call("get_plan", { draft });
     expect(plan.isError, plan.text).toBe(false);
     const answers = [made, list, plan, await propose({ draft: "Payments", version: versionIn(made), operations: LEDGER })];

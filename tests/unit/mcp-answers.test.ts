@@ -203,7 +203,7 @@ describe("a search", () => {
     const s = state({
       elements: [element("shop", "Shop", "softwareSystem"), element("api", "API", "container", "shop"), element("orders", "Orders", "component", "api")],
       relationships: [{ id: "a--b", sourceId: "api", destinationId: "bank" }] as unknown as AppState["relationships"],
-      decisions: [{ id: "0001", status: "accepted", date: "2026-12-01", affects: ["api"] }] as unknown as AppState["decisions"],
+      decisions: [{ id: "0001", title: "Use an API", status: "accepted", date: "2026-12-01", affects: ["api"] }] as unknown as AppState["decisions"],
     });
     const files: FindResponse["files"] = {
       files: [
@@ -227,14 +227,14 @@ describe("a search", () => {
     );
     expect(split(text).inside).toBe(
       [
-        "Component orders: Orders",
+        "Component orders (Orders)",
         "  in API (api), in Shop (shop)",
         "  Takes orders",
-        "Relationship a--b: API → Bank",
+        "Relationship a--b (API → Bank)",
         "  from api to bank",
-        "Decision 0001: Use an API",
+        "Decision 0001 (Use an API)",
         "  accepted, 2026-12-01, about api",
-        "src/a.ts:3-9 (run)",
+        "src/a.ts, lines 3 to 9 (run)",
         "  line 4: run();",
         "attached file notes.pdf (PDF)",
       ].join("\n"),
@@ -289,14 +289,14 @@ describe("the drafts and a plan", () => {
     const text = draftsText(state({ drafts }), new Map([["new", { added: 2, changed: 0, removed: 1, layout: 4, code: 0 }]]));
     expect(split(text).inside).toBe(
       [
-        "new: New one",
+        "new (New one)",
         "  started 2026-12-02, last changed 2026-12-05, made by an import",
         "  changes: 2 added, 1 removed",
         "  2 planned code edits",
         "  the main model has 1 change since it was started",
         "  branch feat/x",
         "  link https://example.org/1",
-        "old: Old one",
+        "old (Old one)",
         "  started 2026-11-01",
       ].join("\n"),
     );
@@ -323,6 +323,25 @@ describe("the drafts and a plan", () => {
     expect(text).toContain("The plan of a draft has 3 steps: 1 done, 1 to do, 1 that dp cannot tell: look into the code for it.");
     expect(text).not.toContain("left out");
     expect(text).not.toContain("dp makes");
+  });
+
+  it("says that dp sees only imports where a step to connect two parts is still to do, and nowhere else", () => {
+    const connect = (status: PlanItem["status"]): PlanItem => item("rel:web--api:add", { kind: "connect", title: "Connect Web → API: Orders [JSON, HTTPS]", status });
+    const textOf = (...items: PlanItem[]): string => planText(plan(items), state(), draft("d", "A draft"));
+    expect(textOf(item("el:api:add"), connect("open"))).toContain(
+      '\n## To do\n\nFor a step "Connect" dp looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dp.\n\n```text\n',
+    );
+    for (const text of [textOf(item("el:api:add")), ...(["done", "manual", "unchecked"] as const).map((s) => textOf(item("el:api:add"), connect(s)))]) {
+      expect(text).toContain("\n## To do\n\n```text\n");
+      expect(text).not.toContain("add an import");
+    }
+  });
+
+  it("says what a done step to disconnect two parts leaves open: a call over the network is no import", () => {
+    const cut = (status: PlanItem["status"]): PlanItem => item("rel:web--api:remove", { kind: "disconnect", title: "Disconnect Web → API: Orders", status });
+    const textOf = (...items: PlanItem[]): string => planText(plan(items), state(), draft("d", "A draft"));
+    expect(textOf(cut("done"))).toMatch(/\n## Done\n\nA step "Disconnect" is here when dp finds no import .*look into the code whether one is left\.\n\n```text\n/);
+    for (const text of [textOf(cut("open")), textOf(item("el:api:add", { status: "done" }))]) expect(text).not.toContain("whether one is left");
   });
 
   it("keeps the code edits that dp makes itself out of what is to be done, and says what happens to them", () => {
@@ -354,7 +373,7 @@ describe("the drafts and a plan", () => {
     ] as const;
     const text = planText(plan([item("el:api:add")]), state(), draft("d", "A draft"), decisions);
     expect(text).toContain("## Decisions of the draft\n");
-    expect(text).toContain("```text\nDecision 0008: Tell customers by message\n  added in the draft, proposed\nDecision 0003: Call the provider\n  removed in the draft\n```");
+    expect(text).toContain("```text\nDecision 0008 (Tell customers by message)\n  added in the draft, proposed\nDecision 0003 (Call the provider)\n  removed in the draft\n```");
     expect(text).toContain("The plan of a draft has 1 step: 0 done, 1 to do.");
     expect(planText(plan([item("el:api:add")]), state(), draft("d", "A draft"))).not.toContain("Decisions of the draft");
   });
@@ -397,15 +416,15 @@ describe("a decision", () => {
     expect(outside.match(/^## .+$/gm)).toEqual(["In short", "Context", "Decision", "Alternatives", "Consequences", "Compliance", "Look at it again when", "What else it says"].map((t) => `## ${t}`));
     expect(inside).toBe(
       [
-        "0007: One way in",
+        "0007 (One way in)",
         "  status: accepted",
         "  kind: Choice",
         "  date: 2026-12-01",
-        "  expected impact: Security:+1",
+        "  expected impact: Security +1",
         "  look at it again by: 2027-01-01",
         "  about: Container api (API)",
         "  about: relationship web--api (web → API)",
-        "  replaces: 0003: Two ways in",
+        "  replaces: 0003 (Two ways in)",
         "  replaced by: 0009",
         "  Two ways in cost us",
         "  two teams.",
@@ -450,7 +469,7 @@ describe("a decision", () => {
     const text = decisionText(decision({ deciders: ["Anna Lee"], proposedBy: "Ben Ortiz", links }), s, null);
     expect(text).not.toMatch(/anna|Ben|token|Desktop/i);
     expect(text).toContain(
-      "- Notes: a file on somebody's computer, plan.docx\n- Old: a file on somebody's computer, old.txt\n- Code: src/api/index.ts:3-9 (the door)\n- Page: https://example.org/a\n",
+      "- Notes, a file on somebody's computer, plan.docx\n- Old, a file on somebody's computer, old.txt\n- Code, src/api/index.ts, lines 3 to 9 (the door)\n- Page, https://example.org/a\n",
     );
   });
 

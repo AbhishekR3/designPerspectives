@@ -123,7 +123,10 @@ const OPERATION: { readonly [K in BatchOp["op"]]: Schema } = {
     },
     ["op", "id", "set"],
   ),
-  remove: object<RemoveObject>({ op: op("remove"), id: text("Of a part or a relationship. What is in a part goes too, and so do its relationships.") }, ["op", "id"]),
+  remove: object<RemoveObject>(
+    { op: op("remove"), id: text("Of a part or a relationship. What is in a part goes too, and so do its relationships. A flow loses the steps over them, and this tool cannot put steps back.") },
+    ["op", "id"],
+  ),
 };
 
 /** The field `operations`. */

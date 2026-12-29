@@ -232,7 +232,7 @@ describe("the projects of a hub", () => {
     const desk = allow(inHub(dir), "till", "bank");
     const which = await ask(desk);
     expect(which).toContain(texts.WHICH_PROJECT);
-    expect(which).toContain("till: The till\nbank: The bank\n");
+    expect(which).toContain("till (The till)\nbank (The bank)\n");
     expect(which).toContain(texts.moreInHub(1, `dp mcp accept --hub ${dir} --as architect`));
     expect(which).not.toContain("third");
     expect(await ask(desk, "nope")).toContain(texts.NO_SUCH_PROJECT);
@@ -263,7 +263,7 @@ describe("the projects of a hub", () => {
     fs.writeFileSync(file, JSON.stringify({ ...now, projects: [...now.projects, { id: "third", path: "third", onlyPeopleIAdd: true }] }));
     const which = await ask(desk);
     expect(which).toContain(texts.WHICH_PROJECT);
-    expect(which).toMatch(/bank: The bank\n```$/);
+    expect(which).toMatch(/bank \(The bank\)\n```$/);
     setRole(usersPath(dir), "Ann", "none", "till", ids);
     expect(await ask(desk, "till")).toContain(texts.NO_SUCH_PROJECT);
     expect(agentNoAccess("Ann")).toContain("Ann");

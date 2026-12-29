@@ -71,9 +71,9 @@ describe("each tool on the main model", () => {
   it("search finds parts, decisions and files, and dp's own help only when it is asked for", async () => {
     const { call } = demo();
     const { text } = await call("search", { query: "payment events" });
-    expect(text).toContain("Container payment-events: Payment Events\n  in Internet Banking System (internet-banking-system)\n");
-    expect(text).toMatch(/^Decision 0002: /m);
-    expect(text).toMatch(/^sample_code\/payments\/publisher\.ts:1-\d+ \(publishOutcome\)$/m);
+    expect(text).toContain("Container payment-events (Payment Events)\n  in Internet Banking System (internet-banking-system)\n");
+    expect(text).toMatch(/^Decision 0002 \(/m);
+    expect(text).toMatch(/^sample_code\/payments\/publisher\.ts, lines 1 to \d+ \(publishOutcome\)$/m);
     expect(text).not.toContain("Help of dp");
     expect((await call("search", { query: "payment", kinds: ["element"], limit: 2 })).text).toContain("2 hits in the model");
     expect((await call("search", { query: "draft", kinds: ["doc"] })).text).toContain("Help of dp: ");
@@ -93,12 +93,12 @@ describe("each tool on the main model", () => {
   it("get_context has all of a decision by its number, which search shows", async () => {
     const { call } = demo();
     const found = await call("search", { query: "Kafka", kinds: ["decision"] });
-    expect(found.text).toMatch(/^Decision 0002: Publish payment events on Kafka/m);
+    expect(found.text).toMatch(/^Decision 0002 \(Publish payment events on Kafka/m);
     expect(found.text).toContain("and the number of a decision.");
     const { text, isError } = await call("get_context", { id: "0002" });
     expect(isError).toBe(false);
     expect(text).toMatch(/^# Decision 0002\n\nIt is accepted, so it holds: /);
-    expect(text).toContain("0002: Publish payment events on Kafka");
+    expect(text).toContain("0002 (Publish payment events on Kafka");
     expect(text).toMatch(/^ {2}about: Container payments-service \(Payments Service\)$/m);
     for (const title of ["Context", "Decision", "Alternatives", "Consequences"]) expect(text).toContain(`\n## ${title}\n\n\`\`\`text\n  `.replace("  ", title === "Alternatives" ? "- " : "  "));
     for (const id of ["decision 0002", "Decision 0002", " 0002 "]) expect((await call("get_context", { id })).text).toBe(text);
@@ -110,7 +110,7 @@ describe("each tool on the main model", () => {
   it("get_plan lists the drafts with what they change", async () => {
     const { call } = demo();
     const { text } = await call("get_plan");
-    expect(text).toContain(`tell-customers-when-a-payment-is-held: ${DRAFT}\n`);
+    expect(text).toContain(`tell-customers-when-a-payment-is-held (${DRAFT})\n`);
     expect(text).toContain("changes: 3 added, 1 changed");
     const none = app(allow(deskOf(demoDir())));
     expect(await none.call("get_plan")).toEqual({ isError: false, text: texts.NO_DRAFTS });
@@ -136,7 +136,7 @@ describe("each tool on a draft", () => {
     expect(plan.text).toContain("The plan of a draft has 2 steps: 0 done, 0 to do, 2 that dp cannot tell: look into the code for each.\n\n");
     expect(plan.text).toContain("\n\nIt holds 1 code edit that dp makes itself.");
     expect(plan.text).toMatch(/so do not make them yourself[^`]+```text\nChange sample_code\/payments\/events\.schema\.json\n/);
-    expect(plan.text).toContain("Decision 0008: Tell customers by message when a payment is held\n  added in the draft, proposed\n");
+    expect(plan.text).toContain("Decision 0008 (Tell customers by message when a payment is held)\n  added in the draft, proposed\n");
     expect(await call("get_plan", { draft: "tell-customers-when-a-payment-is-held" })).toEqual(plan);
     for (const [name, args] of [
       ["search", { query: "Held Payment Notifier" }],
@@ -162,7 +162,7 @@ describe("each tool on a draft", () => {
     const { call } = app(allow(deskOf(dir)));
     expect((await call("get_context", { id: "0002", draft: "Decide again" })).text).toContain("## Context\n\n```text\n  Only the draft says so.\n```");
     expect((await call("get_context", { id: "0002" })).text).not.toContain("Only the draft");
-    expect((await call("get_context", { id: added, draft: id })).text).toContain(`${added}: Only in the draft\n  status: proposed`);
+    expect((await call("get_context", { id: added, draft: id })).text).toContain(`${added} (Only in the draft)\n  status: proposed`);
     expect((await call("get_context", { id: `decision ${added}` })).text).toBe(reasonText(texts.NOT_FOUND, `No decision ${added}.`));
   });
 
@@ -185,8 +185,8 @@ describe("each tool on a draft", () => {
     const { call } = app(allow(deskOf(dir)));
     const { text, isError } = await call("get_plan", { draft: "Twice" });
     expect(isError).toBe(true);
-    for (const id of ids) expect(text).toContain(`${id}: Twice`);
-    expect((await call("get_plan", { draft: ids[1] })).text).toContain(`${ids[1]}: Twice`);
+    for (const id of ids) expect(text).toContain(`${id} (Twice)`);
+    expect((await call("get_plan", { draft: ids[1] })).text).toContain(`${ids[1]} (Twice)`);
   });
 });
 
@@ -243,7 +243,7 @@ describe("what is in no answer", () => {
     const answers = async (as: string): Promise<string> => {
       const { call } = app(allow(deskOf(dir, { as })));
       const [list] = [await call("get_plan")];
-      const draft = /^([a-z0-9-]+): /m.exec(list.text)?.[1] ?? "";
+      const draft = /^([a-z0-9-]+) \(/m.exec(list.text)?.[1] ?? "";
       expect(draft).not.toBe("");
       const all = [list, await call("get_plan", { draft })];
       for (const [name, args] of calls) all.push(await call(name, args), await call(name, { ...args, draft }));
@@ -266,7 +266,7 @@ describe("a role that cannot see everything", () => {
     const [whole, part] = [as("architect"), as("guest")];
     // 0002 is about the vault and replaces 0001; 0005 is about the keys and was replaced by 0003.
     expect((await whole.call("get_context", { id: "0002" })).text).toContain("Lock the vault");
-    expect((await whole.call("get_context", { id: "0001" })).text).toContain("replaced by: 0002: Lock the vault");
+    expect((await whole.call("get_context", { id: "0001" })).text).toContain("replaced by: 0002 (Lock the vault)");
     expect(await part.call("get_context", { id: "decision 0002" })).toEqual({ isError: true, text: reasonText(texts.NOT_FOUND, "No decision 0002.") });
     expect((await part.call("get_context", { id: "0002" })).text).toContain('No element, relationship or diagram "0002"');
     for (const id of ["0001", "0003"]) {

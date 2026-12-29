@@ -204,10 +204,10 @@ describe("a part, for a coding agent", () => {
     whole(answer);
     const usedBy = blockOf(answer, "Who uses it");
     expect(usedBy).toMatch(/^- web--payments web -> payments "Pays with" \[HTTPS\].*\(endpoints: POST \/api\/payments; GET \/api\/payments\/\{id\}\) \(from container web "Web"\)$/m);
-    expect(usedBy).toMatch(/^- app--payments .* when "new-pay = on".*from container app "App"/m);
+    expect(usedBy).toMatch(/^- app--payments .* when "new-pay is on".*from container app "App"/m);
     expect(usedBy).toMatch(/^- orders--payments /m);
     expect(blockOf(answer, "What it is")).toContain("Code: src/pay");
-    expect(blockOf(answer, "What it is")).toContain('Key code: src/pay/charge.ts: charge "Start here"');
+    expect(blockOf(answer, "What it is")).toContain('Key code: src/pay/charge.ts, charge "Start here"');
     expect(blockOf(answer, "Notes")).toContain("Ask before you refund.");
     // Where the code is, and none of it.
     expect(answer).not.toContain("the code itself");
@@ -224,8 +224,8 @@ describe("a part, for a coding agent", () => {
     const contract = [
       "- OpenAPI file api/payments.json, response (on web--payments)",
       '  made by container payments "Payments"',
-      '  used by container web "Web" over web--payments: POST /api/payments, GET /api/payments/{id}',
-      '  used by container app "App" over app--payments: POST /api/payments',
+      '  used by container web "Web" over web--payments (POST /api/payments; GET /api/payments/{id})',
+      '  used by container app "App" over app--payments (POST /api/payments)',
       '  the model does not say whether it is used over orders--payments, from container orders "Orders" to container payments "Payments"',
     ];
     const rows = async (target: string): Promise<string[]> => blockOf(await about(c, target), "Contracts").split("\n");
@@ -238,10 +238,10 @@ describe("a part, for a coding agent", () => {
         "- JSON Schema file schemas/order.json, message (on orders--events)",
         '  made by container orders "Orders"',
         '  the data "Order"',
-        '  used by container stats "Stats" over stats--events: "Order"',
+        '  used by container stats "Stats" over stats--events ("Order")',
       ].sort(),
     );
-    expect(await rows("stats")).toEqual(expect.arrayContaining(['  used by container stats "Stats" over stats--events: "Order"']));
+    expect(await rows("stats")).toEqual(expect.arrayContaining(['  used by container stats "Stats" over stats--events ("Order")']));
   });
 
   it("lists a contract once for the lines that share it, and says what the file does not have or why it was not read", async () => {
@@ -259,7 +259,7 @@ describe("a part, for a coding agent", () => {
 
   it("says who writes and who reads its data", async () => {
     const c = client(payShop());
-    const data = ['- "Order", held by container events "Events"', '  container orders "Orders" over orders--events: creates', '  container stats "Stats" over stats--events: reads'];
+    const data = ['- "Order", held by container events "Events"', '  container orders "Orders" over orders--events (creates)', '  container stats "Stats" over stats--events (reads)'];
     for (const target of ["events", "orders", "stats", "stats--events"]) expect(blockOf(await about(c, target), "Data").split("\n"), target).toEqual(data);
     expect(blockOf(await about(c, "web"), "Data")).toBe("");
   });
@@ -309,7 +309,7 @@ describe("a part, for a coding agent", () => {
       'About what it is in: system shop "Shop"',
       "Status: accepted (choice)",
       "### Decision 0004: Pay by HTTP",
-      'About a part of it or one of its relationships: relationship web--payments "Web → Payments: Pays with"',
+      'About a part of it or one of its relationships: relationship web--payments "Web → Payments" "Pays with"',
       "Status: accepted (choice)",
       "### Decision 0005: Round down",
       'About a part of it or one of its relationships: component ledger "Ledger"',
@@ -484,7 +484,7 @@ describe("the part that a file belongs to", () => {
       },
     ]);
     expect(json.context).toMatchObject({ target: { id: "orders" }, for: "agent" });
-    expect(json.text).toContain('- component orders "The orders", in container api "The api", in system shop "The shop": code path src/orders, and this file is key code of it');
+    expect(json.text).toContain('- component orders "The orders", in container api "The api", in system shop "The shop", code path src/orders, and this file is key code of it');
     expect(json.text).toContain(`# Context for the component orders`);
     expect(json.text.endsWith((await about(c, "orders")).slice(-400))).toBe(true);
     expect(json.text).toBe(await aboutFile(c, "src/orders/total.ts"));
@@ -624,7 +624,7 @@ describe("a file that a relationship names as its contract", () => {
     expect(json.text).not.toContain("No part of the model");
     const contracts = blockOf(json.text, "Contracts");
     expect(contracts).toContain('  made by container payments-service "Payments Service"');
-    expect(contracts).toContain(`  used by container single-page-application "Single-Page Application" over ${id}: POST /api/payments`);
+    expect(contracts).toContain(`  used by container single-page-application "Single-Page Application" over ${id} (POST /api/payments; GET /api/payments/{id})`);
     expect(contracts).toContain("  the model does not say whether it is used over mobile-app--payments-controller");
     expect(await aboutFile(c, `./${file}`)).toBe(json.text);
     whole(json.text);
@@ -673,8 +673,8 @@ describe("a file that a relationship names as its contract", () => {
     expect(blockOf(json.text, "Contracts").split("\n")).toEqual([
       "- OpenAPI file api/payments.json, response (on web--payments, app--payments)",
       '  made by container payments "Payments"',
-      '  used by container web "Web" over web--payments: POST /api/payments, GET /api/payments/{id}',
-      '  used by container app "App" over app--payments: POST /api/payments',
+      '  used by container web "Web" over web--payments (POST /api/payments; GET /api/payments/{id})',
+      '  used by container app "App" over app--payments (POST /api/payments)',
       '  the model does not say whether it is used over orders--payments, from container orders "Orders" to container payments "Payments"',
     ]);
     expect(blockOf(json.text, "The relationships it is about")).toMatch(/^- web--payments .*\n- app--payments .*\n- orders--payments /);
@@ -869,7 +869,7 @@ describe("for a person whose role cannot see a tag", () => {
     }
     // They are there for somebody who sees everything.
     const all = await about(two.ada, "api");
-    expect(blockOf(all, "Contracts")).toContain('used by container vault "The vault" over vault--api: POST /api/payments');
+    expect(blockOf(all, "Contracts")).toContain('used by container vault "The vault" over vault--api (POST /api/payments)');
     expect(blockOf(all, "Contracts")).toContain('used by container safe-1 "Safe 1" over safe-1--api');
     expect(blockOf(all, "Decisions")).toContain("Buy safe 1");
     const contracts = async (c: Client, file: string): Promise<string[] | undefined> =>
@@ -879,11 +879,11 @@ describe("for a person whose role cannot see a tag", () => {
     expect(await contracts(two.gina, "api/pay.json")).toEqual(["web--api"]);
     expect(await contracts(two.gina, "api/safe.json")).toBeUndefined();
     expect(await aboutFile(two.gina, "api/safe.json")).toBe(await aboutFile(two.gina, "nowhere.ts"));
-    expect(blockOf(all, "Data")).toContain('container vault "The vault" over vault--api: reads');
+    expect(blockOf(all, "Data")).toContain('container vault "The vault" over vault--api (reads)');
     // And what the guest sees of the same is still there.
     const hers = await about(one.gina, "api");
     expect(hers).toContain("Built for Role guest: parts you cannot see are left out.");
-    expect(blockOf(hers, "Contracts")).toContain('used by container web "The web" over web--api: POST /api/payments');
+    expect(blockOf(hers, "Contracts")).toContain('used by container web "The web" over web--api (POST /api/payments)');
     expect(blockOf(hers, "Decisions")).toContain("Use an API");
   });
 
