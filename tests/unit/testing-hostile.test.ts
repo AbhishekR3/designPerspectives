@@ -772,7 +772,7 @@ describe("hidden values in a second encoding", () => {
         jsonMessage(text),
         jsonMessage(JSON.stringify({ a: text })),
         message(FORM_TYPE, `a=${text}`),
-        message(FORM_TYPE, "", { path: `/a;b=${text}?${text}` }),
+        message(FORM_TYPE, "", { path: `/a;b=${text.slice(0, 200_000)}?${text.slice(0, 200_000)}` }), // Node takes 16 KB
       ];
       const time = (raw: RawMessage, i: number): number => {
         const t0 = performance.now();
@@ -807,6 +807,10 @@ describe("an edit beside a hidden value", () => {
     ["the value within the text of another field", message("application/json", `{password: ${REAL},}`), { body: '{"note":"password: •••&x=1"}' }],
     ["••• in the codes of a form, and another type", message(FORM, `user=a&password=${REAL}`), { ...typed("text/plain"), body: `&user=a&password=${encodeURIComponent("•••")}` }],
     ["••• in the codes of JSON, and another type", message("application/json", `["ok",{"token":"${REAL}"}]`), { ...typed("text/plain"), body: '["ok",{"token":"\\u2022\\u2022\\u2022"}]' }],
+    ["quotes around a list, so that its codes stand outside", message("application/json", '{"secrets":["a1","\\u043f\\u0430\\u0440"]}\n{"n":1}'), { body: '{"secrets":"•••"}\n{"n":1}' }],
+    ["quotes around a list with zeros", message("application/json", '{"tokens":["a1","0000"],}'), { body: '{"tokens":"•••",}' }],
+    ["quotes around a list with a word of JSON", message("application/json", '{"tokens":["a1",true],}'), { body: '{"tokens":"•••",}' }],
+    ["no quotes around codes with a & between them", message("application/json", '{"token":"ab&%41=%42%43",}'), { body: '{"token":•••,}' }],
     ["another type, for a field that JSON has twice", message("application/json", `["ok",{"password":"${REAL}","password":""}]`), typed("text/plain")],
   ])("is refused when dp would show the value after it: %s", (_what, raw, edit) => {
     expect(JSON.stringify(maskMessage(raw))).not.toContain(REAL);
@@ -837,7 +841,8 @@ describe("an edit beside a hidden value", () => {
       expect(() => mergeMasked(raw, { ...typed("text/plain"), body: 'x {"pin":•••}' }), real).toThrow(/After this change dp would show/);
       expect(mergeMasked(raw, { body: '{"pin":•••,"a":1,}' }).message.body.toString()).toBe(`{"pin":${real},"a":1,}`);
     }
-    // Mended JSON with a number that has only zeros.
+    // Mended JSON with a value that has nothing to change.
+    expect(mergeMasked(message("application/json", '{"tokens":[],"a":1,}'), { body: '{"tokens":•••,"a":1}' }).message.body.toString()).toBe('{"tokens":[],"a":1}');
     expect(mergeMasked(message("application/json", '{"pin":0,"a":1,}'), { body: '{"pin":•••,"a":1}' }).message.body.toString()).toBe('{"pin":0,"a":1}');
   });
 
@@ -912,6 +917,7 @@ describe("an edit beside a hidden value", () => {
       "/\\evil.example/",
       "https://app.example\\@evil.example/",
       "https://app.example\\.evil.example/",
+      "https:app.example/",
       "https://app.example\t@evil.example/",
       "app:/",
       "https:evil.example/",
@@ -920,11 +926,31 @@ describe("an edit beside a hidden value", () => {
       expect(() => mergeMasked(signIn, to(`${elsewhere}cb?access_token=•••`)), elsewhere).toThrow(/goes to another address/);
       expect(() => mergeMasked(signIn, to(`${elsewhere}cb#id_token=•••`)), elsewhere).toThrow(/goes to another address/);
     }
-    for (const elsewhere of ["http:evil.example/cb", "https:evil.example/cb", "//evil.example/cb"])
+    for (const elsewhere of ["http:evil.example/cb", "https:evil.example/cb", "//evil.example/cb", "/\t/evil.example/cb", " //evil.example/cb"])
       expect(() => mergeMasked(at(`/cb?token=${REAL}`), to(`${elsewhere}?token=•••`)), elsewhere).toThrow(/goes to another address/);
+    // A browser reads 012 as 10, and another program as 12.
+    expect(() => mergeMasked(at(`http://10.0.0.5/cb?token=${REAL}`), to("http://012.0.0.5/cb?token=•••"))).toThrow(/goes to another address/);
     expect(mergeMasked(signIn, to("https://app.example/other?access_token=•••&page=2")).message.headers[0]![1]).toBe(`https://app.example/other?access_token=${REAL}&page=2`);
     expect(mergeMasked(at(`/cb?token=${REAL}`), to("/other?token=•••")).message.headers[0]![1]).toBe(`/other?token=${REAL}`);
     expect(mergeMasked(signIn, to("https://evil.example/cb?access_token=mine")).message.headers[0]![1]).toBe("https://evil.example/cb?access_token=mine");
+  });
+
+  test("sends no hidden value to another address that stands in a body", () => {
+    const text = message("text/plain", `https://app.example/cb?page=1&token=${REAL}`);
+    expect(maskMessage(text).body).toBe("https://app.example/cb?page=1&token=•••");
+    for (const to of ["https://evil.example/cb?page=1", "//evil.example/cb?page=1", "https:evil.example/cb?page=1", "/\\evil.example/cb?page=1", "https://app.example\\@evil.example/cb?page=1"])
+      for (const mask of ["•••", encodeURIComponent("•••")]) expect(() => mergeMasked(text, { body: `${to}&token=${mask}` }), to).toThrow(/goes to another address/);
+    expect(mergeMasked(text, { body: "https://app.example/other?page=2&token=•••" }).message.body.toString()).toBe(`https://app.example/other?page=2&token=${REAL}`);
+    expect(mergeMasked(text, { body: "https://evil.example/cb?page=1&token=mine" }).message.body.toString()).toBe("https://evil.example/cb?page=1&token=mine");
+    const broken = message("application/json", `{"url":"http://x/?token=${REAL}&page=1",}`);
+    expect(() => mergeMasked(broken, { body: '{"url":"http://evil.example/?token=•••&page=1",}' })).toThrow(/goes to another address/);
+    expect(mergeMasked(broken, { body: '{"url":"http://x/?token=•••&page=2",}' }).message.body.toString()).toBe(`{"url":"http://x/?token=${REAL}&page=2",}`);
+    const field = message("application/json", `{"token":"${REAL}","n":1,}`);
+    expect(() => mergeMasked(field, { body: '{"next":"https://evil.example/?token=•••&x=1","n":1,}' })).toThrow(/goes to another address/);
+    // An address beside a hidden field is none of its business.
+    expect(mergeMasked(field, { body: '{"token":"•••","next":"https://other.example/","n":1,}' }).message.body.toString()).toBe(`{"token":"${REAL}","next":"https://other.example/","n":1,}`);
+    const form = message(FORM, `next=https://a/&token=${REAL}`);
+    expect(mergeMasked(form, { body: "next=https://b/&token=•••" }).message.body.toString()).toContain(`token=${REAL}`);
   });
 
   test("none of 20,000 random ones, nor one more after it, brings a value into sight or to another host", () => {
@@ -1087,12 +1113,13 @@ describe("a secret where a name or a path is", () => {
       "access_key",
       "awsAccessKey",
       "passcode",
-      "credentials",
     ];
     const shown = JSON.parse(maskMessage(jsonMessage(JSON.stringify(Object.fromEntries(names.map((n) => [n, REAL]))))).body!) as Record<string, string>;
     expect(Object.values(shown)).toEqual(names.map(() => "•••"));
-    const plain = { private: true, passed: 1, password_rules: "long", publicKey: "k" };
+    const plain = { private: true, passed: 1, password_rules: "long", publicKey: "k", accessKeyId: "a", allowCredentials: true };
     expect(JSON.parse(maskMessage(jsonMessage(JSON.stringify(plain))).body!)).toEqual(plain);
+    const cors: [string, string][] = [["Access-Control-Allow-Credentials", "true"]];
+    expect(maskMessage(jsonMessage("{}", { headers: cors })).headers).toEqual(cors);
   });
 });
 

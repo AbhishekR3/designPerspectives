@@ -124,7 +124,7 @@ const CODES = 3;
 const decoded = (text: string): string => text.replace(/(?:%|\\u00)[0-7][\da-f]/gi, (code) => String.fromCharCode(parseInt(code.slice(-2), 16)));
 
 /** Names of secrets that `SECRET_FIELD`, which the traces share, does not have: a second password field, `pwd`, a passphrase or a passcode, a private key or an access key. */
-const MORE_SECRETS = /pass(?:word|wd)?[-_. ]?(?:confirm|(?:\d+|repeat|again|new|old|hash)$)|pwd$|passphrase|passcode|credentials?$|(?:private|access)[-_.]?key/i;
+const MORE_SECRETS = /pass(?:word|wd)?[-_. ]?(?:confirm|(?:\d+|repeat|again|new|old|hash)$)|pwd$|passphrase|passcode|private[-_.]?key|access[-_.]?key$/i;
 const isSecret = (name: string): boolean => SECRET_FIELD.test(name) || MORE_SECRETS.test(name);
 /** What stands between the parts of a name: `user[password]`, `user.password`, and what is left of a broken code or of quotes. */
 const NAME_PARTS = /[[\].%"'`\\]+/;
@@ -653,12 +653,14 @@ function placesOf(address: string): string | null {
   }
 }
 
+/** The scheme and the host as they are written, for programs that read them in another way than a browser: a "\" or a number that starts with 0 in the host. */
+const writtenPlace = (address: string): string => (/^(?:[a-z][a-z\d+.-]*:)?(?:[\\/]{2,}[^/?#]*)?/i.exec(address)?.[0] ?? "").toLowerCase();
+const goesElsewhere = (at: string) =>
+  new ModelError(`${at} holds a hidden value ("${MASK}") and now goes to another address, so dp does not put the value back. Keep the scheme and the host, or type the value.`);
 /** An address goes to the same place as before when a hidden value in it is kept: else an edit could send that value to another host. */
 function restoreAddress(edited: string, original: string, at: string): string {
   const place = placesOf(edited);
-  // A "\" ends the host for a browser, and for many another program it does not.
-  if (place === null || place !== placesOf(original) || /^[^?#]*\\/.test(edited))
-    throw new ModelError(`${at} holds a hidden value ("${MASK}") and now goes to another address, so dp does not put the value back. Keep the scheme and the host, or type the value.`);
+  if (place === null || place !== placesOf(original) || writtenPlace(edited) !== writtenPlace(original)) throw goesElsewhere(at);
   const [address, fragment] = splitAt(edited, "#");
   const [origAddress, origFragment] = splitAt(original, "#");
   const real = restorePath(address, origAddress, at, at);
@@ -666,18 +668,27 @@ function restoreAddress(edited: string, original: string, at: string): string {
 }
 
 const LETTERS = "abcdfghijklmnopqrstuvwxyz";
-/** The next of a kind: a text made of them reads like the one before to every parser, and says something else. */
+/** The next of a kind: a text made of them reads like the one before to every parser, and says something else. Signs, and codes of them, stay. */
 function nextOf(c: string): string {
-  if (c.length > 1 || c === "0") return c; // a code of a character, or a word of JSON
+  const hex = /^(?:%|\\u)(.+)$/.exec(c.length > 2 ? c : "")?.[1];
+  if (hex) {
+    const n = parseInt(hex, 16);
+    const char = String.fromCharCode(n);
+    const next = n > 127 ? n ^ 1 : /[\da-z]/i.test(char) ? nextOf(char).charCodeAt(0) : n;
+    return c.slice(0, -hex.length) + next.toString(16).padStart(hex.length, "0");
+  }
+  if (c.length > 1) return c === "true" ? "false" : c === "false" ? "true" : c;
   if (/\d/.test(c)) return c === "9" ? "1" : String(Number(c) + 1);
+  if (/e/i.test(c)) return c === "e" ? "f" : "F";
   const i = LETTERS.indexOf(c.toLowerCase());
   if (i < 0) return c === "\u00a4" ? "\u00a7" : "\u00a4";
   const next = LETTERS[(i + 1) % LETTERS.length]!; // within the letters
   return c === c.toLowerCase() ? next : next.toUpperCase();
 }
-/** A value of the same shape as a hidden one of a text, with other letters and digits. ("e" stays, for numbers such as 1e5.) It is never the value itself: what has no such character (0000) gets a number where JSON can have one, else "•••". */
+const TO_CHANGE = /\\u[\da-fA-F]{4}|\\[^]|%[\da-fA-F]{2}|\b(?:true|false|null)\b|(?<!\d)[eE]|[eE](?![+-]?\d)|[\da-df-zA-DF-Z]|[^\0-\x7f]/g;
+/** A value of the same shape as a hidden one of a text, with other letters and digits. ("e" stays in numbers such as 1e5.) It is never the value itself: what has none of them gets a number where JSON can have one, else "•••". */
 function standIn(value: string): string {
-  const other = value.replace(/\\u[\da-f]{4}|\\[^]|%[\da-f]{2}|\b(?:true|false|null)\b|[\da-df-z]|[^\0-\x7f]/gi, nextOf);
+  const other = value.replace(TO_CHANGE, nextOf);
   return other !== value ? other : parseJson(value).ok ? "7" : MASK;
 }
 
@@ -700,14 +711,24 @@ function restoreText(edited: string, original: string, keep: boolean): string {
     return keep ? standIn(real) : real;
   });
   if (rest.includes(MASK) && !withValues(original, was, () => "").rest.includes(MASK)) throw hidden("A part of the body");
+  // A value behind "=" can be in an address.
+  if (now.some((s) => edited[s.start - 1] === "=" && edited.slice(s.start, s.end) === MASK) && placesIn(edited) !== placesIn(original)) throw goesElsewhere("body");
   return text;
 }
+
+/** The hosts of the addresses in a text, as they are written. */
+const placesIn = (text: string): string => (text.match(/(?:https?:)?[\\/]{2,}[^\s"'`/?#]*|https?:[^\s"'`/?#]*/gi) ?? []).join(" ").toLowerCase();
 
 /** The body of an edited text; `kind`: how the original was shown. */
 function restoreBody(text: string, raw: RawMessage, kind: CallMessage["bodyKind"], keep: boolean): string {
   const original = raw.body.toString("utf-8");
   // A text that only looks like a form, such as Base64 with its "=" at the end, is sent as it was typed.
-  if (kind === "form") return restorePairs(text, original, "body", keep, bodyKindOf(raw.headers, raw.body) !== "form");
+  if (kind === "form") {
+    const asTyped = bodyKindOf(raw.headers, raw.body) !== "form";
+    const real = restorePairs(text, original, "body", keep, asTyped);
+    if (asTyped && real !== text && placesIn(text) !== placesIn(original)) throw goesElsewhere("body"); // `https://…?page=1&token=•••`
+    return real;
+  }
   // JSON that is shown as text could not be read.
   if (kind === "text") return kindOfText(bodyKindOf(raw.headers, raw.body), original) === "json" ? restoreText(text, original, keep) : text;
   if (kind !== "json") return text;
