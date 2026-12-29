@@ -174,13 +174,16 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     project.reloadIfChanged();
     const file: ImportFile = from ? { ...given, source: { kind: "bmo", backend: "handoff" } } : given;
     const extra = containerWarnings(file);
-    const r = importToDraft(drafts, file, {
-      title: title?.trim() || freeTitle(`Import ${file.level === "all" ? "(all levels)" : file.level.toUpperCase()}`),
-      description,
-      author: author(c),
-      ...(sourceText ? { sourceText } : {}),
-      ...(from?.task === "suggest-labels" ? { replaceDescriptions: true } : {}),
-    });
+    // In one lock with the title, so that another dp process does not take it meanwhile.
+    const r = drafts.saving(() =>
+      importToDraft(drafts, file, {
+        title: title?.trim() || freeTitle(`Import ${file.level === "all" ? "(all levels)" : file.level.toUpperCase()}`),
+        description,
+        author: author(c),
+        ...(sourceText ? { sourceText } : {}),
+        ...(from?.task === "suggest-labels" ? { replaceDescriptions: true } : {}),
+      }),
+    );
     return { draftId: r.draftId, report: r.report, warnings: [...r.warnings, ...extra], checklistAdded: r.checklistAdded };
   };
 

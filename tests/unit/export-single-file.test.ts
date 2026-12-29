@@ -260,7 +260,7 @@ describe("where the one file is written", () => {
       expect(await refused(dir, path.join(to, name), to), name).toContain("is a link");
     }
     fs.symlinkSync(path.join(dir, "architecture"), path.join(to, "way-in"));
-    fs.mkdirSync(path.join(dir, ".dp"));
+    fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
     for (const out of [path.join(dir, "architecture", "x.html"), path.join(dir, "architecture", "decisions", "new", "x.html"), path.join(to, "way-in", "x.html")])
       expect(await refused(dir, out, dir), out).toContain("inside the project's architecture/ folder");
     expect(await refused(dir, path.join(dir, ".dp", "x.html"), dir)).toContain("inside the project's .dp/ folder");

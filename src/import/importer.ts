@@ -27,6 +27,8 @@
  *
  * The draft gets a review (review.ts): the import file is kept as `import/files/<draftId>.json` and each object,
  * relationship, flow and decision the import created or changed becomes a pending review item with a computed level.
+ *
+ * All of it runs in the project's lock (`Drafts.saving`): the file is checked against the main model that the draft is a copy of.
  */
 
 import fs from "node:fs";
@@ -465,32 +467,34 @@ function gateFor(main: Project, code: CodeSource): CodeGate {
  * (`refuseUnchanged` and `finish` too) takes the draft, its ledger, its review and its import file with it.
  */
 export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOptions): ImportResult {
-  const main = drafts.main;
-  main.reloadIfChanged();
-  const code = withoutOwnFolders(main, opts.code ?? diskCodeOf(main));
-  const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
-  if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
-  refuseLinkedOut(main.dir); // before the draft: a refusal leaves nothing behind
-  const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
-  const date = opts.date ?? isoDay();
-  const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);
-  try {
-    const { report, written, origins } = drafts
-      .get(id)
-      .edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true, replaceFields: opts.replaceFields }));
-    if (opts.refuseUnchanged !== undefined && !report.created.length && !report.updated.length) throw new ImportUnchanged(opts.refuseUnchanged, check.warnings);
-    writePending(main.dir, id, written);
-    createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, seeds: opts.seeds, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
-    opts.finish?.(id);
-    let checklistAdded = 0;
+  return drafts.saving(() => {
+    const main = drafts.main;
+    main.reloadIfChanged();
+    const code = withoutOwnFolders(main, opts.code ?? diskCodeOf(main));
+    const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
+    if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
+    refuseLinkedOut(main.dir); // before the draft: a refusal leaves nothing behind
+    const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
+    const date = opts.date ?? isoDay();
+    const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);
     try {
-      checklistAdded = new ChecklistStore(checklistPath(main.root)).addFromImport(id, file.questions ?? [], file.assumptions ?? []);
-    } catch {
-      // The draft is made; a checklist that cannot be written must not undo it (the questions stay in files/<id>.json).
+      const { report, written, origins } = drafts
+        .get(id)
+        .edit((ws, sc, decs) => applyImport(ws, sc, decs, file, ledger, { date, replaceDescriptions: opts.replaceDescriptions === true, replaceFields: opts.replaceFields }));
+      if (opts.refuseUnchanged !== undefined && !report.created.length && !report.updated.length) throw new ImportUnchanged(opts.refuseUnchanged, check.warnings);
+      writePending(main.dir, id, written);
+      createReview(drafts, id, file, origins, { code: opts.code, evidence: opts.evidence, seeds: opts.seeds, ...(opts.sourceText ? { sourceText: opts.sourceText } : {}) });
+      opts.finish?.(id);
+      let checklistAdded = 0;
+      try {
+        checklistAdded = new ChecklistStore(checklistPath(main.root)).addFromImport(id, file.questions ?? [], file.assumptions ?? []);
+      } catch {
+        // The draft is made; a checklist that cannot be written must not undo it (the questions stay in files/<id>.json).
+      }
+      return { draftId: id, report, warnings: check.warnings, checklistAdded };
+    } catch (e) {
+      drafts.remove(id);
+      throw e;
     }
-    return { draftId: id, report, warnings: check.warnings, checklistAdded };
-  } catch (e) {
-    drafts.remove(id);
-    throw e;
-  }
+  });
 }

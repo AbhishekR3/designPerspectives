@@ -172,7 +172,7 @@ sequenceDiagram
   UI->>R: reload state (mutate reloads after every edit)
 ```
 
-Points from the sources: an edit is refused if it adds a validation error; errors already in a file opened from elsewhere do not block unrelated edits; one request at a time per project, so no lock is needed; each draft is its own `Project` with its own undo history. In `Project.edit` (`src/core/project.ts`) the order is: reload if the files changed on disk, clone the workspace, sidecar and decisions, run the change, then `syncViews`, `syncFlows`, `prune`, sort the decisions, check `addedErrors` against the errors the files already had (a `ModelError` if any are new), push the undo snapshot (when recorded), and write.
+Points from the sources: an edit is refused if it adds a validation error; errors already in a file opened from elsewhere do not block unrelated edits; one process handles one change at a time, and between processes (`dp serve` and `dp mcp` on one project) a short lock in `.dp/lock/` does that, taken from the first look at the files to the last write of a change (`src/core/modelLock.ts`; reading takes none); each draft is its own `Project` with its own undo history. In `Project.edit` (`src/core/project.ts`) the order is: reload if the files changed on disk, clone the workspace, sidecar and decisions, run the change, then `syncViews`, `syncFlows`, `prune`, sort the decisions, check `addedErrors` against the errors the files already had (a `ModelError` if any are new), push the undo snapshot (when recorded), and write.
 
 ## 5. Key rules
 

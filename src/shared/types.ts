@@ -2107,6 +2107,15 @@ export interface ApplyPreview extends WhoToTell {
   held?: ApplyHeld;
   /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
   renumbered: DecisionRenumber[];
+  /** What the preview was worked out from (main, the draft and its planned code edits), as one short text. Sent back with the apply (`of`), it lets dp refuse when one of them changed since. Places and styles do not count. */
+  of: string;
+}
+
+/** The 409 answer of `POST /api/drafts/:id/apply` when the draft or main is not as the preview with this `of` showed them. Nothing was
+ *  applied. `stale` tells it apart from the other 409s: conflicts (`conflicts` is there), and git at work in the code folder. */
+export interface ApplyStaleFailure {
+  detail: string;
+  stale: true;
 }
 
 /** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
@@ -4369,7 +4378,7 @@ export interface ApplyPreviewResponse extends ApplyPreview {
 }
 
 /** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted.
- *  The body may name threads to delete (`deleteThreads`): the IDs deleted, and those kept with why. */
+ *  The body may name threads to delete (`deleteThreads`): the IDs deleted, and those kept with why. With `of`, the preview's, only what it showed is applied (`ApplyStaleFailure`). */
 export interface ApplyResponse extends ApplyOutcome {
   ok: true;
   threadsDeleted: string[];

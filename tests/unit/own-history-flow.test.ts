@@ -73,7 +73,7 @@ describe("a hub project with its own history", () => {
     const folder = await mine(c, dir, true);
     await commitFromDp(c, "Payments", "one");
     const seen = await preview(c);
-    expect(seen).toMatchObject({ whole: false, paths: ["mine/architecture", "mine/.git"], history: { commits: 1, goes: true, state: STATE } });
+    expect(seen).toMatchObject({ whole: false, paths: ["mine/architecture", "mine/.dp", "mine/.git"], history: { commits: 1, goes: true, state: STATE } });
 
     for (const [body, status] of [
       [{ paths: seen.paths }, 422],
@@ -115,7 +115,7 @@ describe("a hub project with its own history", () => {
     git(folder, "add", "notes.txt");
     git(folder, "commit", "-q", "-m", "my notes");
     const seen = await preview(c);
-    expect(seen.paths).toEqual(["mine/architecture"]);
+    expect(seen.paths).toEqual(["mine/architecture", "mine/.dp"]);
     expect(seen.history).toMatchObject({ commits: 2, goes: false, why: expect.stringContaining("other files than the project's model"), state: STATE });
     const newest = head(folder);
     await ok(remove(c, { paths: seen.paths }));

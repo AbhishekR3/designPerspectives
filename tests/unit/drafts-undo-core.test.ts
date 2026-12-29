@@ -592,6 +592,7 @@ describe("the copy in .dp/trash", () => {
     const outside = tmpDir();
     fs.mkdirSync(path.join(outside, "apply-1"));
     fs.writeFileSync(path.join(outside, "apply-1", "kept.txt"), "mine");
+    fs.rmSync(path.join(s.dir, ".dp"), { recursive: true }); // the folder of the lock is in it by now
     prepare(s.dir, outside);
     const [there, before] = [snapshot(outside), project(s.dir)];
     const r = s.apply();
@@ -995,6 +996,7 @@ describe("an import draft", () => {
 
   it("applied in part without a place for the copy: the draft and the records still go back", () => {
     const s = imported();
+    fs.rmSync(path.join(s.dir, ".dp"), { recursive: true }); // the folder of the lock is in it by now
     fs.writeFileSync(path.join(s.dir, ".dp"), "");
     const before = project(s.dir);
     expect(s.drafts.applyAndReport(s.id)).toMatchObject({ kept: true, undo: "all" });

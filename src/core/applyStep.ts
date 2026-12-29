@@ -41,6 +41,7 @@ import { ModelError } from "./modelEdits.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type Project, type StepEffect, type StepWay } from "./project.js";
 import { APPLIES_KEPT, folderPrint, NoCopy, Recovery, TRASH_DAYS, type ApplyCopy } from "./recovery.js";
 import type { RecordCopy } from "./recordFiles.js";
+import { withModelLock } from "./modelLock.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import type { UndoneApply } from "../shared/types.js";
@@ -768,10 +769,17 @@ const GONE_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.gone$/;
 export function removeGone(drafts: string): void {
   try {
     if (!realFolder(drafts)) return;
-    for (const name of fs.readdirSync(drafts)) {
-      const dir = path.join(drafts, name);
-      if (GONE_RE.test(name) && realFolder(dir)) fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const left = (): string[] =>
+      fs
+        .readdirSync(drafts)
+        .filter((n) => GONE_RE.test(n))
+        .map((n) => path.join(drafts, n))
+        .filter(realFolder);
+    if (!left().length) return;
+    // Another dp process can be in the middle of an apply, and still move its draft back: what is there when nobody applies was left.
+    withModelLock(path.dirname(path.dirname(drafts)), () => {
+      for (const dir of left()) fs.rmSync(dir, { recursive: true, force: true });
+    });
   } catch (e) {
     logError(`Could not delete what an apply left in ${drafts}:`, e);
   }

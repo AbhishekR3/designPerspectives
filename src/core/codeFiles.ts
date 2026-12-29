@@ -657,10 +657,14 @@ export interface PlannedFile {
 export class CodePlan {
   readonly manifest: string;
   readonly dir: string;
-  /** `onSave`: called after the manifest is written or removed (only `Drafts.codePlan` passes it, to note who changed the draft). It must not throw. */
+  /**
+   * `onSave`: called after the manifest is written or removed (only `Drafts.codePlan` passes it, to note who changed the draft). It must not throw.
+   * `saving`: runs a change from its first look at the plan to its last write; `Drafts.codePlan` passes one that takes the project's lock.
+   */
   constructor(
     draftDir: string,
     private readonly onSave?: () => void,
+    private readonly saving: (work: () => void) => void = (work) => work(),
   ) {
     this.manifest = path.join(draftDir, "code.json");
     this.dir = path.join(draftDir, "code");
@@ -741,36 +745,42 @@ export class CodePlan {
   /** Plan new content for a file; `current` is the file as it is in the code folder (null: none). */
   write(rel: string, content: string, current: string | null): void {
     checkSize(content);
-    const files = this.files();
-    const prev = files.get(rel);
-    const base = prev ? prev.base : current === null ? null : sha1(current);
-    if (current !== null && content === current && prev?.change !== "added") {
-      // Back to the file as it is: nothing planned any more.
-      this.revert(rel);
-      return;
-    }
-    files.set(rel, { change: base === null ? "added" : "changed", base });
-    atomicWrite(this.contentPath(rel), content);
-    this.save(files);
+    this.saving(() => {
+      const files = this.files();
+      const prev = files.get(rel);
+      const base = prev ? prev.base : current === null ? null : sha1(current);
+      if (current !== null && content === current && prev?.change !== "added") {
+        // Back to the file as it is: nothing planned any more.
+        this.revert(rel);
+        return;
+      }
+      files.set(rel, { change: base === null ? "added" : "changed", base });
+      atomicWrite(this.contentPath(rel), content);
+      this.save(files);
+    });
   }
 
   /** Plan the removal of a file. */
   remove(rel: string, current: string | null): void {
-    const files = this.files();
-    const prev = files.get(rel);
-    fs.rmSync(this.contentPath(rel), { force: true });
-    if (prev?.change === "added") files.delete(rel);
-    else files.set(rel, { change: "deleted", base: prev ? prev.base : current === null ? null : sha1(current) });
-    this.save(files);
+    this.saving(() => {
+      const files = this.files();
+      const prev = files.get(rel);
+      fs.rmSync(this.contentPath(rel), { force: true });
+      if (prev?.change === "added") files.delete(rel);
+      else files.set(rel, { change: "deleted", base: prev ? prev.base : current === null ? null : sha1(current) });
+      this.save(files);
+    });
   }
 
   /** Drop the planned edit of one file. */
   revert(rel: string): void {
-    const files = this.files();
-    const kept = this.contentPath(rel);
-    // Only what this path has: on a disk that ignores letter case it can name what is kept for another planned file, or a folder of them.
-    if (files.delete(rel)) fs.rmSync(kept, { force: true });
-    this.save(files);
+    this.saving(() => {
+      const files = this.files();
+      const kept = this.contentPath(rel);
+      // Only what this path has: on a disk that ignores letter case it can name what is kept for another planned file, or a folder of them.
+      if (files.delete(rel)) fs.rmSync(kept, { force: true });
+      this.save(files);
+    });
   }
 }
 

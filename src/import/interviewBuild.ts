@@ -43,7 +43,7 @@ export interface InterviewBuildOptions {
 
 /** Refused while the section's last draft is open; a discarded or an applied one counts as none (`InterviewFile.drafts`). */
 export function buildInterviewDraft(project: Project, drafts: Drafts, code: CodeSource, o: InterviewBuildOptions): InterviewBuildResult {
-  return buildFromLoaded(drafts, code, loadInterview(project, drafts), o);
+  return drafts.saving(() => buildFromLoaded(drafts, code, loadInterview(project, drafts), o));
 }
 
 /** The build, from a plan that is there. */

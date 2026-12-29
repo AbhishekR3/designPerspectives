@@ -402,7 +402,8 @@ describe("start from a copy of a project", () => {
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);
     expect(dst.decisions).toEqual(src.decisions);
-    expect(fs.readdirSync(path.join(dir, "copy")).sort()).toEqual(["architecture"]);
+    expect(fs.readdirSync(path.join(dir, "copy")).sort()).toEqual([".dp", "architecture"]);
+    expect(fs.readdirSync(path.join(dir, "copy", ".dp"))).toEqual(["lock"]); // its own: every save takes the lock
     expect(fs.readdirSync(path.join(dir, "copy", "architecture")).sort()).toEqual(["attachments", "decisions", "designperspectives.json", "workspace.json"]);
     // The runbook on the Payments Service is there and opens; the sketch, which only a comment uses, stays behind.
     const runbook = src.workspace.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === "payments-service")!.properties!["dp.attachments"]!;

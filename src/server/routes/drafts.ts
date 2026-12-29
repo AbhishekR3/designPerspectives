@@ -11,11 +11,11 @@ import type { CodeSource } from "../../core/codeFiles.js";
 import { closedCode, hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
-import { ApplyConflict, DraftLinked, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
+import { ApplyConflict, ApplyStale, DraftLinked, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Workspace } from "../../core/workspace.js";
 import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebasePreview, RebaseSide, WhoToTell } from "../../shared/types.js";
+import type { ApplyPreviewResponse, ApplyResponse, ApplyStaleFailure, ApplyThread, CommentThread, RebaseChoice, RebasePreview, RebaseSide, WhoToTell } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
@@ -29,6 +29,8 @@ const OFFER_TEXT = 120;
 const MAX_CHOICES = 5000;
 const MAX_CHOICE_KEY = 2000;
 const MAX_CHOICE_OF = 40;
+/** The longest `of` of a preview that an apply takes. */
+const MAX_OF = 64;
 const SIDES = ["draft", "main", "both"] as const satisfies readonly RebaseSide[];
 
 const shortText = (v: unknown, max: number): v is string => typeof v === "string" && v !== "" && v.length <= max;
@@ -183,36 +185,46 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
    * (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with why; it never undoes the
    * apply. Undoing the apply brings the deleted ones back (DRF-01).
    * One that writes code files is refused (409) while dp runs git there.
+   * `of`: the preview's. When the draft or main changed since that preview, whoever changed them, nothing is applied (409 with `stale`).
    * `commit`: with "commit when a draft is applied" on, what became of the commit of exactly what the apply wrote (DRF-07).
    */
   app.post("/api/drafts/:id/apply", async (c) => {
     const b = await body(c);
     const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
+    const of = isObj(b) ? b.of : undefined;
+    if (of !== undefined && !shortText(of, MAX_OF)) throw new HttpError(422, `"of" must be the text of 1 to ${MAX_OF} characters that the preview gave.`);
     const id = draftIn(c.req.param("id"));
     const code = codeFlag(isObj(b) ? b.code : undefined);
     if (code && (sight() ? drafts.info(id, sight()).plannedFiles : drafts.codePlan(id).files().size)) noCodeDuringGit(ctx, "apply");
     takeApplied();
-    const outcome = forPerson(() =>
-      drafts.applyAndReport(id, {
-        code,
-        sight: sight(),
-        threads: {
-          store: comments,
-          wanted: [...new Set(sent)],
-          whyNot: (before, after) => {
-            const all = new Map(comments.list().map((t) => [t.id, t]));
-            const offered = new Set(offerFor(before, after).map((t) => t.id));
-            return (id) => {
-              const t = all.get(id);
-              // One about something they cannot see reads as one that was never there.
-              if (!t && !sight()) return "That comment no longer exists.";
-              return t && offered.has(id) ? whyNotDelete(c, t) : "It is not about an object this apply removed.";
-            };
+    let outcome: Omit<ApplyResponse, "ok">;
+    try {
+      outcome = forPerson(() =>
+        drafts.applyAndReport(id, {
+          code,
+          sight: sight(),
+          of,
+          threads: {
+            store: comments,
+            wanted: [...new Set(sent)],
+            whyNot: (before, after) => {
+              const all = new Map(comments.list().map((t) => [t.id, t]));
+              const offered = new Set(offerFor(before, after).map((t) => t.id));
+              return (id) => {
+                const t = all.get(id);
+                // One about something they cannot see reads as one that was never there.
+                if (!t && !sight()) return "That comment no longer exists.";
+                return t && offered.has(id) ? whyNotDelete(c, t) : "It is not about an object this apply removed.";
+              };
+            },
           },
-        },
-      }),
-    );
+        }),
+      );
+    } catch (e) {
+      if (e instanceof ApplyStale) return c.json({ detail: e.message, stale: true } satisfies ApplyStaleFailure, 409);
+      throw e;
+    }
     const record = takeApplied();
     // The apply is done and stands, whatever becomes of its commit.
     const commit = record ? await commitApplied(ctx, c, record) : undefined;

@@ -3490,15 +3490,18 @@ export function makeImportDraft(env: Pick<BmoEnv, "project" | "drafts" | "disk">
   const { parts } = o;
   const which = !parts ? "" : parts.used.length === parts.of ? ` in ${parts.of} parts` : `, from ${plural(parts.used.length, "part")} of ${parts.of} (${parts.used.join(", ")})`;
   env.project.reloadIfChanged();
-  const r = importToDraft(env.drafts, stamped, {
-    title: freeTitle(env.drafts, base),
-    description: `Proposed by BMO (${task.id}, prompt ${task.promptVersion})${which}. Review each item before accepting it.`,
-    author: o.author,
-    code: env.disk,
-    ...(task.id === "describe-to-model" ? { sourceText: o.text ?? "" } : {}),
-    // Suggested labels replace the current ones (COD-02); the draft's review is the approval. Chosen here by the task, never by the file.
-    ...(task.id === "suggest-labels" ? { replaceDescriptions: true } : {}),
-  });
+  // In one lock with the title, so that another dp process does not take it meanwhile.
+  const r = env.drafts.saving(() =>
+    importToDraft(env.drafts, stamped, {
+      title: freeTitle(env.drafts, base),
+      description: `Proposed by BMO (${task.id}, prompt ${task.promptVersion})${which}. Review each item before accepting it.`,
+      author: o.author,
+      code: env.disk,
+      ...(task.id === "describe-to-model" ? { sourceText: o.text ?? "" } : {}),
+      // Suggested labels replace the current ones (COD-02); the draft's review is the approval. Chosen here by the task, never by the file.
+      ...(task.id === "suggest-labels" ? { replaceDescriptions: true } : {}),
+    }),
+  );
   return { draftId: r.draftId, report: r.report, warnings: r.warnings, checklistAdded: r.checklistAdded };
 }
 

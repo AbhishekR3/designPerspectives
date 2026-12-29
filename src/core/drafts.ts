@@ -34,6 +34,10 @@
  * told is worked out on the versions without the hidden parts, and what is written is carried into the real ones (seenDrafts.ts). They all
  * take the ID that the draft has on disk. What a request says is looked up first (`named`), and what an answer says is what the lists of
  * that person say (`info`, `list`, `nameFor`).
+ *
+ * Every method that changes something runs in the project's lock (`saving`; modelLock.ts), so another dp process on the same project
+ * neither loses a change nor has one lost, and works out again there whatever a preview worked out before. An apply can also be asked for
+ * exactly what a preview showed (`ApplyOptions.of`).
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -56,11 +60,12 @@ import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js
 import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
 import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
+import { renewLock, withModelLock } from "./modelLock.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { hidingRolesLose } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
-import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
 import { HiddenPart } from "./visibleEdit.js";
 import type { Sight, VisibleModel } from "./visibleModel.js";
@@ -126,13 +131,19 @@ interface ApplyPlan {
   shown: { main: Snapshot; merged: Snapshot | null };
   /** For a person with a rule: the apply would touch something they cannot see. `conflicts` has an entry for it. */
   hidden: boolean;
+  /** `printOf` what it was worked out from. */
+  of: string;
 }
 
-/** How an apply goes: `code`: whether it writes the planned code edits too (default yes); `threads`: the comments to delete with it; `sight`: what the person who applies sees (left out: everything). */
+/**
+ * How an apply goes: `code`: whether it writes the planned code edits too (default yes); `threads`: the comments to delete with it; `sight`:
+ * what the person who applies sees (left out: everything); `of`: the `of` of the preview they saw: refused (`ApplyStale`) when a preview would have another one now.
+ */
 export interface ApplyOptions {
   code?: boolean;
   threads?: ThreadRemoval;
   sight?: Sight | null;
+  of?: string;
 }
 
 /** What the changes of a preview are between, as the person sees both, with the code of each: for who should hear of them (consumersOfChange.ts). */
@@ -161,6 +172,13 @@ export interface ApplyRecord {
 export class ApplyConflict extends Error {
   constructor(readonly conflicts: Conflict[]) {
     super(`The draft cannot be applied: ${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"}.`);
+  }
+}
+
+/** Apply was refused: the draft or main is not as the preview showed them. */
+export class ApplyStale extends ModelError {
+  constructor() {
+    super("The draft or the main model changed since this was shown to you, so nothing was applied. Look at the changes again, then apply.");
   }
 }
 
@@ -250,6 +268,14 @@ export class Drafts {
     private readonly opts: { changedBy?: () => string | null; inPart?: () => boolean; now?: () => number } = {},
   ) {
     this.dir = path.join(main.dir, DRAFTS_DIR);
+  }
+
+  /**
+   * Run `work`, which changes a draft or what is kept beside it, while no other dp process saves anything of the project (`withModelLock`).
+   * It must be synchronous, and look at the files again. Not `main.saving`: a draft can change where main cannot (`Project.writesOff`).
+   */
+  saving<T>(work: () => T): T {
+    return withModelLock(this.main.root, work);
   }
 
   private folder(id: string): string {
@@ -447,7 +473,16 @@ export class Drafts {
 
   /** The draft's planned code edits. */
   codePlan(id: string): CodePlan {
-    return new CodePlan(this.folder(id), () => this.noteChange(id));
+    return new CodePlan(
+      this.folder(id),
+      () => this.noteChange(id),
+      (work) =>
+        this.saving(() => {
+          this.folder(id); // NotFound when another process took the draft away meanwhile: a write would make its folder again
+          renewLock(this.main.root);
+          work();
+        }),
+    );
   }
 
   /** The code as the draft plans it: the code folder with the planned edits on top. `dots`: which dot paths it reads and lists (default: the built-in list); a plan holds none. */
@@ -521,61 +556,67 @@ export class Drafts {
    * A draft is a copy of main as it is, whoever makes it (`sight`): what a person with a rule cannot see is left out of what they are shown, not of the files.
    */
   create(title: string, description = "", author?: string | null, created?: string, sight: Sight | null = null): string {
-    const t = title.trim();
-    if (!t) throw new ModelError("A draft needs a name.");
-    this.needFreeTitle(t, sight);
-    this.main.reloadIfChanged();
-    const id = this.newId(t, sight);
-    const f = path.join(this.dir, id);
-    // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.
-    dropPending(this.main.dir, id);
-    dropReview(this.main.dir, id);
-    const ws = fs.readFileSync(this.main.wsPath, "utf-8");
-    const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
-    const decs = this.main.decisionsDir;
-    const by = author?.trim() || this.author;
-    try {
-      for (const dir of [f, path.join(f, BASE_DIR)]) {
-        atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
-        atomicWrite(path.join(dir, SIDECAR_FILE), sc);
-        // The copy of main gets the draft's records: main's own, read a second time, could have changed in between.
-        const from = dir === f ? decs : path.join(f, DECISIONS_DIR);
-        if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
+    return this.saving(() => {
+      const t = title.trim();
+      if (!t) throw new ModelError("A draft needs a name.");
+      this.needFreeTitle(t, sight);
+      this.main.reloadIfChanged();
+      const id = this.newId(t, sight);
+      const f = path.join(this.dir, id);
+      renewLock(this.main.root);
+      // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.
+      dropPending(this.main.dir, id);
+      dropReview(this.main.dir, id);
+      const ws = fs.readFileSync(this.main.wsPath, "utf-8");
+      const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
+      const decs = this.main.decisionsDir;
+      const by = author?.trim() || this.author;
+      try {
+        for (const dir of [f, path.join(f, BASE_DIR)]) {
+          atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
+          atomicWrite(path.join(dir, SIDECAR_FILE), sc);
+          // The copy of main gets the draft's records: main's own, read a second time, could have changed in between.
+          const from = dir === f ? decs : path.join(f, DECISIONS_DIR);
+          if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
+        }
+        atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
+      } catch (e) {
+        // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
+        fs.rmSync(f, { recursive: true, force: true });
+        throw e;
       }
-      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
-    } catch (e) {
-      // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
-      fs.rmSync(f, { recursive: true, force: true });
-      throw e;
-    }
-    return id;
+      return id;
+    });
   }
 
   update(id: string, patch: { title?: string; description?: string; branch?: string; link?: string }, sight: Sight | null = null): void {
-    this.needSeen(id, sight); // what they would write over is not shown to them
-    const cur = this.info(id);
-    const title = patch.title === undefined ? cur.title : patch.title.trim();
-    if (!title) throw new ModelError("A draft needs a name.");
-    if (title !== cur.title) this.needFreeTitle(title, sight);
-    const pick = (v: string | undefined, old: string) => (v === undefined ? old : v.trim());
-    const file = path.join(this.folder(id), DRAFT_FILE);
-    const old = readMeta(file);
-    // Never written over when it is there but cannot be read (git conflict markers, not JSON, a link): that would lose it.
-    if (!old && present(file))
-      throw new ModelError(
-        `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dp does not write over them. Fix or remove that file, then try again.`,
-      );
-    // Rebuilt from what is in the file, so `changed` and any key dp does not know are kept.
-    const known = new Set(["title", "description", "created", "author", "branch", "link"]);
-    const meta: Record<string, unknown> = { title, description: pick(patch.description, cur.description), created: cur.created };
-    if (cur.author) meta.author = cur.author;
-    const branch = pick(patch.branch, cur.branch);
-    const link = pick(patch.link, cur.link);
-    if (branch) meta.branch = branch;
-    if (link) meta.link = link;
-    for (const [k, v] of Object.entries(old ?? {})) if (!known.has(k)) meta[k] = v;
-    atomicWrite(file, stableJson(meta));
-    this.noteChange(id);
+    this.saving(() => {
+      this.needSeen(id, sight); // what they would write over is not shown to them
+      const cur = this.info(id);
+      const title = patch.title === undefined ? cur.title : patch.title.trim();
+      if (!title) throw new ModelError("A draft needs a name.");
+      if (title !== cur.title) this.needFreeTitle(title, sight);
+      const pick = (v: string | undefined, old: string) => (v === undefined ? old : v.trim());
+      const file = path.join(this.folder(id), DRAFT_FILE);
+      const old = readMeta(file);
+      // Never written over when it is there but cannot be read (git conflict markers, not JSON, a link): that would lose it.
+      if (!old && present(file))
+        throw new ModelError(
+          `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dp does not write over them. Fix or remove that file, then try again.`,
+        );
+      // Rebuilt from what is in the file, so `changed` and any key dp does not know are kept.
+      const known = new Set(["title", "description", "created", "author", "branch", "link"]);
+      const meta: Record<string, unknown> = { title, description: pick(patch.description, cur.description), created: cur.created };
+      if (cur.author) meta.author = cur.author;
+      const branch = pick(patch.branch, cur.branch);
+      const link = pick(patch.link, cur.link);
+      if (branch) meta.branch = branch;
+      if (link) meta.link = link;
+      for (const [k, v] of Object.entries(old ?? {})) if (!known.has(k)) meta[k] = v;
+      renewLock(this.main.root);
+      atomicWrite(file, stableJson(meta));
+      this.noteChange(id);
+    });
   }
 
   /**
@@ -587,12 +628,14 @@ export class Drafts {
     try {
       const by = this.opts.changedBy?.()?.trim();
       if (!by) return;
-      const file = path.join(this.folder(id), DRAFT_FILE);
-      const meta = readMeta(file);
-      // A draft.json that is missing or cannot be read is never written over (nor made again in a folder that is gone).
-      if (!meta) return;
-      if (sameName(typeof meta.author === "string" ? meta.author : "", by)) return;
-      atomicWrite(file, stableJson({ ...meta, changed: { by, at: new Date((this.opts.now ?? Date.now)()).toISOString() } }));
+      this.saving(() => {
+        const file = path.join(this.folder(id), DRAFT_FILE);
+        const meta = readMeta(file);
+        // A draft.json that is missing or cannot be read is never written over (nor made again in a folder that is gone).
+        if (!meta) return;
+        if (sameName(typeof meta.author === "string" ? meta.author : "", by)) return;
+        atomicWrite(file, stableJson({ ...meta, changed: { by, at: new Date((this.opts.now ?? Date.now)()).toISOString() } }));
+      });
     } catch (e) {
       logError(`Could not record the change to draft "${id}"`, e);
     }
@@ -600,12 +643,14 @@ export class Drafts {
 
   /** Discard a draft: delete its folder (and, for an import draft, its pending ledger, review state and import file). */
   remove(id: string, sight: Sight | null = null): void {
-    this.needSeen(id, sight);
-    const f = this.folder(id);
-    fs.rmSync(f, { recursive: true, force: true });
-    dropPending(this.main.dir, id); // a discarded import draft leaves nothing in the import ledger
-    dropReview(this.main.dir, id);
-    this.forget(id);
+    this.saving(() => {
+      this.needSeen(id, sight);
+      const f = this.folder(id);
+      fs.rmSync(f, { recursive: true, force: true });
+      dropPending(this.main.dir, id); // a discarded import draft leaves nothing in the import ledger
+      dropReview(this.main.dir, id);
+      this.forget(id);
+    });
   }
 
   /** Read the draft from disk again at the next look; its undo history goes. */
@@ -656,12 +701,12 @@ export class Drafts {
   previewWithResult(id: string, opts: { code?: boolean; sight?: Sight | null } = {}): { preview: ApplyPreview; before: Snapshot; after: Snapshot | null; shown: BetweenTwo | null } {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
-    const { conflicts, hold, renumbered, shown, hidden } = this.planApply(id, sight);
+    const { conflicts, hold, renumbered, shown, hidden, of } = this.planApply(id, sight);
     const { files, code: seen } = this.filesOf(id, sight);
     const { main, merged } = shown;
     const changes = diffModels(main, merged ?? main, "main", withCode ? { ...seen, planned: [...files.keys()] } : undefined);
     const code = [...files].map(([path, p]) => ({ path, change: p.change }));
-    const preview = { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id, files) : [])], code, ...(hold ? { held: hold.held } : {}), renumbered };
+    const preview = { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id, files) : [])], code, ...(hold ? { held: hold.held } : {}), renumbered, of };
     const between = merged ? { before: main, after: merged, code: { before: seen.before, after: withCode ? seen.after : seen.before } } : null;
     return { preview, before: main, after: hidden ? null : merged, shown: between };
   }
@@ -683,29 +728,31 @@ export class Drafts {
    * step in the draft; refused (ModelError) if the result breaks a model rule. Returns the keys reset.
    */
   revertUnits(id: string, unitKeys: Iterable<string>, opts: ClosureOptions = {}): string[] {
-    const draft = this.get(id);
-    draft.reloadIfChanged();
-    const base = this.base(id);
-    const B = flatten(base.workspace, base.sidecar, base.decisions);
-    const T = flatten(draft.workspace, draft.sidecar, draft.decisions);
-    const set = revertClosure(B, T, unitKeys, opts);
-    const keys = [...set.keys].filter((k) => !sameIn(B, T, k)).sort();
-    if (!keys.length) return [];
-    const units = revertUnits(B, T, set.keys);
-    const gone = new Set([...set.keys].filter((k) => (k.startsWith("el:") || k.startsWith("rel:")) && !units.has(k)).map((k) => k.slice(k.indexOf(":") + 1)));
-    draft.edit((ws, sc, decs) => {
-      let r: ReturnType<typeof unflatten>;
-      try {
-        r = unflatten(units);
-      } catch (e) {
-        if (e instanceof UnitError) throw new ModelError(e.message);
-        throw e;
-      }
-      replaceContents(ws, r.ws);
-      replaceContents(sc, r.sc);
-      decs.splice(0, decs.length, ...r.decisions.map((d) => (d.affects.some((a) => gone.has(a)) ? { ...d, affects: d.affects.filter((a) => !gone.has(a)) } : d)));
+    return this.saving(() => {
+      const draft = this.get(id);
+      draft.reloadIfChanged();
+      const base = this.base(id);
+      const B = flatten(base.workspace, base.sidecar, base.decisions);
+      const T = flatten(draft.workspace, draft.sidecar, draft.decisions);
+      const set = revertClosure(B, T, unitKeys, opts);
+      const keys = [...set.keys].filter((k) => !sameIn(B, T, k)).sort();
+      if (!keys.length) return [];
+      const units = revertUnits(B, T, set.keys);
+      const gone = new Set([...set.keys].filter((k) => (k.startsWith("el:") || k.startsWith("rel:")) && !units.has(k)).map((k) => k.slice(k.indexOf(":") + 1)));
+      draft.edit((ws, sc, decs) => {
+        let r: ReturnType<typeof unflatten>;
+        try {
+          r = unflatten(units);
+        } catch (e) {
+          if (e instanceof UnitError) throw new ModelError(e.message);
+          throw e;
+        }
+        replaceContents(ws, r.ws);
+        replaceContents(sc, r.sc);
+        decs.splice(0, decs.length, ...r.decisions.map((d) => (d.affects.some((a) => gone.has(a)) ? { ...d, affects: d.affects.filter((a) => !gone.has(a)) } : d)));
+      });
+      return keys;
     });
-    return keys;
   }
 
   /** The coding plan of a draft; checked against `target` (the code folder or a branch) when given, which for a person with a rule is without the files closed to them (`closedCode`). */
@@ -766,11 +813,17 @@ export class Drafts {
 
   /** The same with everything the apply route answers: the comments that were deleted, what an undo brings back, and the notes of `afterApply`. */
   applyAndReport(id: string, opts: ApplyOptions = {}): Omit<ApplyResponse, "ok"> {
+    return this.main.saving(() => this.applyNow(id, opts));
+  }
+
+  private applyNow(id: string, opts: ApplyOptions): Omit<ApplyResponse, "ok"> {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
     const { main } = this;
-    const { merged, conflicts, hold, renumbered, hidden } = this.planApply(id, sight);
+    const { merged, conflicts, hold, renumbered, hidden, of } = this.planApply(id, sight);
     if (hidden) throw new HiddenPart();
+    if (opts.of !== undefined && opts.of !== of) throw new ApplyStale();
+    renewLock(main.root); // the merge of a large model takes long
     const all = [...conflicts, ...(withCode ? this.codeConflicts(id) : [])];
     if (all.length || !merged) throw new ApplyConflict(all);
     if (hold?.held.nothingAccepted) {
@@ -887,25 +940,27 @@ export class Drafts {
    * Planned code edits are not touched: a file that changed in the code folder is a conflict of the apply.
    */
   rebase(id: string, choices: readonly RebaseChoice[] = [], sight: Sight | null = null): RebaseResponse {
-    const { preview, merged, main, base, draft, hidden } = this.planRebase(id, choices, sight);
-    if (hidden) throw new HiddenPart();
-    if (!preview.mainChanged) throw new ModelError("Main has not changed since this draft was started or last updated, so there is nothing to update.");
-    if (preview.unused.length) throw new ModelError("Main or the draft changed since you chose. Look at the update again.");
-    if (!merged) throw new RebaseConflict(preview);
-    const folder = this.folder(id);
-    this.refuseLinks(id, folder, "the draft is not updated");
-    // (The step lives long: it holds the new names, not the preview, and of the two versions only the stored files they name.)
-    const { renumbered, renamed } = preview;
-    const swap = new BaseSwap(path.join(folder, BASE_DIR), copyOf(main, this.main.dir), [base, main], (way) => {
-      this.followNewNames(id, { renumbered, renamed }, way);
+    return this.saving(() => {
+      const { preview, merged, main, base, draft, hidden } = this.planRebase(id, choices, sight);
+      if (hidden) throw new HiddenPart();
+      if (!preview.mainChanged) throw new ModelError("Main has not changed since this draft was started or last updated, so there is nothing to update.");
+      if (preview.unused.length) throw new ModelError("Main or the draft changed since you chose. Look at the update again.");
+      if (!merged) throw new RebaseConflict(preview);
+      const folder = this.folder(id);
+      this.refuseLinks(id, folder, "the draft is not updated");
+      // (The step lives long: it holds the new names, not the preview, and of the two versions only the stored files they name.)
+      const { renumbered, renamed } = preview;
+      const swap = new BaseSwap(path.join(folder, BASE_DIR), copyOf(main, this.main.dir), [base, main], (way) => {
+        this.followNewNames(id, { renumbered, renamed }, way);
+      });
+      const project = this.get(id);
+      project.reloadIfChanged();
+      if (this.main.workspace !== main.workspace || project.workspace !== draft.workspace || this.base(id).workspace !== base.workspace) {
+        throw new ModelError("Main or the draft was changed on disk while the draft was being updated. Nothing was changed. Try again.");
+      }
+      project.commit(merged, swap);
+      return { ok: true, renumbered, renamed, notes: preview.notes };
     });
-    const project = this.get(id);
-    project.reloadIfChanged();
-    if (this.main.workspace !== main.workspace || project.workspace !== draft.workspace || this.base(id).workspace !== base.workspace) {
-      throw new ModelError("Main or the draft was changed on disk while the draft was being updated. Nothing was changed. Try again.");
-    }
-    project.commit(merged, swap);
-    return { ok: true, renumbered, renamed, notes: preview.notes };
   }
 
   /**
@@ -1027,13 +1082,13 @@ export class Drafts {
   private planApply(id: string, sight: Sight | null = null): ApplyPlan {
     const real = this.versionsOf(id);
     if (!sight) {
-      const plan = this.mergeOf(id, real);
+      const plan = this.mergeOf(id, real, this.codePlan(id));
       const shows = plan.merged && hidingRolesLose(this.main.root, this.main, plan.merged);
       const conflicts = shows ? [...plan.conflicts, { label: "Tag groups", reason: shows }] : plan.conflicts;
       return { ...plan, conflicts, shown: { main: this.main, merged: plan.merged }, hidden: false };
     }
     const seen = seenVersions(sight, real);
-    const plan = this.mergeOf(id, seen);
+    const plan = this.mergeOf(id, seen, openPlan(this.codePlan(id), this.closedTo(id, seen)));
     const shown = { main: seen.main, merged: plan.merged };
     const conflicts = [...plan.conflicts];
     // What an import holds back is a matter of its review, which is about the whole project.
@@ -1048,11 +1103,11 @@ export class Drafts {
       hidden = true;
     }
     if (hidden) conflicts.push(HIDDEN_CONFLICT);
-    return { merged, conflicts, hold: null, renumbered: plan.renumbered, shown, hidden };
+    return { merged, conflicts, hold: null, renumbered: plan.renumbered, shown, hidden, of: plan.of };
   }
 
-  /** The merge of the three versions of a draft, as they are or as a person with a rule sees them. */
-  private mergeOf(id: string, { base, main: ours, draft }: DraftVersions): Omit<ApplyPlan, "shown" | "hidden"> {
+  /** The merge of the three versions of a draft, as they are or as a person with a rule sees them. `plan`: its planned code edits, in the same way. */
+  private mergeOf(id: string, { base, main: ours, draft }: DraftVersions, plan: Pick<CodePlan, "files" | "content">): Omit<ApplyPlan, "shown" | "hidden"> {
     // Decisions the draft added under a number main has used since get new numbers first.
     // The new numbers also avoid the other open drafts' numbers. (A number that something hidden in main has is used too.)
     const { decisions: theirDecisions, renumbered } = planRenumbering(base.decisions, this.main.decisions, draft.decisions, this.decisionNumbers(id));
@@ -1061,6 +1116,7 @@ export class Drafts {
     const T = flatten(draft.workspace, draft.sidecar, theirDecisions);
 
     const guard = this.guard(id);
+    const of = printOf([B, O, T], guard, plan);
     const renamed = new Map(draft.decisions.map((d, i) => [`dec:${d.file}`, `dec:${theirDecisions[i]!.file}`]));
     const seeds: string[] = [];
     let items = 0;
@@ -1070,7 +1126,7 @@ export class Drafts {
       items++;
       seeds.push(...live);
     }
-    if (!items) return { ...this.resolve(merge3(B, O, T), ours), hold: null, renumbered };
+    if (!items) return { ...this.resolve(merge3(B, O, T), ours), hold: null, renumbered, of };
 
     const set = revertClosure(B, T, seeds, { flows: true, decisions: true });
     const TH = revertUnits(B, T, set.keys);
@@ -1092,13 +1148,14 @@ export class Drafts {
     const held: ApplyHeld = { items, dependent, nothingAccepted };
 
     const main = this.resolve(merge3(B, O, TH), ours);
-    if (!main.merged) return { ...main, hold: { held, rebased: null }, renumbered };
+    if (!main.merged) return { ...main, hold: { held, rebased: null }, renumbered, of };
     // The draft after the apply: the new main, with the held items (TH → T) on top.
     const newMain = flatten(main.merged.workspace, main.merged.sidecar, main.merged.decisions ?? []);
     const again = merge3(TH, newMain, T, { ours: "main", theirs: "the held items" });
     const rebased = this.resolve(again, ours);
-    if (!rebased.merged) return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null }, renumbered };
-    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged }, renumbered };
+    if (!rebased.merged)
+      return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null }, renumbered, of };
+    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged }, renumbered, of };
   }
 
   /** The registered guard's hold for an import draft; null for any other draft. */
@@ -1130,6 +1187,28 @@ export class Drafts {
 }
 
 const sameIn = (a: Units, b: Units, key: string): boolean => sameUnit(a.get(key), b.get(key));
+
+/**
+ * One short text for what an apply is worked out from: the three versions of the draft and its planned code edits, as the person sees them,
+ * and what a review holds back. It is another one when anything of that changed, whichever process changed it, and never because of a part
+ * that is hidden from the person. Where boxes stand and how they look does not count: the page saves places by itself.
+ */
+function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick<CodePlan, "files" | "content">): string {
+  const hash = createHash("sha256");
+  const add = (...parts: string[]): void => {
+    for (const p of parts) hash.update(`${Buffer.byteLength(p)}:`).update(p);
+  };
+  for (const units of versions) {
+    for (const key of [...units.keys()].sort()) {
+      const u = units.get(key)!; // one of its own keys
+      if (!isLayoutUnit(u)) add(key, canon(u));
+    }
+    add("");
+  }
+  add(JSON.stringify(guard && [[...guard.items].sort(([a], [b]) => (a < b ? -1 : 1)), [...guard.accepted].sort()]));
+  for (const [rel, p] of [...plan.files()].sort(([a], [b]) => (a < b ? -1 : 1))) add(rel, p.change, p.base ?? "", plan.content(rel) ?? "");
+  return hash.digest("hex").slice(0, 32);
+}
 
 /**
  * The files of a draft's copy of main, for the version `main` that the draft has the changes of. Main's own bytes in `dir` where they
