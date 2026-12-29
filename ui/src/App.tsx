@@ -6,6 +6,7 @@ import { appearsInIndex } from "../../src/shared/appearsIn";
 import { METRIC_OVERLAY } from "../../src/shared/metricFigures";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { flushSync } from "react-dom";
 import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
@@ -16,6 +17,7 @@ import { api, ApiError } from "./api";
 import { exportMeta, inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
+import { AgentChanges } from "./drafts/AgentChanges";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { applyCommitText, commitSays } from "./common/commitText";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
@@ -96,7 +98,7 @@ import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
 import { Sidebar } from "./common/Sidebar";
-import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type Pt, type Selection, type TagGroup } from "./types";
+import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
@@ -274,6 +276,7 @@ export default function App({
     keyRef,
     setKey,
     setSelection,
+    selectionRef,
     setLensId: lensState.setLensId,
     overlay,
     setOverlay,
@@ -501,9 +504,9 @@ export default function App({
     [revealPlace, revealNow],
   );
   /** A change picked in the change list: open the diagram it is drawn on (a page over it closes) and select it. */
-  const pickChange = (c: { id: string; type: string; homeKey: string | null }) => {
+  const pickChange = (c: { id: string; type: string; homeKey: string | null }): Promise<boolean> => {
     const other = !!c.homeKey && c.homeKey !== keyRef.current;
-    void move(
+    return move(
       {
         key: c.homeKey ?? keyRef.current,
         ...(other ? { page: null } : {}),
@@ -760,6 +763,14 @@ export default function App({
     }
     await openImportAt(talkPath(id));
   };
+  /** The draft whose changes by an agent are open in the details panel. */
+  const [agentShown, setAgentShown] = useState<string | null>(null);
+  /** The change of it that was shown last. */
+  const [agentAt, setAgentAt] = useState<ObjectChange | null>(null);
+  const agentDraft = agentShown !== null && version.model === `draft:${agentShown}` ? agentShown : null;
+  useEffect(() => {
+    if (agentShown !== null && agentDraft === null) setAgentShown(null);
+  }, [agentShown, agentDraft]);
   /** The import draft that was just opened, until its review has taken the focus. */
   const [reviewFocus, setReviewFocus] = useState<string | null>(null);
   /**
@@ -1403,6 +1414,45 @@ export default function App({
       else notify.info("This flow is not in the draft any more.");
     }
   };
+  const agentOpen = agentDraft !== null && rightOpen;
+  /** The agent's change that is shown says the same as the one against the compared version: once is enough. */
+  const toldAbove = agentOpen && !!agentAt && agentAt.id === selectedChange?.id && JSON.stringify(agentAt.fields) === JSON.stringify(selectedChange.fields);
+  /** What the details panel is about now: of a line all the relationships it stands for. */
+  const selectedIds = !selection
+    ? []
+    : selection.type === "nodes"
+      ? selection.ids
+      : [selection.id, ...((selection.type === "edge" && diagram?.edges.find((e) => e.id === selection.id)?.relationshipIds) || [])];
+  /** Open or close what an agent changed in the draft shown. It stands at the top of the details panel, whatever is selected. */
+  const toggleAgent = () => {
+    if (agentOpen) return closeAgent();
+    setAgentShown(draftId);
+    if (!rightOpen) toggleRight();
+  };
+  const closeAgent = () => {
+    flushSync(() => setAgentShown(null));
+    document.querySelector<HTMLElement>('[data-testid="strip-agent-open"]')?.focus();
+    keepFocus();
+  };
+  /**
+   * Show a change of an agent on the diagram: what is in the draft where it is now, and what is not where the compared version draws it. A
+   * change that no diagram shows (a tag group, a decision, whose page would lie over the list) leaves the diagram as it is, with nothing selected.
+   */
+  const showAgentChange = (c: ObjectChange): Promise<boolean> => {
+    setAgentAt(c);
+    if ((c.type === "element" || c.type === "relationship") && inVersion(c.id)) return revealFromPage(c.id);
+    const ghost = [...(changes?.elements ?? []), ...(changes?.relationships ?? [])].find((x) => x.type === c.type && x.id === c.id && x.change === "removed");
+    if (ghost?.homeKey) return pickChange(ghost);
+    const home = c.type === "flow" ? state.flows.find((f) => f.key === c.id)?.key : state.diagrams.find((d) => d.key === c.homeKey)?.key;
+    return home && home !== key ? open(home) : move({ page: null, selection: null }, () => (setPage(null), setSelection(null)));
+  };
+  /** Go on from a change, which is shown by now, to where it is edited. */
+  const editAgentChange = (c: ObjectChange) => {
+    if (c.type === "decision") return void openDecision(c.id);
+    if (c.type === "sticky" && c.homeKey) return openSticky(c.homeKey, c.id);
+    // Not into a field: while a field has the focus, the page does not look whether the draft was changed elsewhere.
+    window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>(".panel-body[tabindex]")?.focus(), 0);
+  };
   /** The review of an import draft stays visible whatever is selected: in the diagram's own panel when nothing is, above the object's details otherwise. */
   const reviewInDefault = !selection && !!diagram && !flow && diagram.level !== "connector" && diagram.level !== "code";
   const reviewBlock =
@@ -1755,6 +1805,9 @@ export default function App({
                 onStopCompare={() => switchTo(version.model, null)}
                 onExit={() => switchTo("main", null)}
                 onUpdate={draftId && mayUpdate(draftId) ? () => openUpdate(draftId, state.model.title.replace(/^Draft: /, "")) : undefined}
+                // The server gives it only to a person who sees the whole project.
+                onAgent={state.partial ? undefined : toggleAgent}
+                agentOpen={agentOpen}
               />
             )}
             {testingOn && (
@@ -2359,6 +2412,31 @@ export default function App({
                 <Icon name="panel" className="flip" />
               </button>
             </div>
+            {agentDraft !== null && !state.partial && (
+              <AgentChanges
+                key={agentDraft}
+                draftId={agentDraft}
+                state={state}
+                settled={settled}
+                mayEdit={mayUpdate(agentDraft)}
+                selected={!!selection}
+                mutate={mutate}
+                onRefresh={() =>
+                  refresh().then(
+                    () => undefined,
+                    () => undefined,
+                  )
+                }
+                onShow={showAgentChange}
+                onEdit={editAgentChange}
+                beforeGone={(ids) => (!ids || selectedIds.some((x) => ids.has(x)) ? confirmMove({ selection: null }) : Promise.resolve(true))}
+                onPutBack={(notice) => {
+                  closeAgent();
+                  notify.info(notice);
+                }}
+                onClose={closeAgent}
+              />
+            )}
             <CommentsContext.Provider value={comments}>
               <ReadOnlyContext.Provider value={state.readOnly || testingOn}>
                 {testingUsable && tx.state && callSel && (
@@ -2428,7 +2506,7 @@ export default function App({
                     {reviewBlock}
                   </div>
                 )}
-                {!showGhost && selectedChange && selectedChange.change !== "added" && <ChangeDetails change={selectedChange} against={againstLabel} />}
+                {!showGhost && selectedChange && selectedChange.change !== "added" && !toldAbove && <ChangeDetails change={selectedChange} against={againstLabel} />}
                 {!showGhost && selectedElement && diagram && (
                   <SettledContext.Provider value={settled}>
                     <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />
@@ -2546,7 +2624,7 @@ export default function App({
                       <>
                         <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
                         <ConsumersToTellList who={changes} partial={!!state.partial} onShowLine={showConsumer} />
-                        <ChangeList changes={changes} partial={!!state.partial} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
+                        <ChangeList changes={changes} partial={!!state.partial} onPick={(c) => void (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
                       </>
                     )}
                   </div>
@@ -2622,6 +2700,8 @@ export default function App({
             <ApplyDialog
               beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}
               draftId={modal.draftId}
+              settled={settled}
+              onStale={() => void refresh().catch(() => undefined)}
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
               guided={state.can.import}

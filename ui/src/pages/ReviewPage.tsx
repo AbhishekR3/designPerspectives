@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import type { KeptAnswer, ReviewPreset } from "../common/bmoReviewText";
-import { timeAgo, type CommentsApi } from "../common/comments";
+import type { CommentsApi } from "../common/comments";
+import { timeAgo } from "../common/timeAgo";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { notify } from "../common/notify";

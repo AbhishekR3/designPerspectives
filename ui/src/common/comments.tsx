@@ -19,6 +19,7 @@ import { Icon } from "./icons";
 import { ReferenceLocalButton } from "./LocalFiles";
 import { Visibility } from "./Visibility";
 import { SEEN_BY_ANYONE } from "./visibilityText";
+import { timeAgo } from "./timeAgo";
 import { useStickyUi } from "../canvas/stickyState";
 import { notify, run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
@@ -208,15 +209,6 @@ export function useComments(state: AppState | null): CommentsApi {
 }
 
 // ---------------------------------------------------------------- small helpers
-
-export function timeAgo(iso: string, now = Date.now()): string {
-  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  if (s < 86400 * 14) return `${plural(Math.floor(s / 86400), "day")} ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 const KIND_HINT: Record<CommentKind, string> = {
   comment: "A remark about this",

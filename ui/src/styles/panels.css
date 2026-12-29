@@ -645,6 +645,113 @@ button.change-item .muted {
 .change-box {
   min-width: 0;
 }
+/* What an agent changed in a draft: a block at the top of the details panel. `limited`: something is selected, or the person goes
+   through the changes; then it keeps to the upper part, with its own scroll, so that the panel below can be used beside it. */
+.agent-changes {
+  padding: 0 14px var(--space-4);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.agent-changes.limited {
+  position: sticky;
+  /* Right below .panel-head. */
+  top: var(--panel-head-h);
+  z-index: var(--z-panel-sticky);
+  max-height: 45vh;
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+/* What the keyboard reaches in the panel below is not scrolled under the block. */
+.panel:has(.agent-changes.limited) {
+  scroll-padding-top: calc(45vh + var(--panel-head-h));
+}
+.agent-changes p {
+  margin: 0;
+}
+.agent-changes .field {
+  margin: 0;
+}
+.agent-changes .field select {
+  width: 100%;
+}
+.agent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.agent-head h3 {
+  margin: 0;
+}
+/* The buttons that go through the changes, and what was done last. */
+.agent-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--panel);
+}
+.limited .agent-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-panel-sticky);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.agent-walk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.agent-said:empty {
+  display: none;
+}
+.agent-said {
+  border-left: 2px solid var(--accent);
+  padding-left: var(--space-3);
+}
+.agent-changes .change-list h4 {
+  margin-top: 0;
+}
+.agent-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3);
+  margin: 0 calc(-1 * var(--space-3));
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--line);
+}
+/* Beside `aria-current` and "2 of 5" above. */
+.agent-row[aria-current="true"] {
+  border-left-color: var(--accent);
+  background: rgba(255, 255, 255, 0.04);
+}
+.agent-row > :not(.change-item) {
+  margin-left: 14px;
+}
+.agent-row[data-state="out"] :is(.change-name, .before, .after) {
+  color: var(--muted);
+}
+.agent-state {
+  color: var(--muted);
+}
+.agent-ask {
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.agent-ask ul {
+  list-style: disc;
+  padding-left: 18px;
+}
 .conflict-list {
   margin: 4px 0;
   padding-left: 18px;

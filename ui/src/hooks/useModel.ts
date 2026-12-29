@@ -24,6 +24,13 @@ function replaceHash(h: string): void {
   if (window.location.hash !== h) window.history.replaceState(null, "", h);
 }
 
+/** Whether what is selected was in the model and is not in it now. */
+function selectedIsGone(before: AppState, now: AppState, selection: Selection): boolean {
+  const has = (s: AppState, id: string) => s.elements.some((e) => e.id === id) || s.relationships.some((r) => r.id === id);
+  const ids = !selection ? [] : selection.type === "nodes" ? selection.ids : [selection.id];
+  return ids.some((id) => has(before, id) && !has(now, id));
+}
+
 /** A model version that cannot be opened (missing draft or git ref, bad version name, read-only). */
 const unopenable = (e: unknown) => e instanceof ApiError && [403, 404, 422].includes(e.status);
 
@@ -44,6 +51,7 @@ export function useModel(p: {
   keyRef: RefObject<string | null>;
   setKey: Dispatch<SetStateAction<string | null>>;
   setSelection: Dispatch<SetStateAction<Selection>>;
+  selectionRef: RefObject<Selection>;
   setLensId: Dispatch<SetStateAction<string | null>>;
   overlay: OverlaySpec | null;
   setOverlay: Dispatch<SetStateAction<OverlaySpec | null>>;
@@ -52,7 +60,7 @@ export function useModel(p: {
   /** Show a draft, as a move the person starts: offered after an undo has brought one back. */
   openDraft: RefObject<(id: string) => void>;
 }) {
-  const { keyRef, setKey, setSelection, setLensId, setOverlay, setFilters } = p;
+  const { keyRef, setKey, setSelection, selectionRef, setLensId, setOverlay, setFilters } = p;
   const [state, setState] = useState<AppState | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -472,7 +480,7 @@ export function useModel(p: {
   // under way (it then runs when the edit is done), nor while the user types or a dialog is open: then the next focus checks again.
   // A compared draft that is gone is dealt with even then, since ending the comparison closes and loses nothing.
   useEffect(() => {
-    /** The version shown is gone, and a form with unsaved text keeps it on the screen. */
+    /** The version shown, or the part whose panel is open, is gone, and a form with unsaved text keeps it on the screen. */
     let heldBack = false;
     /** A look is under way: its own requests must not start another. */
     let looking = false;
@@ -531,12 +539,19 @@ export function useModel(p: {
         }
         return;
       }
-      heldBack = false;
       if (inFlight.current > 0) {
         recheckPending.current = true;
         return;
       }
       if (ep !== epoch.current || busy()) return; // something newer has reloaded already, or the person is at work
+      // What is typed about a part that is gone would go with its panel: the page stays as it is until the text is saved or given up.
+      if (selectedIsGone(cur, s, selectionRef.current) && !mayMove({ selection: null })) {
+        if (!heldBack)
+          setError("The part you have open was removed meanwhile, by an agent or somebody else. What you typed is still here: save or discard it, and the page shows the model as it is now.");
+        heldBack = true;
+        return;
+      }
+      heldBack = false;
       if (s.version === cur.version && JSON.stringify(s) === JSON.stringify(cur)) return;
       try {
         await refresh();

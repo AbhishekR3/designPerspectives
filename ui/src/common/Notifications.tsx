@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import type { Notice } from "../types";
 import { notify, useNotificationLog } from "./notify";
-import { timeAgo } from "./comments";
+import { timeAgo } from "./timeAgo";
 import { useDismiss } from "./useDismiss";
 
 /** Something that holds now (not a message that went by): a model that did not load cleanly, a draft behind the main model, decisions that wait. */

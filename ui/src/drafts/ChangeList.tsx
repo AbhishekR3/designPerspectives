@@ -2,37 +2,14 @@
 import { ratingsChangeText, SAME_STARS } from "../../../src/shared/characteristics";
 import { impactWords } from "../common/impactText";
 import { plural } from "../common/plural";
+import { CHANGE_GROUPS, GROUP_LABEL, kindLabel, stepsChangeText } from "./changeWords";
 import { lineOffDiagram, onlyOffDiagram } from "./ghostText";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { fileChangeWords } from "../../../src/shared/codeChangeWords";
 import { conditionText } from "../../../src/shared/conditions";
 import { contractListText } from "../../../src/shared/contractText";
 import { accessListText } from "../../../src/shared/dataAccess";
-import {
-  KIND_LABEL,
-  DECISION_KIND_INFO,
-  type DecisionKind,
-  type AppState,
-  type ChangeSet,
-  type Condition,
-  type ContractRef,
-  type DataAccess,
-  type DiagramEdge,
-  type DiagramNode,
-  type FieldChange,
-  type ObjectChange,
-} from "../types";
-
-const TYPE_LABEL: Record<string, string> = {
-  elements: "Elements",
-  relationships: "Relationships",
-  flows: "Flows",
-  decisions: "Decisions",
-  stickies: "Sticky notes",
-  acks: "Acknowledgements",
-  marks: "Contracts marked as checked",
-  settings: "Settings",
-};
+import { KIND_LABEL, type AppState, type ChangeSet, type Condition, type ContractRef, type DataAccess, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
 
 /** A file that is in both versions, when only its place in the model came or went. */
 
@@ -41,7 +18,7 @@ const TYPE_LABEL: Record<string, string> = {
  * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
  */
 export function ChangeList({ changes, onPick, partial = false }: { changes: ChangeSet; onPick?(c: ObjectChange): void; partial?: boolean }) {
-  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "acks", "marks", "settings"] as const).filter((g) => changes[g]?.length);
+  const groups = CHANGE_GROUPS.filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length)
     return (
       <p className="empty-note">
@@ -54,7 +31,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
       {groups.map((g) => (
         <div key={g}>
           <h4>
-            {TYPE_LABEL[g]} <span className="muted">{changes[g].length}</span>
+            {GROUP_LABEL[g]} <span className="muted">{changes[g].length}</span>
           </h4>
           <ul>
             {changes[g].map((c) => (
@@ -116,17 +93,6 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
   );
 }
 
-function kindLabel(c: ObjectChange): string {
-  if (c.type === "element") return KIND_LABEL[c.kind as keyof typeof KIND_LABEL] ?? c.kind;
-  if (c.type === "relationship") return "Relationship";
-  if (c.type === "flow") return "Flow";
-  if (c.type === "decision") return `${DECISION_KIND_INFO[c.kind as DecisionKind]?.label ?? c.kind} decision`;
-  if (c.type === "sticky") return "Sticky note";
-  if (c.type === "acknowledgement") return "Acknowledgement";
-  if (c.type === "mark") return "Contract check";
-  return "Setting";
-}
-
 /** Field-by-field changes of one object, shown at the top of its panel. */
 export function ChangeDetails({ change, against }: { change: ObjectChange; against: string }) {
   return (
@@ -152,8 +118,8 @@ export function FieldDiff({ f, added = false }: { f: FieldChange; added?: boolea
         <div>{SAME_STARS}</div>
       </div>
     );
-  // The ratings in words, only the rows that are not the same on both sides.
-  const words = f.field === "characteristics" ? ratingsChangeText(f.before, f.after) : null;
+  // The ratings and the steps of a flow in words, only the rows that are not the same on both sides.
+  const words = f.field === "characteristics" ? ratingsChangeText(f.before, f.after) : f.field === "steps" ? stepsChangeText(f.before, f.after) : null;
   return (
     <div className={`field-diff small${f.field === "reason" ? " as-typed" : ""}`}>
       <div className="muted">{f.label}</div>

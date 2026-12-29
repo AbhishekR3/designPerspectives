@@ -6,7 +6,8 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { isRuleId } from "../../../src/shared/rules";
-import { Composer, timeAgo, useAuthor, type CommentsApi } from "../common/comments";
+import { Composer, useAuthor, type CommentsApi } from "../common/comments";
+import { timeAgo } from "../common/timeAgo";
 import { confirmDialog } from "../common/dialogs";
 import { FindingsList } from "../common/Findings";
 import type { Listed } from "../common/findingsText";
