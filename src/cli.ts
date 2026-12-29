@@ -547,6 +547,7 @@ export function program(): Command {
         };
         process.on("SIGINT", stop);
         process.on("SIGTERM", stop);
+        process.on("SIGHUP", stop); // the terminal's window was closed
       },
     );
 
