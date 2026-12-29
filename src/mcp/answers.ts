@@ -220,9 +220,7 @@ function hitName({ kind, id, title }: BmoFindHit, state: AppState, elements: Rea
 /** `GET /api/find` with the `GET /api/state` of the same version. */
 export function searchText(found: FindResponse, state: AppState, draft: DraftInfo | null): string {
   const elements = new Map(state.elements.map((e) => [e.id, e]));
-  // Of a part or a relationship it is a piece of its description or its note.
-  const snippetOf = (h: BmoFindHit): string => (h.kind === "element" || h.kind === "relationship" ? behindName(h.title, h.snippet) : h.snippet);
-  const hit = (h: BmoFindHit): Entry => entry([hitName(h, state, elements), ...under(whereOf(h, state, elements), snippetOf(h))]);
+  const hit = (h: BmoFindHit): Entry => entry([hitName(h, state, elements), ...under(whereOf(h, state, elements), h.snippet)]);
   const { files, cut, problem } = found.files;
   const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "No name, description, note, comment or decision has these words.";
   const inFiles = files.length ? `${count(files.length, "piece")} of files.` : problem ? "" : "No file has them.";

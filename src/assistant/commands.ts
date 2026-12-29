@@ -42,7 +42,7 @@ import {
   type ReferenceEntry,
 } from "../shared/types.js";
 import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
-import { masked } from "./dataBlocks.js";
+import { behindName, masked } from "./dataBlocks.js";
 import type { HelpSection } from "./help.js";
 import { searchHelp } from "./help.js";
 
@@ -155,6 +155,12 @@ function snippetOf(text: string, words: readonly string[]): string {
   const lines = text.split("\n").filter((l) => l.trim());
   const hit = lines.find((l) => tokenize(l).some((t) => words.includes(t))) ?? lines[0] ?? "";
   return cut(oneLine(hit), SNIPPET);
+}
+
+/** The text of a hit as an agent may have it. Of a part or a relationship it is a description or a note, so a line of it can be nothing but the secret that the name speaks of. */
+function bodyForAgent({ kind, title }: Pick<BmoFindHit, "kind" | "title">, body: string): string {
+  const text = masked(body);
+  return kind === "element" || kind === "relationship" ? text.replace(/.+/g, (line) => behindName(title, line)) : text;
 }
 
 /** The same for a section of dp's own docs, as plain text: no Markdown, and an image by its words. */
@@ -310,7 +316,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
   const docFiles = new Map(c.corpus.map((s) => [s.id, s.file]));
   return out.slice(0, limit).map(({ key, ...hit }) => {
     const body = text.get(key) ?? "";
-    return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(c.forAgent ? masked(body) : body, words) } as BmoFindHit;
+    return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(c.forAgent ? bodyForAgent(hit, body) : body, words) } as BmoFindHit;
   });
 }
 

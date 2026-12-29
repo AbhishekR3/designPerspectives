@@ -303,9 +303,12 @@ describe("a model whose things are called session and token", () => {
     const PHRASE = 'password="correct horse battery staple"';
     // The snippet of a hit ends at 140 characters: between the password and the "@" that says what it is.
     const NOTE = `${"The ledger is read from its own database every night. ".repeat(2)}postgres://ledger:pencil${"-window".repeat(4)}@db.local/ledger`;
+    // Nothing but the name of the part says what this is, and the end of the snippet leaves six letters of it.
+    const BARE = `${"It is written on a card that lies in the safe, and is read out loud by two people every night. ".padEnd(132, "So. ")} k7Qx2m${"V9pL4tR8wN3zB6"}`;
     const dir = await sessions((ws, sc) => {
       const store = createElement(ws, { kind: "container", parentId: "login", name: "DB password", description: PHRASE });
       createRelationship(ws, { sourceId: "web-session", destinationId: store, description: PHRASE });
+      createElement(ws, { kind: "container", parentId: "login", name: "Signing key password", description: BARE });
       updateElement(ws, sc, "token-store", {
         data: [
           { name: "DB password", kind: "table", description: PHRASE },
@@ -315,11 +318,11 @@ describe("a model whose things are called session and token", () => {
       });
     });
     const { answers, ask } = agentOn(dir);
-    for (const query of ["password", "correct", "token", "ledger", "staple"]) await ask("search", { query, limit: 50 });
+    for (const query of ["password", "correct", "token", "ledger", "staple", "night"]) await ask("search", { query, limit: 50 });
     for (const id of ["db-password", "token-store", "web-session--db-password"]) await ask("get_context", { id });
     await ask("get_context", {});
     const all = answers.join("\n");
-    for (const piece of ["correct", "horse", "staple", "MIIB", "gkqhk", "shortpiece", "pencil", "window"]) expect(all.replace(/^You searched.*$/gm, ""), piece).not.toContain(piece);
+    for (const piece of ["correct", "horse", "staple", "MIIB", "gkqhk", "shortpiece", "pencil", "window", "k7Qx"]) expect(all.replace(/^You searched.*$/gm, ""), piece).not.toContain(piece);
     expect(all).toContain("The ledger is read from its own database every night.");
   });
 });
