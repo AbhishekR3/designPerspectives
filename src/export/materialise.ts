@@ -331,8 +331,9 @@ function copyStored(root: string, commit: Commit | null, dir: string): void {
       if (crypto.createHash("sha256").update(data).digest("hex") === hash) bytes += data.length;
       else otherForm.set(name, hash);
     }
-    // Added up again: what stands in for a file in the commit can be much smaller than the file.
-    refuseOver([...otherForm.values()].reduce((n, hash) => n + (store.info(hash)?.size ?? 0), bytes));
+    // Added up again: what stands in for a file in the commit can be much smaller than the file. One that is too large to be a stored file is never read.
+    const onDisk = [...otherForm.values()].map((hash) => store.info(hash)?.size ?? 0);
+    refuseOver(onDisk.reduce((n, size) => n + (size > MAX_FILE_BYTES ? 0 : size), bytes));
     for (const [name, hash] of otherForm) {
       const whole = readWhole(store, hash);
       if (whole) fs.writeFileSync(path.join(to, name), whole);

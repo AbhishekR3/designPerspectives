@@ -822,6 +822,9 @@ test.describe("attached files in an exported page", () => {
     await chip.press("Enter");
     await expect(page.getByRole("alert")).toContainText("board.png: This copy is damaged or not complete. Ask for a new one.");
     await expect(chip).toBeFocused();
+    // The same picture in a note.
+    await page.getByTestId("notes-btn").click();
+    await expect(page.getByTestId("notes-row-api")).toContainText("The board: [the board: cannot be read] and");
   });
 
   test("without the files in the export each stays shut, with its name", async ({ page, site }) => {

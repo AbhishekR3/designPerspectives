@@ -613,6 +613,23 @@ describe("how much of attached files an export takes", () => {
     for (const o of [{}, { ...WITH, without: ["notes"] }]) await expect(runExport(dir, o)).resolves.toBeDefined();
   });
 
+  it("over 200 MB together it is refused too when a commit holds only small stand-ins for the files on the disk; one too large to be a stored file does not count", async () => {
+    const { dir, c, ids } = await smallProject();
+    const store = attachmentsPath(dir);
+    fs.mkdirSync(store);
+    const hashes = Array.from({ length: 22 }, (_, i) => sha256(`file ${i}`));
+    for (const hash of hashes) fs.writeFileSync(path.join(store, `${hash}.txt`), "version https://git-lfs.github.com/spec/v1\n");
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: hashes.map((h, i) => `[${i}](attachment:${h})`).join("\n") }));
+    const sha = gitCommit(dir, "Stand-ins", "2026-11-01T10:00:00Z");
+    // Sparse files, as in the test above: 21 of 10 MB and one of 50 MB.
+    for (const [i, hash] of hashes.entries()) fs.truncateSync(path.join(store, `${hash}.txt`), i === 21 ? 5 * MAX_FILE_BYTES : MAX_FILE_BYTES);
+    const refused = (): Promise<unknown> => runExport(dir, { ...WITH, version: `ref:${sha}` }).catch((e: unknown) => e);
+    expect(((await refused()) as Error).message).toMatch(/^The attached files take 210\.0 MB together, and an export holds at most 200\.0 MB of them\./);
+    // Without the 21, the large one alone stops nothing.
+    for (const hash of hashes.slice(0, 21)) fs.rmSync(path.join(store, `${hash}.txt`));
+    expect((await runExport(dir, { ...WITH, version: `ref:${sha}` })).report.counts.attachedFiles).toMatchObject({ held: 0, missing: 0, changed: 22 });
+  });
+
   it("the files of a commit are read a few at a time: more than one git command may give comes out whole and in order", async () => {
     const { dir } = await smallProject();
     const store = attachmentsPath(dir);

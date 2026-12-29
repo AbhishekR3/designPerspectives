@@ -1750,7 +1750,7 @@ It is one project in one version: the model on disk, or a git commit. A draft is
 data, addresses, links, local paths, attached files), who it is for, what was left out, the size and a content hash. Only `--yes` writes.
 For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. A value that looks like a
 secret refuses the export (exit code 1): change it, or name the field as the report does, with `--allow-secret-looking FIELD`. The same model
-and options give the same bytes.
+and options give the same bytes (of attached files in another form in git: see below).
 
 **What is in it.**
 
@@ -1774,7 +1774,8 @@ names, and no other.
   left out.
 - Git can keep a file in another form (Git LFS, line endings). For an export of a commit dp then takes the file on your disk, if it is still
   the one that was attached. On a build server, fetch the LFS files first (`lfs: true` for `actions/checkout`), and keep git from changing text
-  files with the line `architecture/attachments/** -text` in `.gitattributes`.
+  files with the line `architecture/attachments/** -text` in `.gitattributes`. For files that are committed already, run
+  `git add --renormalize architecture/attachments` once after that, and commit.
 - A text file that looks as if it holds a secret refuses the export, like any other text. The report names it by the start of its hash, such
   as `attachment:ed1f7739364f`, and that is the name for `--allow-secret-looking`. A text file that holds the path of
   your project, code or home folder is listed under **Local paths**; `--without local-paths` changes nothing inside a file.

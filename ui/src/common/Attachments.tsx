@@ -412,7 +412,12 @@ export function MarkdownImage({ hash, alt }: { hash: string; alt: string }) {
     };
   }, [hash, here]);
   if (!here) return <span className="att-missing">[{name}]</span>;
-  if (failed) return <span className="att-missing">[{name}: missing]</span>;
+  if (failed)
+    return (
+      <span className="att-missing">
+        [{name}: {isExport() ? "cannot be read" : "missing"}]
+      </span>
+    );
   return (
     <>
       <button type="button" className="att-md-image" onClick={() => void open({ hash, name })} aria-label={`Open ${name}`} title={name} data-testid={`attachment-${hash}`}>
