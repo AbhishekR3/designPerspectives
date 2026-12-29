@@ -924,7 +924,7 @@ else has access to it until you give them a role, people added later included.
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused. A role that cannot see everything does not count for this.
-Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
+Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`; without it **Undo** or **Redo** is greyed out for that step and says why.
 Committing to git needs `commit`, and pushing needs `push`; only the Architect preset holds them. A project that
 accepted its own roles before they existed has to add them to a role and accept the change. Accepting the address of
 a remote needs `credentials` or `hub.admin`.
@@ -1406,6 +1406,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
   dp says so.
+- The picture has the colours of the theme on screen, light or dark.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#static-export) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
@@ -1456,7 +1457,7 @@ off it shows no names.
 
 **Settings** are in the dialog **Intercept points**:
 
-- A paused call goes on unchanged after 120 seconds (10 to 600).
+- A paused call goes on unchanged after 120 seconds (10 to 600, whole seconds).
 - At most 50 calls are paused at once (1 to 200), and only while their bodies together stay under 32 MB.
 - **Write a log file**, off by default. It adds one line for each finished call to `.dp/testing-log.jsonl`:
   time, method, path without the query, status, relationship and duration. It never holds a body or a header.
@@ -1553,7 +1554,8 @@ project has its own session; the shared catalog has none. Not against a draft.
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
 - **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
-  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself.
+  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself. Drafts with the same
+  title show their ID there.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
@@ -1625,6 +1627,8 @@ project has its own session; the shared catalog has none. Not against a draft.
     component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
     container to another. A line inside one container needs none. It also warns about a flow that shows a box and something
     inside that box side by side. "TBD" counts as filled in.
+    While such a description, technology or label is empty, the panel says below it what to write there. It never stops
+    a save.
     - **Every box has a line** warns about a person, system, container or component with no line to anything else. A line of
       something inside the box counts, and so does a step of a pipeline that the box does. A line between two parts of the
       box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub, nor when
@@ -1923,7 +1927,8 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 
 `dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
-picture downloads work. A banner says that it is a snapshot, and no control writes.
+picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
+set, and has the same **Theme** switch.
 
 ```bash
 dp export html . --out ../site                              # the report only: nothing is written
@@ -1995,6 +2000,10 @@ private: read the notes at the top of the file.
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
+  Escape closes a page over the diagram, or goes one step back in it.
+- **Light and dark**: **Theme**, at the foot of the sidebar (on a hub's pages, at the foot of the bar at the left). **Computer**, the start,
+  follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the light theme, a colour that
+  you chose and that would be hardly seen is drawn darker; what is stored does not change.
   the field you are in, or says that everything is already saved.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.

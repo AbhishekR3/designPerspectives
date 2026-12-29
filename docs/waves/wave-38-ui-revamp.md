@@ -1,0 +1,152 @@
+# Wave 38: UI revamp
+
+| | |
+| --- | --- |
+| **Status** | Planned; **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
+| **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
+| **Size** | L in all: 38a M, 38b M–L, 38c M |
+| **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
+| **Depends on** | Hard: Wave 32b (the tokens of both themes, the one empty state, the spacing scale, the marks of the walk-through). Nothing waits for it but Wave 28b |
+| **Owner items** | "Overall UI improvement"; the UI ideas the owner collected in November 2026 and answered questions about on 2026-12-19 |
+
+Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
+
+## Before building: discuss with the owner (required)
+
+This file holds ideas in an order, not a design. What the owner has settled is under "Settled". The session that starts a part first asks what is open for that part, with `AskUserQuestion`, one or two questions at a time, each with a recommendation and its trade-off. The answers go into "Questions, options and answers" and, where they settle something, into [../decisions.md](../decisions.md), before any code.
+
+## Goal
+
+A person who opens a model for the first time sees quickly how its parts hang together, finds anything by its name, and always knows the next step. Nothing a feature does today is lost.
+
+- **38a, the canvas:** selecting a box shows what it is connected to, and a box leads to everything about it.
+- **38b, the pages:** the model as tables, what depends on what, a search that finds everything, and a place to start.
+- **38c, the look:** one visual language in both themes, and pages that show what they are for while they are empty.
+
+## Settled
+
+The owner's answers of 2026-12-19, and one choice left to the assistant.
+
+| Question | Answer | What follows |
+| --- | --- | --- |
+| The frame of the app: a rail of icons with full pages, or today's layout? | Today's layout: the sidebar, and pages over the diagram | A new page is a page over the diagram like Decisions (`p=…`), with a button in the toolbar and an entry in the search |
+| Light theme? | Yes | Built in Wave 32b. Everything new here is drawn in both themes |
+| Pinned diagrams: shared or personal? | Shared | Stored in `designperspectives.json` as a field that old versions ignore and keep; changing them needs a permission a role already has (`edit`) |
+| A status on each object (future, live, deprecated, removed)? | In a draft only, never in the main model | See 38a |
+| Pictures in empty states: a character, plain pictures, or text only? | Left to the assistant: no character. A faded preview of the filled page, drawn from dp's own shapes | An addition to `EmptyPage` in `ui/src/common/Empty.tsx`: inline SVG in the colours of the theme, no image files |
+| Which ideas are out? | Decide later | Asked at the start of each part |
+
+Settled before, and kept: right-angled lines (CAN-06), no live cursors, no counting of who looked at what, and no colour per lens.
+
+## What exists today [Fact, 2026-12-29]
+
+- **Selection:** a selected box gets a border and a quick bar. Other boxes are dimmed only in a flow step and by an overlay's Focus (`dimmed` in `ui/src/canvas/Canvas.tsx`).
+- **Opening a box:** a badge says how many parts are inside; a double-click opens the one diagram of the next level (`drill-mark` in `ui/src/canvas/BoxesAndLines.tsx`). Flows through a box, its connectors, its code and its decisions are reached from other places.
+- **The element panel** is one long column of folds (`ui/src/panels/ElementPanel.tsx`). "Appears in" already lists the diagrams that show the element (MOD-08).
+- **The flow panel** lists the steps, and a step is added at the end (`ui/src/panels/FlowPanel.tsx`).
+- **Search** (Ctrl/Cmd+K, `ui/src/common/SearchBox.tsx`) finds elements, diagrams and pages. `GET /api/find` also searches notes, comments, decisions, roles and help, and is used by BMO's commands and `dp find`.
+- **The home page** of a hub lists the projects and what needs a look. There are no pinned and no recent diagrams.
+- **The model as a table** exists only as a download (`dp export csv`, PRO-24).
+- **An export** is made with a command only (`dp export html`, PRO-18).
+
+## Design [Proposal]
+
+### 38a. The canvas
+
+1. **Selection focus.** Selecting a box dims what is not connected to it to about 30%, and colours its lines by direction: in and out. A slow glow runs along them; with reduced motion the lines are coloured and still. Escape or a press on empty canvas ends it. In and out differ by more than colour (the arrowhead and a word in the title of the line).
+2. **What a box leads to.** The badge of a box opens a small menu: the diagram inside (first, so Enter does what a double-click does today), the flows through it, its connectors, its code, the decisions about it. Each entry has its count, and an entry with nothing behind it is not listed.
+3. **Tabs in the element panel:** Details, Connections, and what points at it (diagrams, flows, decisions, notes, checklist items), each a link. Connections lists each neighbour once, with how many lines are direct and how many come from parts inside.
+4. **The steps of a flow** as a list that can be edited: add between two steps, move by drag and by keyboard, and a step that is a reply is shown as one.
+5. **Status in a draft.** Future (added in this draft), Removed (deleted in it) and Live (unchanged) are worked out from the changes and stored nowhere. Deprecated ("stays for now, is going away") is set by a person and stored with the draft, outside the copied model. At apply the dialog lists the deprecated parts and offers a checklist item or a decision for each; the mark itself ends with the draft.
+
+### 38b. The pages
+
+1. **Model** (`p=model`): tables of elements, lines, technologies and flows. Every column sorts; a filter for each of: in no diagram, no description, no technology, no code path, changed in this draft. A row opens the element in its diagram. An edit from a table goes the same way as one in the panel.
+2. **Dependencies** of one element: what uses it on the left, what it uses on the right, with direct lines and lines from parts inside counted apart. Worked out on request, no positions stored.
+3. **Search** through `GET /api/find`: one row for each kind of thing, with the path to it on a second line, and what was opened last while nothing is typed.
+4. **Pinned and recent diagrams** on the home page and on an empty search: pinned ones are shared, recent ones are kept per browser. Small pictures drawn from the stored positions.
+5. **Settings in one place:** the pages for credentials, BMO, people and roles get one way in and one side list. No page is renamed or loses its address.
+6. **Export from the app:** a dialog that shows the same report as `dp export html` (what is in, what is held back) and writes the folder or the one file.
+
+### 38c. The look
+
+1. **Visual language:** one accent for selection and focus, one style for the main button of a page, a typeface with a free licence shipped with dp (no request to a font server), a faint dot grid.
+2. **Boxes by zoom:** three levels of detail, so that a large diagram stays readable from far away.
+3. **Technology logos** shipped with dp, each with its licence, readable in both themes.
+4. **Pictures in empty states,** as settled above.
+5. **Decisions that read as documents:** the title edited in place, the status as a mark, its history from git at the side. The file format stays (REC-04).
+6. **History in sentences:** under each commit one line for each change, with the names as links.
+7. **One help menu:** search the help, the tour, the keys, what is new in this version, licences, report a problem. A quiet notice when the server runs a newer version than the page.
+8. **The marks of Wave 32b's walk-through that need a new feature:** listed in [the review of Wave 32](wave-32-review.md).
+
+## Questions still open
+
+- **For each part:** which of its items are in, and in which order? *Recommended: 38a items 1 to 4, 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.*
+- **38a, status:** is Deprecated lost at apply right, or should main hold it after all? *Recommended: lost, with the checklist item or the decision in its place; main says what is there today.*
+- **38b, export from the app:** it needs a new route and a permission, and it writes files on the computer that runs dp. *Recommended: only for one project on this computer, as with opening files (SEC-03); never in a hub.*
+- **38b, settings:** one page with a side list, or only one way in? *Recommended: one way in first.*
+- **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
+- **After 1.0.0?** If time runs out, 38c moves first, then 38b's items 5 and 6. 38a is worth most.
+
+## Stop and ask if
+
+- An item needs a permission, a route or a file format that is not named above.
+- An item would take away something a page can do today, or change a stored file for people who do not use it.
+- A look cannot reach the contrast of Wave 32b's tests in one of the themes (text 4.5:1, lines and icons 3:1).
+
+## Steps and agents (each part)
+
+| # | Step | Agent · model | Files | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | The discussion | the wave agent | this file, `docs/decisions.md` | The open questions of the part are answered |
+| 2 | A walk through the running demo, with pictures before | the wave agent | — | What changes is marked on pictures |
+| 3 | A design check, where a part adds a route, a field or a page | `architect-reviewer` | the plan of the part | No conflict with `docs/decisions.md` |
+| 4 | Server and core, where needed | `typescript-pro` | `src/core/`, `src/server/`, `src/shared/types.ts` | Typecheck and unit tests pass |
+| 5 | The UI, one item at a time | `ui-specialist` | `ui/src/` | Each item works by hand in both themes |
+| 6 | Tests, not by the author of the item | `test-automator` | `tests/unit/`, `tests/browser/` | As listed below |
+| 7 | Keyboard, names, contrast, reduced motion | `accessibility-tester` | `ui/src/` | No finding open |
+| 8 | Speed on the large model, for 38a and the tables of 38b | `performance-engineer` | `tests/unit/scale.test.ts`, `tests/browser/scale.spec.ts` | The budgets hold |
+| 9 | Docs | `docs-drift-editor` | as in Docs | All docs updated |
+| 10 | Review | the wave agent | — | `/code-review` (high) findings fixed |
+
+Only one agent builds the UI or runs browser tests at a time. After UI changes, `cd ui && npm run build` and commit `static/` and `static-export/`.
+
+## Required in this wave
+
+- Everything works with the keyboard alone, with reduced motion, in both themes, in a hub, and for a role that cannot see everything (a count says "visible parts only").
+- The static export has what only shows things (focus, the tabs, the tables, dependencies) and none of what changes something.
+- A new field in a file is additive; the projects under `tests/fixtures/compat/` still open and save byte for byte.
+- A new route has an entry in `ROUTE_RULES` and `READ_FILTERS`; the public-surface snapshot is updated on purpose and the review file says why.
+- New colours go into both blocks of `ui/src/styles/tokens.css`; new empty places use `ui/src/common/Empty.tsx`.
+
+## Tests
+
+- **38a:** the parts a selection dims and colours; each entry of a box's menu and its count; the steps of a flow moved by keyboard; the status of a draft worked out and never written to `workspace.json`; the browser budgets on the large model.
+- **38b:** each table sorted and filtered; a role with a "Cannot see" list sees neither rows nor counts of what is hidden; pins in an old project and in a clone; the search finds one of each kind.
+- **38c:** contrast in both themes; no request to another host; the pictures of an empty page are not read out.
+
+## Docs
+
+- **decisions.md:** CAN, MOD, HUB and PRO entries as the discussion settles them; MOD-14 only if the visual language changes it.
+- **User guide**, **manual test plan**, `.claude/CLAUDE.md` (new files), the main README with its pictures, `docs/planned_features.md` for what is left out.
+- The review file of the wave, with the list of what was left out and why.
+
+## Out of scope
+
+- A new frame of the app, live cursors, counting views, curved lines, a character.
+- Any change of how lines are routed (CAN-06).
+
+## Questions, options and answers
+
+None yet: the discussion fills this in.
+
+## Start prompt
+
+```
+Run Wave 38 of the designPerspectives plan (part 38a, 38b or 38c: say which). Read
+docs/waves/README.md, then docs/waves/wave-38-ui-revamp.md, and follow them: start with the
+discussion the file asks for, then branch from main as the header says, run the steps with the
+agents in the table, brief each subagent with files and line ranges and the words "never run
+git stash, never push", run the checks, update the docs, and commit by path. Stop and ask me
+if a "Stop and ask if" condition is met or an answer this wave needs is missing.
+```
