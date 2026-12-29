@@ -203,7 +203,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A8 - 01
 
-- Status: Obsolete. System Testing is on by default as basic testing of calls between services ([Wave 29](waves/wave-29-system-testing-basic.md)); there is no `--testing` flag and no `--with-system` flag. `dp serve --demo` keeps starting the five demo services.
+- Status: Obsolete. System Testing is on by default as basic testing of calls between services (RUN-06); there is no `--testing` flag and no `--with-system` flag. `dp serve --demo` keeps starting the five demo services.
 - Non-Technical Notes: This number is kept so that other entries keep their ids. Basic trace files are in 1.0.0 as part of System Testing's screens (RUN-03).
 
 ---
