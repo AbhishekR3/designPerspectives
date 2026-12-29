@@ -90,7 +90,7 @@ test.describe("with sign-in on", () => {
     await expect(toggle).toBeEnabled();
     await expect(toggle).toHaveAttribute("title", "System testing: show a trace on the diagram. Pausing calls needs the permission testing.");
     await toggle.click();
-    await expect(page.getByTestId("testing-note")).toContainText("Traces can still be shown");
+    await expect(page.getByTestId("testing-note")).toHaveText("You need the permission testing here: the Viewer role does not hold it. Traces can still be shown.");
     await expect(page.getByTestId("testing-points")).toHaveCount(0);
     const pick = page.getByTestId("testing-trace");
     await expect.poll(() => pick.locator("option").count()).toBeGreaterThan(1);

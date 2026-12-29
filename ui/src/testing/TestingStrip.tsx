@@ -3,6 +3,8 @@ import type { TestingActions } from "../hooks/useTesting";
 import type { TestingState, TraceList } from "../types";
 import { continueCall, dropCall, pausedTarget } from "./pausedCall";
 
+const NOT_HERE = "System testing is not available here.";
+
 /** The strip above the canvas while the system testing mode is on: what is paused, the controls that go on, and the trace picker. */
 export function TestingStrip({
   testing,
@@ -31,8 +33,9 @@ export function TestingStrip({
 }) {
   const usable = canTest && !denied && !!testing?.available;
   const target = usable ? pausedTarget(testing, selectedCall) : null;
-  const note =
-    denied ?? (!canTest ? "Your role cannot use system testing here. Traces can still be shown." : testing && !testing.available ? (testing.reason ?? "System testing is not available here.") : null);
+  const off = denied ?? (testing && !testing.available ? (testing.reason ?? NOT_HERE) : null);
+  // Without the right to pause calls, the server says why and traces are what is left.
+  const note = canTest ? off : `${off ?? NOT_HERE} Traces can still be shown.`;
   const known = traces?.traces.some((t) => t.traceId === traceId);
   return (
     <div className="draft-strip testing-strip" data-testid="testing-strip" role="region" aria-label="System testing">
