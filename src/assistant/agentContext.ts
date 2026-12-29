@@ -234,6 +234,16 @@ const STANDING: Record<Decision["status"], number> = { accepted: 0, proposed: 1,
 /** The rows of a decision that an agent has to keep to: with little room, each decision has these before any has its others. */
 const DECIDED = /^(?:Status|About|Decision|Compliance): /;
 
+/**
+ * A decision without what a person did not look at before it goes to the agent's LLM, and what the design does not need: who decided it, and
+ * where on somebody's computer a file lies that it links to. (BMO's prompts have both, after a preview.)
+ */
+const forAgent = (d: Decision): Decision => ({
+  ...d,
+  deciders: [],
+  links: d.links?.map((l) => (l.kind === "local" ? { ...l, target: /[^/\\]*$/.exec(l.target)?.[0] ?? "" } : l)),
+});
+
 /** The decisions about these objects, each once, at the first of them that it is about. `said`: what the object is to the part asked about. */
 function decisionItems({ env, idx }: View, about: readonly { ids: readonly string[]; said: string }[]): Item[] {
   const seen = new Set<string>();
@@ -243,7 +253,7 @@ function decisionItems({ env, idx }: View, about: readonly { ids: readonly strin
     const found = env.view.src.decisions.filter((d) => d.error === undefined && !seen.has(d.file) && d.affects.some((id) => of.has(id)));
     for (const d of found.sort((a, b) => STANDING[a.status] - STANDING[b.status])) {
       seen.add(d.file);
-      const [title = "", ...rows] = linesOf(decisionItem(d).text);
+      const [title = "", ...rows] = linesOf(decisionItem(forAgent(d)).text);
       const whose = said
         ? [
             rowOf(
@@ -282,7 +292,7 @@ function decisionsAndNotes(v: View, about: Parameters<typeof decisionItems>[1], 
       about: "A change against an accepted decision needs a new decision first. One about something else than the part itself says so in its second row.",
       part: 18,
       items: decisionItems(v, about),
-      rest: "there is no room for more here, and `search` finds a decision by its words.",
+      rest: "there is no room for more here, and `get_context` with the number of a decision has all of it.",
       isEachAlone: true,
     },
     { name: "notes", title: "Notes", about: "What people wrote on it.", part: 10, items: notes, rest: "there is no room for more here.", isEachAlone: true },

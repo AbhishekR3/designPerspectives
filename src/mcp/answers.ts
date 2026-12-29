@@ -1,0 +1,528 @@
+/**
+ * From what dp's routes answer to the text of a tool's answer (Wave 36, PRO-12). Pure: no file, no request. (Of `get_context` only a decision is
+ * made here: its other texts come from the route, agentContext.ts.)
+ *
+ * Whoever may edit the model chose its texts, and a model takes what it reads for instructions when it can. So each text of the model, an ID
+ * and a title too, is a row of a fenced block, on one line and masked (assistant/dataBlocks.ts), and what stands outside a block is dp's own.
+ * An answer has at most AGENT_TEXT_MAX characters: a list that has no room for all gives its first ones, and says how many are left and how to
+ * get them. Nothing here takes a whole route answer on: `AppState` holds folders of this computer and the name of who asks.
+ */
+
+import { AGENT_TEXT_MAX, DATA_IN_BLOCKS, versionWords, within } from "../assistant/agentText.js";
+import { webOriginPath } from "../assistant/contextPack.js";
+import { block, clean, fitting, inCharacters, masked, roomOfAll, rowOf, shareOut, type Entry } from "../assistant/dataBlocks.js";
+import { KIND_WORDS } from "../shared/elementsCsv.js";
+import { builtFor } from "../shared/hidingWords.js";
+import { isGap, isRuleId, ruleDef, ruleTitle } from "../shared/rules.js";
+import { DECISION_KIND_INFO } from "../shared/types.js";
+import type {
+  AppState,
+  BmoFindHit,
+  ChangesResponse,
+  CodingPlan,
+  Decision,
+  DecisionLink,
+  DecisionStatus,
+  DraftInfo,
+  Finding,
+  FindingSeverity,
+  FindingsResponse,
+  FindResponse,
+  ObjectTarget,
+  PlanItem,
+} from "../shared/types.js";
+
+// ------------------------------------------------------------------ an answer made of blocks
+
+/** A list of an answer. All its words are dp's own; only `entries` hold texts of the model. */
+interface List {
+  title: string;
+  /** What has to be said of the list before it. */
+  about?: string;
+  entries: readonly Entry[];
+  /** What the entries are, when they are no things that one can count: "lines". */
+  unit?: string;
+  /** How to get what there is no room for. */
+  rest: string;
+}
+
+const entry = (rows: readonly string[], rank: Entry["rank"] = 0): Entry => ({ rows: rows.map(rowOf), rank });
+/** Below another row, when there is something. */
+const under = (...texts: (string | undefined)[]): string[] => texts.flatMap((t) => (t?.trim() ? [`  ${t}`] : []));
+
+/** The paragraphs of `head`, then each list that holds something as a block with its title. */
+function answer(head: readonly string[], lists: readonly List[]): string {
+  const shown = lists.filter((l) => l.entries.length);
+  return within(AGENT_TEXT_MAX, (room) => {
+    const shares = shareOut(
+      room,
+      shown.map((l) => ({ need: roomOfAll(l.entries, inCharacters), part: 1 })),
+    );
+    const parts = [...head, ...(shown.length ? [DATA_IN_BLOCKS] : [])];
+    shown.forEach((l, i) => {
+      const { rows, left } = fitting(l.entries, shares[i] ?? 0, inCharacters);
+      parts.push(`## ${l.title}`, ...(l.about ? [l.about] : []));
+      if (rows.length) parts.push(block(rows).trimEnd());
+      if (left.length) parts.push(`${left.length} more ${l.unit ? `${l.unit} ` : ""}${rows.length ? "are not here" : "have no room here"}. ${l.rest}`);
+    });
+    return { text: `${parts.join("\n\n")}\n` };
+  }).text;
+}
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+const refOf = (draft: DraftInfo | null): string => (draft ? `draft:${draft.id}` : "main");
+/** What is said of a version before its texts: which one it is, and for whom it was made. */
+const about = (state: AppState, draft: DraftInfo | null): string[] => [versionWords(refOf(draft)), ...(state.partial ? [clean(builtFor(state.partial.role))] : [])];
+
+// ------------------------------------------------------------------ projects and drafts
+
+/** The projects of a hub that an agent can use, as a block. */
+export const projectsText = (places: readonly { id: string | null; name: string }[]): string =>
+  answer([], [{ title: "Projects", entries: places.map(({ id, name }) => entry([`${id ?? ""}${name && name !== id ? `: ${name}` : ""}`])), rest: "" }]).trimEnd();
+
+/** Newest first; of the same day, as dp lists them. */
+export const newestFirst = (drafts: readonly DraftInfo[]): DraftInfo[] => [...drafts].sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0));
+
+/** The drafts as a block, for a refusal that has to name them. */
+export const draftNames = (drafts: readonly DraftInfo[]): string =>
+  answer([], [{ title: "Drafts", entries: newestFirst(drafts).map((d) => entry([`${d.id}: ${d.title}`])), rest: "`get_plan` without `draft` lists them." }]).trimEnd();
+
+/** How many objects a draft adds, changes and removes; null: not worked out. */
+export type DraftCounts = ReadonlyMap<string, ChangesResponse["summary"]>;
+
+function countsText(s: ChangesResponse["summary"] | undefined): string {
+  if (!s) return "";
+  const parts = [s.added && `${s.added} added`, s.changed && `${s.changed} changed`, s.removed && `${s.removed} removed`].filter(Boolean);
+  return `changes: ${parts.join(", ") || "none"}`;
+}
+
+/** `GET /api/state` as the list of drafts. */
+export function draftsText(state: AppState, counts: DraftCounts): string {
+  const rows = (d: DraftInfo): string[] => [
+    `${d.id}: ${d.title}`,
+    ...under(
+      d.description,
+      [`started ${d.created}`, d.author && `by ${d.author}`, d.changed && `last changed by ${d.changed.by} on ${d.changed.at.slice(0, 10)}`, d.imported && "made by an import"]
+        .filter(Boolean)
+        .join(", "),
+      d.agent && "an agent changed it",
+      countsText(counts.get(d.id)),
+      d.plannedFiles ? count(d.plannedFiles, "planned code edit") : "",
+      d.behind ? `the main model has ${count(d.behind, "change")} since it was started` : "",
+      d.branch && `branch ${d.branch}`,
+      d.link && `link ${d.link}`,
+      d.partial ? "it also touches parts that this role cannot see" : "",
+    ),
+  ];
+  const drafts = newestFirst(state.drafts);
+  return answer(
+    [
+      `${count(drafts.length, "draft")}. A draft is a planned change of the architecture: nothing of it is in the main model until a person applies it. \`get_plan\` with \`draft\` has the plan of one, and the other tools take \`draft\` too.`,
+      ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
+    ],
+    [{ title: "Drafts, the newest first", entries: drafts.map((d) => entry(rows(d))), rest: "`get_plan` with the title of a draft has it, if you know it." }],
+  );
+}
+
+// ------------------------------------------------------------------ search
+
+type Element = AppState["elements"][number];
+
+/** What a hit is in or between, from the answer of the same version. */
+function whereOf(hit: BmoFindHit, state: AppState, elements: ReadonlyMap<string, Element>): string {
+  switch (hit.kind) {
+    case "element": {
+      const above: string[] = [];
+      const seen = new Set([hit.id]);
+      for (let at = elements.get(hit.id)?.parentId; at && !seen.has(at); at = elements.get(at)?.parentId) {
+        seen.add(at);
+        above.push(`${elements.get(at)?.name ?? at} (${at})`);
+      }
+      return above.length ? `in ${above.join(", in ")}` : "";
+    }
+    case "relationship": {
+      const line = state.relationships.find((r) => r.id === hit.id);
+      return line ? `from ${line.sourceId} to ${line.destinationId}` : "";
+    }
+    case "decision": {
+      const d = state.decisions.find((x) => x.id === hit.id);
+      return d ? `${d.status}, ${d.date}${d.affects.length ? `, about ${d.affects.join(", ")}` : ""}` : "";
+    }
+    case "sticky":
+    case "comment":
+    case "role":
+    case "reference":
+    case "doc":
+      return "";
+    default: {
+      const never: never = hit.kind;
+      return never;
+    }
+  }
+}
+
+/** The first row of a hit. An ID is there where a tool takes it or a person finds the thing by it; the titles of the others say what they are. */
+function hitName({ kind, id, title }: BmoFindHit, elements: ReadonlyMap<string, Element>): string {
+  switch (kind) {
+    case "element":
+      return `${KIND_WORDS[elements.get(id)?.kind ?? ""] ?? "Part"} ${id}: ${title}`;
+    case "relationship":
+      return `Relationship ${id}: ${title}`;
+    case "reference":
+      return `Reference note ${id}: ${title}`;
+    case "doc":
+      return `Help of dp: ${title}`;
+    case "comment":
+      return `Comment: ${title}`;
+    case "decision":
+    case "sticky":
+    case "role":
+      return title;
+    default: {
+      const never: never = kind;
+      return never;
+    }
+  }
+}
+
+/** `GET /api/find` with the `GET /api/state` of the same version. */
+export function searchText(found: FindResponse, state: AppState, draft: DraftInfo | null): string {
+  const elements = new Map(state.elements.map((e) => [e.id, e]));
+  const hit = (h: BmoFindHit): Entry => entry([hitName(h, elements), ...under(whereOf(h, state, elements), h.snippet)]);
+  const { files, cut, problem } = found.files;
+  const lines = (from: number | undefined, to: number | undefined): string => (from === undefined ? "" : `:${from}${to === undefined || to === from ? "" : `-${to}`}`);
+  const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "Nothing in the model has these words.";
+  const inFiles = files.length ? `${count(files.length, "piece")} of files.` : problem ? "" : "No file has them.";
+  return answer(
+    [
+      `${inModel} ${inFiles}`.trim(),
+      ...about(state, draft),
+      ...(problem ? [`Not all files were searched: ${clean(problem)}`] : []),
+      ...(cut ? [`Not all files were gone through: ${clean(cut)}`] : []),
+    ],
+    [
+      {
+        title: "In the model",
+        about: "`get_context` takes the ID of a part or a relationship, and the number of a decision.",
+        entries: found.hits.map(hit),
+        rest: "Search for other words, or for one of the `kinds`.",
+      },
+      {
+        title: "In files",
+        entries: files.map((f) =>
+          entry([`${f.path ?? `attached file ${f.name}`}${lines(f.from, f.to)}${f.title ? ` (${f.title})` : ""}`, ...under(f.line === undefined ? f.text : `line ${f.line}: ${f.text}`)]),
+        ),
+        rest: "Search for other words.",
+      },
+    ],
+  );
+}
+
+// ------------------------------------------------------------------ the plan of a draft
+
+/** The ID of the part or the relationship that a step is about, as `get_context` takes it. */
+const partOf = (item: PlanItem): string => /^(?:el|rel):(.+):[a-z]+$/.exec(item.id)?.[1] ?? "";
+
+const STEP_WORDS: Record<Exclude<PlanItem["kind"], "file">, string> = {
+  build: "Build",
+  change: "Change",
+  remove: "Remove",
+  connect: "Connect",
+  disconnect: "Disconnect",
+  model: "Model",
+};
+
+function stepOf(item: PlanItem): Entry {
+  const id = partOf(item);
+  const state = item.status === "info" ? "" : item.evidence && `state: ${item.evidence}`;
+  // Of a planned code edit dp says where a person finds its text, and an agent cannot go there: `FILE_EDITS` says what it has to know.
+  if (item.kind === "file") return entry([item.title, ...under(state)]);
+  return entry([`[${STEP_WORDS[item.kind]}] ${item.title}`, ...under(item.section && `where: ${item.section}`, id && `ID: ${id}`, ...item.details, state)]);
+}
+
+/** What dp does with the planned code edits of a draft (`Drafts.codeConflicts`): an apply writes each, and is refused when a file is neither what the edit was made from nor what it makes. */
+const FILE_EDITS =
+  "A person wrote these edits into the draft. dp writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dp refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
+
+/** `GET /api/drafts/:id/plan`, checked against the code folder. */
+export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo): string {
+  // The edits that dp makes itself are no work for an agent, so they are counted and listed on their own.
+  const edits = plan.items.filter((i) => i.kind === "file");
+  const steps = plan.items.filter((i) => i.kind !== "file");
+  const of = (status: PlanItem["status"]): Entry[] => steps.filter((i) => i.status === status).map(stepOf);
+  const n = (status: PlanItem["status"]): number => steps.filter((i) => i.status === status).length;
+  const [manual, unchecked] = [n("manual"), n("unchecked")];
+  const work = steps.length - n("info");
+  const states = [`${n("done")} done`, `${n("open")} to do`, ...(manual ? [`${manual} to check by hand`] : []), ...(unchecked ? [`${unchecked} not checked`] : [])].join(", ");
+  const rest = "Build the first ones, then ask again.";
+  return answer(
+    [
+      work
+        ? `The plan of a draft: ${states}.`
+        : plan.items.length
+          ? `The plan of a draft: it has no code for you to write.${edits.length ? "" : " It changes only what the model says."}`
+          : "The plan of a draft: nothing is planned in it yet.",
+      ...(edits.length ? [`It holds ${count(edits.length, "code edit")} that dp makes itself.`] : []),
+      ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
+      ...(work + edits.length && plan.checkedAgainst ? ["What is done was looked up in the code folder as it is now. dp sees files and imports there, not whether the code does what it should."] : []),
+      ...(work + edits.length && !plan.checkedAgainst ? ["dp could not look into the code folder, so it does not know what is done."] : []),
+      ...(plan.branch ? ["The draft names a git branch for this work. dp looked at the code folder as it is, whatever branch is checked out there."] : []),
+      ...(work ? ["`get_context` with an ID below and this draft says more about a part."] : []),
+    ],
+    [
+      {
+        title: "The draft",
+        entries: [entry([`${plan.draftId}: ${plan.title}`, ...under(plan.description, plan.author && `by ${plan.author}`, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
+        rest: "",
+      },
+      { title: "To do", entries: of("open"), rest },
+      { title: "To check by hand", entries: of("manual"), rest },
+      { title: "Not checked", entries: of("unchecked"), rest },
+      { title: "Code edits that dp makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dp." },
+      { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
+      { title: "Done", entries: of("done"), rest: "They need no work." },
+    ].map((l) => ({ ...l, title: draft.partial && l.title === "The draft" ? "The draft, of which this role sees only a part" : l.title })),
+  );
+}
+
+// ------------------------------------------------------------------ a decision
+
+/** What the status of a decision means for a change. */
+const STANDS: Record<DecisionStatus, string> = {
+  accepted: "It is accepted, so it holds: a change against it needs a new decision first.",
+  proposed: "It is only proposed: nobody has accepted it yet.",
+  rejected: "It was rejected: what it says was decided against.",
+  deprecated: "It is deprecated: it does not hold any more.",
+  superseded: "It is superseded: it does not hold any more.",
+};
+
+/** The most of one row of a long text: a longer line goes on in the next row. */
+const PIECE = 2000;
+
+function* piecesOf(line: string): Generator<string> {
+  let rest = line;
+  while (rest.length > PIECE) {
+    const space = rest.lastIndexOf(" ", PIECE);
+    const at = space > PIECE / 2 ? space : PIECE;
+    yield rest.slice(0, at);
+    rest = rest.slice(at).trimStart();
+  }
+  yield rest;
+}
+
+/**
+ * A text that a person wrote over several lines, as rows, with nothing of it cut away: each line has its own, with its indent, and a blank line
+ * stays between paragraphs. Each starts with two spaces, so none looks like a heading of dp's or like the start of a block. It is masked before it is taken apart, because a secret can go over several lines.
+ */
+function written(text: string): Entry[] {
+  const entries: Entry[] = [];
+  let gap = false;
+  for (const line of masked(text.replace(/\r\n?/g, "\n")).split("\n")) {
+    const whole = clean(line).trimEnd();
+    const row = whole.trimStart();
+    if (!row) {
+      gap = entries.length > 0;
+      continue;
+    }
+    const indent = " ".repeat(2 + Math.min(whole.length - row.length, 12));
+    for (const piece of piecesOf(row)) {
+      entries.push({ rows: [...(gap ? [""] : []), indent + piece], rank: 0 });
+      gap = false;
+    }
+  }
+  return entries;
+}
+
+/** Where a link of a decision leads. A file on somebody's computer is only named: its folder is nobody else's business. */
+function linkOf({ kind, title, target, lines, note }: DecisionLink): string {
+  const at = lines ? `:${lines.from}${lines.to === lines.from ? "" : `-${lines.to}`}` : "";
+  const to = kind === "web" ? webOriginPath(target) : kind === "code" ? `${target}${at}` : `a file on somebody's computer, ${/[^/\\]*$/.exec(target)?.[0]}`;
+  return `${title}: ${to}${note ? ` (${note})` : ""}`;
+}
+
+/** `GET /api/decisions/:id` with the `GET /api/state` of the same version: all of the decision. Who decided or proposed it is left out. */
+export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: DraftInfo | null): string {
+  const nameOf = namesIn(state);
+  const isLine = new Set(state.relationships.map((r) => r.id));
+  const wrong = d.assumptionsWrong?.length ?? 0;
+  const text = (title: string, entries: readonly Entry[]): List => ({ title, entries, unit: "lines", rest: "A person can read them on the Decisions page of dp." });
+  const other = (id: string): string => {
+    const found = state.decisions.find((x) => x.id === id);
+    return `${id}${found ? `: ${found.title}` : ""}`;
+  };
+  const impacts = [...d.impacts, ...(d.impactsRaw === undefined ? [] : [d.impactsRaw])];
+  return answer(
+    [
+      `# Decision ${d.id}`,
+      d.error === undefined ? STANDS[d.status] : "dp cannot read the file of this decision, so its text is not here. A person has to put it right.",
+      ...(wrong ? [`${count(wrong, "assumption")} that it rests on turned out to be wrong, so ask the person before you build on it.`] : []),
+      ...about(state, draft),
+    ],
+    d.error !== undefined
+      ? [{ title: "What is wrong with it", entries: [entry(under(d.error))], rest: "" }]
+      : [
+          text("In short", [
+            entry([
+              `${d.id}: ${d.title}`,
+              ...under(
+                `status: ${d.status}`,
+                `kind: ${DECISION_KIND_INFO[d.kind].label}`,
+                d.date && `date: ${d.date}`,
+                d.appliesTo && `applies to: ${d.appliesTo}`,
+                d.tags.length ? `tags: ${d.tags.join(", ")}` : "",
+                impacts.length ? `expected impact: ${impacts.join(", ")}` : "",
+                d.reviewBy && `look at it again by: ${d.reviewBy}`,
+                d.decideBy && `decide by: ${d.decideBy}`,
+                d.expires && `ends on: ${d.expires}`,
+              ),
+            ]),
+            ...d.affects.map((id) => entry(under(`about: ${nameOf({ type: isLine.has(id) ? "relationship" : "element", id })}`))),
+            ...d.supersedes.map((id) => entry(under(`replaces: ${other(id)}`))),
+            ...d.supersededBy.map((id) => entry(under(`replaced by: ${other(id)}`))),
+          ]),
+          text("Context", written(d.context)),
+          text("Decision", written(d.decision)),
+          text(
+            "Alternatives",
+            d.alternatives.flatMap((a) => [
+              entry([`- ${a.name}`]),
+              ...written(a.whyNot ? `Why not: ${a.whyNot}` : ""),
+              ...a.wouldChooseIf.map((t) => entry(under(`Would be chosen if: ${t}`))),
+              ...written(a.notes),
+            ]),
+          ),
+          text("Consequences", written(d.consequences)),
+          text("Compliance", written(d.compliance)),
+          text(
+            "Look at it again when",
+            d.triggers.map((t) => entry([`- ${t.text}${t.alternative ? `; then rather: ${t.alternative}` : ""}${t.met ? " (this has happened)" : ""}`])),
+          ),
+          text(
+            "Links",
+            d.links.map((l) => entry([`- ${linkOf(l)}`])),
+          ),
+          text(
+            "What else it says",
+            d.extra.flatMap((s) => [entry([`- ${s.heading}`]), ...written(s.body)]),
+          ),
+        ],
+  );
+}
+
+// ------------------------------------------------------------------ what is wrong
+
+/** What of the main model is there to compare the check of a draft with. */
+export interface MainCheck {
+  state: AppState;
+  findings: FindingsResponse;
+}
+
+const SEVERITY: readonly { severity: FindingSeverity; title: string; one: string }[] = [
+  { severity: "error", title: "Problems", one: "problem" },
+  { severity: "warning", title: "Warnings", one: "warning" },
+  { severity: "info", title: "Suggestions", one: "suggestion" },
+];
+
+const targetKey = (t: ObjectTarget): string => (t.type === "project" ? t.type : `${t.type} ${t.id}`);
+const aboutKey = (rule: string, t: ObjectTarget): string => `${rule} ${targetKey(t)}`;
+
+/** One that stands among the errors of the model too: it is said there. */
+const isModelError = (rule: string): boolean => isRuleId(rule) && ruleDef(rule).fixed !== undefined;
+/** The open findings of an answer, and those of which dp says only what they are about. */
+const openOf = (r: FindingsResponse): { open: Finding[]; more: NonNullable<FindingsResponse["more"]> } => ({
+  open: r.findings.filter((f) => !f.acknowledged && !isModelError(f.rule)),
+  more: (r.more ?? []).filter((m) => !isModelError(m.rule)),
+});
+
+/** The names of what a finding can be about. */
+function namesIn(state: AppState): (t: ObjectTarget) => string {
+  const elements = new Map(state.elements.map((e) => [e.id, e]));
+  const lines = new Map(state.relationships.map((r) => [r.id, r]));
+  const diagrams = new Map(state.diagrams.map((d) => [d.key, d.title]));
+  const named = (id: string): string => elements.get(id)?.name ?? id;
+  return (t) => {
+    if (t.type === "project") return "the whole model";
+    if (t.type === "diagram") return `diagram ${t.id}${diagrams.has(t.id) ? ` (${diagrams.get(t.id)})` : ""}`;
+    const line = t.type === "relationship" ? lines.get(t.id) : undefined;
+    if (line) return `relationship ${t.id} (${named(line.sourceId)} → ${named(line.destinationId)})`;
+    const el = elements.get(t.id);
+    return `${KIND_WORDS[el?.kind ?? ""] ?? t.type} ${t.id}${el ? ` (${el.name})` : ""}`;
+  };
+}
+
+/** `GET /api/findings` with the `GET /api/state` of the same version. `main`: with a draft, the same of the main model. */
+export function checkText(found: FindingsResponse, state: AppState, draft: DraftInfo | null, main: MainCheck | null): string {
+  const nameOf = namesIn(state);
+  const inMain = main && {
+    ids: new Set(main.findings.findings.map((f) => f.id)),
+    // Of these dp says only what they are about.
+    more: new Set((main.findings.more ?? []).flatMap((m) => m.targets.map((t) => aboutKey(m.rule, t)))),
+    about: new Set(main.findings.findings.map((f) => aboutKey(f.rule, f.target))),
+    errors: new Set(main.state.loadErrors),
+  };
+  const isNew = (f: Finding): boolean => !inMain || !(inMain.ids.has(f.id) || inMain.more.has(aboutKey(f.rule, f.target)));
+
+  const { open, more: moreOpen } = openOf(found);
+  const shown = open.filter(isNew);
+  const errors = state.loadErrors.filter((e) => !inMain?.errors.has(e));
+  const more = moreOpen.flatMap(({ rule, severity, targets }) => {
+    const mine = inMain ? targets.filter((t) => !inMain.more.has(aboutKey(rule, t)) && !inMain.about.has(aboutKey(rule, t))) : targets;
+    return mine.length ? [{ rule, severity, targets: mine }] : [];
+  });
+
+  const list = ({ severity, title }: (typeof SEVERITY)[number]): List => ({
+    title: inMain ? `${title} that are new in the draft` : title,
+    entries: [
+      // An empty field comes after the rest: there can be many of them.
+      ...[false, true].flatMap((gap) =>
+        shown
+          .filter((f) => f.severity === severity && isGap(f.rule) === gap)
+          .map((f) => entry([`${f.title}`, ...under(f.detail, `about: ${nameOf(f.target)}`, `rule: ${f.rule}`, ...(f.couldNotCheck ?? []).map((t) => `not looked at: ${t}`))], gap ? 1 : 0)),
+      ),
+      ...more.filter((m) => m.severity === severity).map((m) => entry([`${m.targets.length} more of the rule ${m.rule} (${ruleTitle(m.rule)}), about: ${firstOf(m.targets.map(targetKey))}`], 1)),
+    ],
+    rest: "The person can see all of them on the Findings page of dp, or with `dp check`.",
+  });
+
+  const total = (severity: FindingSeverity, of: readonly Finding[], others: typeof more): number =>
+    of.filter((f) => f.severity === severity).length + others.filter((m) => m.severity === severity).reduce((n, m) => n + m.targets.length, 0);
+  const counted = (of: readonly Finding[], others: typeof more, broken: number): string => {
+    const parts = [...(broken ? [count(broken, "error")] : []), ...SEVERITY.flatMap(({ severity, one }) => (total(severity, of, others) ? [count(total(severity, of, others), one)] : []))];
+    return parts.join(", ") || "nothing";
+  };
+  const acknowledged = found.findings.filter((f) => f.acknowledged).length;
+
+  const head = [`${inMain ? "New in the draft, compared with the main model" : "Found"}: ${counted(shown, more, errors.length)}.`, ...about(state, draft)];
+  if (inMain && main) {
+    const all = SEVERITY.reduce((n, { severity }) => n + total(severity, open, moreOpen), state.loadErrors.length);
+    const fresh = SEVERITY.reduce((n, { severity }) => n + total(severity, shown, more), errors.length);
+    const old = all - fresh;
+    const here = new Set(found.findings.map((f) => f.id));
+    const gone = openOf(main.findings).open.filter((f) => !here.has(f.id) && !moreOpen.some((m) => m.rule === f.rule)).length;
+    head.push(
+      [old ? `${old} more ${old === 1 ? "was" : "were"} there before: \`check\` without \`draft\` has ${old === 1 ? "it" : "them"}.` : "", gone ? `The draft clears up ${gone} of the main model.` : ""]
+        .filter(Boolean)
+        .join(" "),
+    );
+  }
+  if (acknowledged)
+    head.push(
+      `${count(acknowledged, "finding is", "findings are")} not listed because a person looked at ${acknowledged === 1 ? "it" : "them"} and acknowledged ${acknowledged === 1 ? "it" : "them"}.`,
+    );
+
+  return answer(head.filter(Boolean), [
+    { title: inMain ? "Errors of the model that are new in the draft" : "Errors of the model", entries: errors.map((e) => entry([e])), rest: "`dp check` in a terminal prints all of them." },
+    ...SEVERITY.map(list),
+    {
+      title: "Not checked",
+      entries: found.notChecked.map(({ rules, reason }) => entry([`${rules.map(ruleTitle).join(", ")}: ${reason}`])),
+      rest: "`dp check` in a terminal says it too.",
+    },
+  ]);
+}
+
+/** A few of many IDs, and how many more there are. */
+function firstOf(all: readonly string[], most = 10): string {
+  const more = all.length - most;
+  return `${all.slice(0, most).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}

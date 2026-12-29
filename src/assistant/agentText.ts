@@ -24,7 +24,7 @@ export const noPathsWords = (problem: string): string => `No path of the code is
 export const AGENT_TOOLS = `
 ## To see more
 
-- \`get_context\`: with the ID of a part or of a relationship, what it uses and who uses it, its contracts, its data, the decisions about it and its notes. With the path of a file, the part that the file belongs to, and who uses it when it is a contract.
+- \`get_context\`: with the ID of a part or of a relationship, what it uses and who uses it, its contracts, its data, the decisions about it and its notes. With the path of a file, the part that the file belongs to, and who uses it when it is a contract. With the number of a decision, all of its text.
 - \`search\`: parts, decisions, notes and files, by words.
 - \`get_plan\`: the drafts, and what the plan of a draft asks you to build.
 - \`check\`: what is wrong in the model, or missing.
@@ -37,7 +37,7 @@ export const REST_OF_OVERVIEW = {
   systems: "`search` finds one by its name.",
   parts: "`get_context` with the ID of a part says what is in it.",
   lines: "`get_context` with the ID of a part says what it uses and who uses it.",
-  decisions: "`search` finds one by its words, and `get_context` with the ID of a part has those about it.",
+  decisions: "`search` finds one by its words. `get_context` with its number has all of it, and with the ID of a part those about that part.",
 } as const;
 
 /**

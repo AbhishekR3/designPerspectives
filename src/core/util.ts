@@ -449,6 +449,12 @@ export const withoutTerminalCodes = (text: string): string => text.replace(TERMI
 /** `terminalSafe` for one line: line breaks become spaces too (`joinLines`). */
 export const terminalLine = (text: string): string => terminalSafe(joinLines(text));
 
+/** A value as one word for a POSIX shell, to print in a command a person may copy: as it is when it holds only safe characters, else in single quotes (`'` as `'\''`). */
+export function shellWord(s: string): string {
+  if (s && /^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
 /**
  * What no one-line value dp stores may hold (a key-code path or note): every control character, the tab and line breaks
  * included, the line and paragraph separators and the characters that change the direction of text.

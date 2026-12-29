@@ -264,6 +264,24 @@ describe("a part, for a coding agent", () => {
     expect(blockOf(await about(c, "web"), "Data")).toBe("");
   });
 
+  it("names a file on somebody's computer that a decision links to, and neither where it is nor who decided", async () => {
+    const dir = demoDir();
+    edited(dir, (_, __, decisions) => {
+      createDecision(decisions, {
+        title: "Split the payments",
+        affects: ["payments-service"],
+        status: "accepted",
+        date: "2026-12-01",
+        decision: "Two services.",
+        deciders: ["Mia Berg"],
+        links: [{ kind: "local", title: "Sketch", target: "~/Desktop/plans/split.png" }],
+      });
+    });
+    const answer = await about(client(dir), "payments-service");
+    expect(answer).toContain("Sketch (local: split.png)");
+    expect(answer).not.toMatch(/Desktop|Mia Berg|Decided by/);
+  });
+
   it("has the decisions about it, about what it is in and about its lines, each marked, the ones that hold first", async () => {
     const dir = payShop();
     edited(dir, (ws, _, decisions) => {

@@ -30,7 +30,7 @@ import { indexOrNull } from "./core/designReview.js";
 import { AttachmentStore, attachmentsPath } from "./core/attachments.js";
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
-import { terminalLine, terminalSafe } from "./core/util.js";
+import { shellWord, terminalLine, terminalSafe } from "./core/util.js";
 import { initWithHistory } from "./core/newProjectFiles.js";
 import { metricsResponse } from "./core/metrics.js";
 import { metricsCsv, metricsJson, metricsText } from "./core/metricsText.js";
@@ -193,6 +193,10 @@ import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
+import { acceptAgent, agentOf, revokeAgent } from "./mcp/accept.js";
+import { CannotServe, openDesk, type DeskOptions } from "./mcp/desk.js";
+import { takeStdout } from "./mcp/stdio.js";
+import { FOR_AN_APP } from "./mcp/texts.js";
 import {
   acceptHubCode,
   checkHubFolder,
@@ -273,12 +277,6 @@ export function exposureProblem(host: string, o: { users: number; readOnly: bool
   );
 }
 
-/** A value as one word for a POSIX shell, to print in a command a person may copy: as it is when it holds only safe characters, else in single quotes (`'` as `'\''`). */
-export function shellWord(s: string): string {
-  if (s && /^[A-Za-z0-9_@%+=:,./-]+$/.test(s)) return s;
-  return `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
 /** A command of dp to copy, for the project in `dir` as it was typed; a "." is left out. */
 const dpCommand = (group: string, command: string, about: string, dir: string, ...more: string[]): string =>
   ["dp", group, command, about, ...(dir === "." ? [] : [dir]), ...more].map(shellWord).join(" ");
@@ -303,6 +301,8 @@ export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp find` and `dp help`: something found, or nothing found. */
 export const FIND_EXIT = { found: 0, none: 1 } as const;
+/** Exit codes of `dp mcp` and the commands below it: ended by the AI app, accepted, or taken back; refused, or nothing was accepted. */
+export const MCP_EXIT = { done: 0, refused: 1 } as const;
 /** What `dp check --fail-on` takes: the least serious line that fails the check. */
 const FAIL_ON = ["warn", "error"] as const;
 /** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
@@ -1304,8 +1304,84 @@ export function program(): Command {
   usersCommands(p);
   rolesCommands(p);
   exportCommands(p);
+  mcpCommands(p);
 
   return p;
+}
+
+/** `dp mcp`: a person's own coding agent asks dp, over the Model Context Protocol (Wave 36, PRO-12). Only serving loads the library for it. */
+function mcpCommands(p: Command): void {
+  interface Given {
+    hub?: boolean;
+    as?: string;
+    user?: string;
+    users?: string;
+    codeRoot?: string;
+    project?: string[];
+  }
+  const warn = (line: string, err?: unknown): void => (err === undefined ? console.error(line) : console.error(line, err));
+  const deskOf = (dir: string, o: Given): DeskOptions => ({ dir, hub: Boolean(o.hub), agent: agentOf(o), usersFile: o.users ?? null, codeRoot: o.codeRoot ?? null });
+  /** What `make` gives, or why it cannot be on standard error and exit code 1. */
+  const orRefused = <T>(make: () => T): T => {
+    try {
+      return make();
+    } catch (e) {
+      if (!(e instanceof CannotServe)) throw e;
+      console.error(terminalLine(e.message));
+      process.exit(MCP_EXIT.refused);
+    }
+  };
+  const hubOpt = (c: Command): Command => c.argument("[path]", "Project folder, or with --hub the folder of a hub.", ".").option("--hub", "<path> is a hub of projects (hub.json).");
+  const identityOpts = (c: Command): Command =>
+    c
+      .option("--as <role>", "The role that the agent acts as (its ID or its name), while sign-in is off. Without --as and --user the agent only reads.")
+      .option("--user <name>", "The person that the agent works for, while sign-in is on: it has that person's role in each project.")
+      .option("--users <file>", "Users file for sign-in (default: <path>/.dp/users.json).")
+      .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder). Not with --hub.");
+  const projectOpt = (): Option => new Option("--project <id>", "In a hub: only this project. Repeat for more.").argParser((v: string, all: string[] | undefined) => [...(all ?? []), v]);
+
+  const mcp = p
+    .command("mcp")
+    .description(
+      "Let a coding agent read the model over the Model Context Protocol (MCP): an AI app starts this and talks to it over standard input and output. It opens no port, and changes nothing in the main model. A person has to allow it first (dp mcp accept).",
+    )
+    // The options after `accept` and `revoke` are theirs, although `dp mcp` has the same ones.
+    .enablePositionalOptions()
+    .allowExcessArguments(false);
+  identityOpts(hubOpt(mcp)).action(async (dir: string, o: Given) => {
+    // Before anything else can write to it.
+    const out = takeStdout();
+    const desk = orRefused(() => openDesk(deskOf(dir, o), warn));
+    if (process.stdin.isTTY) console.error(FOR_AN_APP);
+    const { serveMcp } = await import("./mcp/serve.js");
+    serveMcp(desk, out);
+  });
+
+  identityOpts(hubOpt(mcp.command("accept")))
+    .description(
+      "Show what an agent with these options may see and do in the project, and ask whether it may. Needs a terminal. The answer counts on this computer only, for this project and this role or person, until one of them, the code folder or the users file is another. Prints what an AI app needs to start dp (exit code 1 when nothing was accepted).",
+    )
+    .addOption(projectOpt())
+    .allowExcessArguments(false)
+    .action(async (dir: string, _o: Given, command: Command) => {
+      const o = command.optsWithGlobals<Given>();
+      const isTerminal = process.stdin.isTTY && process.stdout.isTTY;
+      const isAccepted = await acceptAgent(
+        orRefused(() => deskOf(dir, o)),
+        o.project ?? [],
+        { say: (line) => console.log(line), warn, ask: isTerminal ? agrees : null },
+      );
+      process.exit(isAccepted ? MCP_EXIT.done : MCP_EXIT.refused);
+    });
+
+  hubOpt(mcp.command("revoke"))
+    .description("Take back every OK for agents in the project, or with --hub in all of its projects, on this computer. A running dp mcp refuses from its next call on.")
+    .addOption(projectOpt())
+    .allowExcessArguments(false)
+    .action((dir: string, _o: Given, command: Command) => {
+      const o = command.optsWithGlobals<Given>();
+      process.exit(revokeAgent({ dir, hub: Boolean(o.hub) }, o.project ?? [], { say: (line) => console.log(line), warn }) ? MCP_EXIT.done : MCP_EXIT.refused);
+    });
 }
 
 /** `dp digest`: the descriptions of the code of each container and component of the main model (COD-13). */
