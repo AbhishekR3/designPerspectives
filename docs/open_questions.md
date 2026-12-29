@@ -42,18 +42,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **What is published?** Recommended: one table per group in the README and the release notes, each number with its N, method, machine and date.
   6. **What result leads to work?** Recommended: any planted secret that gets through, any changing route without a permission, or any clean install that fails stops the release. For accuracy and speed, the first run sets the line, and a later run that is clearly worse opens a work item.
 
-### OQ-PRO-3: the MCP server: what it offers, how it is guarded, and whether dp is also a client
-
-- **What is settled:** PRO-12: dp is an MCP server in 1.0.0; the agent reads and proposes changes only into drafts; one project or a hub, on the same computer.
-- **Affects:** PRO-12, [Wave 36](waves/wave-36-mcp.md), SEC-04, COD-08, COD-10, the security model in [CONTRIBUTING.md](CONTRIBUTING.md#security-model).
-- **Question:** six points, each with a recommendation [Proposal]:
-  1. **Is dp also an MCP client**, so that BMO can call other servers? Recommended: not in 1.0.0. It would add connected services beyond LLM providers and git hosting, and text from outside would reach BMO's prompts.
-  2. **What does the server offer?** Recommended: reading first (search, context packs, diagrams, decisions, findings, checklist, metrics), and one way to propose: an import file that dp checks and makes into a draft.
-  3. **What guards what leaves?** A BMO run shows the exact prompt before it is sent (COD-08); an agent over MCP reads without that step. Recommended: off until a person turns it on for the project on this computer.
-  4. **Does "Use an LLM" off also turn MCP off?** Recommended: yes, because what the server reads out goes to an LLM.
-  5. **Roles.** A local agent does not sign in. Recommended: as `dp context`, `--as ROLE` is required once a role has a "Cannot see" list, and the hidden parts stay hidden in reading and in drafts.
-  6. **A protocol library or our own code?** Recommended: decide after reading the current protocol specification. A library is less upkeep and adds a runtime dependency to the three the server has.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.

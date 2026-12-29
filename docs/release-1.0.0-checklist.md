@@ -173,7 +173,16 @@ The owner's list, one line each, with where it is planned today.
   - Agent provenance
   - Prompt injection defence (for 1.0.0)
   - Multi-agent: after 1.0.0; needs looking into further
+- [ ] The owner reviews the [AGENTS.md template](agents-template/AGENTS.md), for a coding agent that works in another project with dp. Not planned in any wave. Read the whole file, try each use case with an agent on a project other than this one, and write the date and the result:
+  - Read the architecture and the accepted decisions before a code change (`dp find`, `dp context`, `dp metrics`, `dp contracts`)
+  - Check after a code change (`dp check`, `dp contracts --fail-on breaking`)
+  - Propose a model change as a draft (`dp import`), never by editing `architecture/`
+  - Answer a BMO handoff prompt: cite only the prompt, name the gaps, write only `result.json`
+  - Run BMO from the command line, asking first when it would send content or run a program
+  - Limits: the commands an agent runs only when asked, and roles with a "Cannot see" list
+  - Decide: where the file lives and whether the package ships it, who updates the version in its install line at each release, and whether this repository gets an `AGENTS.md` of its own
 - [ ] Get dp listed on the C4 model site's tooling page (<https://c4model.com/tooling>): write to hello@architectis.je, the address that page gives (subject "[C4 model] Open source tooling"). Listing an open-source tool is free; send its name, a short description, a link to the source code and, if wanted, a website (the page as read on 2026-12-27). Not planned in any wave.
+- [ ] MCP resources and prompts ([Wave 36](waves/wave-36-mcp.md) plans tools only): the owner reviews whether dp's MCP server should also offer resources (documents a person or app attaches) or prompts (ready-made requests a person picks), and what each would be for.
 
 ## 9. Repository and legal
 
