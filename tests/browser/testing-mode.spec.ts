@@ -156,6 +156,21 @@ test.describe("a breakpoint on the line", () => {
     await expect(page.getByTestId(`paused-edge-${REL}`)).toHaveCount(0);
   });
 
+  test("a call that is paused while a condition is typed leaves the field and its text alone", async ({ page }) => {
+    await page.getByText("Only when… (0)").click();
+    await page.getByTestId("bp-cond-add").click();
+    const field = page.getByTestId("bp-cond-0").getByLabel("Field");
+    await field.pressSequentially("body.am");
+    const pending = post(base, 5);
+    await expect(page.getByTestId("testing-paused-count")).toContainText("1 paused");
+    await field.pressSequentially("ount");
+    await expect(field).toHaveValue("body.amount");
+    await expect(page.getByTestId("call-panel")).toHaveCount(0);
+    // The strip has the call: nothing is lost by not showing it at once.
+    await page.getByTestId("testing-continue").click();
+    expect((await pending).status).toBe(200);
+  });
+
   test("F8 continues a paused call", async ({ page }) => {
     const pending = post(base, 5);
     await expect(page.getByTestId(`paused-edge-${REL}`)).toBeVisible();

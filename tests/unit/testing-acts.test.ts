@@ -50,7 +50,7 @@ async function until(c: Client, done: (s: TestingState) => boolean): Promise<Tes
 }
 const held = async (c: Client): Promise<string> => (await until(c, (s) => s.held.length > 0)).held[0]!;
 const release = (c: Client, id: string, action: object) => c.post(`/api/testing/calls/${id}/release`, action);
-const acts = (c: TestCall): string[] => c.acts.map((a) => `${a.do}${a.breakpoint ? " at a breakpoint" : ""}${a.by ? ` by ${a.by}` : ""}`);
+const acts = (c: TestCall): string[] => c.acts.map((a) => `${a.do}${a.message ? ` the ${a.message}` : ""}${a.breakpoint ? " at a breakpoint" : ""}${a.by ? ` by ${a.by}` : ""}`);
 const callOf = async (c: Client, id: string): Promise<TestCall> => (await state(c)).calls.find((x) => x.id === id)!;
 const bp = { id: "b1", on: { type: "relationship", id: PAY } };
 
@@ -91,7 +91,7 @@ describe("who did what", () => {
     await ok(release(architect, id, { do: "continue", request: { body: '{"n":2}' } }));
     await first;
     const changed = await callOf(architect, id);
-    expect(acts(changed)).toEqual(["paused at a breakpoint by engineer", "changed by architect", "released by architect"]);
+    expect(acts(changed)).toEqual(["paused at a breakpoint by engineer", "changed the request by architect", "released by architect"]);
     expect(changed.acts.every((a) => a.at >= changed.start)).toBe(true);
 
     const second = post(base, { n: 3 });

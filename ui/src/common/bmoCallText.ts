@@ -17,15 +17,24 @@ export const pieceName = (part: { n: number; of: number }): string => `Piece ${p
 export const PIECES_TEXT = "Each piece is shown and sent on its own. Nothing is stored, and no answer puts the pieces together.";
 export const NO_BODIES_TEXT = "The bodies of the call are left out of this prompt.";
 
+/** One piece of a call: which, of how many, and of which cutting (`BmoCallPreview.cut`). */
+export type CallPiece = Exclude<BmoCallPart, "no-bodies">;
+/** The first piece of this cutting, for the button that asks in pieces. */
+export interface CallOffers {
+  first: CallPiece | null;
+  withoutBodies: boolean;
+}
+
 /** What can be asked instead when the prompt is too large for the model. */
-export function callOffers(call: BmoCallPreview | undefined, part: BmoCallPart | null | undefined, tooLarge: boolean): { pieces: number | null; withoutBodies: boolean } {
-  if (!call || !tooLarge) return { pieces: null, withoutBodies: false };
-  return { pieces: typeof part === "object" && part ? null : call.pieces, withoutBodies: call.withoutBodies && part !== "no-bodies" };
+export function callOffers(call: BmoCallPreview | undefined, part: BmoCallPart | null | undefined, tooLarge: boolean): CallOffers {
+  if (!call || !tooLarge) return { first: null, withoutBodies: false };
+  const cuttable = call.pieces !== null && !(typeof part === "object" && part);
+  return { first: cuttable ? { n: 1, of: call.pieces!, ...(call.cut ? { cut: call.cut } : {}) } : null, withoutBodies: call.withoutBodies && part !== "no-bodies" };
 }
 
 /** What a prompt about a call held; undefined: the whole call. An answer is filed under it. */
 export type CallAsked = BmoCallPart | undefined;
-export const partKey = (part: CallAsked): string => (part === undefined ? "whole" : part === "no-bodies" ? part : `${part.n}/${part.of}`);
+export const partKey = (part: CallAsked): string => (part === undefined ? "whole" : part === "no-bodies" ? part : [part.n, part.of, ...(part.cut ? [part.cut] : [])].join("/"));
 
 export const answerHeading = (part: CallAsked): string =>
   part === undefined ? "Answer about the whole call" : part === "no-bodies" ? "Answer without the bodies" : `Answer to ${pieceName(part).toLowerCase()}`;

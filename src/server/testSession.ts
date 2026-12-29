@@ -733,8 +733,8 @@ export class TestSession {
     this.bump();
   }
 
-  private act(r: Rec, what: TestCallAct["do"], who: Asked): void {
-    r.call.acts.push({ do: what, at: this.now(), ...named(who.by) });
+  private act(r: Rec, what: TestCallAct["do"], who: Asked, message?: TestCallAct["message"]): void {
+    r.call.acts.push({ do: what, at: this.now(), ...named(who.by), ...(message ? { message } : {}) });
   }
 
   private async arrive(p: PointRec, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -1038,14 +1038,14 @@ export class TestSession {
       case "continue": {
         if (atReply) throw new ModelError("This call is paused at its reply: continue the reply, answer it yourself or drop it.");
         const { message, edited } = mergeMasked(rec.request.raw, cleanEdit(action.request));
-        if (edited) this.act(rec, "changed", who);
+        if (edited) this.act(rec, "changed", who, "request");
         this.act(rec, "released", who);
         return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: action.pauseOnReply === true ? who : null, step: action.step === true ? who : null });
       }
       case "continue-response": {
         if (!atReply || !rec.response) throw new ModelError("This call is paused at its request, not at its reply.");
         const { message, edited } = mergeMasked(rec.response.raw, cleanEdit(action.response));
-        if (edited) this.act(rec, "changed", who);
+        if (edited) this.act(rec, "changed", who, "reply");
         this.act(rec, "released", who);
         return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: null, step: action.step === true ? who : null });
       }
@@ -1075,7 +1075,7 @@ export class TestSession {
     const { message, edited } = mergeMasked(orig.request.raw, cleanEdit(edit));
     const rec = this.add(p, target, message, orig.call.id);
     rec.call.edited = edited;
-    this.act(rec, "resent", named(by));
+    this.act(rec, "resent", named(by), edited ? "request" : undefined);
     void this.guard(rec, null, this.run(rec, null, false));
     return rec.call.id;
   }

@@ -304,6 +304,11 @@ test.describe("a call that is too large for the model", () => {
     await expect(page.getByTestId("bmo-size-over")).toBeVisible();
     await expect(page.getByTestId("bmo-send")).toHaveAttribute("aria-disabled", "true");
 
+    // A piece is asked for by the cutting that was shown, so that a call which changed meanwhile is not cut anew behind the person's back.
+    const cuts: unknown[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && /\/api\/bmo\/(preview|run)$/.test(r.url())) cuts.push((r.postDataJSON() as { callPart?: { cut?: string } }).callPart?.cut);
+    });
     await inPieces.click();
     await expect(page.getByTestId("bmo-part-heading")).toHaveText(`Piece 1 of ${of}`);
     await expect(page.getByTestId("bmo-call-too-large")).toHaveCount(0);
@@ -337,6 +342,9 @@ test.describe("a call that is too large for the model", () => {
     await expect(page.getByTestId("bmo-call-answer-2")).toHaveCount(0);
     expect(asked(llm)).toHaveLength(2);
     expect(asked(llm)[1]).not.toBe(asked(llm)[0]);
+    expect(cuts.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(cuts).size).toBe(1);
+    expect(cuts[0]).toMatch(/^[0-9a-f]{12}$/);
   });
 
   test("or without its bodies, which the sheet says, and what is sent has none", async ({ page, server }) => {

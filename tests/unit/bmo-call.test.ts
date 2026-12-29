@@ -150,33 +150,32 @@ describe("the prompt of a call", () => {
 describe("what became of the call", () => {
   /** dp's own lines before the lines of the call. */
   const saidOf = (user: string): string[] => blockOf(user).split("### ")[0]!.split("\n").slice(1, -1);
-  const acts = (...what: TestCallAct["do"][]): TestCallAct[] => what.map((d, at) => ({ do: d, at, by: "Jo Example" }));
+  /** "changed reply": what was done, and to which message. */
+  const acts = (...what: string[]): TestCallAct[] =>
+    what.map((w, at) => {
+      const [d, message] = w.split(" ");
+      return { do: d as TestCallAct["do"], at, by: "Jo Example", ...(message ? { message: message as TestCallAct["message"] } : {}) };
+    });
   const REQUEST_CHANGED = "A person changed the request by hand while the call was paused.";
   const REPLY_CHANGED = "A person changed the reply by hand while the call was paused.";
   const UNDER_WAY = "The call is still under way, so there is no reply yet.";
 
   it.each<[string, boolean, Partial<CallSeen>, string[]]>([
-    ["over, and nobody touched it", true, { state: "done", edited: false, acts: [] }, []],
+    ["over, and nobody touched it", true, { state: "done", acts: [] }, []],
     ["over with no reply", false, { state: "failed" }, ["dp recorded no reply to this call."]],
     ["paused at its request", false, { state: "held-request", acts: acts("paused") }, [UNDER_WAY]],
     ["on its way", false, { state: "forwarded" }, [UNDER_WAY]],
     ["paused at its reply", true, { state: "held-response", acts: acts("paused") }, ["The reply is paused: the caller has not got it yet."]],
     ["on its way back", true, { state: "forwarded" }, ["The call is still under way: the caller may not have all of this reply yet."]],
-    ["changed and on its way", false, { state: "forwarded", edited: true, acts: acts("paused", "changed", "released") }, [REQUEST_CHANGED, UNDER_WAY]],
-    ["changed at its request, then paused at its reply", true, { state: "done", edited: true, acts: acts("paused", "changed", "released", "paused", "released") }, [REQUEST_CHANGED]],
-    ["changed at its reply", true, { state: "done", edited: true, acts: acts("paused", "released", "paused", "changed", "released") }, [REPLY_CHANGED]],
-    ["changed at both", true, { state: "done", edited: true, acts: acts("paused", "changed", "released", "paused", "changed", "released") }, [REQUEST_CHANGED, REPLY_CHANGED]],
-    [
-      "changed at its only pause",
-      true,
-      { state: "done", edited: true, acts: acts("paused", "changed", "released") },
-      ["A person changed the request or the reply by hand while the call was paused; dp did not record which."],
-    ],
-    ["answered by hand", true, { state: "replied", edited: true, acts: acts("paused", "answered") }, ["A person answered this call by hand: the reply did not come from the service."]],
+    ["changed and on its way", false, { state: "forwarded", acts: acts("paused", "changed request", "released") }, [REQUEST_CHANGED, UNDER_WAY]],
+    ["changed at its request", true, { state: "done", acts: acts("paused", "changed request", "released", "paused", "released") }, [REQUEST_CHANGED]],
+    ["changed at its reply", true, { state: "done", acts: acts("paused", "changed reply", "released") }, [REPLY_CHANGED]],
+    ["changed at both", true, { state: "done", acts: acts("paused", "changed request", "released", "paused", "changed reply", "released") }, [REQUEST_CHANGED, REPLY_CHANGED]],
+    ["answered by hand", true, { state: "replied", acts: acts("paused", "answered") }, ["A person answered this call by hand: the reply did not come from the service."]],
     ["dropped", false, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call: it never reached the service."]],
     ["dropped at its reply", true, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call at its reply: the caller never got it."]],
-    ["sent again", true, { state: "done", edited: false, acts: acts("resent") }, ["A person sent this call again from System Testing."]],
-    ["sent again with changes", true, { state: "done", edited: true, acts: acts("resent") }, ["A person changed the request by hand and sent the call again from System Testing."]],
+    ["sent again", true, { state: "done", acts: acts("resent") }, ["A person sent this call again from System Testing."]],
+    ["sent again with changes", true, { state: "done", acts: acts("resent request") }, ["A person changed the request by hand and sent the call again from System Testing."]],
   ])("%s: dp says that, and never who", (_what, replied, o, said) => {
     const p = shownBy(envOf(demoDir(), seen("{}", replied ? "{}" : null, o)), CALL);
     expect(saidOf(p.user)).toEqual(said);

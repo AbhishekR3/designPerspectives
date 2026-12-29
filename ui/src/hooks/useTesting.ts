@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { confirmDialog } from "../common/dialogs";
+import { typingNow } from "../panels/formParts";
 import { storage, TESTING_NOTICE_KEY } from "../preferences";
 import { FIRST_POINT_NOTICE } from "../testing/callText";
 import { newerState } from "../testing/newerState";
@@ -75,13 +76,13 @@ export function useTesting(on: boolean, canTest: boolean) {
     return () => ac.abort();
   }, [on, canTest]);
 
-  // A call that becomes paused is selected when nothing else is.
+  // A call that becomes paused is selected when nothing else is, and not while a person types: it would take the field away with what is in it.
   const seenHeld = useRef<string[]>([]);
   useEffect(() => {
     const held = state?.held ?? [];
     const fresh = held.filter((id) => !seenHeld.current.includes(id));
     seenHeld.current = held;
-    if (fresh.length) setSelectedCall((cur) => cur ?? fresh[0]);
+    if (fresh.length && !typingNow()) setSelectedCall((cur) => cur ?? fresh[0]);
   }, [state]);
 
   // The request and reply of the selected call, asked again whenever its state changes.

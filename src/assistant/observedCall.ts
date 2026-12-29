@@ -25,12 +25,12 @@
 import { createHash } from "node:crypto";
 import { isObj, ONE_LINE_BAD, UNSEEN } from "../core/util.js";
 import { MASK } from "../shared/secretFields.js";
-import { BMO_CALL_PIECES_MAX, type BmoCallPart, type CallMessage, type TestCallAct, type TestCallDetail } from "../shared/types.js";
+import { BMO_CALL_PIECES_MAX, type BmoCallPart, type CallMessage, type TestCallDetail } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { redactText } from "./redact.js";
 
 /** What of a call of the run log a prompt is made from. Without a state it is over, and nobody touched it. */
-export type CallSeen = Pick<TestCallDetail, "id" | "relationshipId" | "request" | "response"> & Partial<Pick<TestCallDetail, "state" | "edited" | "acts">>;
+export type CallSeen = Pick<TestCallDetail, "id" | "relationshipId" | "request" | "response"> & Partial<Pick<TestCallDetail, "state" | "acts">>;
 
 export const CALL_SIDES = ["request", "reply"] as const;
 export type CallSide = (typeof CALL_SIDES)[number];
@@ -63,7 +63,6 @@ const FACTS = {
   "resent-changed": "A person changed the request by hand and sent the call again from System Testing.",
   "request-changed": "A person changed the request by hand while the call was paused.",
   "reply-changed": "A person changed the reply by hand while the call was paused.",
-  changed: "A person changed the request or the reply by hand while the call was paused; dp did not record which.",
   answered: "A person answered this call by hand: the reply did not come from the service.",
   dropped: "A person dropped this call: it never reached the service.",
   "reply-dropped": "A person dropped this call at its reply: the caller never got it.",
@@ -75,19 +74,12 @@ const FACTS = {
 export type CallFact = keyof typeof FACTS;
 const isFact = (v: unknown): v is CallFact => typeof v === "string" && Object.hasOwn(FACTS, v);
 
-/** What became of the call, as far as its state and the acts say. A call pauses at its request, at its reply, or at both in that order. */
-function factsOf({ state = "done", edited = false, acts = [], response }: CallSeen): CallFact[] {
+/** What became of the call, as far as its state and the acts say. */
+function factsOf({ state = "done", acts = [], response }: CallSeen): CallFact[] {
   const out = new Set<CallFact>();
-  const did = (what: TestCallAct["do"]): boolean => acts.some((a) => a.do === what);
-  const resent = did("resent");
-  // An answer by hand counts as a change too, so only without one is it the request that was changed before it was sent again.
-  if (resent) out.add(edited && !did("changed") && !did("answered") ? "resent-changed" : "resent");
-  for (const [i, a] of acts.entries()) {
-    if (a.do !== "changed") continue;
-    const pauses = acts.slice(0, i).filter((x) => x.do === "paused").length;
-    // A call that is sent again pauses at its reply only. One pause alone does not say where it was, unless no reply came.
-    if (resent || pauses > 1) out.add("reply-changed");
-    else out.add(!response || acts.slice(i).some((x) => x.do === "paused") ? "request-changed" : "changed");
+  for (const a of acts) {
+    if (a.do === "resent") out.add(a.message ? "resent-changed" : "resent");
+    if (a.do === "changed") out.add(a.message === "reply" ? "reply-changed" : "request-changed");
   }
   switch (state) {
     case "held-request":

@@ -220,7 +220,7 @@ export function BmoSheet({
   };
   const keepAnswer = (part: CallAsked, r: BmoRunResult, from: string | null) => {
     if (r.output !== "text") return;
-    const made: CallAnswer = { part, answer: r.answer, model: r.model ?? null, provider: from };
+    const made: CallAnswer = { part, answer: r.answer, text: r.text, model: r.model ?? null, provider: from };
     const at = (x: CallAsked) => (typeof x === "object" ? x.of * 100 + x.n : 0);
     setCallAnswers((all) => [...all.filter((x) => partKey(x.part) !== partKey(part)), made].sort((x, y) => at(x.part) - at(y.part)));
   };

@@ -116,9 +116,9 @@ describe("what is said of System Testing and of a call sent to BMO", () => {
 
   test("offers pieces or no bodies only for a prompt that is too large, and not what was asked already", () => {
     const call = { part: null, pieces: 3, cut: "0123456789ab", withoutBodies: true, folder: null };
-    expect(callOffers(call, undefined, false)).toEqual({ pieces: null, withoutBodies: false });
-    expect(callOffers(call, undefined, true)).toEqual({ pieces: 3, withoutBodies: true });
-    expect(callOffers(call, { n: 1, of: 3 }, true).pieces).toBeNull();
+    expect(callOffers(call, undefined, false)).toEqual({ first: null, withoutBodies: false });
+    expect(callOffers(call, undefined, true)).toEqual({ first: { n: 1, of: 3, cut: "0123456789ab" }, withoutBodies: true });
+    expect(callOffers(call, { n: 1, of: 3 }, true).first).toBeNull();
     expect(callOffers(call, "no-bodies", true).withoutBodies).toBe(false);
   });
 
@@ -138,6 +138,8 @@ describe("what is said of System Testing and of a call sent to BMO", () => {
 describe("answers about a call", () => {
   test("are filed and named by what was asked for", () => {
     expect([partKey(undefined), partKey("no-bodies"), partKey({ n: 2, of: 3 })]).toEqual(["whole", "no-bodies", "2/3"]);
+    // The same number in another cutting is another piece.
+    expect(partKey({ n: 2, of: 3, cut: "aaaaaaaaaaaa" })).not.toBe(partKey({ n: 2, of: 3, cut: "bbbbbbbbbbbb" }));
     expect([answerHeading(undefined), answerHeading("no-bodies"), answerHeading({ n: 2, of: 3 })]).toEqual(["Answer about the whole call", "Answer without the bodies", "Answer to piece 2 of 3"]);
   });
 
