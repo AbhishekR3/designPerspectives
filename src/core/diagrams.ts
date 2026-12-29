@@ -28,7 +28,7 @@ import { isObj, roundHalfEven, type Obj } from "./util.js";
 import { attachmentsOf, buildIndex, CODE_KEY, conditionOf, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
 import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
-import { allViews, VIEW_LISTS, type View, type ViewList, type Workspace } from "./workspace.js";
+import { allViews, VIEW_LISTS, type Relationship, type View, type ViewList, type Workspace } from "./workspace.js";
 import { edgeConditions } from "../shared/conditions.js";
 import type { Crumb, Diagram, DiagramEdge, DiagramInfo, DiagramNode, DrillTarget, Pt, Sticky, Style } from "../shared/types.js";
 
@@ -146,14 +146,22 @@ export function diagramsOfLine(idx: Index, sourceId: string, destinationId: stri
   return refs;
 }
 
-/** Node IDs and edges shown on a diagram. */
-export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
+/** What a diagram draws, by the lines of the model: see `drawnOn`. */
+interface Drawn {
+  nodes: string[];
+  /** The lines that it draws as they are. */
+  own: Relationship[];
+  /** Those that it draws as one between two of its boxes. */
+  lifted: Map<string, { a: string; b: string; ids: string[] }>;
+}
+
+/** The boxes and the lines of a static diagram. `lines`: the lines of the model that it can draw, in the order of the model. */
+function drawnOn(idx: Index, r: DiagramRef, lines: Iterable<Relationship>): Drawn {
   const nodes = scopeOf(idx, r);
   const seen = new Set(nodes);
-  const explicit: RawEdge[] = [];
-  const derived = new Map<string, { a: string; b: string; ids: string[] }>();
-
-  for (const rel of idx.relationships.values()) {
+  const own: Relationship[] = [];
+  const lifted: Drawn["lifted"] = new Map();
+  for (const rel of lines) {
     const a = boxOn(idx, r, rel.sourceId);
     const b = boxOn(idx, r, rel.destinationId);
     if (a === null || b === null || a === b) continue;
@@ -164,31 +172,52 @@ export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
         nodes.push(n);
       }
     }
-    if (a === rel.sourceId && b === rel.destinationId) {
-      const summ = relationshipSummary(rel);
-      explicit.push({
-        id: rel.id,
-        source: a,
-        target: b,
-        description: rel.description || "",
-        technology: summ.technology,
-        technologies: summ.technologies,
-        kind: summ.kind,
-        sensitivityLevel: summ.sensitivityLevel,
-        hasNotes: Boolean(summ.notes),
-        stageCount: summ.stages.length,
-        derived: false,
-        relationshipIds: [rel.id],
-        detailKey: null,
-        drillTargets: [],
-        conditions: edgeConditions([summ.condition]),
-      });
-    } else {
+    if (a === rel.sourceId && b === rel.destinationId) own.push(rel);
+    else {
       const k = `${a}\u0000${b}`;
-      if (!derived.has(k)) derived.set(k, { a, b, ids: [] });
-      derived.get(k)!.ids.push(rel.id);
+      if (!lifted.has(k)) lifted.set(k, { a, b, ids: [] });
+      lifted.get(k)!.ids.push(rel.id);
     }
   }
+  return { nodes, own, lifted };
+}
+
+/** The lines of the model for each diagram that can draw them (its key), for who needs all diagrams: to go through every line again for each of them takes seconds in a large model. */
+function linesByDiagram(idx: Index): Map<string, Relationship[]> {
+  const out = new Map<string, Relationship[]>();
+  for (const rel of idx.relationships.values()) {
+    for (const { key } of diagramsOfLine(idx, rel.sourceId, rel.destinationId)) {
+      const lines = out.get(key);
+      if (lines) lines.push(rel);
+      else out.set(key, [rel]);
+    }
+  }
+  return out;
+}
+
+/** Node IDs and edges shown on a diagram. `lines`: as for `drawnOn`; left out: all lines of the model. */
+export function compute(idx: Index, r: DiagramRef, lines: Iterable<Relationship> = idx.relationships.values()): [string[], RawEdge[]] {
+  const { nodes, own, lifted: derived } = drawnOn(idx, r, lines);
+  const explicit = own.map((rel): RawEdge => {
+    const summ = relationshipSummary(rel);
+    return {
+      id: rel.id,
+      source: rel.sourceId,
+      target: rel.destinationId,
+      description: rel.description || "",
+      technology: summ.technology,
+      technologies: summ.technologies,
+      kind: summ.kind,
+      sensitivityLevel: summ.sensitivityLevel,
+      hasNotes: Boolean(summ.notes),
+      stageCount: summ.stages.length,
+      derived: false,
+      relationshipIds: [rel.id],
+      detailKey: null,
+      drillTargets: [],
+      conditions: edgeConditions([summ.condition]),
+    };
+  });
 
   const explicitPairs = new Set(explicit.map((e) => `${e.source}\u0000${e.target}`));
   const edges = [...explicit];
@@ -615,17 +644,18 @@ export function stickiesOf(view: View | undefined): Sticky[] {
 export function syncViews(ws: Workspace): void {
   const idx = buildIndex(ws);
   const ends = endsIn(idx);
+  const lines = linesByDiagram(idx);
   for (const r of diagramRefs(idx)) {
     const view = ensureView(ws, idx, r);
-    const [nodeIds, edges] = compute(idx, r);
+    const { nodes, own } = drawnOn(idx, r, lines.get(r.key) ?? []);
     if (view.properties) {
-      const shown = new Set([...nodeIds, ...edges.filter((e) => !e.derived).map((e) => e.id)]);
+      const shown = new Set([...nodes, ...own.map((e) => e.id)]);
       freeStickies(view, (id) => shown.has(id), anchorOn(view, ends));
     }
     const old = new Map(view.elements.map((e) => [e.id, e]));
-    view.elements = nodeIds.map((n) => old.get(n) ?? { id: n });
+    view.elements = nodes.map((n) => old.get(n) ?? { id: n });
     const oldRels = new Map(view.relationships.map((x) => [x.id, x]));
-    view.relationships = edges.filter((e) => !e.derived).map((e) => oldRels.get(e.id) ?? { id: e.id });
+    view.relationships = own.map((e) => oldRels.get(e.id) ?? { id: e.id });
   }
   renumber(ws);
 }
@@ -676,8 +706,9 @@ function laidOutRefs(ws: Workspace, idx: Index, sc: Sidecar): DiagramRef[] {
 function placement(ws: Workspace, sc: Sidecar): Placement {
   const idx = buildIndex(ws);
   const out: Placement = new Map();
+  const lines = linesByDiagram(idx);
   for (const r of laidOutRefs(ws, idx, sc)) {
-    const [nodeIds, edges] = compute(idx, r);
+    const [nodeIds, edges] = compute(idx, r, lines.get(r.key) ?? []);
     const scope = new Set(scopeOf(idx, r));
     out.set(r.key, { nodes: new Map(nodeIds.map((n) => [n, scope.has(n)])), edges: new Set(edges.map((e) => e.id)) });
   }

@@ -468,9 +468,9 @@ export interface BatchDone {
 }
 
 /** Add to a note. A text that is there already is no mistake of the list: there is nothing to do. */
-function addNote(ws: Workspace, type: ObjectType, id: string, added: string): void {
+function addNote(idx: Index, type: ObjectType, id: string, added: string): void {
   try {
-    appendNote(ws, { type, id }, added);
+    appendNote(idx.ws, { type, id }, added, idx);
   } catch (e) {
     if (!(e instanceof ModelError) || e.message !== NOTE_THERE) throw e;
   }
@@ -521,6 +521,8 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
   const failed = new Set<string>();
   /** What went, by its ID and by its ref, and the place of the operation that took it. A later addition can get the ID, but never the ref. */
   const gone = new Map<string, number>();
+  /** The model by ID, as it is between two operations: made once and kept in step, because a pass over a large model for each one was most of the time of a long list. Null (after a removal, and after an operation that was refused half way): made anew. */
+  let kept: Index | null = null;
 
   /** The ID of what an operation names. */
   const idOf = (named: string): string => {
@@ -538,7 +540,8 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
   const typeOf = (idx: Index, id: string): ObjectType => {
     if (idx.elements.has(id)) return "element";
     if (idx.relationships.has(id)) return "relationship";
-    const sameName = [...idx.elements.values()].filter((e) => e.name.toLowerCase() === id.toLowerCase()).map((e) => `"${e.id}"`);
+    // In the order of the model, which `idx` does not have once something was added.
+    const sameName = [...buildIndex(ws).elements.values()].filter((e) => e.name.toLowerCase() === id.toLowerCase()).map((e) => `"${e.id}"`);
     throw new ModelError(`No element or relationship has the ID "${id}".${sameName.length ? ` That is a name; the ID is ${sameName.slice(0, 3).join(" or ")}.` : ""}`);
   };
   const elementNamed = (idx: Index, named: string): string => {
@@ -546,29 +549,29 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
     if (typeOf(idx, id) !== "element") throw new ModelError(`"${id}" is a relationship, and an element is needed here.`);
     return id;
   };
-  const add = (place: number, ref: string | undefined, type: ObjectType, id: string, note: string | undefined): void => {
-    if (note !== undefined) addNote(ws, type, id, note);
+  const add = (idx: Index, place: number, ref: string | undefined, type: ObjectType, id: string, note: string | undefined): void => {
+    if (note !== undefined) addNote(idx, type, id, note);
     if (ref !== undefined) refs.set(ref, id);
     gone.delete(id);
     added.push({ place, ...(ref === undefined ? {} : { ref }), type, id });
   };
 
   const run = (op: BatchOp, place: number): void => {
-    const idx = buildIndex(ws); // as the model is before this operation
+    const idx = (kept ??= buildIndex(ws));
     switch (op.op) {
       case "add_element": {
         const { op: _op, ref, kind, name, parent, description, notes: note, data: entries, ...more } = op;
-        const id = createElement(ws, { kind, name, parentId: parent === undefined ? null : elementNamed(idx, parent), description });
+        const id = createElement(ws, { kind, name, parentId: parent === undefined ? null : elementNamed(idx, parent), description }, idx);
         // Everything else as a change of the new element: `createElement` says nothing about a field that the kind does not have.
-        if (Object.keys(more).length) updateElement(ws, sidecar, id, more);
-        if (entries !== undefined) addData(buildIndex(ws).el(id), kind, entries);
-        return add(place, ref, "element", id, note);
+        if (Object.keys(more).length) updateElement(ws, sidecar, id, more, {}, idx);
+        if (entries !== undefined) addData(idx.el(id), kind, entries);
+        return add(idx, place, ref, "element", id, note);
       }
       case "add_relationship": {
         const { op: _op, ref, from, to, description, technology: tech, kind, notes: note, ...more } = op;
-        const id = createRelationship(ws, { sourceId: elementNamed(idx, from), destinationId: elementNamed(idx, to), description, technology: tech, kind });
-        if (Object.keys(more).length) updateRelationship(ws, id, more);
-        return add(place, ref, "relationship", id, note);
+        const id = createRelationship(ws, { sourceId: elementNamed(idx, from), destinationId: elementNamed(idx, to), description, technology: tech, kind }, idx);
+        if (Object.keys(more).length) updateRelationship(ws, id, more, idx);
+        return add(idx, place, ref, "relationship", id, note);
       }
       case "change": {
         const id = stillThere(op.id);
@@ -578,11 +581,11 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
         const before = ownText(object);
         const { notes: note, data: entries, ...patch } = op.set;
         if (Object.keys(patch).length) {
-          if (type === "element") updateElement(ws, sidecar, id, patch);
-          else updateRelationship(ws, id, patch);
+          if (type === "element") updateElement(ws, sidecar, id, patch, {}, idx);
+          else updateRelationship(ws, id, patch, idx);
         }
         if (entries !== undefined) addData(idx.el(id), idx.kindOf(id), entries);
-        if (note !== undefined) addNote(ws, type, id, note);
+        if (note !== undefined) addNote(idx, type, id, note);
         if (ownText(object) === before) unchanged.push({ place, id });
         else if (!added.some((a) => a.id === id)) changed.add(id);
         return;
@@ -594,7 +597,9 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
           return;
         }
         const went = new Set([id]);
-        if (typeOf(idx, id) === "element") {
+        const type = typeOf(idx, id);
+        kept = null;
+        if (type === "element") {
           for (const e of deleteElement(ws, id)) went.add(e);
           for (const r of idx.relationships.values()) if (went.has(r.sourceId) || went.has(r.destinationId)) went.add(r.id);
         } else deleteRelationship(ws, id);
@@ -623,6 +628,7 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
       if (!needsFailed) return run(op, i + 1);
     } catch (e) {
       if (!(e instanceof ModelError)) throw e;
+      kept = null;
       problems.add(`${called(i + 1, op)}: ${e.message}`);
     }
     if (ref !== undefined) failed.add(ref);

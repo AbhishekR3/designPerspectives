@@ -36,7 +36,7 @@
  * and values compare the way the files do.
  */
 
-import { inlineJson, isObj, type Obj } from "./util.js";
+import { deepEqual, inlineJson, isObj, type Obj } from "./util.js";
 import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAcks, type StoredAck } from "./ackData.js";
 import { contractKey, CONTRACT_SEEN_KEY, markKey, markProblems, marksStoredCanonically, storedMarks, withinMarkLimit, writeMarks, type StoredMark } from "./contractData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
@@ -103,7 +103,8 @@ export function canon(v: unknown): string {
   );
 }
 
-export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && canon(a) === canon(b));
+/** (As plain JSON first: nearly all units of two versions are the same with their keys in the same order too, and to sort the keys of a whole model takes five times as long.) */
+export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || canon(a) === canon(b)));
 
 type ElementUnit = Extract<Unit, { t: "el" }>;
 

@@ -447,6 +447,27 @@ export class Index {
 
   constructor(readonly ws: Workspace) {}
 
+  add(el: Element, kind: Kind, parent: string | null): void {
+    if (this.elements.has(el.id)) throw new ModelError(`Two elements share the ID "${el.id}".`);
+    this.elements.set(el.id, el);
+    this.kind.set(el.id, kind);
+    this.parent.set(el.id, parent);
+    if (!this.children.has(el.id)) this.children.set(el.id, []);
+    if (parent) this.children.get(parent)!.push(el.id);
+    for (const r of el.relationships) this.addRel(r, el.id);
+  }
+
+  addRel(r: Relationship, owner: string): void {
+    if (this.relationships.has(r.id)) throw new ModelError(`Two relationships share the ID "${r.id}".`);
+    this.relationships.set(r.id, r);
+    this.relOwner.set(r.id, owner);
+  }
+
+  /** Whether an element or a relationship has this ID. */
+  has(id: string): boolean {
+    return this.elements.has(id) || this.relationships.has(id);
+  }
+
   el(id: string): Element {
     const e = this.elements.get(id);
     if (!e) throw new ModelError(`No element with ID "${id}".`);
@@ -500,27 +521,19 @@ export class Index {
   }
 }
 
+/**
+ * The whole model by ID: a pass over all of it. `createElement`, `updateElement`, `createRelationship`, `updateRelationship` and
+ * `appendNote` make one each, or take the one of a caller that runs many of them in one edit (`runBatch`). It has to be of the model as
+ * it is at that moment: the two that create add to it what they made, and after a removal or a new ID a new one is needed.
+ */
 export function buildIndex(ws: Workspace): Index {
   const idx = new Index(ws);
-  const add = (el: Element, kind: Kind, parent: string | null) => {
-    if (idx.elements.has(el.id)) throw new ModelError(`Two elements share the ID "${el.id}".`);
-    idx.elements.set(el.id, el);
-    idx.kind.set(el.id, kind);
-    idx.parent.set(el.id, parent);
-    if (!idx.children.has(el.id)) idx.children.set(el.id, []);
-    if (parent) idx.children.get(parent)!.push(el.id);
-    for (const r of el.relationships) {
-      if (idx.relationships.has(r.id)) throw new ModelError(`Two relationships share the ID "${r.id}".`);
-      idx.relationships.set(r.id, r);
-      idx.relOwner.set(r.id, el.id);
-    }
-  };
-  for (const p of ws.model.people) add(p, "person", null);
+  for (const p of ws.model.people) idx.add(p, "person", null);
   for (const s of ws.model.softwareSystems) {
-    add(s, "softwareSystem", null);
+    idx.add(s, "softwareSystem", null);
     for (const c of s.containers ?? []) {
-      add(c, "container", s.id);
-      for (const k of c.components ?? []) add(k, "component", c.id);
+      idx.add(c, "container", s.id);
+      for (const k of c.components ?? []) idx.add(k, "component", c.id);
     }
   }
   return idx;
@@ -556,7 +569,7 @@ function checkExplicitId(idx: Index, id: string, pair = false): string {
   return id;
 }
 
-export function unique(base: string, taken: Set<string> | Map<string, unknown>, sep = "-"): string {
+export function unique(base: string, taken: { has(id: string): boolean }, sep = "-"): string {
   if (!taken.has(base)) return base;
   let n = 2;
   while (taken.has(`${base}${sep}${n}`)) n++;
@@ -1420,8 +1433,7 @@ export interface NewElement {
   id?: string | null;
 }
 
-export function createElement(ws: Workspace, spec: NewElement): string {
-  const idx = buildIndex(ws);
+export function createElement(ws: Workspace, spec: NewElement, idx = buildIndex(ws)): string {
   const kind = spec.kind as Kind;
   const parentId = spec.parentId || null;
   if (!KINDS.includes(kind)) throw new ModelError(`Unknown element type: ${spec.kind}`);
@@ -1440,8 +1452,7 @@ export function createElement(ws: Workspace, spec: NewElement): string {
     if (!spec.uniqueName) throw new ModelError(`The name "${name}" is already used here.`);
     name = unique(name, takenNames, " ");
   }
-  const taken = new Set([...idx.elements.keys(), ...idx.relationships.keys()]);
-  const newId = spec.id ? checkExplicitId(idx, spec.id) : unique(slugify(name), taken);
+  const newId = spec.id ? checkExplicitId(idx, spec.id) : unique(slugify(name), idx);
   const el: Element = {
     id: newId,
     name,
@@ -1466,6 +1477,7 @@ export function createElement(ws: Workspace, spec: NewElement): string {
     const parent = idx.el(parentId!);
     (parent.components ??= []).push(el);
   }
+  idx.add(el, kind, parentId);
   if (spec.archType) setArch(el, spec.archType);
   return newId;
 }
@@ -1528,8 +1540,7 @@ export function addCodePath(ws: Workspace, ownerId: string, rel: string): void {
 }
 
 /** Change an element's fields. Returns the element's ID: a new one if `opts.reslug` re-slugged it. */
-export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string, patch: Obj, opts: UpdateOptions = {}): string {
-  const idx = buildIndex(ws);
+export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string, patch: Obj, opts: UpdateOptions = {}, idx = buildIndex(ws)): string {
   const el = idx.el(elementId);
   const kind = idx.kindOf(elementId);
   const oldName = el.name;
@@ -1956,8 +1967,7 @@ export interface NewRelationship {
   reserved?: ReadonlySet<string>;
 }
 
-export function createRelationship(ws: Workspace, spec: NewRelationship): string {
-  const idx = buildIndex(ws);
+export function createRelationship(ws: Workspace, spec: NewRelationship, idx = buildIndex(ws)): string {
   const { sourceId, destinationId } = spec;
   for (const e of [sourceId, destinationId]) idx.el(e);
   if (sourceId === destinationId) throw new ModelError("An element cannot have a relationship with itself.");
@@ -1969,7 +1979,7 @@ export function createRelationship(ws: Workspace, spec: NewRelationship): string
   if (!description) description = unique("Uses", existing, " ");
   else if (existing.has(description)) throw new ModelError(`A relationship "${description}" already exists between these two elements.`);
 
-  const taken = new Set([...idx.relationships.keys(), ...idx.elements.keys(), ...(spec.reserved ?? [])]);
+  const taken = { has: (id: string) => idx.has(id) || !!spec.reserved?.has(id) };
   const relId = spec.id ? checkExplicitId(idx, spec.id, true) : unique(`${sourceId}--${destinationId}`, taken);
   const rel: Relationship = {
     id: relId,
@@ -1981,6 +1991,7 @@ export function createRelationship(ws: Workspace, spec: NewRelationship): string
   };
   if (spec.kind) setKind(rel, spec.kind);
   idx.el(sourceId).relationships.push(rel);
+  idx.addRel(rel, sourceId);
   return relId;
 }
 
@@ -2017,8 +2028,7 @@ export const NOTE_THERE = "This is in the note already.";
  * Add `text` after the notes of an element or a relationship, with one blank line between (Wave 20). The old note stays as it
  * is (but for line feeds at its end), so nothing a person wrote is written over. `text` is kept with "\n" line breaks.
  */
-export function appendNote(ws: Workspace, target: NoteTarget, text: string): void {
-  const idx = buildIndex(ws);
+export function appendNote(ws: Workspace, target: NoteTarget, text: string, idx = buildIndex(ws)): void {
   const holder = target.type === "element" ? idx.el(target.id) : idx.rel(target.id);
   const added = trimSample(text.replace(/\r\n?/g, "\n"));
   if (!added) throw new ModelError("Write something first: the note is empty.");
@@ -2036,8 +2046,7 @@ export function appendNote(ws: Workspace, target: NoteTarget, text: string): voi
   setProp(holder, NOTES_KEY, old.trim() ? `${trimTrailingNewlines(old)}\n\n${added}` : added);
 }
 
-export function updateRelationship(ws: Workspace, relId: string, patch: Obj): void {
-  const idx = buildIndex(ws);
+export function updateRelationship(ws: Workspace, relId: string, patch: Obj, idx = buildIndex(ws)): void {
   const r = idx.rel(relId);
   if ("description" in patch) {
     const description = str(patch.description).trim();

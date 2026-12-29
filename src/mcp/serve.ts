@@ -11,7 +11,7 @@ import type { Writable } from "node:stream";
 import { McpServer, type CallToolResult, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { version } from "../core/project.js";
+import { Project, version } from "../core/project.js";
 import { FIND_KINDS } from "../shared/types.js";
 import { CannotOpen, Refused, type Desk } from "./desk.js";
 import { OPERATIONS } from "./operations.js";
@@ -106,6 +106,7 @@ const LAST_WAIT = 2000;
 
 /** Serve until standard input ends or the process is told to stop. `out`: where the protocol goes (`takeStdout`). */
 export function serveMcp(desk: Desk, out: Writable): void {
+  Project.HISTORY = 0; // nobody can undo in this process, and each step would keep a whole model
   const { stdin } = process;
   const handle = serveStdio(() => mcpServer(desk), { transport: new StdioServerTransport(stdin, out), onerror: (e) => desk.report(e) });
   let ended = false;

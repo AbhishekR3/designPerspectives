@@ -169,6 +169,24 @@ export type EditFn<T> = (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T
 const synced = new WeakSet<Workspace>();
 export const isSynced = (ws: Workspace): boolean => synced.has(ws);
 
+const keptBeside: { delete(ws: Workspace): boolean }[] = [];
+/**
+ * A place to keep what is worked out from a version, for as long as the version is of use: not all the time that it stays in the undo
+ * history, where up to `Project.HISTORY` of them wait and nobody asks for more than the model itself. Asked for again, it is made again.
+ */
+export function besideVersions<T>(): WeakMap<Workspace, T> {
+  const kept = new WeakMap<Workspace, T>();
+  keptBeside.push(kept);
+  return kept;
+}
+
+/** Put a version on a stack of the history. What was worked out from the one below it goes: only the last one is still compared with. */
+function putOn(stack: Step[], was: Step): void {
+  const below = stack.at(-1);
+  if (below) for (const kept of keptBeside) kept.delete(below[0]);
+  stack.push(was);
+}
+
 /**
  * Run `fn` on copies of a model and make the result one that can be saved: views and flows in step, layout of what is gone dropped, and
  * no new error. Throws a ModelError with the new errors. Writes nothing; every edit goes through here.
@@ -376,7 +394,7 @@ export class Project implements ModelSource {
 
   /** A new step was taken; `was`: the model before it. */
   private record(was: Step): void {
-    this.undoStack.push(was);
+    putOn(this.undoStack, was);
     this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));
     this.redoStack = [];
   }
@@ -400,7 +418,7 @@ export class Project implements ModelSource {
       const was = this.now(effect);
       this.run(way, next);
       from.pop();
-      to.push(was);
+      putOn(to, was);
       this.onWrite?.();
       effect?.done?.(way);
       return { effect: effect ?? null, report: effect?.report?.(way) };
