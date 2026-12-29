@@ -83,7 +83,7 @@ Decisions PRO-18, REC-07 and the table "Decided, not built"; the security model 
 ### 21b
 
 - **First a trial,** before anything was built: a page with this policy opened from disk in Chromium and WebKit, ran its scripts, started the layout engine on demand, showed an image and downloaded a file.
-- **CI.** The full CI steps are run on this computer on the last commit that changes code.
+- **CI.** The full CI steps ran on this computer, on `ec90c554`: 12,270 unit, API and command-line tests and 1,358 browser tests. One test with a time limit failed next to the browser tests (`rules-hostile.test.ts`, 16.7 s of 15 s allowed). Alone it passed three times, in 4.3 s, and this wave does not touch what it tests. Everything else passed. Only documentation changed after that.
 - **Tests.** 46 more than before the wave (16 unit, 18 API, 12 in the browser), 10,329 in all in `tests/TESTS.csv`, where a test that runs over a list is one row. `export-single-file.test.ts` is new; `export-attachments`, `export-cli`, `export-report`, `export-scale` and, in `tests/browser/`, `export.spec.ts` and `attachments.spec.ts` grew. The browser tests of the export run in Chromium and WebKit, and open every diagram and the attached files in both forms.
 - **38 deliberate breaks** of the code were made to see whether a test fails. All were caught but one: the second look at whether a stored file is a link, just before it is copied (`copyStored`), which no test can reach without a race.
 - **Without the new options,** the page of an export is byte for byte what it was before the wave, and so is its data, but for one sentence: the Findings page says in other words that attached files were not checked. The built script and style changed too.
