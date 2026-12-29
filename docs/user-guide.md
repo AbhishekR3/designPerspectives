@@ -397,7 +397,7 @@ An answer has at most 40,000 characters and says what was left out. `get_context
 
 **What an agent can never do**, whatever its role holds: change the main model, apply or discard a draft, commit, push, run BMO, test calls, or touch credentials, roles or settings.
 
-**What it cannot change in a draft:** flows, decisions, ratings, cost, links and attached files. When it removes a line, the steps of flows along that line go too. A person has to add them again, or [bring the line back](#what-the-agent-changed) and the steps with it. dp tells the agent which flows lost steps, and asks it to tell you. One call holds at most 500 changes, and either all of them are made or none. An agent starts no new draft while 50 are open that an agent made or changed: apply or discard some first.
+**What it cannot change in a draft:** flows, decisions, ratings, cost, links and attached files. When it removes a line, the steps of flows along that line go too. A person has to add them again, or [bring the line back](#what-the-agent-changed) and the steps with it. dp tells the agent which flows lost steps, and asks it to tell you. One call holds at most 500 changes, and either all of them are made or none. An agent starts no new draft while 50 are open that an agent made or changed: apply or discard some first. An agent makes a draft at most 20 MB large, or three times as large as the main model if that is more; then it tells you.
 
 ### Whose agent it is
 
@@ -409,7 +409,7 @@ An answer has at most 40,000 characters and says what was left out. `get_context
 
 - A role that holds neither `draft.create` nor `draft.edit`, such as Viewer, only reads.
 - What the role cannot see is left out of every answer, and the answer says "parts you cannot see are left out". As soon as a role has a list, `architecture/roles.json` must be the accepted copy (`dp roles accept`), as [for the commands](#for-one-role).
-- An agent decides nothing about who sees what. A tag that a "Cannot see" list names stays on its part, and dp refuses a change that would show a hidden part to people with such a role.
+- An agent decides nothing about who sees what. A tag that a "Cannot see" list names stays on its part, and dp refuses a change that would show a hidden part to people with such a role. When the main model or a list changed after the agent's work, applying the draft can still show something. The Apply dialog then says what, for example: `Applying this draft shows "The api" and 18 more things to people whose role cannot see them now.` It stops nothing: you decide.
 
 ### What ends the OK
 
