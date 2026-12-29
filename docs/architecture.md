@@ -76,7 +76,7 @@ Technologies from the sources: TypeScript throughout, Hono (server), commander (
 Other container-level facts:
 
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
-- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19).
+- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `testing-log.jsonl` (only when switched on), `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
 - Only `dp serve` builds the server app (`buildApp` or, with `--hub`, `createHubApp`, `src/cli.ts`). The other commands import `core/`, `import/` and `assistant/` directly and read or write the files themselves; none of them calls the server over HTTP.
 
@@ -92,7 +92,7 @@ flowchart LR
     ctx["routeContext.ts<br/>shared Ctx, per-request model version"]
     routes["routes/*<br/>one register-Area per area"]
     prot["requestProtection.ts, auth.ts<br/>headers, Host checks, sign-in, roles"]
-    test["interceptProxy.ts, testSession.ts<br/>System Testing, RUN-06"]
+    test["interceptProxy.ts, testSession.ts,<br/>keptMessage.ts, testingLog.ts<br/>System Testing, RUN-06"]
   end
   subgraph core["src/core"]
     proj["project.ts<br/>Project: load, edit, undo/redo"]
@@ -144,7 +144,7 @@ One sentence each, from CLAUDE.md:
 - **server/readFilters.ts, seenFiles.ts, audience.ts**: how each route leaves out what a role cannot see (`READ_FILTERS`; a route with no entry is refused to such a person), which stored files it may read, and which roles miss an element (for people who see everything).
 - **core/users.ts, roles.ts, shared/permissions.ts**: the users file (who holds which role, hub permissions, the last-manager guard), each project's role definitions (`architecture/roles.json` and the accepted copy `.dp/roles-accepted.json`), and the permission names and presets. `shared/roleWords.ts` holds the plain-word wording and diffs of roles and access that the People and permissions page (`ui/src/pages/PeoplePage.tsx`), History and `dp diff` share.
 - **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `findings`, `metrics`, `characteristics`, `contracts`, `traces`, `testing`, `comments`, `checklist`, `reviews`, `reference`, `attachments`, `notices`, `commit`, `push`, `people`, `hub`, `hubSettings`, `import`, `digests`, `bmo`, `bmoConversations`, `bmoTalk`, `help`, `ui`).
-- **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
+- **server/interceptProxy.ts, testSession.ts, keptMessage.ts, testingLog.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project. A message is kept as its bytes and masked each time it is asked for; the log file is optional.
 - **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file; what BMO suggests is added beside dp's questions by `assistant/interviewSuggest.ts` and changes none of them), checks, importer, review; review data stays in `architecture/import/`, never in the model.
 - **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model), command (the person's own agent program) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16). `talk*.ts` is "Talk it through" (COD-13): the plan of the rounds with no LLM, what a round is told, and the person's own talk, kept outside the model.
 - **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.

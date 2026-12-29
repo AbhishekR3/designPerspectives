@@ -29,17 +29,18 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { trimEndSlashes, trimSlashes } from "../core/util.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
-import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section, type SeenBy } from "../shared/types.js";
+import { ATTACHMENT_HASH_RE, OBSERVED_CALL_LABEL, type BmoPackInfo, type Decision, type DecisionLink, type Section, type SeenBy } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
 import { isContextFile } from "./contextFile.js";
 import { sectionsOf, type MarkdownSection } from "./markdownSections.js";
 import { asLines, oneRow } from "./modelText.js";
-import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
+import { callText, isSettled, masksIn, type CallExcerpt, type CallShown } from "./observedCall.js";
+import { dataBlock, fenced, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
 import { readImpact, signed } from "../shared/characteristics.js";
-import { redactAgain, redactItem, type FileSelector } from "./redact.js";
+import { redactItem, redactText, type FileSelector } from "./redact.js";
 
 // ------------------------------------------------------------------ inputs
 
@@ -65,9 +66,10 @@ export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
  * What an item is (the cite index reads each kind its own way). `attachments`: the list of attached files, one numbered line
  * each (`listed` says which file each line is); `attachment`: the contents of one attached text file (Wave 16a). `answer`: one
  * statement of an earlier part's answer (the combine turn, Wave 33). `digest`: what dp noted of the code of one part, its summary, or a
- * section of the map (Wave 22, digestPack.ts); only the lines in `cites` can be cited.
+ * section of the map (Wave 22, digestPack.ts); only the lines in `cites` can be cited. `call`: an observed call (Wave 29, observedCall.ts), which
+ * is redacted by itself: nothing that this prompt lets through reaches it.
  */
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "answer" | "digest" | "plain";
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "answer" | "digest" | "call" | "plain";
 
 /** One file of the attached-files list: line `n` of the list ("n. ...") is `listed[n - 1]`. */
 export interface ListedAttachment {
@@ -122,6 +124,8 @@ export interface PackItem {
   answer?: Omit<CiteAnswer, "text">;
   /** digest: its lines that can be cited, by the ref of a cite of the kind "fact". `line`: as it stands in `text`; `says`: what of it a quote must be in. A line that redaction changed cannot be cited. */
   cites?: readonly { ref: string; line: string; says: string }[];
+  /** call: the lines of its two messages as they stand in `text`. */
+  call?: NonNullable<CiteIndex["call"]>;
   /** digest: what its text names, so that a statement about it needs a cite. */
   names?: readonly Matchable[];
   /** file, doc: what the preview lists. */
@@ -129,10 +133,12 @@ export interface PackItem {
   /** Typed by the person (the question, earlier turns): placed as written, never filtered line by line. */
   typed?: boolean;
   /**
-   * attachment: the values masked when the file was read (`redactAttachmentText`), before the item came to the pack. Its
+   * attachment, call: the values masked when the file was read (`redactAttachmentText`), before the item came to the pack. Its
    * text is masked already, so the pack's own redaction finds nothing more: these count for the prompt when the item is placed.
    */
   premasked?: number;
+  /** call: dp's rules were just run over exactly this text and found nothing more (`isSettled`), so the pack does not do it again. */
+  settled?: true;
 }
 
 export interface PackBlockInput {
@@ -348,6 +354,21 @@ const oneLineOf = (s: string | undefined, max: number): string => {
 export const plainItem = (key: string, what: string, text: string): PackItem => ({ key, what, text, kind: "plain" });
 
 export const modelItem = (key: string, what: string, text: string, ids: readonly string[] = []): PackItem => ({ key, what, text, kind: "model", ids });
+
+/** An observed call, or a part of one (Wave 29): its text was redacted until nothing more was found (`shownOf`). */
+export function callItem(s: CallShown): PackItem {
+  const lines = (x: CallExcerpt | undefined) => x && { first: x.span.first, lines: x.lines };
+  const [request, reply] = [lines(s.request), lines(s.reply)];
+  return {
+    key: "call",
+    what: "the observed call",
+    text: callText(s),
+    kind: "call",
+    premasked: masksIn(s),
+    ...(isSettled(s) ? { settled: true as const } : {}),
+    call: { ...(request ? { request } : {}), ...(reply ? { reply } : {}) },
+  };
+}
 
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
 export function fileItem(e: ObjectExcerpt): PackItem {
@@ -781,6 +802,9 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
       const text = red.trimEnd().slice(red.indexOf(": ") + 2);
       (idx.answers ??= new Map()).set(`${item.answer.part}.${item.answer.statement}`, { ...item.answer, text });
       addNumbers(idx.numbers, text);
+    } else if (item.kind === "call" && item.call) {
+      idx.call = item.call;
+      for (const side of [item.call.request, item.call.reply]) for (const l of side?.lines ?? []) addNumbers(idx.numbers, l);
     }
   }
   for (const x of i.names ?? []) addName(x);
@@ -836,8 +860,15 @@ export function blockLabel(label: string): string {
   return t.length > 120 ? t.slice(0, 120).trimEnd() : t || "comment";
 }
 
+/** An observed call: redacted when it was read (`observedCall`), by the rules alone, so whatever they still find here is a reason to send nothing. */
+function redactedCall(name: string, text: string): { text: string; count: number } {
+  if (redactText(text).text !== text) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
+  return { text, count: 0 };
+}
+
 /** An item, the head line or the manifest, redacted with its pack key (`redactItem`: the masked items it holds carry that key). */
-function redacted(name: string, text: string, item: { key: string; kind: string; path?: string }): { text: string; count: number } {
+function redacted(name: string, text: string, item: { key: string; kind: string; path?: string; settled?: true }): { text: string; count: number } {
+  if (item.kind === "call") return item.settled ? { text, count: 0 } : redactedCall(name, text);
   const r = redactItem(item, text);
   if (r.failed) throw new BmoError("refused", `Part of the ${name} could not be redacted, so nothing was sent.`);
   return { text: r.text, count: r.count };
@@ -849,9 +880,9 @@ function redacted(name: string, text: string, item: { key: string; kind: string;
  * the count: masking an already masked value counts again but changes nothing.)
  */
 function placedBlock(name: string, content: string, redactions: number): Block {
-  const again = redactAgain(content);
-  if (again.failed || again.text !== content) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
-  return { text: dataBlock(name, content).text, redactions };
+  const block = dataBlock(name, content);
+  if (block.text !== fenced(name, content)) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
+  return { text: block.text, redactions };
 }
 
 /**
@@ -1051,6 +1082,8 @@ const OWN_BLOCKS: ReadonlySet<string> = new Set<BlockName>([
   "told",
   "bmo-earlier",
 ]);
+/** What only people with one more permission can open: an observed call is for those who may use System Testing. */
+const SOME_BLOCKS: ReadonlySet<string> = new Set<BlockName>([OBSERVED_CALL_LABEL]);
 /** What dp wrote itself, which says nothing of the project. */
 const DP_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["manifest", "lens", "help"]);
 /**
@@ -1069,6 +1102,7 @@ export function seenByOf(pack: ContextPack, others: readonly (ContextPack | null
     if (DP_BLOCKS.has(block)) return null;
     if (OWN_BLOCKS.has(block) || pack.texts.get(block)?.some((t) => t.placed && t.key.startsWith(LOCAL_FILE_KEY))) return "you";
     if (!others) return null;
+    if (SOME_BLOCKS.has(block)) return "some";
     return others.every((o) => same(block, o)) ? "anyone" : "some";
   };
   return pack.info.blocks.map((b) => {

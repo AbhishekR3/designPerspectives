@@ -19,6 +19,9 @@
  *   computer (`localKey.ts`) covers it with the prompt's hash, so one that came with a copied folder says nothing. `readDigests` gives it back when
  *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt. Beside the digest that BMO was to
  *   summarise it also has what the reply is checked against (`readWrittenPrompt`): the code in that prompt can be another one by then.
+ * - `call.json` (Wave 29): the observed call of the prompt, masked and redacted, exactly as the preview showed it: it can have left the run log
+ *   when the reply is read (`readWrittenCall`). The owner decided that a masked call may stand in this folder until its answer is read, so
+ *   `clearCallHandoff` takes it, with the prompt and the answer, out of BMO's folder: the routes, the command backend and `dp serve` call it.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for. In BMO's own folder an answer that nobody has read is not lost that way (`answerThere`): it
  * stays when the prompt it answers is written again (`keepResult`), and before another prompt takes its place the routes and `dp bmo run`
@@ -48,7 +51,8 @@
  * The tag is in the text around the prompt, not in the prompt, so no hash changes; without it the files are as they always were.
  * Once the answer of such a turn was taken, `clearBmoHandoff` empties the folder: the conversation is private, the folder is not.
  * When the conversation goes, or the person's account, `clearBmoHandoffOf` does. The tag tells whose the prompt is, also when nothing is
- * left of the conversation; a prompt without one (every other task, the command backend) says nothing of who asked for it.
+ * left of the conversation; a prompt without one (every other task, the command backend) says nothing of who asked for it. A prompt about an
+ * observed call has a tag too, and is cleared in the same way: it is no conversation, but it is as private.
  */
 
 import { createHash } from "node:crypto";
@@ -56,7 +60,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cleanRel } from "../core/codeFiles.js";
 import { keyDir } from "../core/credentials.js";
-import { atomicWrite, isObj, realLoose, stableJson } from "../core/util.js";
+import { atomicWrite, isObj, isTempOf, readPlainFile, realLoose, stableJson } from "../core/util.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
@@ -67,6 +71,7 @@ import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
 import type { KeptDigests } from "./digestPack.js";
 import { isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem } from "./localKey.js";
 import { oneRow } from "./modelText.js";
+import { readShownCall, type CallShown } from "./observedCall.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
 import type { Found } from "./runTask.js";
 import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
@@ -75,8 +80,9 @@ export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
 const FOUND_FILE = "found.json";
 const DIGESTS_FILE = "digests.json";
+const CALL_FILE = "call.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, DIGESTS_FILE, RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, DIGESTS_FILE, CALL_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -217,13 +223,106 @@ function readSealedDigests(projectDir: string): { digests: KeptDigests; prompt?:
   }
 }
 
+/** More than the two messages of a call take as JSON (testSession.ts keeps at most 1 MB of each body). */
+const CALL_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Whether a prompt there is about an observed call. */
+const isCallPrompt = (m: HandoffManifest | null): boolean => !!m?.template?.startsWith("explain-call@");
+
+/** The same by the first line of `prompt.md` (`handoffPrompt`): an agent can have removed or changed the manifest beside it. */
+const CALL_TITLE = /^# BMO: [^\n]*\(`explain-call@\d+`\)/;
+
+/** Whether an answer cites an observed call. No other prompt takes such a cite, so it is about one, whatever lies beside it. */
+function citesCall(raw: string): boolean {
+  try {
+    const v: unknown = JSON.parse(extractJson(raw));
+    return isObj(v) && Array.isArray(v.statements) && v.statements.some((s) => isObj(s) && Array.isArray(s.cites) && s.cites.some((c) => isObj(c) && c.kind === "call"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The observed call as the prompt in BMO's handoff folder has it, or null: another prompt, one that this computer did not write, or not a file
+ * dp wrote. Whoever reads the reply builds the prompt again with it, and the prompt's hash says whether it is the same one.
+ */
+export function readWrittenCall(projectDir: string): CallShown | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const manifest = dir && readManifestAt(dir);
+    if (!manifest || !isCallPrompt(manifest) || !writtenHere(projectDir, manifest)) return null;
+    const bytes = readPlain(path.join(dir, CALL_FILE), CALL_MAX_BYTES);
+    return Buffer.isBuffer(bytes) ? readShownCall(JSON.parse(bytes.toString("utf-8"))) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove the prompt about an observed call from BMO's handoff folder, with its answer, and an answer about a call that lies beside another prompt;
+ * the prompt of anything else stays, and so does an answer to it. "unread": nobody has read the answer that would go, so with `keepUnread`
+ * nothing was removed. BmoError when the folder is no plain one: dp wrote nothing there.
+ */
+export function clearCallHandoff(projectDir: string, keepUnread = false): "cleared" | "unread" | "none" {
+  const dir = openBmoHandoffDir(projectDir, false);
+  if (!dir) return "none";
+  const manifest = readManifestAt(dir);
+  const text = readPlainFile(path.join(dir, "prompt.md"))?.toString("utf-8") ?? "";
+  const prompt = isCallPrompt(manifest) || CALL_TITLE.test(text);
+  let raw: string | null;
+  try {
+    raw = readHandoffResultAt(dir)?.raw ?? null;
+  } catch {
+    raw = null; // dp cannot read it, now or later
+  }
+  const names = raw === null ? null : tagIn(raw);
+  // Another prompt is named by its tag. This one's is in its text too, for when the manifest does not have it any more.
+  const toThis = names === null || !TAG.test(names) || names === manifest?.tag || text.includes(names);
+  const goes = raw !== null && ((prompt && toThis) || citesCall(raw));
+  if (keepUnread && raw !== null && goes) {
+    const hash = resultHash(raw);
+    // One that was refused because it is for another prompt is still the answer to that one.
+    if (hash !== manifest?.taken && !(toThis && hash === manifest?.refused)) return "unread";
+  }
+  if (prompt) emptyFolder(projectDir, dir, manifest, raw !== null && !goes);
+  // Without its prompt: dp was stopped while it wrote one, or an agent finished after another prompt took the place of its own.
+  else removeFiles(dir, goes ? [CALL_FILE, RESULT_FILE] : [CALL_FILE]);
+  return prompt || goes ? "cleared" : "none";
+}
+
+/**
+ * Remove every file of dp's own names from BMO's handoff folder, whatever a manifest there says: for a command run, which had the folder to
+ * itself, and whose program can have changed any of them.
+ */
+export function emptyBmoHandoff(projectDir: string): void {
+  const dir = openBmoHandoffDir(projectDir, false);
+  if (dir) removeFiles(dir, HANDOFF_FILES);
+}
+
+/** Remove these files, and the temporary ones that a stopped dp left there. Each is tried before the first problem is thrown. A link goes itself, never what it leads to. */
+function removeFiles(dir: string, names: readonly string[]): void {
+  const problems: unknown[] = [];
+  const left = fs.readdirSync(dir).filter((name) => isTempOf(name, HANDOFF_FILES) && fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile());
+  for (const name of [...names, ...left]) {
+    try {
+      // dp writes no folder there: one that a project brings stays, and stops nothing.
+      if (fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isDirectory()) continue;
+      fs.rmSync(path.join(dir, name), { force: true });
+    } catch (e) {
+      problems.push(e);
+    }
+  }
+  if (problems.length) throw problems[0];
+}
+
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
   const { user, attachments, estTokens, pack } = built;
   const prompt = task.id === "digest-summary" ? { user, attachments, estTokens, pack: { index: pack.index, info: pack.info, placed: pack.placed } } : null;
   const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, user), opts.digests, prompt) : null;
-  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests }, projectDir);
+  const beside = { ...(digests === null ? {} : { [DIGESTS_FILE]: digests }), ...(opts.call ? { [CALL_FILE]: stableJson(opts.call) } : {}) };
+  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, beside, projectDir);
 }
 
 const SEAL_KEY_WORDS = { not: "dp does not mark the prompts it writes for your own agent", gone: "dp then asks before it writes over an answer that lies there" };
@@ -250,13 +349,20 @@ export function clearBmoHandoff(projectDir: string, hash: string, tag?: string):
   const dir = openBmoHandoffDir(projectDir, false);
   const manifest = dir ? readManifestAt(dir) : null;
   if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return false;
-  const stays = namesAnother(dir, manifest);
-  for (const name of HANDOFF_FILES) if (name !== MANIFEST_FILE && !(stays && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
-  const { task, promptVersion, output } = manifest;
-  const seal = stays && writtenHere(projectDir, manifest) ? sealFor(projectDir, { hash: "" }) : undefined;
-  if (seal === undefined) fs.rmSync(path.join(dir, MANIFEST_FILE), { force: true });
-  else atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ task, promptVersion, output, hash: "", seal, files: [RESULT_FILE] }), HANDOFF_FILE_MODE);
+  emptyFolder(projectDir, dir, manifest, namesAnother(dir, manifest));
   return true;
+}
+
+/** `stays`: the answer there is for another prompt. */
+function emptyFolder(projectDir: string, dir: string, manifest: HandoffManifest | null, stays: boolean): void {
+  removeFiles(
+    dir,
+    HANDOFF_FILES.filter((name) => name !== MANIFEST_FILE && !(stays && name === RESULT_FILE)),
+  );
+  const seal = stays && writtenHere(projectDir, manifest) ? sealFor(projectDir, { hash: "" }) : undefined;
+  if (!manifest || seal === undefined) return removeFiles(dir, [MANIFEST_FILE]);
+  const { task, promptVersion, output } = manifest;
+  atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ task, promptVersion, output, hash: "", seal, files: [RESULT_FILE] }), HANDOFF_FILE_MODE);
 }
 
 /** Whether the answer in the folder says that it is for another prompt: an agent can finish after a new prompt took the place of its own. */
@@ -285,6 +391,7 @@ export function clearBmoHandoffOf(projectDir: string, owner: string, gone: (conv
  * conversation it is (`ownerOf`, conversations.ts), so two people who ask the very same question do not take each other's answer.
  */
 const TAG_CHARS = 12;
+const TAG = new RegExp(`^[0-9a-f]{${TAG_CHARS}}$`);
 export const tagOf = (hash: string, owner: string): string => createHash("sha256").update(`dp-handoff\u0000${hash}\u0000${owner}`, "utf-8").digest("hex").slice(0, TAG_CHARS);
 /** The field of an answer that holds the tag. */
 export const TAG_FIELD = "dp";
@@ -366,6 +473,8 @@ export interface HandoffOptions {
   found?: Found | undefined;
   /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
   digests?: KeptDigests | undefined;
+  /** The observed call this prompt is about (`Planned.call`): BMO's own handoff keeps it beside it (`readWrittenCall`). */
+  call?: CallShown | undefined;
   /**
    * Keep `result.json` when the folder was written for the same prompt before (same hash and tag), unless dp read it already (`noteTaken`,
    * `noteRefused`). "unsealed": also where dp cannot tell that it wrote that prompt, because the person was asked and wants to read the answer.
@@ -450,7 +559,13 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
   // The answer that stays is for this prompt, so the manifest stays older than it, or is made so when another prompt was written meanwhile.
   const time = !keep ? null : there !== "beside-it" ? justBefore(path.join(dir, RESULT_FILE)) : timeOf(path.join(dir, MANIFEST_FILE));
   fs.mkdirSync(dir, { recursive: true });
-  for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
+  // The manifest is written before the prompt: when dp is stopped in between, nothing of another prompt may stand beside it.
+  const before = readManifestAt(dir);
+  const same = before?.hash === hash && before.tag === manifest.tag;
+  for (const name of HANDOFF_FILES) {
+    const old = !files.has(name) || (!same && (name === "prompt.md" || name === CALL_FILE));
+    if (old && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
+  }
   for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text, HANDOFF_FILE_MODE);
   if (time) fs.utimesSync(path.join(dir, MANIFEST_FILE), time, time);
   return manifest;

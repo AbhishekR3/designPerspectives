@@ -7,23 +7,17 @@
  */
 
 import type { Context, Hono } from "hono";
-import { isLoopback } from "../../core/hosts.js";
-import type { ReleaseAction } from "../../shared/types.js";
+import { dropWaitingCall, UNREAD_CALL_ANSWER } from "../../assistant/waitingCall.js";
+import type { BmoUnreadAnswer, ReleaseAction } from "../../shared/types.js";
 import { decide } from "../auth.js";
-import { HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
+import { fromThisMachine, madeInProcess, sentToLoopback } from "../openLocal.js";
+import { actingNow, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 import { TestingError } from "../testSession.js";
 
 const NOT_HERE = "System testing works only in a browser on the machine that runs dp serve.";
 
-/** Whether the browser is on the machine that runs dp. */
-function isLocal(c: Context): boolean {
-  const host = c.req.header("host") ?? new URL(c.req.url).host;
-  try {
-    return isLoopback(new URL(`http://${host}`).hostname);
-  } catch {
-    return false;
-  }
-}
+/** Whether the browser is on the machine that runs dp: by its connection. A request made in process has none and counts by its Host. */
+const isLocal = (c: Context): boolean => (madeInProcess(c) ? sentToLoopback(c) : fromThisMachine(c));
 
 /** Whether this request may be told of the live calls: what a GET route of the testing mode asks, for what other routes make of them. */
 export const maySeeCalls = (c: Context, ctx: Pick<Ctx, "who">): boolean => isLocal(c) && decide("testing", ctx.who(c), "main") === null;
@@ -50,6 +44,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
     const no = decide("testing", who(c), "main");
     if (no) throw new HttpError(403, no);
   };
+  /** Who asks: the only source of a name in the session, never the request's body. None with sign-in off. */
   const by = (c: Context): string | undefined => who(c).user?.name;
 
   app.get("/api/testing", (c) => {
@@ -62,7 +57,13 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
     allowed(c);
     const since = Number(c.req.query("since") ?? 0) || 0;
     const wait = Math.min(Math.max(Number(c.req.query("wait") ?? 25) || 0, 0), 25);
-    return c.json(await testing.wait(since, wait * 1000));
+    const state = await testing.wait(since, wait * 1000, c.req.raw.signal);
+    // A long time may have passed: who asked may have signed out, or have another role.
+    const out = ctx.auth.signedOut(c);
+    if (out) throw new HttpError(out.status, out.detail);
+    const no = decide("testing", actingNow(ctx, c), "main");
+    if (no) throw new HttpError(403, no);
+    return c.json(state);
   });
 
   app.get("/api/testing/calls/:id", (c) => {
@@ -86,7 +87,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
   app.put("/api/testing/breakpoints", async (c) => {
     const b = await objBody(c);
     return run(c, () => {
-      testing.setBreakpoints(b.breakpoints);
+      testing.setBreakpoints(b.breakpoints, by(c));
       return ok(c);
     });
   });
@@ -111,7 +112,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
   app.post("/api/testing/step", async (c) => {
     const b = await objBody(c);
     return run(c, () => {
-      testing.step(b.on !== false);
+      testing.step(b.on !== false, by(c));
       return ok(c);
     });
   });
@@ -138,6 +139,8 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
 
   app.delete("/api/testing/calls", (c) =>
     run(c, () => {
+      // A prompt about a call that waits for its answer goes with the log, and first: an answer that nobody has read is asked about (Wave 29).
+      if (dropWaitingCall(ctx.project.root, c.req.query("discard") === "1") === "unread") return c.json({ detail: UNREAD_CALL_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
       testing.clearCalls();
       return ok(c);
     }),

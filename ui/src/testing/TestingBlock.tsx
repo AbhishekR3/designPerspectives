@@ -101,7 +101,7 @@ function PointControls({
         <>
           <div className="small muted">Base URL</div>
           <div className="row">
-            <code className="point-url truncate" data-testid="point-url">
+            <code className="point-url" tabIndex={-1} data-focus-home data-testid="point-url">
               {point.url}
             </code>
             <CopyButton text={point.url} className="small" testId="point-copy" />
@@ -173,7 +173,9 @@ export function TestingBlock({
     const point = testing.points.find((p) => !p.stageId && p.members.some((m) => edge.relationshipIds.includes(m)));
     return (
       <div className="panel-body testing-block" data-testid="testing-block">
-        <div className="panel-kind">System testing</div>
+        <div className="panel-kind" tabIndex={-1} data-focus-home>
+          System testing
+        </div>
         <div className="small" data-testid="testing-target">
           {target ? (
             <>
@@ -215,7 +217,9 @@ export function TestingBlock({
     const live = !!target && !why;
     return (
       <div className="panel-body testing-block" data-testid="testing-block">
-        <div className="panel-kind">System testing · stage</div>
+        <div className="panel-kind" tabIndex={-1} data-focus-home>
+          System testing · stage
+        </div>
         {live ? (
           <PointControls
             point={point}
@@ -254,7 +258,9 @@ export function TestingBlock({
   const own = targetOf(state, el.id);
   return (
     <div className="panel-body testing-block" data-testid="testing-block">
-      <div className="panel-kind">System testing</div>
+      <div className="panel-kind" tabIndex={-1} data-focus-home>
+        System testing
+      </div>
       <div className="small" data-testid="testing-target">
         {own ? (
           <>

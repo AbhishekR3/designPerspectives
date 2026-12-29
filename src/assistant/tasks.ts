@@ -47,15 +47,17 @@ import type {
   ImportObjectType,
   KeyCodeProposal,
 } from "../shared/types.js";
+import { OBSERVED_CALL_LABEL } from "../shared/types.js";
 import { AnswerShape, type AnswerStatement } from "./answerShape.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
 import { answerLines, namesOf, squashSpace, verifyAnswer, type CombineInput, type Matchable } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { tooLargeText, type TooLarge } from "./contextWindow.js";
-import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
+import { buildPack, callItem, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { choicesFrom, importsBlockText } from "./importChoices.js";
 import { proposalsFrom } from "./keyCodeProposals.js";
 import { changesText, labelText, type LabelCandidate } from "./modelText.js";
+import type { CallShown } from "./observedCall.js";
 import { ATTACHED_FILES_HEAD, type PickedFile } from "./packAttachments.js";
 import {
   antipatternSchema,
@@ -110,6 +112,8 @@ export interface TaskContext {
   limits?: BmoRunLimits;
   /** What the task is about and the window leaves no room for ("the element's code"): the prompt is refused (`sizeRefusal`), whatever its size. */
   noRoomFor?: string;
+  /** About how many tokens an observed call would add that is far too large to be put into the prompt (Wave 29): the prompt is refused, whatever its size. */
+  notBuiltTokens?: number;
   /** What to make smaller when the prompt is too large, a whole sentence, where the plan knows better than the task (Wave 33). */
   narrow?: string;
   /** What the person may not see (Wave 19): the second look at a pack that is built without it. */
@@ -276,8 +280,10 @@ export interface ExplainInput {
   lens: { name: string; sections: readonly string[] };
   /** What the subject is (the template): default from its first line ("Object:", "Relationship:", else a diagram). */
   of?: "object" | "relationship" | "diagram";
-  /** explain-relationship: the two ends as text. */
+  /** explain-relationship, explain-call: the two ends as text. */
   ends?: string[];
+  /** explain-call: what of an observed call is asked about; the subject is its relationship. */
+  call?: CallShown;
   /** The object IDs the subject is about (the visibility check). */
   ids?: string[];
   extras?: PackExtras;
@@ -849,7 +855,8 @@ const suggestLabels: Task<SuggestLabelsInput> = {
 const lensText = (l: { name: string; sections: readonly string[] }): string =>
   `Lens: ${l.name}\nSections this audience sees: ${l.sections.length ? l.sections.join(", ") : "(none beyond names and descriptions)"}\n`;
 
-const explainOf = (i: ExplainInput): "object" | "relationship" | "diagram" => i.of ?? (/^Object: /.test(i.subject) ? "object" : /^Relationship: /.test(i.subject) ? "relationship" : "diagram");
+const explainOf = (i: ExplainInput): "object" | "relationship" | "diagram" | "call" =>
+  i.call ? "call" : (i.of ?? (/^Object: /.test(i.subject) ? "object" : /^Relationship: /.test(i.subject) ? "relationship" : "diagram"));
 
 /** The template of a prompt, or the same with the digests of the code when it holds some. */
 const withOrWithout = (t: Template, x: PackExtras | undefined): Template => (x?.digests?.length ? withDigests(t) : t);
@@ -864,8 +871,9 @@ const explain: Task<ExplainInput> = {
   build(i, ctx) {
     const t = explain.templateOf(i);
     const blocks: PackBlockInput[] = [one("lens", plainItem("lens", "the lens", lensText(i.lens))), one("subject", modelItem("subject", "the subject", i.subject, i.ids ?? []))];
-    if (t.id === "explain-relationship" && i.ends?.length)
+    if ((t.id === "explain-relationship" || t.id === "explain-call") && i.ends?.length)
       blocks.push({ name: "ends", items: i.ends.map((e, n) => modelItem(`end:${n}`, n === 0 ? "the source end" : "the destination end", e)), joiner: "\n" });
+    if (i.call) blocks.push(one(OBSERVED_CALL_LABEL, callItem(i.call)));
     return built(t, t.system(ctx.variant ?? "direct"), ctx, blocks, i.extras ? { extras: i.extras } : {});
   },
   validate: (raw, ctx, inputs, b) => textValidate(explain)(raw, ctx, inputs, b),
@@ -1409,8 +1417,14 @@ export function narrowImport(level: ImportLevelInput["level"], window: boolean):
  * about (`noRoomFor`); null when it fits or has no limit. Every place that shows, sends or writes a prompt asks this first:
  * the preview, `runTask`, the handoff routes, the import handoff, the CLI.
  */
-export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor" | "narrow">): BmoError | null {
+export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor" | "notBuiltTokens" | "narrow">): BmoError | null {
   const limit = ctx.maxInputTokens;
+  if (ctx.notBuiltTokens !== undefined) {
+    const all = estTokens + ctx.notBuiltTokens;
+    const narrow = ctx.narrow ?? NARROW[task.id];
+    const text = `The prompt would be about ${all.toLocaleString("en-US")} tokens, far more than dp sends about one call, at once or in pieces. ${narrow}`;
+    return new BmoError("too-large", text, { tooLarge: { estTokens: all, limit: limit ?? null, limits: ctx.limits ?? null, narrow } });
+  }
   const over = limit !== undefined && estTokens > limit;
   if (limit === undefined || (!over && !ctx.noRoomFor)) return null;
   const limits = ctx.limits ?? null;

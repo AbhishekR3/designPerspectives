@@ -979,6 +979,11 @@ export interface RunLogEntry {
   when: string;
   /** The conversation the turn belongs to (the `conversation` selector of ask); never placed in the prompt. */
   conversation?: string;
+  /**
+   * The observed call the prompt was about (Wave 29), by its ID in the run log alone. Such a record never holds the prompt, whatever the settings
+   * say, and of an error only its kind (`outcome`): what a provider writes can quote the prompt.
+   */
+  call?: string;
   /** The combined hash of the evaluation run (`dp bmo eval --yes-send`) this run was part of. */
   eval?: string;
   usage?: { inputTokens?: number; outputTokens?: number };
@@ -1038,10 +1043,11 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
   record.who = entry.who;
   record.when = entry.when;
   if (entry.conversation !== undefined) record.conversation = entry.conversation;
+  if (entry.call !== undefined) record.call = entry.call;
   if (entry.eval !== undefined) record.eval = entry.eval;
   record.usage = entry.usage ?? null;
   record.outcome = entry.outcome;
-  if (entry.error) record.error = cut(entry.error);
+  if (entry.error) record.error = entry.call === undefined ? cut(entry.error) : entry.outcome;
   record.attachments = entry.attachments.map((a) => ({ path: a.path, bytes: a.bytes }));
   if (entry.search) {
     const { k1, b, found } = entry.search;
@@ -1065,7 +1071,7 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
       notMasked: entry.unmasked.notMasked.map((m) => ({ ...place(m), entry: "pattern" in m.entry ? { pattern: m.entry.pattern } : { path: m.entry.path, key: m.entry.key } })),
     };
   }
-  if (keepPrompts && entry.prompt) record.prompt = { system: entry.prompt.system, user: entry.prompt.user };
+  if (keepPrompts && entry.prompt && entry.call === undefined) record.prompt = { system: entry.prompt.system, user: entry.prompt.user };
   const file = path.join(dir, `${n}.json`);
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n", 0o600);
   const all = [...nums, n];

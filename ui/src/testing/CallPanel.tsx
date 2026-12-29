@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { TestingActions } from "../hooks/useTesting";
 import { SamplePayload } from "../inspect/SamplePayload";
 import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
-import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
+import { actLines, CALL_STATE_LABEL, isPaused } from "./callText";
 import { changes, formOf, type MessageForm } from "./messageEdit";
 import { notify } from "../common/notify";
 import { sampleProblem } from "../../../src/shared/samples";
@@ -92,6 +92,8 @@ function MessageFields({ form, setForm, kind, original, testId }: { form: Messag
   );
 }
 
+const focusHere = (el: HTMLElement | null) => el?.focus();
+
 /** A call chosen in the run log: where it stands, and what can be done with it. */
 export function CallPanel({
   state,
@@ -102,6 +104,7 @@ export function CallPanel({
   onReveal,
   onShowTrace,
   onClose,
+  onAskBmo,
 }: {
   state: AppState;
   call: TestCall;
@@ -112,6 +115,8 @@ export function CallPanel({
   onShowTrace(traceId: string): void;
   /** Back to the run log. */
   onClose(): void;
+  /** Open BMO about this call; absent for a person without `bmo.run`. */
+  onAskBmo?(): void;
 }) {
   const rel = state.relationships.find((r) => r.id === call.relationshipId);
   const held = isPaused(call);
@@ -121,6 +126,8 @@ export function CallPanel({
   const [resForm, setResForm] = useState<MessageForm | null>(null);
   const [mine, setMine] = useState({ status: "200", body: "", delay: "0" });
   const [again, setAgain] = useState(false);
+  /** Cancel was pressed: the keyboard goes back to "Send again". */
+  const [cancelled, setCancelled] = useState(false);
   // The fields start from what the server shows, once it has answered.
   useEffect(() => {
     setReqForm(detail ? formOf(detail.request) : null);
@@ -138,16 +145,19 @@ export function CallPanel({
     const json = (detail.request.body ? detail.request.bodyKind : detail.response?.bodyKind) === "json";
     void mutate(() => api.updateRelationship(rel.id, { example: body, format: json ? "JSON, seen in a test" : "Text, seen in a test" }));
   };
+  // From the call itself: a long path is cut in the state. The details can still be those of the call before.
+  const suggested = detail?.id === call.id ? detail.suggested : null;
   const addEndpoint = () => {
-    if (!rel || !call.suggested) return;
+    if (!rel || !suggested) return;
     const existing = rel.endpoints.map((e) => (e.method === "*" ? e.path : `${e.method} ${e.path}`));
-    void mutate(() => api.updateRelationship(rel.id, { endpoints: [...existing, `${call.suggested!.method} ${call.suggested!.path}`] }));
+    void mutate(() => api.updateRelationship(rel.id, { endpoints: [...existing, `${suggested.method} ${suggested.path}`] }));
   };
 
   const reqChanges = detail && reqForm ? changes(detail.request, reqForm, ["method", "path", "headers", "body"]) : {};
   const resChanges = detail?.response && resForm ? changes(detail.response, resForm, ["status", "headers", "body"]) : {};
   const hasReq = Object.keys(reqChanges).length > 0;
   const hasRes = Object.keys(resChanges).length > 0;
+  const acts = actLines(call);
 
   return (
     <div className="panel-body call-panel" data-testid="call-panel">
@@ -157,7 +167,7 @@ export function CallPanel({
           Back to the run log
         </button>
       </div>
-      <h2 className="panel-title">
+      <h2 className="panel-title" tabIndex={-1} data-focus-home>
         {call.method} {call.path}
       </h2>
       <dl className="facts">
@@ -180,16 +190,14 @@ export function CallPanel({
             <dd data-testid="call-countdown">in {left} s</dd>
           </>
         )}
-        {call.by && (
+        {acts.length > 0 && (
           <>
-            <dt>Released by</dt>
-            <dd>{call.by}</dd>
-          </>
-        )}
-        {call.edited && (
-          <>
-            <dt>Edited</dt>
-            <dd>You changed this call.</dd>
+            <dt>What people did</dt>
+            <dd data-testid="call-acts">
+              {acts.map((t, i) => (
+                <div key={i}>{t}</div>
+              ))}
+            </dd>
           </>
         )}
       </dl>
@@ -269,7 +277,9 @@ export function CallPanel({
         <>
           {again && reqForm ? (
             <>
-              <h4>Send again</h4>
+              <h4 tabIndex={-1} ref={focusHere}>
+                Send again
+              </h4>
               <MessageFields form={reqForm} setForm={setReqForm} kind="request" original={detail.request} testId="call-again" />
               <div className="call-actions">
                 <button
@@ -282,7 +292,14 @@ export function CallPanel({
                 >
                   Send this request
                 </button>
-                <button onClick={() => setAgain(false)}>Cancel</button>
+                <button
+                  onClick={() => {
+                    setAgain(false);
+                    setCancelled(true);
+                  }}
+                >
+                  Cancel
+                </button>
               </div>
             </>
           ) : (
@@ -291,7 +308,7 @@ export function CallPanel({
           {detail.response && <MessageView title="Reply" message={detail.response} testId="call-response" />}
           {!again && (
             <div className="call-actions">
-              <button onClick={() => setAgain(true)} data-testid="call-resend">
+              <button onClick={() => setAgain(true)} autoFocus={cancelled} data-testid="call-resend">
                 Send again
               </button>
             </div>
@@ -299,14 +316,19 @@ export function CallPanel({
         </>
       )}
 
-      {(call.traceId || (canEditModel && rel)) && (
+      {(onAskBmo || call.traceId || (canEditModel && rel)) && (
         <div className="call-actions">
+          {onAskBmo && (
+            <button onClick={onAskBmo} data-testid="call-ask-bmo">
+              Send this call to BMO
+            </button>
+          )}
           {call.traceId && (
             <button onClick={() => onShowTrace(call.traceId!)} data-testid="call-show-trace">
               Show trace
             </button>
           )}
-          {canEditModel && rel && call.suggested && (
+          {canEditModel && rel && suggested && call.suggested && (
             <button onClick={addEndpoint} data-testid="call-add-endpoint">
               Add {call.suggested.method} {call.suggested.path} to this relationship
             </button>

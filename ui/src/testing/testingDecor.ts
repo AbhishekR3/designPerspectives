@@ -51,7 +51,8 @@ export function testingDecor(diagram: Diagram, appState: AppState, testing: Test
   const nodeOf = (id: string) => (out.nodes[id] ??= emptyNode());
   const nodeIds = new Set(diagram.nodes.map((n) => n.id));
   const parent = new Map(appState.elements.map((e) => [e.id, e.parentId]));
-  const nameOf = (id: string) => appState.elements.find((e) => e.id === id)?.name ?? id;
+  const names = new Map(appState.elements.map((e) => [e.id, e.name]));
+  const nameOf = (id: string) => names.get(id) ?? id;
   /** The box of this diagram that stands for an element: the element itself, or its nearest ancestor that is drawn. */
   const boxOf = (id: string): string | null => {
     for (let at: string | null | undefined = id, n = 0; at && n < 50; at = parent.get(at), n++) if (nodeIds.has(at)) return at;
@@ -60,6 +61,14 @@ export function testingDecor(diagram: Diagram, appState: AppState, testing: Test
 
   if (testing) {
     const flowSteps = new Map((diagram.flow?.steps ?? []).map((s) => [s.order ?? "", s]));
+    // The run log holds up to 1,000 calls: they are gone through once, not once for each line.
+    const callsOn = new Map<string, number>();
+    const byId = new Map<string, TestCall>();
+    for (const c of testing.calls) {
+      byId.set(c.id, c);
+      if (!c.stageId) callsOn.set(c.relationshipId, (callsOn.get(c.relationshipId) ?? 0) + 1);
+    }
+    const held = testing.held.map((id) => byId.get(id)).filter((c): c is TestCall => !!c && !c.stageId && isHeld(c));
     for (const edge of diagram.edges) {
       const rels = new Set(edge.relationshipIds);
       if (rels.size === 0) continue;
@@ -79,16 +88,9 @@ export function testingDecor(diagram: Diagram, appState: AppState, testing: Test
         const live = bps.some((b) => b.enabled);
         mark.breakpoint = !live ? "off" : open ? "on" : "hollow";
       }
-      for (const c of testing.calls) {
-        if (c.stageId || !rels.has(c.relationshipId)) continue;
-        mark.calls++;
-      }
-      for (const id of testing.held) {
-        const c = testing.calls.find((x) => x.id === id);
-        if (!c || c.stageId || !rels.has(c.relationshipId) || !isHeld(c)) continue;
-        mark.paused = c.state === "held-response" ? "response" : "request";
-        break;
-      }
+      for (const id of rels) mark.calls += callsOn.get(id) ?? 0;
+      const paused = held.find((c) => rels.has(c.relationshipId));
+      if (paused) mark.paused = paused.state === "held-response" ? "response" : "request";
     }
     // Boxes: a breakpoint on an element, or on a stage of a connector (and its point).
     for (const b of testing.breakpoints) {

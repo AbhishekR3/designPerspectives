@@ -154,6 +154,8 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
   (see Local models below). The cloud providers need a
   key, which you store in the credentials store (Test connection checks it with one free call); Ollama needs none.
 
+From [System Testing](#system-testing-mode) you can also send one observed call to BMO, masked by field name.
+
 BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
 summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
@@ -906,6 +908,8 @@ would show again without anyone having decided it. Change the list first.
 | `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link` and `changed`: who last changed the draft when it was not its author, and when; written only with sign-in on) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `.dp/testing.json`                     | System Testing: the port of each intercept point, breakpoints (and, with sign-in on, who set each), watched fields, and the settings. Not in git; mode 0600. |
+| `.dp/testing-log.jsonl`                | The optional log of testing calls, off by default: one line for each call, never a body or a header. `testing-log.1.jsonl` is the one old file. Not in git; mode 0600. |
 | `.dp/roles-accepted.json`              | The role definitions dp acts on (a changed `architecture/roles.json` waits until accepted). Not in git.                                                                                                                                                                                                                                                                                                                                                                   |
 | `.dp/trash/apply-<n>/`                 | What an apply of a draft took away, for Undo: the last 5. dp deletes those older than 30 days when it starts and after an apply. Not in git; it can hold secrets from the code. |
 | `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
@@ -1285,8 +1289,9 @@ the diagram starts with. Pick it at the top. Five are built in:
 
 ### System Testing mode
 
-System Testing is basic testing of calls between services, and it stays on by default. Click **Test** in the
-toolbar to see live calls on the diagram and change them before they reach their target. Model editing is off while the mode is on. Steps:
+System Testing is basic testing of calls between services, and it stays on by default. A flow is the plan;
+System Testing is the run. Click **Test** in the toolbar to see live calls on the diagram and change them before
+they reach their target. Model editing is off while the mode is on. Steps:
 
 1. Set **Address it runs at** on the service you test (`dp.run.url`: http or https, host and port, no path).
 2. Select a line to it and open an intercept point. dp listens on a port on 127.0.0.1 and forwards to that address.
@@ -1294,19 +1299,68 @@ toolbar to see live calls on the diagram and change them before they reach their
 4. Set a breakpoint on a line, an object, a flow step or a pipeline stage, optionally with a method, path or condition.
 5. When a call pauses, change it, continue it, drop it, or answer it by hand. A paused reply can be changed or dropped.
 
-Keys: F8 continue, F10 step, F9 breakpoint. The run log lists the newest 200 calls, and a logged call can be
-sent again. A call that matches no endpoint is flagged, with an endpoint to add. Basic trace files are in 1.0.0; detailed trace analysis comes after. You can pick a trace file in the mode
-to mark its hops as watched on the lines, and hops the model lacks on the boxes. Flows and pipelines follow the
-paused call. Only architects and engineers can use the mode, and nobody whose role [cannot see everything](#what-a-role-cannot-see). It is meant for local or test targets.
+Values that look secret are shown as `•••`. Leave `•••` where it is and the real value goes on; type another value
+to replace it. dp refuses a change that puts `•••` in another place, that would send a hidden value to another
+host, or after which dp would show it. A body that dp cannot look through reads "A binary body, N bytes" and goes
+on unchanged.
+
+The first time a browser opens an intercept point, dp says once what it opened.
+
+Keys: F8 continue, F10 step, F9 breakpoint. A line that has the focus is selected with Enter or Space. A call that
+matches no endpoint is flagged, with an endpoint to add. A parameter in a path (`;jsessionid=1`) does not count.
+Flows and pipelines follow the paused call. It is meant for local or test targets.
+
+**The run log** keeps the newest 1,000 calls, with at most 32 MB of bodies, in memory only. The page draws 100
+calls at a time, with paused calls first. A logged call can be sent again. The log says why a call was not paused.
+With sign-in on it also shows who paused, changed, released, answered, dropped or sent a call again. With sign-in
+off it shows no names.
+
+**Settings** are in the dialog **Intercept points**:
+
+- A paused call goes on unchanged after 120 seconds (10 to 600).
+- At most 50 calls are paused at once (1 to 200), and only while their bodies together stay under 32 MB.
+- **Write a log file**, off by default. It adds one line for each finished call to `.dp/testing-log.jsonl`:
+  time, method, path without the query, status, relationship and duration. It never holds a body or a header.
+  A path can hold a name or a token that dp does not hide. A problem with the file is shown in this dialog only.
+  Only the account that runs dp can read it. At 10 MB it becomes `testing-log.1.jsonl`, and one old file is kept.
+
+All paused calls are released when no testing page has been open for 30 seconds.
+
+**Who can use it.** Opening points and seeing calls needs the permission `testing` (Architect and Engineer in the
+presets), in a browser on the machine that runs dp (not through a proxy or a tunnel), and never for a role that
+[cannot see everything](#what-a-role-cannot-see). A person without `testing` can still open the mode to look at
+traces.
+
+**Send this call to BMO.** Open a call, paused or finished, and press **Send this call to BMO**. It needs
+`testing` and `bmo.run`, a browser on the machine that runs dp, and the main model. The terminal cannot do it.
+BMO's preview opens with the call's relationship and the call itself, labelled "observed, masked by field name
+only". **A value under an ordinary name, such as a customer's name, is not hidden, so read the prompt before you
+send it.** The choice to send a masked value as it is does not apply to the call. Without an LLM, BMO says that it
+needs one and how to connect one.
+
+- A call too large for one request can be asked in numbered pieces (at most 20), each previewed and sent on its
+  own, or without its bodies. The answers stay in the sheet until you close it, and each can be copied. Nothing is
+  stored, and no answer puts the pieces together.
+- With an LLM that dp calls directly, nothing that the call holds is written to disk. BMO's run record has the
+  call's number, sizes and counts, never the prompt.
+- With your own agent (the hand-off) or the command backend, the masked call is written to
+  `architecture/import/handoff/bmo/`, which git ignores, and the preview says so first. dp removes it when the
+  answer is read, when the command ends, when you clear the run log (dp asks first when an answer waits there
+  unread), when the project leaves the hub, and when `dp serve` starts or stops (not with `--read-only`).
 
 With `dp serve --demo` the demo system gives you live calls to try this on, and its services follow open points
 by themselves, so there is no base URL to change. In your own system you set it.
+[Stop 9 of the tour](../demo/README.md#9-see-a-run-on-the-diagram) goes through it.
+
+Basic trace files are in 1.0.0; detailed trace analysis comes after. You can pick a trace file in the mode to mark
+its hops as watched on the lines, and hops the model lacks on the boxes.
 
 Limits: plain HTTP/1.1 only, so no HTTPS, HTTP/2 or gRPC intercept points. A caller in a container cannot reach
 127.0.0.1 on the host. Bodies over 1 MB, compressed requests, event streams and WebSocket upgrades pass through
 and cannot be paused. A signed request fails once it is edited, and a call held past the caller's timeout fails
-at the caller. Masking is by field name only. One session per project is shared by everyone testing. Not in a
-hub, and not against a draft.
+at the caller. Masking is by field name only: a secret under no secret name, such as a segment of a path, a CSV
+column or Base64, stays visible. One session per project is shared by everyone testing. In a hub each
+project has its own session; the shared catalog has none. Not against a draft.
 
 ### Live data
 

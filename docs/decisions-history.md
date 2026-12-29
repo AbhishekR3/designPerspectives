@@ -948,6 +948,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 31): nothing of a design review is evidence for an import or goes into an import prompt. |
 | 2026-12-27 | Changed (Wave 22): when a summary of a digest is kept, and that nobody can cite one (COD-13). Fixed: facts of the stored scan about a path that was closed after the scan could still go into a prompt; each is now held against what is closed at that moment. |
 | 2026-12-27 | Changed (Wave 20): what is said in "Talk it through" (COD-13) and evidence. Only the words a person typed go into a description, never an option of BMO's that they picked; nothing that BMO says there is evidence; a typed answer that looks like a secret is refused and not stored. |
+| 2026-12-28 | Changed (Wave 29): the one-file pick refuses a file in one of the project's own folders (`architecture/`, the hand-off folder, `.dp/`), because the log file of System Testing and a written hand-off lie there. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -1014,6 +1015,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 22): a 15th task, `digest-summary` (COD-13). An answer is not shown to a person whose account or access to the project was taken away while BMO answered. |
 | 2026-12-27 | Changed (Wave 20): a 16th task, `talk` (COD-13). "Send as it is" for every value at once is not taken for a round of a stored talk. |
 | 2026-12-27 | Changed (0.13.0): an answer in BMO's hand-off folder that nobody has read is kept when the same prompt is written again, for every task, and another prompt takes its place only after the person was asked (`dp bmo run`: is refused). |
+| 2026-12-28 | Changed (Wave 29): a template of its own for one observed call, `explain-call`, with the cite kind `call`. The task stays `explain`; no other template or hash changed. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1100,6 +1102,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: wrong path fixed (`src/shared/secretFields.ts`); server-side masking at every depth and the "•••" edit rule moved here from RUN-06. |
 | 2026-12-15 | Changed: the mention of traces is dropped.                                                                                                |
 | 2026-12-15 | Changed: trace attributes are named again among the data that stays masked.                                                               |
+| 2026-12-28 | Changed (Wave 29; the owner's answer): an exception to "never written to disk": a call sent to BMO through the hand-off folder or the command backend is written there, masked, until its answer is read. The optional log file holds the path of each call, as it is shown. More names count as secret in a call, in more places, and an edit is refused when a hidden value would go to another host or into sight. |
 
 ## RUN-03 - Trace files are read from a folder and laid over the model
 
@@ -1145,6 +1148,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: the trace view is part of System Testing's screens, with the trace picker in the testing strip.                                                                                                                                                                                                                                                                           |
 | 2026-12-23 | Changed: a target has 30 seconds to answer, and more while dp holds another call and for 30 seconds after that, because it may be waiting for that call (two open points in a row). |
 | 2026-12-26 | Changed (Wave 19; the owner's answer): System Testing is closed to a role with a "Cannot see" list. |
+| 2026-12-28 | Built (Wave 29): the limits, the reasons in the run log, who acted on a call, the log file and "Send this call to BMO". Changed, settled with the owner: BMO can be asked on every route, the hand-off folder and the command backend included; paused calls are also limited to 32 MB of bodies; the Test button stays for people without `testing`, for the trace view; a call is cut into at most 20 pieces, of which nothing is stored. |
 
 ## RUN-07 - Where something runs: `dp.run.url`
 
@@ -1242,6 +1246,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Built (Wave 20): the rounds, as "Talk it through". Changed, decided by the owner on this day: a talk is private to the person who has it and is stored like the other conversations with BMO, outside the model and git (the entry had said that the state of the rounds lives in `architecture/import/`, in one file for the whole team). What the team should have, a person puts into the project with one of four actions. Settled in the wave: the number of questions is computed (3 to 8, more on request, at most 16 in a round); only typed words count as the person's; a round is one turn and is not split; "More questions" uses the same templates, with no template of its own; dp does not tick the item of the checklist by itself. Changed in words only: a prompt of an explanation or a question with digests has a template of its own, a round has not. |
 | 2026-12-27 | Changed (0.13.0): a line between others of which a part does a step (`dp.stages`) is a line of that part, in the plan, the number of its connections and what BMO is told. A question that stands twice in one answer is no longer counted as asked before. The text of a part in BMO's reviews (COD-18) and in the import of its components names such a line too. |
 | 2026-12-27 | Changed (0.13.0): files of types dp does not know are counted apart from data and named by their endings; a file that belongs to another part now is not said to be gone; dp says when the `.md` of a digest is missing or changed, when a code path leads to no file, and when an accepted summary is not shown; the reply to a request for a summary is checked against the prompt that was written, also after another build; BMO is told that an LLM wrote a summary. |
+| 2026-12-28 | Changed (Wave 29): an observed call that is too large for one request is asked in numbered pieces that are no turns of a conversation: nothing is stored and nothing combines them (RUN-06). |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 

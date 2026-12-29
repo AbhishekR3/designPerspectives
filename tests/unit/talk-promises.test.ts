@@ -452,8 +452,8 @@ describe("what a talk leaves on disk", () => {
 });
 
 describe("the prompts of the other tasks", () => {
-  it("are the bytes they were: the evaluation's cases without a talk have the combined hash of before, for the hand-off", async () => {
-    const cases = loadCases().filter((c) => c.task !== "talk");
+  it("are the bytes they were: the evaluation's cases without a talk or an observed call have the combined hash of before, for the hand-off", async () => {
+    const cases = loadCases().filter((c) => c.task !== "talk" && !c.call);
     expect(cases).toHaveLength(51);
     const fx = makeFixture();
     try {

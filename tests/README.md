@@ -182,5 +182,20 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the page's pure rules: `talk-text.test.ts`.
 
   Fixture: `talkFixture.ts`. `demo-bmo-example.test.ts` walks through the two rounds of `demo/bmo-example/` as its README says, `bmo-eval.test.ts` covers the evaluation cases that hold what was said before, and `scale.test.ts` has budgets for the plan of a large model with a scan and for a change of a long talk. Browser test: `browser/talk.spec.ts` (the rounds, a run that is previewed and sent, answers by choice, in words and by keyboard, more questions, going deeper, what is done with an answer, and what is there after a reload). BMO's answers are written by hand: no test calls a model.
+- **System Testing as a team uses it (Wave 29).** Unit tests, in `unit/`:
+  - a shared session: `testing-acts.test.ts` (who did what with a call, the settings, watched values, the long poll, two projects of a hub, who is refused);
+  - the limits: `testing-limits.test.ts` (1,000 calls, 32 MB of bodies, paused calls, 30 seconds without a page);
+  - the log file: `testing-log-file.test.ts` (off until switched on, six facts and nothing more, no link followed);
+  - hostile input: `testing-hostile.test.ts` (odd messages, connections, addresses and files; secrets under second encodings, in paths, in text and in JSON inside a string; what an edit may and may not put back);
+  - the page's pure rules: `testing-call-text.test.ts`, and `testing-words.test.ts` (nothing on the page is called "debug").
+
+  Browser tests: `browser/testing-shared.spec.ts` (two people, the reasons, the settings, the first notice, a long run log) and `browser/testing-a11y.spec.ts` (keyboard, what is said of a call, a narrow window).
+- **Send this call to BMO (Wave 29).** Unit tests, in `unit/`:
+  - what a request about a call may say, its block in the prompt, the pieces and the routes at a first look: `bmo-call.test.ts`;
+  - the promises, tried from outside: `bmo-call-routes.test.ts` (a secret of a call in no preview, file, record or error, also where the call is cut; pieces on the hand-off; two people; rights lost meanwhile; where a call is not sent; the command backend; clearing the run log while a prompt waits);
+  - when its files go: `bmo-call-clearing.test.ts` (whatever a program made of the manifest, during a Test of the command, after a crash, with a project that leaves its hub);
+  - `dp serve` as a process of its own: `bmo-call-serve.test.ts` (what is left in the hand-off folder goes at its start and its stop, when its terminal is closed, in a hub too, and nothing else that runs beside it deletes it).
+
+  Fixtures: `observedCallFixture.ts` (the demo with a point in front of a stand-in service and calls that went through it) and `bmoCallFixture.ts` (made-up calls, and one that went through a point). `scale.test.ts` has budgets for the largest calls. Browser tests: `browser/testing-bmo.spec.ts` (stop 9 of the demo's tour, a cited answer, the hand-off and its files, a call that is too large, a person without `bmo.run`) and `browser/bmo-call-pieces.spec.ts` (an answer read while another piece is chosen, answers that would be lost, a paused call that went on).
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.

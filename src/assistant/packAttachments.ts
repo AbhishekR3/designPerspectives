@@ -32,10 +32,13 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { findView } from "../core/diagrams.js";
 import type { AttachmentStore } from "../core/attachments.js";
 import { attachmentsOf, buildIndex, ModelError, NOTES_KEY } from "../core/modelEdits.js";
 import { extOf, hiddenPath, localTarget, PICK_TEXT, realLocalFile } from "../core/openTypes.js";
+import { ownFolders } from "../core/project.js";
+import { realLoose } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { inlineMarkdown, inlineText, markdownBlocks, type MdInline } from "../shared/markdown.js";
 import { ATTACHMENT_TYPE_INFO, type AttachmentRef, type AttachmentType, type CommentThread, type Decision } from "../shared/types.js";
@@ -118,19 +121,48 @@ export const PICK_SIGN_IN =
 export const PICK_NOT_TEXT = `BMO reads only text files from your computer (${PICK_TEXT.map((e) => `.${e}`).join(", ")}).`;
 export const PICK_TOO_LARGE = `The file is larger than 256 KB (${PICK_MAX_BYTES.toLocaleString("en-US")} bytes), so BMO does not read it.`;
 export const PICK_HIDDEN = "The file is hidden or in a hidden folder (a name starting with a dot), so BMO does not read it.";
+/** Its own folders hold accounts, settings and prompts, one about an observed call among them (Wave 29). */
+export const PICK_OWN = "The file is in one of dp's own folders of this project (architecture/ or .dp/), so BMO does not read it.";
 export const PICK_NOT_UTF8 = "The file is not plain UTF-8 text, so BMO does not read it.";
+
+/**
+ * Whether a file is in one of these folders, all by their real paths. By what the folders are on the disk too: macOS has two real paths for one
+ * folder (`/Users/…` and `/System/Volumes/Data/Users/…`).
+ */
+function liesIn(real: string, folders: readonly string[]): boolean {
+  if (folders.some((f) => real.startsWith(f + path.sep))) return true;
+  try {
+    const own = folders.flatMap((f) => fs.statSync(f, { throwIfNoEntry: false }) ?? []);
+    for (let dir = path.dirname(real); ; dir = path.dirname(dir)) {
+      const at = fs.statSync(dir);
+      if (own.some((f) => f.ino === at.ino && f.dev === at.dev)) return true;
+      if (dir === path.dirname(dir)) return false;
+    }
+  } catch {
+    throw new ModelError("dp could not read the file.");
+  }
+}
 
 /**
  * Read a file on this computer that a local reference names, for one question (Wave 16b): the path as stored (`~/` is this
  * account's home folder), every link followed; a plain file whose name, as stored and as it really is, ends in .txt, .md,
  * .csv or .json; at most PICK_MAX_BYTES; neither path hidden (no part starting with "."); no name dp never sends to BMO
- * (`deniedName`); valid UTF-8 with no NUL. A ModelError says why not.
+ * (`deniedName`); not in the project's own folders (`ownFolders`; `projectDir`: the project it is read for); valid UTF-8 with no NUL. A
+ * ModelError says why not.
  */
-export function readPickedFile(stored: string, home?: string): { text: string; bytes: number } {
+export function readPickedFile(stored: string, home?: string, projectDir?: string): { text: string; bytes: number } {
   const abs = localTarget(stored, home);
   const { real, stat } = realLocalFile(stored, home);
   if (!PICK_TEXT.includes(extOf(stored)) || !PICK_TEXT.includes(extOf(real))) throw new ModelError(PICK_NOT_TEXT);
   if (hiddenPath(abs) || hiddenPath(real)) throw new ModelError(PICK_HIDDEN);
+  if (
+    projectDir !== undefined &&
+    liesIn(
+      real,
+      ownFolders(projectDir, projectDir).map((f) => realLoose(path.join(projectDir, f))),
+    )
+  )
+    throw new ModelError(PICK_OWN);
   for (const p of [stored, real]) {
     const denied = deniedName(p.split(/[\\/]/).pop() ?? p);
     if (denied) throw new ModelError(`BMO never reads this file: ${denied}.`);

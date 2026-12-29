@@ -1,0 +1,47 @@
+{
+  "statements": [
+    {
+      "text": "The Fraud Check Client requests a risk score from the Fraud Detection System.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "fraud-check-client--fraud-detection-system",
+          "quote": "Requests a risk score from"
+        }
+      ]
+    },
+    {
+      "text": "This call asked for the score of one payment, by its account, its amount and its payee.",
+      "cites": [
+        {
+          "kind": "call",
+          "ref": "request",
+          "lines": "5-7",
+          "quote": "amountPence"
+        }
+      ]
+    },
+    {
+      "text": "The reply gives the score 0.91.",
+      "cites": [
+        {
+          "kind": "call",
+          "ref": "reply",
+          "lines": "5",
+          "quote": "\"score\": 0.91"
+        }
+      ]
+    },
+    {
+      "text": "The score is low and the payment is safe.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "mainframe-banking-system",
+          "quote": "The payment is safe"
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

@@ -112,6 +112,7 @@ import {
 } from "./assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
 import { removeConversationsOfPerson } from "./assistant/conversations.js";
+import { clearLeftCalls } from "./assistant/waitingCall.js";
 import { redactText } from "./assistant/redact.js";
 import {
   BMO_HANDOFF_INSTRUCTION,
@@ -450,6 +451,9 @@ export function program(): Command {
         // Lets paused calls and waiting testing pages go, so Ctrl+C is not held up by them.
         let closeTesting: () => Promise<void> = async () => undefined;
         let testing: TestSession | null = null;
+        // A prompt about an observed call that still waits for its answer goes with the run log, which ends with the server (Wave 29).
+        let served = (): string[] => [dir];
+        const clearCalls = (): void => (o.readOnly ? undefined : clearLeftCalls(served));
         try {
           // A project that a hub lists has the code folder the hub gives it, here too.
           const { code, note } = o.hub || o.codeRoot ? { code: null, note: null } : codeFromHub(dir);
@@ -477,6 +481,7 @@ export function program(): Command {
             const built = createHubApp(dir, opts);
             app = built.app;
             closeTesting = () => built.hub.close();
+            served = () => built.hub.entries().map((e) => e.root);
           } else {
             const built = buildApp(dir, opts);
             app = built.app;
@@ -507,6 +512,8 @@ export function program(): Command {
         }
         const url = `http://${o.host}:${o.port}/`;
         const server = serve({ fetch: app.fetch, port: o.port, hostname: o.host }, () => {
+          // Only now: while the port is taken, the server that has it may have written that prompt.
+          clearCalls();
           console.log(`designPerspectives: ${url}  (Ctrl+C to stop)`);
           if (o.open) setTimeout(() => openBrowser(url), 500);
         });
@@ -530,9 +537,17 @@ export function program(): Command {
               ),
           );
         }
-        const stop = () => void (demoSystem?.close() ?? Promise.resolve()).then(() => closeTesting()).finally(() => server.close(() => process.exit(0)));
+        const end = (): never => {
+          clearCalls(); // one that a last request wrote
+          process.exit(0);
+        };
+        const stop = () => {
+          clearCalls();
+          void (demoSystem?.close() ?? Promise.resolve()).then(() => closeTesting()).finally(() => server.close(end));
+        };
         process.on("SIGINT", stop);
         process.on("SIGTERM", stop);
+        process.on("SIGHUP", stop); // the terminal's window was closed
       },
     );
 

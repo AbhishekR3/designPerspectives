@@ -74,6 +74,7 @@ import { DIGEST_REF } from "./contextPack.js";
 import { loadDigests, type Digests } from "./digestPack.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
+import { readCase, type CallSeen } from "./observedCall.js";
 import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { importUnits, type EarlierPart } from "./importParts.js";
@@ -187,7 +188,8 @@ export interface EvalCase {
   draft: string | null;
   /**
    * Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
-   * `attachment:NAME` (an attached file by its name as the attached-files block lists it, or by its sha256). A fact of a text task can be
+   * `attachment:NAME` (an attached file by its name as the attached-files block lists it, or by its sha256), `call:request` and `call:reply` (a
+   * case with a `call`). A fact of a text task can be
    * `file:PATH:LINE`: a cite of an excerpt or of lines that hold this line.
    */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
@@ -208,6 +210,8 @@ export interface EvalCase {
   interview?: EvalInterview;
   /** talk only: how many questions the round may ask, and what was said in the rounds before it. Missing: a first round, as `dp bmo run talk` asks it. */
   talk?: TalkSelector;
+  /** explain only, with the selector `call`: the made-up observed call it names (Wave 29). Missing: the question is about no call. */
+  call?: CallSeen;
   /** The texts of the parts' replies by their names, read by `loadCases`. */
   replies?: Record<string, string>;
 }
@@ -232,7 +236,7 @@ const CASE_LABELS_MAX = 50;
 /** The most answers of the guided import one case holds. */
 const CASE_ANSWERS_MAX = 50;
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
-const REF = /^(model|note|file|doc|decision|fact|sticky|comment|attachment):\S.*$/;
+const REF = /^(model|note|file|doc|decision|fact|sticky|comment|attachment):\S.*$|^call:(request|reply)$/;
 
 /** Parse one case file; `rel` is its path under `cases/` (`explain/payments-service.json`). Throws EvalError. */
 export function parseCase(text: string, rel: string): EvalCase {
@@ -250,7 +254,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, filesOf: same, search, digests, labels: old, turn: fixed, interview: told, talk: said, ...required } = v;
+  const { files: laid, filesOf: same, search, digests, labels: old, turn: fixed, interview: told, talk: said, call: seen, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
   if (same !== undefined && (files || typeof same !== "string" || !same)) return bad('"filesOf" must be the key of another case (task/id), and stands in place of "files"');
@@ -280,7 +284,7 @@ export function parseCase(text: string, rel: string): EvalCase {
   only(v.expect, EXPECT_KEYS, "expect.");
   const refs = (x: unknown, at: string): string[] => {
     if (!Array.isArray(x) || x.some((r) => typeof r !== "string" || !REF.test(r)))
-      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID, attachment:NAME)`);
+      bad(`"${at}" must be a list of refs (model:ID, note:ID, file:PATH, doc:SECTION, decision:NNNN, fact:ID, sticky:ID, comment:ID, attachment:NAME, call:request, call:reply)`);
     const list = x as string[];
     if (new Set(list).size !== list.length) bad(`"${at}" lists a ref twice`);
     return list;
@@ -308,6 +312,9 @@ export function parseCase(text: string, rel: string): EvalCase {
   if (!(turn && "combine" in turn) && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn" that combines');
   const interview = told === undefined ? undefined : v.task === "import-level" ? caseInterview(told, bad) : bad('"interview" is only for the task "import-level"');
   const talk = said === undefined ? undefined : v.task === "talk" ? caseTalk(sel, said, bad) : bad('"talk" is only for the task "talk"');
+  const call = seen === undefined ? undefined : readCase(seen);
+  if (typeof call === "string") return bad(`"call": ${call}`);
+  if (call?.id !== sel.call) bad('"call" and the selector "call" go together: the selector is the "id" of the made-up call');
   const { task: _task, ...selectors } = sel;
   void _task;
   return {
@@ -327,6 +334,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     ...(turn ? { turn } : {}),
     ...(interview ? { interview } : {}),
     ...(talk ? { talk } : {}),
+    ...(call ? { call } : {}),
   };
 }
 
@@ -612,8 +620,8 @@ function relabelled(fx: EvalFixture, c: Pick<EvalCase, "key" | "labels">): Proje
   return new Project(fx.root, null, dir);
 }
 
-function envOf(fx: EvalFixture, c: Pick<EvalCase, "key" | "draft" | "files" | "labels">): BmoEnv {
-  const { draft } = c;
+function envOf(fx: EvalFixture, c: Pick<EvalCase, "key" | "draft" | "files" | "labels" | "call">): BmoEnv {
+  const { draft, call } = c;
   const project = relabelled(fx, c);
   const over = (code: CodeSource): CodeSource => (c.files ? new CaseCode(code, c.files) : code);
   return {
@@ -621,6 +629,7 @@ function envOf(fx: EvalFixture, c: Pick<EvalCase, "key" | "draft" | "files" | "l
     drafts: fx.drafts,
     disk: fx.disk,
     view: draft ? { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: over(fx.drafts.code(draft)) } : { src: project, ref: "main", code: over(fx.disk) },
+    ...(call ? { calls: (id) => (id === call.id ? call : null) } : {}),
   };
 }
 
@@ -684,6 +693,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     if (kind === "fact" && !facts.has(id) && !id.startsWith(DIGEST_REF)) out.push(`expected ${r}: the scan has no fact "${id}"`);
     if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
     if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
+    if (kind === "call" && !c.call) out.push(`expected ${r}: the case has no "call"`);
     if (kind === "attachment" && output !== "text") out.push(`expected ${r}: only the pack of a text task holds attached files`);
   }
   if (output === "text") {
@@ -701,6 +711,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (kind === "decision") return ix.decisions.has(id);
       if (kind === "sticky") return ix.stickies?.has(id) ?? false;
       if (kind === "comment") return ix.comments?.has(id) ?? false;
+      if (kind === "call") return !!ix.call?.[id === "reply" ? "reply" : "request"];
       // An attached file by its sha256 or by its name as listed (a file whose name the pack hides has none).
       if (kind === "attachment") return [...(ix.attachments?.values() ?? [])].some((a) => a.hash === id.toLowerCase() || a.name === id);
       return ix.facts.has(id);
@@ -1047,6 +1058,7 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
         sampling: samplingFor(dest.provider ?? "eval", dest.model),
         ...(b.plan.context.limits ? { limits: b.plan.context.limits } : {}),
         ...(dest.keepAliveSeconds === undefined ? {} : { keepAliveSeconds: dest.keepAliveSeconds }),
+        ...(b.plan.call ? { call: b.plan.call.shown.id } : {}),
         pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
         promptHash: p.hash,
         provider: dest.provider ?? "eval",

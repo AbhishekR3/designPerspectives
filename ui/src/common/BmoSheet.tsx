@@ -23,11 +23,14 @@ import {
   type BmoStatus,
   type BmoSummaryMade,
   BMO_CONVERSATION_LIMITS,
+  type BmoCallPart,
   type BmoLeftOut,
   type BmoTalkAsked,
   type Permission,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
+import { CallAnswers, CallFolderWarning, CallIntro, CallTooLarge, type CallAnswer } from "./BmoCall";
+import { answersAtRisk, CALL_CHANGED_PREVIEW, callOffers, isCallRefusal, loseAnswers, partKey, pieceName, type CallAsked } from "./bmoCallText";
 import { BmoCardsResult } from "./BmoCards";
 import { askedAt, BmoReviewResult, type AskedAt, type ReviewTools } from "./BmoReview";
 import { MarkdownInline } from "./Markdown";
@@ -156,22 +159,33 @@ export function BmoSheet({
     setLocalPick(null);
     chose((n) => n + 1);
   };
+  // "Send this call to BMO" (Wave 29): what of the call is asked about, and the answers given to its pieces. Nothing is stored.
+  const aboutCall = request.call !== undefined;
+  const [callPart, setCallPart] = useState<BmoCallPart | undefined>(request.callPart);
+  const [callAnswers, setCallAnswers] = useState<CallAnswer[]>([]);
+  // A read of the hand-off answer outlives the piece it was started on: what is shown now is asked here, not in its closure.
+  const shownPart = useRef(callPart);
+  shownPart.current = callPart;
+  const folderId = useId();
   const sent = useMemo<BmoRequest>(
     () => ({
       ...request,
+      ...(callPart ? { callPart } : {}),
       ...(picked.length ? { threads: picked } : {}),
       ...(localPick ? { localFile: localPick } : {}),
       ...(handoff ? { route: "handoff" as const } : {}),
       ...(asIs ? { sendAsIs: asIs } : {}),
     }),
-    [request, picked, localPick, handoff, asIs],
+    [request, callPart, picked, localPick, handoff, asIs],
   );
   const keptReplies = useRef<KeptReplies>(new Map());
   // A row of a review can have a text that is being written: closing the sheet would lose it.
-  const mayClose = () => confirmScope("dialog");
+  const atRisk = answersAtRisk(callAnswers.map((a) => a.part));
+  const mayClose = () => (atRisk ? confirmDialog({ ...loseAnswers(), danger: true, startOnCancel: true }) : confirmScope("dialog"));
   const close = () => void mayClose().then((ok) => ok && onClose());
   /** Nothing keeps an answer in rows when no review is started: a chip would throw it away. Any other text answer has no rows, and its chip just goes. */
   const mayLeave = (to: string) => {
+    if (atRisk) return confirmDialog({ ...loseAnswers(to), danger: true, startOnCancel: true });
     if (!(rows?.review || rows?.ratings) || reviewTools?.kept) return mayClose();
     return unsavedIn("dialog") ? confirmScope("dialog", ANSWER_GOES) : confirmDialog(leaveQuestion(to));
   };
@@ -199,6 +213,33 @@ export function BmoSheet({
   if (phase.name === "preview" || phase.name === "running") provider.current = phase.preview.destination.provider;
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
   if (phase.name === "preview" || phase.name === "running") for (const f of phase.preview.pickableLocalFiles ?? []) seenLocal.current.set(f.path, f);
+  const askCall = (part: BmoCallPart | undefined) => {
+    setResult(null);
+    setAsIs(undefined);
+    setCallPart(part);
+  };
+  const keepAnswer = (part: CallAsked, r: BmoRunResult, from: string | null) => {
+    if (r.output !== "text") return;
+    const made: CallAnswer = { part, answer: r.answer, text: r.text, model: r.model ?? null, provider: from };
+    const at = (x: CallAsked) => (typeof x === "object" ? x.of * 100 + x.n : 0);
+    setCallAnswers((all) => [...all.filter((x) => partKey(x.part) !== partKey(part)), made].sort((x, y) => at(x.part) - at(y.part)));
+  };
+  // What the answer on screen is about. A direct run: the piece on screen as it ran, because no other can be chosen while it goes on.
+  const answeredPart = useRef<CallAsked>(callPart);
+  if (runPhase.name === "running") answeredPart.current = callPart;
+  useEffect(() => {
+    if (aboutCall && runPhase.name === "done") keepAnswer(answeredPart.current, runPhase.result, provider.current);
+  }, [aboutCall, runPhase]);
+  // A hand-off answer belongs to what the read asked for, whatever is on screen when it arrives; it is shown only if that still is.
+  const readBack = (r: BmoRunResult, asked: BmoRequest) => {
+    if (!aboutCall) return setResult(r);
+    keepAnswer(asked.callPart, r, "handoff");
+    if (partKey(asked.callPart) !== partKey(shownPart.current)) return;
+    answeredPart.current = asked.callPart;
+    setResult(r);
+  };
+  const callPreview = phase.name === "preview" || phase.name === "running" ? phase.preview.call : undefined;
+  const callFolder = callPreview?.folder ?? null;
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const refusedRef = useRef(onRefused);
   refusedRef.current = onRefused;
@@ -253,7 +294,21 @@ export function BmoSheet({
       ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.`
       : summary
         ? `BMO answered. ${summary.notKept === undefined ? SUMMARY_KEPT : plainPermissions(summary.notKept)}`
-        : "";
+        : aboutCall && phase.name === "done" && phase.result.output === "text"
+          ? `BMO answered${typeof answeredPart.current === "object" ? ` ${pieceName(answeredPart.current).toLowerCase()}` : ""}.`
+          : "";
+
+  // One set for the answer on screen and for those to other pieces.
+  const chips = {
+    onReveal: onReveal && ((id: string) => leave((reviewTools && objectName(reviewTools.state, id)) ?? id, () => onReveal(id))),
+    onOpenFile: onOpenFile && ((path: string, lines?: { from: number; to: number }) => leave(path, () => onOpenFile(path, lines))),
+    onOpenDecision: onOpenDecision && ((id: string) => leave(`decision ${id}`, () => onOpenDecision(id))),
+    onOpenComment: onOpenComment && ((id: string) => leave("the comment", () => onOpenComment(id))),
+    onOpenSticky: onOpenSticky && ((d: string, id: string) => leave("the sticky note", () => onOpenSticky(d, id))),
+    onOpenDoc: onOpenDoc && ((id: string, h: string) => leave("the help", () => onOpenDoc(id, h))),
+  };
+  // Cancel and a plain Close ask only when answers would go with them.
+  const closeButton = atRisk ? close : onClose;
 
   return (
     <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
@@ -298,7 +353,7 @@ export function BmoSheet({
               reason={importByAgent(phase.detail) ?? (noDigest ? onPage(phase.detail) : request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
               permissions={permissions}
               handoffNote={handoffNote}
-              noSettings={noDigest}
+              noSettings={noDigest || (aboutCall && isCallRefusal(phase.detail))}
             />
           </div>
           {refusedActions?.(phase.detail)}
@@ -320,11 +375,12 @@ export function BmoSheet({
           )}
         </>
       )}
+      {aboutCall && status && !blocked && mode !== "connect" && <CallIntro part={callPart} answered={callAnswers} busy={phase.name === "running"} onPiece={askCall} />}
       {status && !blocked && (phase.name === "preview" || phase.name === "running") && (
         <>
-          {heading && (
+          {(heading || typeof callPart === "object") && (
             <h3 ref={headingRef} tabIndex={-1} className="bmo-turns-heading" data-testid="bmo-part-heading">
-              {heading}
+              {typeof callPart === "object" ? pieceName(callPart) : heading}
             </h3>
           )}
           {/* At the top: the preview is long, and the split comes before anything else in it. */}
@@ -336,6 +392,7 @@ export function BmoSheet({
               </button>
             </div>
           )}
+          {aboutCall && <CallTooLarge offers={callOffers(phase.preview.call, callPart, over)} onAsk={askCall} />}
           {lost && (
             <p className="warn-note small" id="bmo-lost" data-testid="bmo-lost">
               {lost}
@@ -383,21 +440,17 @@ export function BmoSheet({
           <span className="spinner" aria-hidden="true" /> BMO is working. You can cancel; nothing is changed until the answer is checked.
         </p>
       )}
+      {phase.name === "done" && typeof answeredPart.current === "object" && <h3 data-testid="bmo-call-piece-heading">{pieceName(answeredPart.current)}</h3>}
       {phase.name === "done" && (
         <ResultView
           result={phase.result}
           provider={provider.current}
           endName={endName}
           onClose={onClose}
-          textActions={textActions}
+          textActions={aboutCall ? undefined : textActions}
           onOpenDraft={onOpenDraft}
           onOpenDecisions={onOpenDecisions}
-          onReveal={onReveal && ((id) => leave((reviewTools && objectName(reviewTools.state, id)) ?? id, () => onReveal(id)))}
-          onOpenFile={onOpenFile && ((path, lines) => leave(path, () => onOpenFile(path, lines)))}
-          onOpenDecision={onOpenDecision && ((id) => leave(`decision ${id}`, () => onOpenDecision(id)))}
-          onOpenComment={onOpenComment && ((id) => leave("the comment", () => onOpenComment(id)))}
-          onOpenSticky={onOpenSticky && ((d, id) => leave("the sticky note", () => onOpenSticky(d, id)))}
-          onOpenDoc={onOpenDoc && ((id, h) => leave("the help", () => onOpenDoc(id, h)))}
+          {...chips}
           onGoTo={onGoTo && ((section, page) => leave("the question", () => onGoTo(section, page)))}
           into={request.into}
           reviewTools={reviewTools}
@@ -420,18 +473,38 @@ export function BmoSheet({
               ))}
             </ul>
           )}
-          {phase.stale && <p className="muted small">The model or the code changed since the preview. Look at the preview again before sending.</p>}
+          {phase.stale && !phase.atPreview && (
+            <p className="muted small">{aboutCall ? CALL_CHANGED_PREVIEW : "The model or the code changed since the preview. Look at the preview again before sending."}</p>
+          )}
         </div>
       )}
 
+      {aboutCall && (
+        <CallAnswers
+          // Not the answer that is shown just above.
+          answers={callAnswers.filter((a) => !(phase.name === "done" && partKey(a.part) === partKey(answeredPart.current)))}
+          handlers={chips}
+        />
+      )}
+      {phase.name === "preview" && !over && callFolder && <CallFolderWarning folder={callFolder} command={!handoff && !!phase.preview.destination.command} id={folderId} />}
+
       {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
-        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptReplies} />
+        <BmoHandoffSteps
+          key={JSON.stringify(callPart ?? null)}
+          request={sent}
+          preview={runPhase.preview}
+          onResult={readBack}
+          onPreviewAgain={againClear}
+          overId="bmo-too-large"
+          warnId={callFolder ? folderId : undefined}
+          kept={keptReplies}
+        />
       )}
 
       <div className="modal-actions" ref={actions}>
         {phase.name === "preview" && status && !blocked && (
           <>
-            <button onClick={onClose} data-testid="bmo-cancel">
+            <button onClick={closeButton} data-testid="bmo-cancel">
               Cancel
             </button>
             {!handoff && !(needed && over) && (
@@ -440,7 +513,7 @@ export function BmoSheet({
                 onClick={() => (over ? undefined : void send(phase.preview))}
                 onKeyDown={noRepeat}
                 aria-disabled={over || undefined}
-                aria-describedby={over ? "bmo-too-large" : lost ? "bmo-lost" : undefined}
+                aria-describedby={over ? "bmo-too-large" : lost ? "bmo-lost" : callFolder ? folderId : undefined}
                 data-testid="bmo-send"
               >
                 {needed ? "Send in one request anyway" : lost ? "Send it anyway" : "Send to BMO"}
@@ -457,7 +530,11 @@ export function BmoSheet({
           <>
             {phase.pasteBack && !plain && <CopyButton text={phase.pasteBack} label="Copy these errors back to BMO" testId="bmo-copy-errors" />}
             {phase.stale && (
-              <button onClick={againClear} data-testid="bmo-preview-again">
+              <button
+                // No preview for these pieces: the call is cut differently now, so it starts from the whole call.
+                onClick={() => (phase.atPreview && typeof callPart === "object" ? askCall(undefined) : againClear())}
+                data-testid="bmo-preview-again"
+              >
                 Show the preview again
               </button>
             )}
@@ -466,7 +543,7 @@ export function BmoSheet({
                 Ask again
               </button>
             )}
-            <button className={plain && !phase.stale ? undefined : "primary"} onClick={onClose} data-testid="bmo-close">
+            <button className={plain && !phase.stale ? undefined : "primary"} onClick={closeButton} data-testid="bmo-close">
               Close
             </button>
           </>
@@ -619,7 +696,7 @@ function PreviewView({
       )}
       {preview.files.length === 0 ? (
         <p className="empty-note" data-testid="bmo-no-files">
-          No file excerpts: only the model text and the question.
+          {preview.call ? "No file excerpts: the model text, the call and the question." : "No file excerpts: only the model text and the question."}
         </p>
       ) : (
         <div className="table-wrap">

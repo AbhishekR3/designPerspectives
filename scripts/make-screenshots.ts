@@ -202,6 +202,32 @@ const SHOTS: Record<string, Shot> = {
       return async () => void (await call(page, "/api/undo", {}));
     },
   },
+  // A real call between two services, held on its line: a payment that waits for its fraud check. Nothing runs at the other end, because the call never gets there.
+  testing: {
+    size: { width: 1240, height: 640 },
+    prefs: { ...FOLDED, "dp.rightOpen": "1", "dp.testingNotice": "1" },
+    lens: "architect",
+    open: (at) => `${at.bank}#/d/components-payments-service?t=1`,
+    stage: async (page) => {
+      const relationshipId = "fraud-check-client--fraud-detection-system";
+      const { url } = (await call(page, "/api/testing/points", { relationshipId })) as { url: string };
+      await page.evaluate(
+        async (breakpoints) => fetch("/api/testing/breakpoints", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ breakpoints }) }),
+        [{ id: "picture", on: { type: "relationship", id: relationshipId }, phase: "request", conditions: [], enabled: true }],
+      );
+      const pay = { amount: 120, currency: "GBP", toIban: "GB33BUKB20201555555555" };
+      const held = fetch(`${url}/score`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pay) }).catch(() => null);
+      await page.getByTestId("call-acts").waitFor();
+      // The page brings the paused line into view first.
+      await settle(page, 1500);
+      await closeUp(page, ["fraud-check-client", "fraud-detection-system"], { x: 170, y: 200, width: 420, height: 350 });
+      await settle(page);
+      return async () => {
+        await page.evaluate(async () => fetch("/api/testing/release-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+        await held;
+      };
+    },
+  },
   metrics: {
     size: { width: 1000, height: 650 },
     prefs: FOLDED,

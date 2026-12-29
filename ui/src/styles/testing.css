@@ -134,6 +134,9 @@
 }
 
 /* Right-hand panel: the block above an object, the run log, a call. */
+.panel [data-focus-home] {
+  scroll-margin-top: 48px; /* where the keyboard goes on is not left behind the head of the panel */
+}
 .testing-block,
 .call-panel {
   display: flex;
@@ -177,6 +180,10 @@
   font-size: 12px;
   padding: 3px var(--space-2);
 }
+/* The muted grey is too faint on the lighter ground of a row the mouse is on. */
+.run-row:hover .muted {
+  color: var(--text);
+}
 .run-row.on {
   border-color: var(--accent);
 }
@@ -190,10 +197,26 @@
 .run-method {
   font-weight: 600;
 }
+/* A long path goes on for three lines; the call itself shows all of it. */
 .run-path {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   flex: 1 1 8em;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* Who acted last, and why a call was not paused: lines of their own under the row. */
+.run-more {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-older {
+  align-items: center;
+  margin-top: var(--space-2);
 }
 .run-state.paused {
   color: var(--amber);
@@ -244,6 +267,9 @@
   width: 100%;
   border-collapse: collapse;
 }
+.points-table th {
+  white-space: nowrap;
+}
 .points-table th,
 .points-table td {
   text-align: left;
@@ -259,6 +285,35 @@
 }
 .point-state.saved {
   color: var(--muted);
+}
+
+.testing-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.testing-settings h3,
+.testing-settings p {
+  margin: 0;
+}
+
+/* "Send this call to BMO": the pieces of a call, and the answers to them. */
+.bmo-call-pieces {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.bmo-call-pieces button.on {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.bmo-call-answer {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
 }
 
 /* A trace from the trace files over the model (TraceView.tsx). */

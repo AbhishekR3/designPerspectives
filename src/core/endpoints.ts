@@ -5,7 +5,8 @@
  *
  * Endpoint matching: the method must be equal (or "*"). A path pattern is compared segment by
  * segment with the call's path: ":name" matches one segment, a final "*" matches the rest, anything
- * else must be equal. A pattern that is a full URL is compared with the call's origin and path.
+ * else must be equal. A pattern that is a full URL is compared with the call's origin and path. The parameters
+ * of a call's own path (";name=value", such as a session ID) do not count, and are in no endpoint that dp suggests.
  *
  * Which operations of an API description an endpoint is about (`operationsFor`, Wave 13) is another question: there both sides are
  * patterns, and a call is not needed to answer it.
@@ -25,16 +26,21 @@ function segments(p: string): string[] {
   return p.split("/").filter(Boolean);
 }
 
+/** A path without the parameters of its segments: "/cart;jsessionid=1/items" is "/cart/items", and so is "/cart/;jsessionid=1/items". */
+const plainOf = (path: string): string => path.replace(/;[^/]*/g, "");
+
 function pathMatches(pattern: string, path: string): boolean {
   const ps = segments(pattern);
-  const xs = segments(path);
+  // A segment that is only parameters is none, unless the endpoint names it.
+  const named = ps.some((p) => p.startsWith(";"));
+  const xs = segments(path).filter((x) => named || !x.startsWith(";"));
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i]!;
     if (p === "*" && i === ps.length - 1) return true;
     const x = xs[i];
     if (x === undefined) return false;
     if (p.startsWith(":")) continue;
-    if (p !== x) return false;
+    if (p !== x && p !== plainOf(x)) return false;
   }
   return ps.length === xs.length;
 }
@@ -58,9 +64,9 @@ export function endpointMatches(ep: Endpoint, method: string, url: URL): boolean
 /** A segment that looks like an ID: a number, a UUID, a long hex or base-32 token. */
 const ID_SEGMENT = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|[0-9A-Za-z_-]{20,}|[a-z]+_[0-9A-Za-z]{6,})$/i;
 
-/** An endpoint for a call: its path with ID-like segments replaced by ":id". */
-export function suggestEndpoint(method: string, url: URL): Endpoint {
-  const parts = segments(url.pathname).map((s) => (ID_SEGMENT.test(s) ? ":id" : s));
+/** An endpoint for a call: its path with ID-like segments, and those that `hidden` names, replaced by ":id". */
+export function suggestEndpoint(method: string, url: URL, hidden: (segment: string) => boolean = () => false): Endpoint {
+  const parts = segments(plainOf(url.pathname)).map((s) => (ID_SEGMENT.test(s) || hidden(s) ? ":id" : s));
   return { method: method.toUpperCase(), path: "/" + parts.join("/") };
 }
 

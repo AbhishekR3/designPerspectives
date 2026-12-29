@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { TestCall, TestingState } from "../types";
+import { WATCH_VALUES_MAX, type TestCall, type TestingState } from "../types";
 import { shortId, type TestingActions } from "../hooks/useTesting";
 
 /** Fields to follow from call to call (a body field, a header, a query value, the status) and the value each call had. */
@@ -45,7 +45,7 @@ export function Watches({ testing, actions }: { testing: TestingState; actions: 
             ) : (
               <table className="watch-table small">
                 <tbody>
-                  {values.slice(-12).map((v, i) => (
+                  {values.slice(-WATCH_VALUES_MAX).map((v, i) => (
                     <tr key={`${v.callId}-${i}`}>
                       <td className="muted">#{seq.get(v.callId)?.seq ?? "?"}</td>
                       <td>{v.value}</td>

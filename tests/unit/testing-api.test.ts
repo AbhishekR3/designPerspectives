@@ -2,6 +2,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { afterEach, describe, expect, test } from "vitest";
 import { buildApp } from "../../src/server/app.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
@@ -94,7 +96,22 @@ describe("routes", () => {
     for (let i = 0; i < 100 && !s.held.length; i++) s = await ok(engineer.get("/api/testing/events", { since: String(s.version), wait: "1" }));
     await ok(engineer.post(`/api/testing/calls/${s.held[0]}/release`, { do: "continue" }));
     await pending;
-    expect((await ok((await c.as("architect")).get("/api/testing"))).calls[0]).toMatchObject({ by: "engineer", state: "done" });
+    expect((await ok((await c.as("architect")).get("/api/testing"))).calls[0]).toMatchObject({
+      state: "done",
+      acts: [
+        { do: "paused", breakpoint: true, by: "engineer" },
+        { do: "released", by: "engineer" },
+      ],
+    });
+    // A breakpoint is its last changer's, whatever a request says of it.
+    const architect = await c.as("architect");
+    const [b1] = (await ok(architect.get("/api/testing"))).breakpoints;
+    expect(b1.by).toBe("engineer");
+    const b2 = { ...b1, id: "b2", by: "somebody else" };
+    await ok(architect.put("/api/testing/breakpoints", { breakpoints: [{ ...b1, by: "somebody else" }, b2] }));
+    expect((await ok(architect.get("/api/testing"))).breakpoints.map((b: any) => b.by)).toEqual(["engineer", "architect"]);
+    await ok(architect.put("/api/testing/breakpoints", { breakpoints: [{ ...b1, enabled: false }, b2] }));
+    expect((await ok(architect.get("/api/testing"))).breakpoints.map((b: any) => b.by)).toEqual(["architect", "architect"]);
   });
 
   test("a read-only server refuses all of it", async () => {
@@ -129,12 +146,24 @@ describe("routes", () => {
     fs.mkdirSync(path.join(dir, ".dp"), { recursive: true });
     fs.writeFileSync(
       path.join(dir, ".dp", "testing.json"),
-      '{"points": {"x": {"port": "no"}}, "breakpoints": [{"id": "b", "on": {"type": "element", "id": "gone"}}], "watches": [{"id": "w", "field": "nope"}], "options": {"holdSeconds": 99999}}',
+      '{"points": {"x": {"port": "no"}}, "breakpoints": [{"id": "b", "on": {"type": "element", "id": "gone"}}], "watches": [{"id": "w", "field": "nope"}], "options": {"holdSeconds": 99999, "maxHeld": "many", "logFile": 1}}',
     );
     const c = client(dir);
     const s = await ok(c.get("/api/testing"));
-    expect(s).toMatchObject({ available: true, points: [], breakpoints: [], watches: [], options: { holdSeconds: 600 } });
+    expect(s).toMatchObject({ available: true, points: [], breakpoints: [], watches: [], options: { holdSeconds: 600, maxHeld: 50, logFile: false } });
     expect((await c.get("/api/code/file", { path: ".dp/testing.json" })).status).not.toBe(200);
+  });
+
+  test("who set a breakpoint is kept over a restart, and not shown once sign-in is off", async () => {
+    const { c, dir } = await app({ users: true });
+    const engineer = await c.as("engineer");
+    await ok(engineer.put("/api/testing/breakpoints", { breakpoints: [{ id: "b1", on: { type: "relationship", id: PAY } }] }));
+    const again = new Client(dir, {}, buildApp(dir).app);
+    expect((await ok((await again.as("engineer")).get("/api/testing"))).breakpoints).toMatchObject([{ id: "b1", by: "engineer" }]);
+    fs.rmSync(path.join(dir, ".dp", "users.json"));
+    const [open] = (await ok(client(dir).get("/api/testing"))).breakpoints;
+    expect(open.id).toBe("b1");
+    expect(open).not.toHaveProperty("by");
   });
 
   test("in a hub each project has its own session; the shared catalog has none", async () => {
@@ -168,5 +197,20 @@ describe("routes", () => {
     // Closing the hub closes the point.
     await hub.close();
     await expect(fetch(point.url + "/anything")).rejects.toThrow();
+  });
+
+  test("a page that is closed while it waits for news counts as open until then, and no longer", async () => {
+    const built = buildApp(demoDir());
+    const session = built.ctx.testing as unknown as { waiting: number; close(): Promise<void> };
+    cleanup.push(() => session.close());
+    const server = serve({ fetch: built.app.fetch, port: 0, hostname: "127.0.0.1" });
+    cleanup.push(() => new Promise((res) => server.close(res)));
+    await new Promise((res) => (server.listening ? res(null) : server.once("listening", res)));
+    const page = new AbortController();
+    const waiting = fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/testing/events?since=1&wait=25`, { signal: page.signal }).catch(() => "closed");
+    await expect.poll(() => session.waiting).toBe(1);
+    page.abort();
+    expect(await waiting).toBe("closed");
+    await expect.poll(() => session.waiting, { timeout: 2000 }).toBe(0);
   });
 });

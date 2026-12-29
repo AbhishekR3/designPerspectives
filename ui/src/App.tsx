@@ -104,6 +104,7 @@ import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useAppearsInFocus } from "./panels/AppearsInSection";
+import { useFocusKept } from "./hooks/useFocusKept";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -122,6 +123,7 @@ import { TALK_INTRO } from "./common/talkText";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
 import { plural } from "./common/plural";
 import { CallPanel } from "./testing/CallPanel";
+import { testButtonTitle } from "./testing/callText";
 import type { FlowTesting } from "./testing/flowTesting";
 import { continueCall, pausedTarget } from "./testing/pausedCall";
 import { RunLog } from "./testing/RunLog";
@@ -562,6 +564,9 @@ export default function App({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
   }, [panelSubject]);
   const tx = useTesting(testingOn, !!state?.can.test);
+  /** The call a person went back to the run log from: the keyboard goes on at its row. */
+  const callLeft = useRef<string | null>(null);
+  useFocusKept(panelRef, testingOn);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
   const recentTraces = useRecentTraces(testingOn);
@@ -1531,7 +1536,7 @@ export default function App({
           onClick={() => setTesting(!testingOn)}
           disabled={!canTestHere && !testingOn}
           aria-pressed={testingOn}
-          title={canTestHere ? "System testing: watch real calls between services and pause them at a breakpoint" : "System testing works on the main model, without a comparison"}
+          title={testButtonTitle({ available: canTestHere, canPause: state.can.test, readOnly: state.readOnlyServer })}
           data-testid="testing-toggle"
         >
           Test
@@ -1764,7 +1769,11 @@ export default function App({
                 onPickTrace={setTraceId}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
-                onExit={() => setTesting(false)}
+                onExit={() => {
+                  // The strip goes with its button: the keyboard goes back to the one that opens it.
+                  document.querySelector<HTMLElement>('[data-testid="testing-toggle"]')?.focus();
+                  setTesting(false);
+                }}
               />
             )}
             <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">
@@ -2362,7 +2371,13 @@ export default function App({
                     mutate={mutate}
                     onReveal={revealRef}
                     onShowTrace={setTraceId}
-                    onClose={() => tx.setSelectedCall(null)}
+                    onClose={() => {
+                      // Its line was selected with it, and the run log shows only when nothing is.
+                      callLeft.current = callSel.id;
+                      tx.setSelectedCall(null);
+                      void select(null);
+                    }}
+                    onAskBmo={mayBmo ? () => setBmoSheet({ title: `BMO about call #${callSel.seq}`, request: { task: "explain", call: callSel.id } }) : undefined}
                   />
                 )}
                 {testingUsable && tx.state && !callSel && diagram && !showGhost && selection && selection.type !== "nodes" && (
@@ -2377,6 +2392,9 @@ export default function App({
                           testing={tx.state}
                           selectedCall={tx.selectedCall}
                           actions={tx.actions}
+                          shown={tx.logShown}
+                          onShowMore={tx.showMoreCalls}
+                          cameFrom={callLeft}
                           onSelect={(c) => {
                             tx.setSelectedCall(c.id);
                             revealRef(c.relationshipId);

@@ -4585,6 +4585,8 @@ export interface BmoPreview {
    * pieces of files it found are in the prompt, and their words. `note`: why nothing was searched, or how far the search came.
    */
   search?: { pieces: number; words: string[]; note?: string };
+  /** "Send this call to BMO" (Wave 29): the prompt is about an observed call (the `call` selector of explain). */
+  call?: BmoCallPreview;
   /** Values hidden in the prompt's data blocks. */
   redactions: number;
   system: string;
@@ -5106,8 +5108,9 @@ export interface BmoRunInfo {
 
 /** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact,
  *  a sticky note, a comment thread, an attached file (Wave 16a: by its name or its sha256). "answer" (Wave 33): a statement of
- *  an earlier part of a split question ("2.3": part 2, statement 3); only the template that combines the parts takes it. */
-export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment" | "answer";
+ *  an earlier part of a split question ("2.3": part 2, statement 3); only the template that combines the parts takes it. "call" (Wave 29):
+ *  the "request" or the "reply" of an observed call; only the template of such a call takes it, and it opens nothing. */
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment" | "answer" | "call";
 
 /** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
 export interface BmoCite {
@@ -5328,12 +5331,14 @@ export interface Breakpoint {
   path?: string;
   conditions: BreakpointCondition[];
   enabled: boolean;
+  /** Who set it or last changed it: the server's word, never a request's. Not there with sign-in off. */
+  by?: string;
 }
 
-/** A request or a reply as shown in the browser: secret-looking values are "•••" (`masked` lists where). */
+/** A request or a reply as shown in the browser: secret-looking values are "•••" (`masked` lists where: at most 1,000 names, each cut at 200 characters). */
 export interface CallMessage {
   method?: string;
-  /** Path and query of a request. */
+  /** Path and query of a request, whole. */
   path?: string;
   status?: number;
   headers: [string, string][];
@@ -5346,6 +5351,19 @@ export interface CallMessage {
 
 export type TestCallState = "held-request" | "forwarded" | "held-response" | "done" | "dropped" | "replied" | "passed" | "failed";
 
+/** What a person did with a call. A call that dp let go on by itself has no such entry: its note says why. */
+export interface TestCallAct {
+  do: "paused" | "changed" | "released" | "answered" | "dropped" | "resent";
+  /** Milliseconds since 1970. */
+  at: number;
+  /** The person's name; not there with sign-in off. */
+  by?: string;
+  /** "paused" only: a breakpoint did it, and `by` is who set that. Else `by` asked for this pause ("Pause next", Step, "pause on reply"). */
+  breakpoint?: true;
+  /** The message that was changed: with "changed", and with "resent" when the request is not as the program sent it, also when an earlier call had the change. */
+  message?: "request" | "reply";
+}
+
 /** One call that came through an intercept point (a row of the run log). */
 export interface TestCall {
   id: string;
@@ -5354,6 +5372,7 @@ export interface TestCall {
   relationshipId: string;
   stageId?: string;
   method: string;
+  /** Path and query. The state has the start of a long one ("…" at its end), as it has of `suggested`; the call itself (TestCallDetail) has all of it. */
   path: string;
   /** The endpoint of the relationship the call matched; null when the model has none for it. */
   endpoint: Endpoint | null;
@@ -5369,8 +5388,8 @@ export interface TestCall {
   /** The call this one repeats (Resend). */
   resentFrom?: string;
   edited: boolean;
-  /** Who released it. */
-  by?: string;
+  /** What people did with it, oldest first. */
+  acts: TestCallAct[];
   /** When a held call is released by itself (milliseconds since 1970). */
   heldUntil?: number;
   breakpointId?: string;
@@ -5390,7 +5409,14 @@ export interface Watch {
 export interface TestingOptions {
   /** A held call is released unchanged after this many seconds. */
   holdSeconds: number;
+  /** How many calls may be paused at once (1 to 200). */
+  maxHeld: number;
+  /** Whether a line about each call is written to `.dp/testing-log.jsonl`: never a body, a header or a query. */
+  logFile: boolean;
 }
+
+/** How many of the last values of a watch the state holds: as many as the page shows. */
+export const WATCH_VALUES_MAX = 12;
 
 export interface TestingState {
   available: boolean;
@@ -5407,7 +5433,9 @@ export interface TestingState {
   /** True while the next call that arrives will be paused. */
   stepping: boolean;
   options: TestingOptions;
-  /** Per watch ID: the value in each call that has one (request first, then the reply). */
+  /** Why the log file is not written although it is on; not there while all is well. */
+  logProblem?: string;
+  /** Per watch ID: the last `WATCH_VALUES_MAX` values, oldest first (in a call the request first, then the reply). */
   watchValues: Record<string, { callId: string; value: string }[]>;
 }
 
@@ -5417,6 +5445,37 @@ export type ReleaseAction =
   | { do: "drop" }
   | { do: "reply"; status: number; headers?: [string, string][]; body?: string; delayMs?: number }
   | { do: "continue-response"; response?: Partial<CallMessage>; step?: boolean };
+
+/** What of an observed call goes to BMO ("Send this call to BMO"): all of it when left out; its lines without the bodies; or one numbered piece of it. */
+export type BmoCallPart =
+  | "no-bodies"
+  | {
+      n: number;
+      of: number;
+      /** Names the cutting that the piece belongs to (`BmoCallPreview.cut`). A piece of another one is refused as stale; without it only the number of pieces is compared. */
+      cut?: string;
+    };
+/** The most pieces a call is cut into. */
+export const BMO_CALL_PIECES_MAX = 20;
+/** Said wherever a call stands in a prompt or a preview. */
+export const OBSERVED_CALL_LABEL = "observed, masked by field name only";
+
+/** In the preview of an `explain` about an observed call: what of it is in, and what can be asked when it is too large. */
+export interface BmoCallPreview {
+  /** What of the call this prompt holds; null: all of it. */
+  part: BmoCallPart | null;
+  /** The call as a whole is too large: how many pieces it can be asked in; null: it fits, or it would take more than `BMO_CALL_PIECES_MAX`. */
+  pieces: number | null;
+  /**
+   * Names how the call is cut now: a short hash of the pieces' bounds and the call's text. Sent back with a piece, so that pieces of two cuttings
+   * are never mixed; null when it is not cut.
+   */
+  cut: string | null;
+  /** Whether the call without its bodies fits; asked only when this prompt is too large. */
+  withoutBodies: boolean;
+  /** The folder the masked call is written to for this run (the hand-off and the command backend), until its answer is read; null: no file. */
+  folder: string | null;
+}
 
 // ------------------------------------------------------------------ static export (PRO-18, Wave 21a)
 

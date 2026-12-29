@@ -183,6 +183,8 @@ export function labelText(answer: BmoCitedAnswer, who: { provider?: string | nul
 /** A cite as a short plain-text mark, the wording of the server's `citeMark`: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`. */
 export function chipLabel(c: BmoCheckedCite): string {
   const t = c.target;
+  // Wave 29: the two messages of an observed call.
+  if (c.kind === "call") return `[${c.ref === "reply" ? "Reply" : c.ref === "request" ? "Request" : c.ref}${c.lines ? `, ${c.lines.includes("-") ? "lines" : "line"} ${c.lines}` : ""}]`;
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
   if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
   if (t?.to === "decision") return `[decision ${t.id}]`;
