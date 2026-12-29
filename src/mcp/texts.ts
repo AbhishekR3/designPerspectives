@@ -148,6 +148,8 @@ export const NEEDS_VERSION =
 export const TITLE_TAKEN =
   "Nothing was changed. There is a draft with this title already. To go on in that one, send `draft` and its `version` in place of `title` and `description`; `get_plan` with it shows both. For another idea take another title.";
 export const NO_OPERATIONS = 'Nothing was changed. Send the changes in `operations`, as a list such as [{"op": "change", "id": "payments", "set": {"owner": "Team A"}}].';
+export const TOO_DEEP =
+  "Nothing was changed. The `operations` have more lists and objects in each other than any change has. Send each operation with the fields that the description of this input names.";
 export const oddText = (field: "title" | "description"): string =>
   `Nothing was changed. The \`${field}\` has ${field === "title" ? "a line break or " : ""}a character that a person who reads it would not see. Leave it out.`;
 export const mustBeText = (most: number): string => `must be text of at most ${most} characters. Nothing was changed.`;

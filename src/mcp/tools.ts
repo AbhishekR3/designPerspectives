@@ -70,10 +70,12 @@ export function decisionIn(state: AppState, id: string): string | null {
 
 export async function getContext(desk: Desk, asked: About & { id?: string | undefined; file?: string | undefined }, signal?: AbortSignal): Promise<string> {
   if (asked.id !== undefined && asked.file !== undefined) throw new Refused(texts.ID_OR_FILE);
+  const seat = desk.seat(asked.project, signal);
   try {
-    return await contextOf(desk.seat(asked.project, signal), asked);
+    return await contextOf(seat, asked);
   } catch (e) {
-    throw e instanceof NoAnswer && e.status === 404 && e.said !== null ? new NoAnswer(e.status, e.said, texts.NOT_FOUND) : e;
+    // Where the whole model is gone, `search` finds nothing either.
+    throw e instanceof NoAnswer && e.status === 404 && e.said !== null && seat.hasModel ? new NoAnswer(e.status, e.said, texts.NOT_FOUND) : e;
   }
 }
 
@@ -143,6 +145,11 @@ export interface Proposal {
 /** Whether a text has a character that a person who reads it would not see. */
 const isOdd = (text: string): boolean => [ONE_LINE_BAD, UNSEEN].some((bad) => text.search(bad) >= 0);
 
+/** More than any list of changes has: a field of an entry of a list in `set` is the sixth. */
+const DEPTH_MAX = 20;
+/** Whether there are more than `most` lists and objects in each other. It looks no further down than that: what an app sends can lie so deep that a walk to its end, as sending it on is, has no room. */
+const isDeeper = (value: unknown, most: number): boolean => typeof value === "object" && value !== null && (most === 0 || Object.values(value).some((v) => isDeeper(v, most - 1)));
+
 /** Where the changes go: into a new draft, or into one that is there, as it was read. */
 function goesTo({ title, description, draft, version }: Proposal): { title: string; description: string } | { draft: string; version: string } {
   // What is sent empty is not meant: some apps send every input.
@@ -168,6 +175,7 @@ export async function proposeDraft(desk: Desk, asked: Proposal, signal?: AbortSi
   const to = goesTo(asked);
   const { operations } = asked;
   if (operations === undefined) throw new Refused(texts.NO_OPERATIONS);
+  if (isDeeper(operations, DEPTH_MAX)) throw new Refused(texts.TOO_DEEP);
   const state = await seat.ask("GET /api/state");
   // The route refuses it too, and does not know what an agent can do then.
   if ("title" in to && state.drafts.some((d) => d.title === to.title)) throw new Refused(texts.TITLE_TAKEN);

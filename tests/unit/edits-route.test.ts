@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBatch } from "../../src/core/batch.js";
 import { DraftStale, editDraft, editMain } from "../../src/core/batchEdit.js";
 import { AGENT_DRAFTS_MAX, Drafts, versionOf as versionNow } from "../../src/core/drafts.js";
+import { DRAFT_ID_RE } from "../../src/core/draftFiles.js";
 import { LOCK_FOLDER } from "../../src/core/modelLock.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
@@ -206,6 +207,75 @@ describe("a new draft with a list of changes", () => {
       expect(Object.keys(r)).toEqual(["id"]);
       expect([metaOf(folder(r.id)).agent, namesIn(copies(r.id))]).toEqual([mark, []]);
     }
+  });
+});
+
+describe("a new draft is there whole, or not at all", () => {
+  /** What another dp finds of the drafts after each call that changes something on the disk, each time that it is something else than before. */
+  function whatOthersSee(dir: string): Record<string, string>[] {
+    const drafts = path.join(dir, "architecture", "drafts");
+    const seen: Record<string, string>[] = [];
+    const look = (): void => {
+      const shown = namesIn(drafts).filter((name) => DRAFT_ID_RE.test(name));
+      const now = Object.fromEntries(Object.entries(filesOf(dir)).filter(([f]) => shown.some((id) => f.startsWith(path.join("architecture", "drafts", id)))));
+      if (JSON.stringify(now) !== JSON.stringify(seen.at(-1))) seen.push(now);
+    };
+    look();
+    for (const name of ["renameSync", "writeFileSync", "mkdirSync", "cpSync", "rmSync"] as const) {
+      const real = fs[name] as (...args: unknown[]) => unknown;
+      vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
+        const out = real.apply(fs, args);
+        look();
+        return out;
+      }) as never);
+    }
+    return seen;
+  }
+
+  it.each([
+    ["an agent's with a list", true, { operations: LEDGER }],
+    ["an agent's with a list that changes nothing", true, { operations: [change("api", { description: "" })] }],
+    ["an agent's with nothing in it", true, {}],
+    ["a person's with a list", false, { operations: LEDGER }],
+    ["a person's with nothing in it", false, {}],
+  ])("%s", async (_what, isAgents, more) => {
+    const { dir, agent, person, folder } = place();
+    const who = isAgents ? agent() : person;
+    const seen = whatOthersSee(dir);
+    await ok(who.post("/api/drafts", { title: "Payments", ...more }));
+    vi.restoreAllMocks();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toEqual({});
+    expect(seen[1]).toEqual(Object.fromEntries(Object.entries(filesOf(dir)).filter(([f]) => f.startsWith("architecture/drafts/payments"))));
+    expect(namesIn(path.dirname(folder("payments")))).toEqual(["payments"]);
+    expect(metaOf(folder("payments")).agent).toEqual(isAgents ? { by: "The every", at: expect.any(String) } : undefined);
+  });
+
+  it("a person's list in it is a step that can be undone and done again, down to a copy of main", async () => {
+    const { person, folder } = place();
+    const { id, version } = await ok(person.post("/api/drafts", { title: "Payments", operations: LEDGER }));
+    const [draft, made] = [person.at(`draft:${id}`), filesOf(folder(id))];
+    const model = (dir: string): string[] => ["workspace.json", "designperspectives.json"].map((f) => fs.readFileSync(path.join(folder(id), dir, f), "utf-8"));
+    await ok(draft.post("/api/undo"));
+    expect(model("")).toEqual(model("base"));
+    expect((await ok(draft.get("/api/state"))).canUndo).toBe(false);
+    await ok(draft.post("/api/redo"));
+    expect([filesOf(folder(id)), await versionOf(person, id)]).toEqual([made, version]);
+  });
+
+  it("what a stopped process left of one goes with the next new draft, and nothing else does", async () => {
+    const { dir, agent, person, folder } = place();
+    await newDraft(person, "First");
+    const [left, linked] = [".payments.0123456789ab.new", ".payments.0123456789ac.new"];
+    fs.cpSync(folder("first"), folder(left), { recursive: true });
+    const outside = tmpDir();
+    fs.writeFileSync(path.join(outside, "kept.txt"), "mine");
+    fs.symlinkSync(outside, folder(linked));
+    fs.mkdirSync(folder(".payments.new"));
+    expect((await ok(person.get("/api/state"))).drafts.map((d: { id: string }) => d.id)).toEqual(["first"]);
+    await ok(agent().post("/api/drafts", { title: "Payments", operations: LEDGER }));
+    expect(namesIn(path.join(dir, "architecture", "drafts"))).toEqual([linked, ".payments.new", "first", "payments"]);
+    expect(namesIn(outside)).toEqual(["kept.txt"]);
   });
 });
 
@@ -454,6 +524,25 @@ describe("what an agent may not do where a person may", () => {
       "The details of this draft (its draft.json) cannot be read, so dp cannot note there that an agent changed it. Nothing was changed. Fix or remove that file, then try again.",
     ]);
     expect(refusal(await who.at(`draft:${linked}`).post("/api/edits", { operations: LEDGER, version }))).toEqual([422, expect.stringContaining("the draft is not changed")]);
+    expect(filesOf(dir)).toEqual(before);
+  });
+
+  it("change or put back a draft without its copy of main, and are told that this is missing", async () => {
+    const { dir, agent, person, folder } = place();
+    const id = await newDraft(person);
+    await send(agent(), id, LEDGER);
+    const { run, version } = await ok(person.get(`/api/drafts/${id}/agent-changes`));
+    fs.renameSync(path.join(folder(id), "base"), path.join(tmpDir(), "base"));
+    const before = filesOf(dir);
+    const missing = "This draft has no copy of the main model as it was when the draft was started: the folder architecture/drafts/payments/base is missing, so ";
+    expect(
+      refusal(
+        await agent()
+          .at(`draft:${id}`)
+          .post("/api/edits", { operations: [change("web", { description: "Nicer" })], version }),
+      ),
+    ).toEqual([422, `${missing}the draft is not changed. Put that folder back, or start a new draft.`]);
+    expect(refusal(await person.post(`/api/drafts/${id}/put-back`, { run, version }))).toEqual([422, `${missing}the draft is not put back. Put that folder back, or start a new draft.`]);
     expect(filesOf(dir)).toEqual(before);
   });
 });

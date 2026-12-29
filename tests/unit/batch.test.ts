@@ -3,10 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { BATCH_MAX, GONE_MAX, parseBatch, removedBy, runBatch, type BatchDone, type BatchOp, type Removed } from "../../src/core/batch.js";
+import { BATCH_MAX, broughtBack, GONE_MAX, parseBatch, removedBy, runBatch, type BatchDone, type BatchOp, type Removed } from "../../src/core/batch.js";
 import { emptySidecar, type Sidecar } from "../../src/core/designPerspectivesFile.js";
 import { setPositions } from "../../src/core/diagrams.js";
 import type { Snapshot } from "../../src/core/diff.js";
+import { createFlow, updateFlow } from "../../src/core/flows.js";
 import { buildIndex, elementSummary, ModelError, relationshipSummary, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { Project, tryEdit, type ModelParts } from "../../src/core/project.js";
 import { addSticky } from "../../src/core/stickies.js";
@@ -694,6 +695,15 @@ describe("what went", () => {
     expect(linesOf(gone, "acknowledgement")).toEqual(['Acknowledgement of "No loops of dependencies" on "Internet Banking System"']);
     expect(linesOf(gone, "sticky")).toEqual([expect.stringMatching(/^Sticky note "Rate limits live at the gateway\..*" on Internet Banking System — containers$/)]);
     expect(gone.diagrams).toBe(6);
+  });
+
+  test("a flow of one step loses its only step, and gets it back", () => {
+    const { ws, sc } = shop();
+    updateFlow(ws, createFlow(ws, "Order"), { steps: [{ relationshipId: "api--database" }] });
+    const before: ModelParts = { workspace: ws, sidecar: sc, decisions: [] };
+    const { after, gone } = edit(before, [{ op: "remove", id: "api--database" }]);
+    expect(linesOf(gone, "flow")).toEqual(['Flow "Order" loses its only step']);
+    expect(linesOf(broughtBack(after, before), "flow")).toEqual(['Flow "Order" gets its only step back']);
   });
 
   test("a sticky note stays without what it was stuck to, and places and styles are only counted", () => {

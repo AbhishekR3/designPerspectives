@@ -30,7 +30,7 @@ import { needSeenStep } from "../core/seenDrafts.js";
 import { editSeen, HiddenPart } from "../core/visibleEdit.js";
 import { isVisibleModel, realOf, sightOf, type Sight, type VisibleModel } from "../core/visibleModel.js";
 import { Recovery } from "../core/recovery.js";
-import { removeGone } from "../core/applyStep.js";
+import { removeHalfDrafts } from "../core/applyStep.js";
 import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, PartialView, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
@@ -566,11 +566,11 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
     credentials = new CredentialStore(project.root, { keys: opts.keys, readOnly: quiet });
     if (!quiet) sealAtStart(credentials);
   }
-  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply that was cut off leaves nothing.
+  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply or a new draft that was cut off leaves nothing.
   if (!quiet) {
     new Recovery(project.root).dropOlderThan(now());
     drafts.copies.dropOlderThan(now());
-    removeGone(drafts.dir);
+    removeHalfDrafts(drafts.dir);
   }
 
   // Nothing that answers a person runs outside a request: every route comes after `selectVersion`. What does (the background work of the

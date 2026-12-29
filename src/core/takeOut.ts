@@ -174,7 +174,7 @@ interface Work {
 function workedOut(run: RunUnits, { added, removed, changed, naming }: { added: string[]; removed: string[]; changed: string[]; naming: string[] }): Work {
   const { before, after, now } = run;
   const left: Undo["left"] = [];
-  const back = comingBack(run, removed, naming);
+  const back = comingBack(run, { removed, changed, naming });
   for (const key of removed) if (!back.units.has(key)) left.push({ key, why: WHY.alone });
 
   let units = withBack(revertUnits(new Map([...before, ...back.units]), now, new Set(back.units.keys())), back.was, back.is, (key) => {
@@ -250,11 +250,12 @@ function namedAndGone(run: RunUnits, key: string): string[] {
   return u ? relatesTo(u).filter((k) => isAway(run, k)) : [];
 }
 
-/** What comes back with the removals `removed`, and with the changes that a removal of the agent's made (`naming`: a flow that lost a step). */
-function comingBack(run: RunUnits, removed: readonly string[], naming: readonly string[]): Back {
+/** What comes back with the removals `removed`, and with the changes that a removal of the agent's made (`naming`, of the `changed` ones: a flow that lost a step). */
+function comingBack(run: RunUnits, { removed, changed, naming }: { removed: string[]; changed: string[]; naming: string[] }): Back {
   const { before, now } = run;
   const units = unitsBack(run, removed, [...new Set(naming.flatMap((k) => namedAndGone(run, k)))]);
-  if (!units.size) return { units, was: new Map(), is: new Map() };
+  // Where nothing comes back, a change still must not go back to naming what stays away, or it would count as undone, and the edit would drop the name again.
+  if (!units.size && !changed.some((k) => namedAndGone(run, k).length)) return { units, was: new Map(), is: new Map() };
   try {
     const { workspace, sidecar, decisions } = modelOf(before);
     const version = { workspace, sidecar, decisions };

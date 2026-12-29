@@ -10,7 +10,7 @@ import { Project } from "../../src/core/project.js";
 import { saveRoles } from "../../src/core/roles.js";
 import { importToDraft } from "../../src/import/importer.js";
 import { readReview, setDecision } from "../../src/import/review.js";
-import { Seat, type Desk } from "../../src/mcp/desk.js";
+import { Refused, Seat, type Desk } from "../../src/mcp/desk.js";
 import { OPERATIONS, type Schema } from "../../src/mcp/operations.js";
 import * as texts from "../../src/mcp/texts.js";
 import { proposeDraft } from "../../src/mcp/tools.js";
@@ -461,7 +461,7 @@ describe("what dp does not take changes nothing, and is said so that it can be p
   });
 
   it("in the other inputs", async () => {
-    const { dir, propose, person } = atShop();
+    const { dir, desk, propose, person } = atShop();
     await newDraft(person);
     const version = await versionOf(person, "payments");
     const before = filesOf(dir);
@@ -487,6 +487,10 @@ describe("what dp does not take changes nothing, and is said so that it can be p
     ];
     for (const [to, text] of refused) expect(await propose({ ...to, operations: LEDGER }), JSON.stringify(to)).toEqual({ isError: true, text });
     expect(await propose({ title: "New" })).toEqual({ isError: true, text: texts.NO_OPERATIONS });
+    // Deeper than anything can be walked through or sent on.
+    const deep: unknown = JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+    for (const operations of [deep, { a: deep }, [change("web", { description: deep })], [change("web", { data: [{ name: "x", kind: deep }] })]])
+      await expect(proposeDraft(desk, { title: "New", operations })).rejects.toThrow(new Refused(texts.TOO_DEEP));
     expect(filesOf(dir)).toEqual(before);
     // An app that sends every input means those that have something in them.
     const r = await propose({ title: "New", description: "Two\nlines\tand a tab", draft: "", version: "", operations: LEDGER });

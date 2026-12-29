@@ -9,6 +9,7 @@
  *   architecture/drafts/<id>/base/designperspectives.json
  *   architecture/drafts/<id>/decisions/, base/decisions/  decision records (decisions.ts), the same way
  *   architecture/drafts/<id>/code.json, code/<path>     planned code edits (see codeFiles.ts CodePlan)
+ *   architecture/drafts/.<id>.<random>.new/             a draft that is being made, which gets its own name last (`whole`)
  *
  * The base copy makes a three-way merge possible on apply (`merge.ts`): changes made to the main
  * model since the draft was made are kept, and an object changed on both sides is a conflict.
@@ -47,7 +48,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { AppliedDraft, type ApplyJob, type ThreadRemoval } from "./applyStep.js";
+import { AppliedDraft, removeHalfDrafts, type ApplyJob, type ThreadRemoval } from "./applyStep.js";
 import { refsInVersion } from "./attachmentRefs.js";
 import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
 import { codeFolderNow, CodePlan, diskCodeOf, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
@@ -58,7 +59,7 @@ import { DECISIONS_DIR, decisionNumbersIn, parseDecision, planRenumbering, seria
 import { parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import type { DotRule } from "./dotPaths.js";
 import { agentMark, DraftCopies } from "./draftCopies.js";
-import { BASE_DIR, DRAFT_FILE, DRAFT_ID_RE, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { BASE_DIR, DRAFT_FILE, DRAFT_ID_RE, hiddenName, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
@@ -195,7 +196,7 @@ export class ApplyStale extends ModelError {
   }
 }
 
-/** A folder or a file of a draft is a link, or something else than dp makes there. The message names it, by the files on disk. */
+/** A folder or a file of a draft is a link, or something else than dp makes there, or its copy of main is missing. The message names it, by the files on disk. */
 export class DraftLinked extends ModelError {}
 
 /** What an apply, or an update, says of what a person with a rule cannot see. */
@@ -250,12 +251,23 @@ function howFar(base: ModelSource, main: ModelSource): number {
   return added + changed + removed;
 }
 
+/** What a new draft is made with (`Drafts.create`). */
+interface NewDraft {
+  title: string;
+  description: string;
+  author?: string | null;
+  created?: string;
+  agent?: AgentMark | null;
+}
+
 export class Drafts {
   readonly dir: string;
   /** What an agent changed in the drafts, and how they were before (this computer only). */
   readonly copies: DraftCopies;
   private open = new Map<string, Project>();
   private bases = new Map<string, FileSnapshot>();
+  /** The draft that is being made, and its folder until it is whole (`whole`). */
+  private making: { id: string; at: string } | null = null;
   /** How far main has moved from each draft's base, by the revisions of the two models. */
   private behindCache = new Map<string, { key: string; n: number }>();
   /**
@@ -302,6 +314,7 @@ export class Drafts {
 
   /** The folder of a draft that is there; NotFound for any other ID. */
   folder(id: string): string {
+    if (this.making?.id === id) return this.making.at;
     const f = path.join(this.dir, id);
     if (DRAFT_ID_RE.test(id) && fs.existsSync(path.join(f, WORKSPACE_FILE))) return f;
     // What a request named was looked up before (`named`): it went since, and the ID can be one that this person was never told.
@@ -594,55 +607,51 @@ export class Drafts {
    * whom it is, when an agent makes it. A draft is a copy of main as it is, whoever makes it (`sight`): what a person with a rule cannot see is left out of what they are shown, not of the files.
    */
   create(title: string, description = "", author?: string | null, created?: string, sight: Sight | null = null, agent: AgentMark | null = null): string {
+    return this.whole({ title, description, author, created, agent }, sight, (id) => id);
+  }
+
+  /** `create`, and `then`, which changes the new draft: both, or nothing is left of either. Returns what `then` does. */
+  createAnd<T>(title: string, description: string, author: string | null, sight: Sight | null, then: (id: string) => T): T {
+    return this.whole({ title, description, author }, sight, then);
+  }
+
+  /**
+   * Make a draft and let `then` change it, all under a name that no list shows. It gets its own name last, with one rename: however this ends, the draft is there
+   * with all that belongs to it, or not at all. What a process that was stopped before that leaves goes with the next new draft, or at a start (`removeHalfDrafts`).
+   */
+  private whole<T>(draft: NewDraft, sight: Sight | null, then: (id: string) => T): T {
     return this.saving(() => {
-      const t = title.trim();
-      if (!t) throw new ModelError("A draft needs a name.");
-      this.needFreeTitle(t, sight);
+      const title = draft.title.trim();
+      if (!title) throw new ModelError("A draft needs a name.");
+      this.needFreeTitle(title, sight);
       this.main.reloadIfChanged();
-      const id = this.newId(t, sight);
-      const f = path.join(this.dir, id);
+      removeHalfDrafts(this.dir);
+      const id = this.newId(title, sight);
       renewLock(this.main.root);
       // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.
       dropPending(this.main.dir, id);
       dropReview(this.main.dir, id);
       this.copies.remove(id); // and so would what an agent changed in it
-      const ws = fs.readFileSync(this.main.wsPath, "utf-8");
-      const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
-      const decs = this.main.decisionsDir;
-      const by = author?.trim() || this.author;
-      try {
-        for (const dir of [f, path.join(f, BASE_DIR)]) {
-          atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
-          atomicWrite(path.join(dir, SIDECAR_FILE), sc);
-          // The copy of main gets the draft's records: main's own, read a second time, could have changed in between.
-          const from = dir === f ? decs : path.join(f, DECISIONS_DIR);
-          if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
-        }
-        atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}), ...(agent ? { agent } : {}) }));
-      } catch (e) {
-        // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
-        fs.rmSync(f, { recursive: true, force: true });
-        throw e;
-      }
-      return id;
-    });
-  }
-
-  /** `create`, and `then`, which changes the new draft: both, or nothing is left of either. Returns what `then` does. */
-  createAnd<T>(title: string, description: string, author: string | null, sight: Sight | null, then: (id: string) => T): T {
-    return this.saving(() => {
       const first = !present(this.dir);
-      let id: string | null = null;
+      const at = path.join(this.dir, hiddenName(id, "new"));
       try {
-        id = this.create(title, description, author, undefined, sight);
-        return then(id);
+        this.fill(at, { ...draft, title });
+        this.making = { id, at };
+        const out = then(id);
+        const steps = this.open.get(id)?.undoStack ?? [];
+        renewLock(this.main.root);
+        fs.renameSync(at, path.join(this.dir, id));
+        // It is there: nothing that goes wrong from here on may say that it is not.
+        this.making = null;
+        this.forget(id); // what was read has the files under the other name
+        this.keepSteps(id, steps);
+        return out;
       } catch (e) {
+        this.making = null;
         try {
-          if (id !== null) {
-            this.forget(id);
-            fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
-            this.copies.remove(id);
-          }
+          this.forget(id);
+          fs.rmSync(at, { recursive: true, force: true });
+          this.copies.remove(id);
           if (first) removeEmptyFolder(this.dir);
         } catch (left) {
           logError(`Could not remove draft "${id}", which was not finished:`, left);
@@ -650,6 +659,34 @@ export class Drafts {
         throw e;
       }
     });
+  }
+
+  /** Write the files of a new draft into the folder `at`, which is made: main as it is on the disk, twice, and what is said of the draft. */
+  private fill(at: string, { title, description, author, created, agent }: NewDraft): void {
+    const ws = fs.readFileSync(this.main.wsPath, "utf-8");
+    const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
+    const by = author?.trim() || this.author;
+    for (const dir of [at, path.join(at, BASE_DIR)]) {
+      fs.mkdirSync(dir, { recursive: true });
+      // (Straight into their places: the folder has no name that counts yet.)
+      fs.writeFileSync(path.join(dir, WORKSPACE_FILE), ws, { flag: "wx" });
+      fs.writeFileSync(path.join(dir, SIDECAR_FILE), sc, { flag: "wx" });
+      // The copy of main gets the draft's records: main's own, read a second time, could have changed in between.
+      const from = dir === at ? this.main.decisionsDir : path.join(at, DECISIONS_DIR);
+      if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
+    }
+    const meta = { title, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}), ...(agent ? { agent } : {}) };
+    fs.writeFileSync(path.join(at, DRAFT_FILE), stableJson(meta), { flag: "wx" });
+  }
+
+  /** The steps that a new draft was made with stay steps of its history. Those of an agent do not: they belong to files under the name that the folder had, and an agent undoes nothing. */
+  private keepSteps(id: string, steps: Project["undoStack"]): void {
+    if (!steps.length || steps.some(([, , , effect]) => effect)) return;
+    try {
+      this.get(id).undoStack = steps;
+    } catch (e) {
+      logError(`Could not read draft "${id}" again after it was made:`, e);
+    }
   }
 
   update(id: string, patch: { title?: string; description?: string; branch?: string; link?: string }, sight: Sight | null = null): void {
@@ -1136,6 +1173,10 @@ export class Drafts {
     };
     for (const sub of [[], [BASE_DIR]]) {
       const dir = path.join(folder, ...sub);
+      if (sub.length && !present(dir))
+        throw new DraftLinked(
+          `This draft has no copy of the main model as it was when the draft was started: the folder ${named(...sub)} is missing, so ${so}. Put that folder back, or start a new draft.`,
+        );
       if (!realFolder(dir)) refuse(named(...sub));
       for (const f of [WORKSPACE_FILE, SIDECAR_FILE]) if (present(path.join(dir, f)) && !readPlainFile(path.join(dir, f))) refuse(named(...sub, f));
       const decisions = path.join(dir, DECISIONS_DIR);

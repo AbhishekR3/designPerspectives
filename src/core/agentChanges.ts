@@ -24,6 +24,7 @@ import { runUnits, stateOf, undoOf, type RunUnits, type Undo } from "./takeOut.j
 import { alike, unitsAsStored, unitsInStep } from "./visibleModel.js";
 import type { AgentChangeRow, AgentChangesResponse, AgentRun, ChangeSet, ObjectChange, PutBackResponse, Removed, TakenOut, TakeOutResponse } from "../shared/types.js";
 
+const SAME = "Taking it out would change nothing in the draft as it is now.";
 const NOTHING: Removed = { lines: [], leftOut: 0, diagrams: 0, looks: 0 };
 
 /** A run with the draft now, and all that is worked out from the two. */
@@ -162,14 +163,20 @@ function undoFor(c: Compared, keys: readonly string[]): Undo {
   return undoOf(c.units, keys);
 }
 
-/** What an undo did, in words. `after`: the draft with it. */
-function told(draft: Project, c: Compared, undo: Undo, after: Snapshot): TakenOut {
+/**
+ * What an undo did, in words. `after`: the draft with it. Whatever was worked out before (`undoOf`), an object that is in `after` as it is now was
+ * not undone: a person is never told so, and a take-out that would do nothing is refused in place of leaving an undo step that does nothing.
+ */
+function told(draft: Project, c: Compared, undo: Undo, after: ModelParts): TakenOut {
   const now = inStep({ workspace: draft.workspace, sidecar: draft.sidecar, decisions: draft.decisions });
   const { elements, relationships, flows, decisions, settings, stickies, acks, marks } = diffModels(now, after, "now");
   const nameOf = (key: string): string => {
     const u = c.units.now.get(key);
     return c.objects.get(key)?.name ?? (u ? unitLabel(u) : key);
   };
+  const units = unitsAsStored(after);
+  const undone = (key: string): boolean => !alike(c.units.now.get(key), units.get(key));
+  const taken = undo.taken.filter(undone);
   const left = undo.left.map(({ key, why }) => ({ key, name: nameOf(key), why }));
   if (undo.stays.size) {
     const since = diffModels(c.before, after, "before the agent's changes");
@@ -180,8 +187,10 @@ function told(draft: Project, c: Compared, undo: Undo, after: Snapshot): TakenOu
       left.push({ key, name: nameOf(key), why: `Somebody changed the same since, so this stays as it is: ${fields.join(", ") || "a part of it"}.` });
     }
   }
+  for (const key of undo.taken) if (!undone(key) && !left.some((l) => l.key === key)) left.push({ key, name: nameOf(key), why: SAME });
+  if (!taken.length) return { taken, left, gone: NOTHING, back: NOTHING, changed: [] };
   return {
-    taken: undo.taken,
+    taken,
     left,
     gone: removedBy(now, after),
     back: broughtBack(now, after),

@@ -349,10 +349,11 @@ export class Desk {
 
   private withoutPlaces(text: string, place: Place): string {
     const { auth, codeOf } = this.open();
+    // The first name of a place counts: most projects are their own code folder, and what dp says of files is mostly about those of the project.
     const names: [string | null, string][] = [
       [auth.file, "the users file"],
-      [codeOf(place), "the code folder"],
       [place.root, "the project folder"],
+      [codeOf(place), "the code folder"],
       [this.options.dir, this.options.hub ? "the folder of the hub" : "the project folder"],
       [keyDir(), "dp's own folder"],
       [os.homedir(), "the home folder"],
@@ -372,6 +373,11 @@ export class Seat {
     readonly place: Place,
     private readonly signal?: AbortSignal,
   ) {}
+
+  /** Whether the project still has a model. Somebody can take its files away while the server runs. */
+  get hasModel(): boolean {
+    return isFile(path.join(this.place.root, ARCH_DIR, WORKSPACE_FILE));
+  }
 
   /** What dp answers to a question. A `Refused` with dp's own sentence when it refuses. */
   async ask<R extends keyof Answers>(route: R, q: Question = {}): Promise<Answers[R]> {

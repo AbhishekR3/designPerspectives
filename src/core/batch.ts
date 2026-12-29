@@ -672,14 +672,14 @@ interface Words {
 }
 
 const LOST: Words = {
-  steps: (n, of, which) => `loses ${n === of ? `all ${n} of its steps` : `${n} of its ${of} steps (${which})`}`,
+  steps: (n, of, which) => `loses ${of === 1 ? "its only step" : n === of ? `all ${n} of its steps` : `${n} of its ${of} steps (${which})`}`,
   stands: (stage, name) => `${stage} no longer stands for "${name}"`,
   stuck: (sticky, to) => `${sticky} is no longer stuck to "${to}"`,
   has: "no longer has",
 };
 
 const BACK: Words = {
-  steps: (n, of, which) => `gets ${n === of ? `all ${n} of its steps` : `${n} of its ${of} steps`} back${n === of ? "" : ` (${which})`}`,
+  steps: (n, of, which) => `gets ${of === 1 ? "its only step" : n === of ? `all ${n} of its steps` : `${n} of its ${of} steps`} back${n === of ? "" : ` (${which})`}`,
   stands: (stage, name) => `${stage} stands for "${name}" again`,
   stuck: (sticky, to) => `${sticky} is stuck to "${to}" again`,
   has: "has again",

@@ -252,8 +252,18 @@ export function draftWith(drafts: Drafts, draft: NewDraft, ask: Omit<BatchAsk, "
     main.reloadIfChanged();
     // On main first, so that what is wrong with the list is told before anything is made.
     tryChange(main, ask.sight?.see(main) ?? null, (ws, sc) => runBatch(ws, sc, ask.operations));
-    return drafts.createAnd(draft.title, draft.description, draft.author, ask.sight, (id) => ({ id, ...editNow(drafts, id, ask, true) }));
+    return drafts.createAnd(draft.title, draft.description, draft.author, ask.sight, (id) => {
+      const answer = editNow(drafts, id, ask, true);
+      if (ask.agent !== null) markMade(drafts, id, ask.agent);
+      return { id, ...answer };
+    });
   });
+}
+
+/** A draft that an agent made has its mark, also when the list for it changed nothing. */
+function markMade(drafts: Drafts, id: string, by: string): void {
+  const mark = new MarkSwap(drafts.folder(id), { at: new Date(drafts.now()).toISOString(), by });
+  if (mark.was === null) mark.put("redo");
 }
 
 /** `made`: the draft was made for this list. */

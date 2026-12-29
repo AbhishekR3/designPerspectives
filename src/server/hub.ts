@@ -1327,8 +1327,15 @@ export function copyDemoHub(dir: string): void {
   const src = path.join(DEMO_DIR, "hub");
   if (!fs.existsSync(path.join(src, HUB_FILE))) throw new HubError("This installation has no demo hub.");
   const hubNew = !present(path.join(dir, HUB_FILE));
-  const listed = readHubFile(src).projects;
+  const { projects: listed, catalog } = readHubFile(src);
   const fresh = new Set(listed.filter((p) => !present(path.resolve(dir, p.path))).map((p) => p.id));
+  for (const root of [...listed.map((p) => p.path), ...(catalog ? [catalog] : [])].map((p) => path.resolve(dir, p))) {
+    if (fs.existsSync(path.join(root, ARCH_DIR, WORKSPACE_FILE))) continue;
+    // A new project, as `initProject` makes one: what was accepted for an earlier one in this folder was accepted for that one.
+    fs.mkdirSync(root, { recursive: true });
+    forgetOnApply(root);
+    forgetMcp(root);
+  }
   fs.cpSync(src, dir, { recursive: true, force: false, errorOnExist: false });
   if (!hubNew || !fresh.size) return;
   const copied = readHubFile(dir);

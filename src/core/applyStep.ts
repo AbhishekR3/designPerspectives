@@ -25,7 +25,6 @@
  * applied draft and the contents of the code files are read from the copy again, and only when their hashes are the recorded ones.
  */
 
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { foldApplied, dropPending, dropReview, ledgerPath, linkedOut, pendingPath, refuseLinkedOut, reviewPath } from "../import/lastImport.js";
@@ -35,7 +34,7 @@ import { CodePlan } from "./codeFiles.js";
 import type { CommentStore } from "./comments.js";
 import type { Snapshot } from "./diff.js";
 import type { DraftCopies } from "./draftCopies.js";
-import { BASE_DIR, DraftFiles, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { BASE_DIR, DraftFiles, HIDDEN_NAME_RE, hiddenName, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { FileJournal, removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
@@ -567,7 +566,7 @@ export class AppliedDraft implements StepEffect {
       }
     }
     // Out of the way with one rename, which can be taken back, and deleted once the step is taken: never half a draft.
-    const gone = path.join(path.dirname(folder), `.${id}.${randomBytes(6).toString("hex")}.gone`); // GONE_RE
+    const gone = path.join(path.dirname(folder), hiddenName(id, "gone"));
     try {
       fs.renameSync(folder, gone);
     } catch (e) {
@@ -770,26 +769,26 @@ function commentFiles(dir: string): Map<string, string> {
   return out;
 }
 
-/** The name of an applied draft that is being deleted (`draftAway`). */
-const GONE_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.gone$/;
-
-/** At a start: delete the applied drafts in the folder `drafts` that a crash left there; what they held is in main. Only real folders with exactly such a name, and nothing behind a link. Never throws. */
-export function removeGone(drafts: string): void {
+/**
+ * At a start, and before a new draft: delete what a process that was stopped left in the folder `drafts` under a name for the time being (`hiddenName`): an applied
+ * draft, which is in main, or a new one that nobody was told of. Only real folders with exactly such a name, and nothing behind a link. Never throws.
+ */
+export function removeHalfDrafts(drafts: string): void {
   try {
     if (!realFolder(drafts)) return;
     const left = (): string[] =>
       fs
         .readdirSync(drafts)
-        .filter((n) => GONE_RE.test(n))
+        .filter((n) => HIDDEN_NAME_RE.test(n))
         .map((n) => path.join(drafts, n))
         .filter(realFolder);
     if (!left().length) return;
-    // Another dp process can be in the middle of an apply, and still move its draft back: what is there when nobody applies was left.
+    // Another dp process can be in the middle of an apply, and still move its draft back, or of making one: what is there when nobody saves was left.
     withModelLock(path.dirname(path.dirname(drafts)), () => {
       for (const dir of left()) fs.rmSync(dir, { recursive: true, force: true });
     });
   } catch (e) {
-    logError(`Could not delete what an apply left in ${drafts}:`, e);
+    logError(`Could not delete what a stopped dp left in ${drafts}:`, e);
   }
 }
 

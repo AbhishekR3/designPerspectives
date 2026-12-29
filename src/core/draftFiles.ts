@@ -6,6 +6,7 @@
  * what it points to, and the decisions routes serve a plain file (security review of Wave 34, finding A).
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DECISION_FILE_RE, DECISIONS_DIR, parseDecision, serializeDecision } from "./decisions.js";
@@ -24,6 +25,13 @@ export const DRAFT_FILE = "draft.json";
 export const BASE_DIR = "base";
 /** The ID of a draft, which is the name of its folder. */
 export const DRAFT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+/**
+ * A name in the folder of the drafts for one that is not there yet ("new"), or is on its way out after an apply ("gone"). It is no ID, so no list shows
+ * it, and dp commits nothing of it (commitFiles.ts). With one rename the whole draft is there, or away.
+ */
+export const hiddenName = (id: string, as: "new" | "gone"): string => `.${id}.${randomBytes(6).toString("hex")}.${as}`;
+export const HIDDEN_NAME_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.(?:new|gone)$/;
 
 /** The files of a model (its two JSON files and the decision records), by their path in the folder that holds them: `architecture/`, or a draft's `base/`. */
 export type ModelFiles = Map<string, Buffer>;
