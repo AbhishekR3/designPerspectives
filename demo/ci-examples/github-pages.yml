@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 20
       # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
-      - run: npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
+      - run: npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz
       # When a role of your project has a "Cannot see" list, dp exports only for a named role. Use these two lines in place of the
       # export below, with a role that may be shown to everybody who can open the site. `dp roles accept` takes the roles as this
       # commit has them, which is why this workflow runs on the default branch only.

@@ -36,7 +36,7 @@ The first eight stops take about half an hour. The other stops take a few minute
 ### Start the demo
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz   # once; the user guide has other ways
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz   # once; the user guide has other ways
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```

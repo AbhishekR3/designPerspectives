@@ -138,7 +138,7 @@ Nobody has it? Send this page to a developer and ask: _"Please install this, run
 **This part is technical.** Type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
@@ -164,7 +164,7 @@ Your browser opens your copy of the bank:
 - **Nothing goes to an AI** unless you connect one and say so. BMO shows you the exact text first; a coding agent, once allowed, reads by itself. Values that look like passwords are hidden.
 - **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
 - **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change one thing at once, the last one counts.
-- **It is not finished.** This is Version **0.13.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
+- **It is not finished.** This is Version **0.14.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
 

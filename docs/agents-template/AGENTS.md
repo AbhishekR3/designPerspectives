@@ -5,7 +5,7 @@ This project keeps its architecture as a C4 model in `architecture/`, managed by
 ## Setup
 
 - `dp` runs on macOS and Linux with Node 20.11 or later. Check with `dp --version`.
-- If it is missing, ask before you install it: `npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz`
+- If it is missing, ask before you install it: `npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz`
 - `dp help WORDS` searches dp's docs, and `dp help <command>` gives a command's options. Do not guess flags.
 - `[PATH]` is the folder that contains `architecture/` (default: the current folder). `dp find` is different: it takes `--path`.
 - When the code is in another folder, add `--code-root FOLDER`.

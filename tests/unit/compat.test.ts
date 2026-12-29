@@ -87,6 +87,17 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
   },
   // It has contracts, one of them marked as checked, a digest of the code and the context file (Waves 13 and 22). The files they name are beside the model.
   "0.13.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.14.0/demo": {
+    errors: [],
+    // As in 0.13.0.
+    warnings: [
+      "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
+      'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+    ],
+    missingCodePaths: 58,
+  },
+  // It has a box with no line whose finding is acknowledged (Wave 37), and a draft that a coding agent made, with its mark (Wave 36).
+  "0.14.0/small": { errors: [], warnings: ["1 container or component has no technology: Report Archive."], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */
