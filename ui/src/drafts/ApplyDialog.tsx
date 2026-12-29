@@ -103,6 +103,7 @@ export function ApplyDialog({
   const withCode = wanted && codeOff === null;
   const [changed, setChanged] = useState<keyof typeof CHANGED | null>(null);
   const changedLine = useRef<HTMLParagraphElement>(null);
+  const conflictsHead = useRef<HTMLHeadingElement>(null);
   /** What the person looks at. */
   const shown = useRef<ApplyPreviewResponse | null>(null);
   const show = (p: ApplyPreviewResponse | null) => {
@@ -173,6 +174,7 @@ export function ApplyDialog({
     if (busy || !preview) return;
     if (beforeApply && !(await beforeApply())) return;
     setBusy(true);
+    setError(null);
     try {
       // The page is storing something, or asks anew after that: what the person agreed to has to be the same afterwards.
       if (!calm.current) await new Promise<void>((done) => waiting.current.push(done));
@@ -191,8 +193,12 @@ export function ApplyDialog({
         onStale();
         await ask();
         sayChanged("pressed");
-      } else if (e instanceof ApiError && e.conflicts.length) setConflicts(e.conflicts);
-      else setError(errorMessage(e));
+      } else if (e instanceof ApiError && e.conflicts.length) {
+        const { conflicts: found } = e;
+        // Apply is off with them: the focus goes from it to what it was refused for.
+        flushSync(() => setConflicts(found));
+        conflictsHead.current?.focus();
+      } else setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -319,7 +325,11 @@ export function ApplyDialog({
             This draft has a branch ({branch}), so the code is expected to come from there.
           </p>
         )}
-        {error && <p className="danger-text">{error}</p>}
+        {error && (
+          <p className="danger-text" role="alert">
+            {error}
+          </p>
+        )}
         {(preview?.renumbered ?? []).length > 0 && (
           <ul className="muted small" data-testid="apply-renumbered">
             {(preview?.renumbered ?? []).map((n) => (
@@ -331,7 +341,9 @@ export function ApplyDialog({
         )}
         {conflicts.length > 0 && (
           <div data-testid="apply-conflicts">
-            <h4 className="danger-text">Conflicts: the draft cannot be applied</h4>
+            <h4 className="danger-text" ref={conflictsHead} tabIndex={-1}>
+              Conflicts: the draft cannot be applied
+            </h4>
             <p className="muted small">
               These objects or files were changed both on the main side (since the draft was made) and in the draft.
               {!update && ` Change one side so they agree, then apply again${preview?.code.length ? ", or apply the model only" : ""}.`}

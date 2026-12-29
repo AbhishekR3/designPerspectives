@@ -1,5 +1,5 @@
 /** "What the agent changed" (Wave 36, DRF-03): a person goes through what their coding agent did in a draft, tweaks it, takes single changes out, or puts the draft back to before all of them. */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { Icon } from "../common/icons";
@@ -79,6 +79,8 @@ export function AgentChanges({
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const run = data?.runs.find((r) => r.run === data.run);
   const [current, setCurrent] = useState<string | null>(null);
+  /** The live text names the change too: only where the keyboard stays at Previous and Next. A change that takes the focus is read out by that. */
+  const [named, setNamed] = useState(false);
   /** The person goes through the changes: the list keeps to the top part of the panel, also at a change that nothing on the diagram stands for. */
   const [walking, setWalking] = useState(false);
   const [ask, setAsk] = useState<{ key: string; take: TakenOut } | null>(null);
@@ -87,12 +89,9 @@ export function AgentChanges({
   const [said, setSaid] = useState<{ version: string | undefined; lines: string[] } | null>(null);
   const [back, setBack] = useState<AgentChangesResponse | null>(null);
   const box = useRef<HTMLElement>(null);
-  const head = useRef<HTMLHeadingElement>(null);
   const status = useRef<HTMLDivElement>(null);
   const id = useId();
   useFocusKept(box, true);
-
-  useEffect(() => head.current?.focus(), []);
 
   const limited = selected || walking;
   const find = (key: string, what: string) => [...(box.current?.querySelectorAll<HTMLElement>("[data-key]") ?? [])].find((el) => el.dataset.key === key)?.querySelector<HTMLElement>(what);
@@ -103,20 +102,27 @@ export function AgentChanges({
     if (!limited || !at || !bar || !box.current) return;
     box.current.scrollTop += at.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
   }, [current, limited]);
+  // What the keyboard reaches is not scrolled under that bar, which is as high as what it says.
+  useLayoutEffect(() => {
+    const bar = box.current?.querySelector<HTMLElement>(".agent-bar");
+    if (box.current && bar) box.current.style.scrollPaddingTop = `${bar.offsetHeight}px`;
+  });
 
-  const go = async (key: string): Promise<boolean> => {
+  const go = async (key: string, byBar = false): Promise<boolean> => {
     const row = rows.find((r) => r.key === key);
     if (!row || !(await onShow(row.change))) return false;
     setWalking(true);
+    setNamed(byBar);
     setCurrent(key);
     return true;
   };
   const keys = rows.map((r) => r.key);
   const [before, after] = [stepTo(keys, current, -1), stepTo(keys, current, 1)];
   const step = async (key: string | null) => {
-    // From a row the keyboard goes along to the next one; from the buttons it stays there.
-    const inRows = !!document.activeElement?.closest("[data-key]") && !!box.current?.contains(document.activeElement);
-    if (key !== null && (await go(key)) && inRows) find(key, "[data-focus-home]")?.focus({ preventScroll: true });
+    // The keyboard goes along to the change; from the bar, which stays in place, it does not.
+    const at = document.activeElement;
+    const along = !!box.current?.contains(at) && !at?.closest(".agent-bar");
+    if (key !== null && (await go(key, !along)) && along) find(key, "[data-focus-home]")?.focus({ preventScroll: true });
   };
 
   const closeAsk = () => {
@@ -125,15 +131,15 @@ export function AgentChanges({
     if (key) (find(key, '[data-testid="agent-take"]') ?? find(key, "[data-focus-home]"))?.focus();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "Escape" && ask) {
       e.stopPropagation();
       return closeAsk();
     }
     if (!e.key.startsWith("Arrow") || e.target instanceof HTMLSelectElement) return;
-    // The keys stay here: they would move the box that is selected on the diagram.
+    // The keys stay here, with Shift too: they would move the box that is selected on the diagram.
     e.stopPropagation();
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    if (e.shiftKey || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
     e.preventDefault();
     void step(e.key === "ArrowDown" ? after : before);
   };
@@ -208,7 +214,7 @@ export function AgentChanges({
     <>
       <section ref={box} className={`agent-changes${limited ? " limited" : ""}`} aria-labelledby={`${id}-head`} onKeyDown={onKeyDown} data-testid="agent-changes">
         <div className="agent-head">
-          <h3 id={`${id}-head`} className="panel-subtitle" ref={head} tabIndex={-1} data-focus-home data-testid="agent-title">
+          <h3 id={`${id}-head`} className="panel-subtitle" tabIndex={-1} data-focus-home data-testid="agent-title">
             What the agent changed
           </h3>
           <button type="button" className="ghost icon" onClick={onClose} aria-label="Close what the agent changed" title="Close" data-testid="agent-close">
@@ -284,7 +290,7 @@ export function AgentChanges({
                 ) : (
                   <>
                     {at + 1} of {rows.length}
-                    <span className="visually-hidden">: {rowWords(rows[at]!)}</span>
+                    {named && <span className="visually-hidden">: {rowWords(rows[at]!)}</span>}
                   </>
                 )}
               </span>
@@ -376,8 +382,8 @@ function Row({
   const editable = EDITABLE.includes(change.type) && row.state !== "out" && there !== false && !(change.change === "removed" && there === null);
   const takeable = canTake(row, there);
   return (
-    <li className="agent-row" data-key={row.key} data-state={row.state} aria-current={current || undefined} data-testid="agent-row">
-      <button type="button" className="link change-item" onClick={onPick} title="Show it on its diagram" data-focus-home data-testid="agent-name">
+    <li className="agent-row" data-key={row.key} data-state={row.state} data-testid="agent-row">
+      <button type="button" className="link change-item" onClick={onPick} aria-current={current || undefined} title="Show it on its diagram" data-focus-home data-testid="agent-name">
         <span className="dot" style={{ background: CHANGE_COLORS[change.change] }} />
         <span className="change-name">{change.name}</span>
         <span className="muted small">
@@ -428,13 +434,17 @@ function Row({
 
 /** What goes along, comes back, is touched or stays: read first, then one more press. */
 function Ask({ effects: e, name, busy, onAgree, onCancel }: { effects: TakeEffects; name: string; busy: boolean; onAgree(): void; onCancel(): void }) {
+  const about = useId();
   return (
-    <div className="agent-ask small" role="group" aria-label={`What this does beside ${name}`} tabIndex={-1} data-testid="agent-ask">
-      {e.sinceToo && <p>It was changed after the agent added it. That goes too.</p>}
-      <Lines title="Goes with it" lines={e.goes} more={e.goesMore} />
-      <Lines title="Comes back with it" lines={e.comes} more={e.comesMore} />
-      <Lines title="Also touched" lines={e.changes} />
-      <Lines title={e.nothing ? "Nothing can be done here" : "Stays as it is"} lines={e.stays} />
+    <div className="agent-ask small" role="group" aria-label={`What this does beside ${name}`} aria-describedby={about} tabIndex={-1} data-testid="agent-ask">
+      {/* Read out with the name: the focus comes to the question, and the buttons are below. */}
+      <div id={about}>
+        {e.sinceToo && <p>It was changed after the agent added it. That goes too.</p>}
+        <Lines title="Goes with it" lines={e.goes} more={e.goesMore} />
+        <Lines title="Comes back with it" lines={e.comes} more={e.comesMore} />
+        <Lines title="Also touched" lines={e.changes} />
+        <Lines title={e.nothing ? "Nothing can be done here" : "Stays as it is"} lines={e.stays} />
+      </div>
       <div className="row wrap">
         {!e.nothing && (
           <button type="button" className="small" onClick={onAgree} aria-disabled={busy || undefined} aria-busy={busy} data-testid="agent-agree">

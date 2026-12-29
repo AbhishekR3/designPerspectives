@@ -706,12 +706,13 @@ button.change-item .muted {
   justify-content: space-between;
   gap: var(--space-3);
 }
-.agent-said:empty {
-  display: none;
-}
 .agent-said {
   border-left: 2px solid var(--accent);
   padding-left: var(--space-3);
+}
+/* Always there, so that a screen reader says what comes into it; without a gap of its own while it is empty. */
+.agent-walk + .agent-said:empty {
+  margin-top: calc(-1 * var(--space-2));
 }
 .agent-changes .change-list h4 {
   margin-top: 0;
@@ -720,14 +721,15 @@ button.change-item .muted {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--space-3) + 3px);
   margin: 0 calc(-1 * var(--space-3));
-  border-left: 3px solid transparent;
   border-bottom: 1px solid var(--line);
 }
-/* Beside `aria-current` and "2 of 5" above. */
-.agent-row[aria-current="true"] {
-  border-left-color: var(--accent);
+/* Beside `aria-current` on its name and "2 of 5" above. */
+.agent-row:has(> [aria-current="true"]) {
+  /* No see-through border on the others: with the high contrast colours of a system each row would have the bar. */
+  border-left: 3px solid var(--accent);
+  padding-left: var(--space-3);
   background: rgba(255, 255, 255, 0.04);
 }
 .agent-row > :not(.change-item) {
@@ -744,6 +746,9 @@ button.change-item .muted {
   border-radius: var(--radius);
   background: var(--warn-bg);
   padding: var(--space-3);
+}
+.agent-ask,
+.agent-ask > [id] {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

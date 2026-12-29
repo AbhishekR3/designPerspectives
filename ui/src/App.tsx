@@ -415,7 +415,7 @@ export default function App({
   );
   const player = useFlowPlayer();
   const { flowStep, setFlowStep, playing, setPlaying } = player;
-  const { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns } = usePanels();
+  const { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels } = usePanels();
   const canvasRef = useRef<CanvasHandle>(null);
   // F2 on a line asks the panel to focus its name field: show the panel if it is collapsed.
   useEffect(() => {
@@ -771,6 +771,19 @@ export default function App({
   useEffect(() => {
     if (agentShown !== null && agentDraft === null) setAgentShown(null);
   }, [agentShown, agentDraft]);
+  /** Edit was pressed for one of them: once its panel is there, which can take until its diagram has loaded, the keyboard goes on in it. */
+  const [agentEdit, setAgentEdit] = useState(false);
+  useEffect(() => {
+    if (!agentEdit) return;
+    const t = window.setTimeout(() => {
+      const panel = panelRef.current?.querySelector<HTMLElement>(".panel-body[tabindex]");
+      if (!panel) return;
+      setAgentEdit(false);
+      // Not into a field: while a field has the focus, the page does not look whether the draft was changed elsewhere.
+      if (document.activeElement === document.body || document.activeElement?.closest('[data-testid="agent-edit"]')) panel.focus();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [agentEdit, selection, diagram]);
   /** The import draft that was just opened, until its review has taken the focus. */
   const [reviewFocus, setReviewFocus] = useState<string | null>(null);
   /**
@@ -1426,8 +1439,11 @@ export default function App({
   /** Open or close what an agent changed in the draft shown. It stands at the top of the details panel, whatever is selected. */
   const toggleAgent = () => {
     if (agentOpen) return closeAgent();
+    if (noPanels) return notify.info("The window is too narrow for the details panel, which shows what the agent changed. Make it wider, or zoom out, then press again.");
     setAgentShown(draftId);
     if (!rightOpen) toggleRight();
+    // Also where it was open already, in a panel that was closed.
+    window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>('[data-testid="agent-title"]')?.focus(), 0);
   };
   const closeAgent = () => {
     flushSync(() => setAgentShown(null));
@@ -1450,8 +1466,7 @@ export default function App({
   const editAgentChange = (c: ObjectChange) => {
     if (c.type === "decision") return void openDecision(c.id);
     if (c.type === "sticky" && c.homeKey) return openSticky(c.homeKey, c.id);
-    // Not into a field: while a field has the focus, the page does not look whether the draft was changed elsewhere.
-    window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>(".panel-body[tabindex]")?.focus(), 0);
+    setAgentEdit(true);
   };
   /** The review of an import draft stays visible whatever is selected: in the diagram's own panel when nothing is, above the object's details otherwise. */
   const reviewInDefault = !selection && !!diagram && !flow && diagram.level !== "connector" && diagram.level !== "code";

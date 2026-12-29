@@ -2,77 +2,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
 import { parseBatch } from "../../src/core/batch.js";
-import { draftWith, editDraft } from "../../src/core/batchEdit.js";
+import { draftWith } from "../../src/core/batchEdit.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
+import { agent, call, comeBack, newDraft, panel, places, row, said, SERVICE, showDraft, STORE, tabTo, WORDS, WORK, worked } from "./agentChangesHelpers.js";
 import { api, callAs, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
-
-async function call(server: Server, method: string, p: string, opts: { body?: unknown; draft?: string } = {}): Promise<any> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (opts.draft) headers["X-DP-Model"] = `draft:${opts.draft}`;
-  const r = await fetch(server.url + "api" + p, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
-  expect(r.ok, `${method} ${p}: ${r.status}`).toBe(true);
-  return r.json();
-}
-
-const newDraft = async (server: Server, title = "Limits"): Promise<string> => (await call(server, "POST", "/drafts", { body: { title } })).id;
 
 async function part(server: Server, id: string, draft: string): Promise<any> {
   const state = await call(server, "GET", "/state", { draft });
   return [...state.elements, ...state.relationships].find((x: any) => x.id === id);
-}
-
-/** What a person's agent does: another program on the same files, while the server runs. */
-const agent = (server: Server, draft: string, operations: unknown[]) => void editDraft(new Drafts(new Project(server.root)), draft, { operations: parseBatch(operations), sight: null, agent: "Ann" });
-
-const SERVICE = "payments-service";
-const STORE = "statement-store"; // two lines go with it
-const WORDS = "Takes payments and checks them against the limits";
-/** Two boxes and a line added, two boxes changed, and a box with its two lines removed. */
-const WORK = [
-  { op: "add_element", ref: "$limits", kind: "container", name: "Limits Service", parent: "internet-banking-system", description: "Holds the daily limits of each customer" },
-  { op: "add_element", kind: "component", name: "Limit Rules", parent: "$limits" },
-  { op: "add_relationship", from: "$limits", to: "database", description: "Reads limits from" },
-  { op: "change", id: SERVICE, set: { description: WORDS } },
-  { op: "change", id: "session-cache", set: { owner: "Cache team" } },
-  { op: "remove", id: STORE },
-];
-
-/** Open a draft on the containers diagram, with the page holding what the server holds. */
-async function showDraft(page: Page, id: string): Promise<void> {
-  await page.reload();
-  await openDiagram(page, "containers-internet-banking-system");
-  await page.getByTestId(`draft-${id}`).click();
-  await expect(page.getByTestId("draft-banner")).toBeVisible();
-}
-
-/** Tell the page to look at the server again, as coming back to its window does. */
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
-
-const panel = (page: Page) => page.getByTestId("agent-changes");
-const row = (page: Page, key: string) => panel(page).locator(`[data-testid="agent-row"][data-key="${key}"]`);
-const said = (page: Page) => panel(page).getByTestId("agent-said");
-
-/** A draft that an agent worked in, with the panel open. */
-async function worked(page: Page, server: Server, operations: unknown[] = WORK): Promise<string> {
-  const id = await newDraft(server);
-  agent(server, id, operations);
-  await showDraft(page, id);
-  await page.getByTestId("strip-agent-open").click();
-  await expect(panel(page).getByTestId("agent-row").first()).toBeVisible();
-  return id;
-}
-
-/** Press Tab until the focused control has this test ID and, when asked, sits in the row of `key`. */
-async function tabTo(page: Page, testId: string, key?: string): Promise<void> {
-  for (let i = 0; i < 120; i++) {
-    const at = await page.evaluate(() => [document.activeElement?.getAttribute("data-testid"), document.activeElement?.closest("[data-key]")?.getAttribute("data-key")]);
-    if (at[0] === testId && (key === undefined || at[1] === key)) return;
-    await page.keyboard.press("Tab");
-  }
-  throw new Error(`Tab does not reach ${testId}`);
 }
 
 test("an agent changes the draft that is open: the mark comes with who it worked for, and its button opens what the agent changed", async ({ page, server }) => {
@@ -122,7 +61,9 @@ test("Next goes through the changes with the diagram, and a tweak in the panel u
   for (let i = 1; i <= total; i++) {
     await next.click();
     await expect(at).toContainText(`${i} of ${total}`);
-    const here = panel(page).locator('[data-testid="agent-row"][aria-current="true"]');
+    const here = panel(page)
+      .getByTestId("agent-row")
+      .filter({ has: page.locator('[data-testid="agent-name"][aria-current="true"]') });
     await expect(here).toHaveCount(1);
     const key = (await here.getAttribute("data-key"))!;
     seen.push(key);
@@ -147,7 +88,7 @@ test("Next goes through the changes with the diagram, and a tweak in the panel u
   await expect(panel(page).getByTestId("agent-since")).toHaveText(" After that the draft was changed.");
   expect((await part(server, SERVICE, id)).description).toBe("Takes payments up to the limit");
   // The list is still there, at the same change.
-  await expect(row(page, `el:${SERVICE}`)).toHaveAttribute("aria-current", "true");
+  await expect(row(page, `el:${SERVICE}`).getByTestId("agent-name")).toHaveAttribute("aria-current", "true");
 });
 
 test("one change is taken out at once, another after a question that names what goes with it; Undo puts each back", async ({ page, server }) => {
@@ -380,9 +321,9 @@ test("the keyboard alone: open, go through, take one out, put the draft back", a
   await expect(panel(page).getByTestId("agent-title")).toBeFocused();
 
   // The arrows go through the changes and move no box.
-  const places = async () => JSON.stringify((await call(server, "GET", "/diagrams/containers-internet-banking-system", { draft: id })).nodes.map((n: any) => [n.id, n.x, n.y]));
-  const stood = await places();
   await expect(panel(page).getByTestId("agent-row").first()).toBeVisible();
+  await page.waitForLoadState("networkidle"); // the agent's new boxes are placed
+  const stood = await places(server, id);
   await page.keyboard.press("ArrowDown");
   await expect(panel(page).getByTestId("agent-at")).toContainText("1 of ");
   await page.keyboard.press("ArrowDown");
@@ -390,7 +331,7 @@ test("the keyboard alone: open, go through, take one out, put the draft back", a
   await page.keyboard.press("ArrowUp");
   await expect(panel(page).getByTestId("agent-at")).toContainText("1 of ");
   await page.keyboard.press("ArrowRight");
-  expect(await places()).toBe(stood);
+  expect(await places(server, id)).toBe(stood);
 
   await tabTo(page, "agent-take", "el:limits-service");
   await page.keyboard.press("Enter");
