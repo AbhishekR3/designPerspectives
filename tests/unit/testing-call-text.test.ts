@@ -115,7 +115,7 @@ describe("what is said of System Testing and of a call sent to BMO", () => {
   });
 
   test("offers pieces or no bodies only for a prompt that is too large, and not what was asked already", () => {
-    const call = { part: null, pieces: 3, withoutBodies: true, folder: null };
+    const call = { part: null, pieces: 3, cut: "0123456789ab", withoutBodies: true, folder: null };
     expect(callOffers(call, undefined, false)).toEqual({ pieces: null, withoutBodies: false });
     expect(callOffers(call, undefined, true)).toEqual({ pieces: 3, withoutBodies: true });
     expect(callOffers(call, { n: 1, of: 3 }, true).pieces).toBeNull();

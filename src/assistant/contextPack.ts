@@ -36,11 +36,11 @@ import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
 import { isContextFile } from "./contextFile.js";
 import { sectionsOf, type MarkdownSection } from "./markdownSections.js";
 import { asLines, oneRow } from "./modelText.js";
-import { callText, masksIn, type CallExcerpt, type CallShown } from "./observedCall.js";
-import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
+import { callText, isSettled, masksIn, type CallExcerpt, type CallShown } from "./observedCall.js";
+import { dataBlock, fenced, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
 import { readImpact, signed } from "../shared/characteristics.js";
-import { redactAgain, redactItem, redactText, type FileSelector } from "./redact.js";
+import { redactItem, redactText, type FileSelector } from "./redact.js";
 
 // ------------------------------------------------------------------ inputs
 
@@ -137,6 +137,8 @@ export interface PackItem {
    * text is masked already, so the pack's own redaction finds nothing more: these count for the prompt when the item is placed.
    */
   premasked?: number;
+  /** call: dp's rules were just run over exactly this text and found nothing more (`isSettled`), so the pack does not do it again. */
+  settled?: true;
 }
 
 export interface PackBlockInput {
@@ -357,7 +359,15 @@ export const modelItem = (key: string, what: string, text: string, ids: readonly
 export function callItem(s: CallShown): PackItem {
   const lines = (x: CallExcerpt | undefined) => x && { first: x.span.first, lines: x.lines };
   const [request, reply] = [lines(s.request), lines(s.reply)];
-  return { key: "call", what: "the observed call", text: callText(s), kind: "call", premasked: masksIn(s), call: { ...(request ? { request } : {}), ...(reply ? { reply } : {}) } };
+  return {
+    key: "call",
+    what: "the observed call",
+    text: callText(s),
+    kind: "call",
+    premasked: masksIn(s),
+    ...(isSettled(s) ? { settled: true as const } : {}),
+    call: { ...(request ? { request } : {}), ...(reply ? { reply } : {}) },
+  };
 }
 
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
@@ -857,8 +867,8 @@ function redactedCall(name: string, text: string): { text: string; count: number
 }
 
 /** An item, the head line or the manifest, redacted with its pack key (`redactItem`: the masked items it holds carry that key). */
-function redacted(name: string, text: string, item: { key: string; kind: string; path?: string }): { text: string; count: number } {
-  if (item.kind === "call") return redactedCall(name, text);
+function redacted(name: string, text: string, item: { key: string; kind: string; path?: string; settled?: true }): { text: string; count: number } {
+  if (item.kind === "call") return item.settled ? { text, count: 0 } : redactedCall(name, text);
   const r = redactItem(item, text);
   if (r.failed) throw new BmoError("refused", `Part of the ${name} could not be redacted, so nothing was sent.`);
   return { text: r.text, count: r.count };
@@ -870,9 +880,9 @@ function redacted(name: string, text: string, item: { key: string; kind: string;
  * the count: masking an already masked value counts again but changes nothing.)
  */
 function placedBlock(name: string, content: string, redactions: number): Block {
-  const again = redactAgain(content);
-  if (again.failed || again.text !== content) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
-  return { text: dataBlock(name, content).text, redactions };
+  const block = dataBlock(name, content);
+  if (block.text !== fenced(name, content)) throw new BmoError("refused", `The ${name} block still held a value that looked secret after redaction, so nothing was sent.`);
+  return { text: block.text, redactions };
 }
 
 /**

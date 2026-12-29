@@ -112,6 +112,8 @@ export interface TaskContext {
   limits?: BmoRunLimits;
   /** What the task is about and the window leaves no room for ("the element's code"): the prompt is refused (`sizeRefusal`), whatever its size. */
   noRoomFor?: string;
+  /** About how many tokens an observed call would add that is far too large to be put into the prompt (Wave 29): the prompt is refused, whatever its size. */
+  notBuiltTokens?: number;
   /** What to make smaller when the prompt is too large, a whole sentence, where the plan knows better than the task (Wave 33). */
   narrow?: string;
   /** What the person may not see (Wave 19): the second look at a pack that is built without it. */
@@ -1415,8 +1417,14 @@ export function narrowImport(level: ImportLevelInput["level"], window: boolean):
  * about (`noRoomFor`); null when it fits or has no limit. Every place that shows, sends or writes a prompt asks this first:
  * the preview, `runTask`, the handoff routes, the import handoff, the CLI.
  */
-export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor" | "narrow">): BmoError | null {
+export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<TaskContext, "maxInputTokens" | "limits" | "noRoomFor" | "notBuiltTokens" | "narrow">): BmoError | null {
   const limit = ctx.maxInputTokens;
+  if (ctx.notBuiltTokens !== undefined) {
+    const all = estTokens + ctx.notBuiltTokens;
+    const narrow = ctx.narrow ?? NARROW[task.id];
+    const text = `The prompt would be about ${all.toLocaleString("en-US")} tokens, far more than dp sends about one call, at once or in pieces. ${narrow}`;
+    return new BmoError("too-large", text, { tooLarge: { estTokens: all, limit: limit ?? null, limits: ctx.limits ?? null, narrow } });
+  }
   const over = limit !== undefined && estTokens > limit;
   if (limit === undefined || (!over && !ctx.noRoomFor)) return null;
   const limits = ctx.limits ?? null;

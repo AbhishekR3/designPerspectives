@@ -743,9 +743,10 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
 /** "N of M statements cited" (N counts fully cited statements only). */
 export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
 
-/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`, `[attachment: runbook.md:3-5]`, `[answer 2.3]`. */
+/** A cite as a short plain-text mark: `[model: api]`, `[src/x.ts:10-20]`, `[decision 0003]`, `[note: api]`, `[fact: f12]`, `[sticky: st-1]`, `[comment: c-1]`, `[attachment: runbook.md:3-5]`, `[answer 2.3]`, `[Reply, lines 1-6]`. */
 export function citeMark(c: BmoCheckedCite): string {
   const t = c.target;
+  if (c.kind === "call") return `[${c.ref === "reply" ? "Reply" : c.ref === "request" ? "Request" : squashSpace(c.ref)}${c.lines ? `, ${c.lines.includes("-") ? "lines" : "line"} ${c.lines}` : ""}]`;
   if (t?.to === "object") return c.kind === "note" ? `[note: ${t.id}]` : `[model: ${t.id}]`;
   if (t?.to === "file") return `[${t.path}:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}]`;
   if (t?.to === "decision") return `[decision ${t.id}]`;

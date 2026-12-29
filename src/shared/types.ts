@@ -5445,7 +5445,14 @@ export type ReleaseAction =
   | { do: "continue-response"; response?: Partial<CallMessage>; step?: boolean };
 
 /** What of an observed call goes to BMO ("Send this call to BMO"): all of it when left out; its lines without the bodies; or one numbered piece of it. */
-export type BmoCallPart = "no-bodies" | { n: number; of: number };
+export type BmoCallPart =
+  | "no-bodies"
+  | {
+      n: number;
+      of: number;
+      /** Names the cutting that the piece belongs to (`BmoCallPreview.cut`). A piece of another one is refused as stale; without it only the number of pieces is compared. */
+      cut?: string;
+    };
 /** The most pieces a call is cut into. */
 export const BMO_CALL_PIECES_MAX = 20;
 /** Said wherever a call stands in a prompt or a preview. */
@@ -5457,6 +5464,11 @@ export interface BmoCallPreview {
   part: BmoCallPart | null;
   /** The call as a whole is too large: how many pieces it can be asked in; null: it fits, or it would take more than `BMO_CALL_PIECES_MAX`. */
   pieces: number | null;
+  /**
+   * Names how the call is cut now: a short hash of the pieces' bounds and the call's text. Sent back with a piece, so that pieces of two cuttings
+   * are never mixed; null when it is not cut.
+   */
+  cut: string | null;
   /** Whether the call without its bodies fits; asked only when this prompt is too large. */
   withoutBodies: boolean;
   /** The folder the masked call is written to for this run (the hand-off and the command backend), until its answer is read; null: no file. */

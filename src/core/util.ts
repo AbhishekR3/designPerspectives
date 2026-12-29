@@ -32,6 +32,12 @@ export function atomicWrite(file: string, text: string | Uint8Array, mode?: numb
   }
 }
 
+/** Whether `name` is the temporary file of an `atomicWrite` of one of `files` (names, no paths): one that is still there was left by a process that was stopped. */
+export function isTempOf(name: string, files: readonly string[]): boolean {
+  const file = /^\.(.+)\.\d+\.[0-9a-f]{12}\.tmp$/.exec(name)?.[1];
+  return file !== undefined && files.includes(file);
+}
+
 /**
  * A plain file's bytes, never read through a link: null when it is missing, a link, or not a plain file. The type is
  * looked at before the file is opened, so a FIFO never blocks, and the open refuses a link put there in between.

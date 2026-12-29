@@ -175,10 +175,13 @@ import {
   CALL_NOT_HERE,
   callText,
   cutCall,
+  cutName,
   observedCall,
   readCallPart,
   shownOf,
+  STALE_CALL,
   STALE_PIECES,
+  tooLongToBuild,
   type CallPiece,
   type CallSeen,
   type CallShown,
@@ -445,7 +448,8 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
   if (b.callPart !== undefined) {
     if (out.call === undefined) throw new ModelError('"callPart" is only used with "call".');
     const part = readCallPart(b.callPart);
-    if (!part) throw new ModelError(`"callPart" must be "no-bodies" or one numbered piece, such as {"n": 1, "of": 3} (at most ${BMO_CALL_PIECES_MAX} pieces).`);
+    if (!part)
+      throw new ModelError(`"callPart" must be "no-bodies" or one numbered piece, such as {"n": 1, "of": 3} (at most ${BMO_CALL_PIECES_MAX} pieces), with the "cut" of the preview or without one.`);
     out.callPart = part;
   }
   if (b.level !== undefined) {
@@ -823,8 +827,10 @@ export interface Planned {
 }
 
 /** What a prompt holds of an observed call, and how else it can be asked about. */
-export interface CallPlan extends Pick<BmoCallPreview, "pieces" | "withoutBodies"> {
+export interface CallPlan extends Pick<BmoCallPreview, "pieces" | "cut" | "withoutBodies"> {
   shown: CallShown;
+  /** `TaskContext.notBuiltTokens`: the bodies are far too long, so they are not in `shown`, and the prompt is refused. */
+  notBuiltTokens?: number;
 }
 
 /** What a search for more code looks for, and where. */
@@ -1684,7 +1690,8 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       if (sel.call !== undefined) {
         const { narrow, tooLarge, ...planned } = planCall(env, sel, sel.call, opts, viewContext(), { codeRoom, codeShare });
         // Too large whatever is left out: there is nothing to try.
-        return done({ task, context: { ...viewContext(), narrow, ...(tooLarge ? { packTokens: 0 } : {}) }, effect, ...planned });
+        const { notBuiltTokens } = planned.call;
+        return done({ task, context: { ...viewContext(), narrow, ...(tooLarge ? { packTokens: 0 } : {}), ...(notBuiltTokens === undefined ? {} : { notBuiltTokens }) }, effect, ...planned });
       }
       const given = [sel.diagram, sel.element, sel.relationship].filter((x) => x !== undefined).length;
       if (given !== 1) throw new ModelError('Say what to explain: exactly one of "diagram", "element" or "relationship".');
@@ -2020,22 +2027,26 @@ function planCall(
     extras: withAttached(env, { ...x, ...extras }, [rel, ...ends]),
   };
   const { tooLarge, ...call } =
-    "shown" in from ? { ...from, tooLarge: false } : callPlan(observedCall(from), sel.callPart ?? null, about, context, opts.fixedPrompt ? undefined : context.maxInputTokens);
+    "shown" in from ? { ...from, tooLarge: from.notBuiltTokens !== undefined } : callPlan(from, sel.callPart ?? null, about, context, opts.fixedPrompt ? undefined : context.maxInputTokens);
   return { inputs: { ...about, call: call.shown }, scope: { diagram: null, lens: { id: lens.id, name: lens.name } }, call, narrow: narrowCall(call), tooLarge };
 }
 
 /** What of a call a prompt holds and, when all of it is too large for `limit` tokens, how else it can be asked about. StalePreview: a piece of another cut. */
-function callPlan(call: ObservedCall, part: BmoCallPart | null, about: ExplainInput, context: TaskContext, limit: number | undefined): CallPlan & { tooLarge: boolean } {
+function callPlan(seen: CallSeen, part: BmoCallPart | null, about: ExplainInput, context: TaskContext, limit: number | undefined): CallPlan & { tooLarge: boolean } {
+  const tooLong = tooLongToBuild(seen, context.maxInputTokens);
+  const call = observedCall(seen, tooLong === null);
   /** The estimate with nothing beside what always goes in. */
   const least = (shown: CallShown): number => buildWithRedaction(context.redaction, () => getTask("explain").build({ ...about, call: shown }, { ...context, packTokens: 0 })).estTokens;
   const over = (shown: CallShown): boolean => limit !== undefined && (Buffer.byteLength(callText(shown), "utf-8") / 4 > limit || least(shown) > limit);
   const whole = shownOf(call, null);
-  const wholeOver = over(whole);
-  const cut = wholeOver && limit !== undefined ? piecesOf(call, limit - least({ id: call.id, relationshipId: call.relationshipId, part: null, noReply: true })) : null;
-  if (typeof part === "object" && part !== null && cut?.length !== part.of) throw new StalePreview(STALE_PIECES);
+  const wholeOver = tooLong !== null || over(whole);
+  const cut = wholeOver && tooLong === null && limit !== undefined ? piecesOf(call, limit - least({ id: call.id, relationshipId: call.relationshipId, part: null, facts: call.facts })) : null;
+  const name = cut && cutName(call, cut);
+  if (typeof part === "object" && part !== null && (cut?.length !== part.of || (part.cut !== undefined && part.cut !== name))) throw new StalePreview(STALE_PIECES);
   const shown = part === null ? whole : shownOf(call, part, part === "no-bodies" ? undefined : (cut ?? undefined));
   const tooLarge = part === null ? wholeOver : over(shown);
-  return { shown, pieces: cut?.length ?? null, withoutBodies: tooLarge && part !== "no-bodies" && !over(shownOf(call, "no-bodies")), tooLarge };
+  const withoutBodies = tooLarge && part !== "no-bodies" && !over(shownOf(call, "no-bodies"));
+  return { shown, pieces: cut?.length ?? null, cut: name, withoutBodies, tooLarge, ...(part === null && tooLong !== null ? { notBuiltTokens: tooLong } : {}) };
 }
 
 // ------------------------------------------------------------------ the digests of the code (Wave 22)
@@ -3327,7 +3338,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, othe
     pack: others === undefined ? p.pack.info : { ...p.pack.info, blocks: seenByOf(p.pack, others) },
     scope: plan.scope,
     hash: planHashOf(plan, p.hash, dest),
-    estTokens: p.estTokens,
+    estTokens: p.estTokens + (plan.context.notBuiltTokens ?? 0),
     maxInputTokens: plan.context.maxInputTokens ?? null,
     limits: plan.context.limits ?? null,
     tooLarge,
@@ -3341,7 +3352,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, othe
       ...(found ? { found: { rank: found.rank, words: [...found.words] } } : {}),
     })),
     ...(plan.search ? { search: plan.search } : {}),
-    ...(call ? { call: { part: call.shown.part, pieces: call.pieces, withoutBodies: call.withoutBodies, folder: plan.context.variant === "handoff" ? BMO_HANDOFF_FOLDER : null } } : {}),
+    ...(call ? { call: { part: call.shown.part, pieces: call.pieces, cut: call.cut, withoutBodies: call.withoutBodies, folder: plan.context.variant === "handoff" ? BMO_HANDOFF_FOLDER : null } } : {}),
     redactions: p.redactions,
     system: p.system,
     user: p.user,
@@ -3389,6 +3400,9 @@ export class StalePreview extends BmoError {
   }
 }
 
+/** The same for the prompt of a plan: a call can also have gone on since. */
+export const staleOf = (plan: Pick<Planned, "call">): StalePreview => new StalePreview(plan.call ? STALE_CALL : STALE_PREVIEW);
+
 /** What a run record says of the search for a prompt: nothing when it holds no found code. */
 export const searchRecord = (plan: Pick<Planned, "found">, p: Pick<ReturnType<typeof preview>, "attachments">): Pick<Parameters<typeof logRun>[1], "search"> =>
   plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, rank: a.found.rank }] : [])) } } : {};
@@ -3419,6 +3433,8 @@ export interface RunDeps {
   author?: string | null;
   /** What the person's role sees now, asked again when the answer is there (Wave 19): null for a person who sees everything, undefined for one who may not open the project any more. Left out: as at the start. */
   sightNow?: () => Sight | null | undefined;
+  /** Asked right after that: throws when the person may not run BMO any more, or not see the call it is about, and then gets no answer. */
+  rightsNow?: () => void;
   /** Takes the checked file of a part of an import (`Planned.importPart`), which makes no draft of its own (Wave 33). */
   onImportPart?: (file: ImportFile, warnings: FieldError[]) => void;
   /** Takes the checked file of a whole import task instead of making a draft (Wave 15b). */
@@ -3494,7 +3510,7 @@ export function makeImportDraft(env: Pick<BmoEnv, "project" | "drafts" | "disk">
 export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string): Promise<BmoRunResult> {
   if (viewIn(deps.env)) refuseCommand(deps.dest);
   const p = preview(plan.task, plan.inputs, plan.context);
-  if (!confirmHash || confirmHash !== planHashOf(plan, p.hash, deps.dest)) throw new StalePreview();
+  if (!confirmHash || confirmHash !== planHashOf(plan, p.hash, deps.dest)) throw staleOf(plan);
   const masks = maskReportOf(plan, p);
   const when = new Date().toISOString();
   const log = (
@@ -3569,6 +3585,12 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       log(changed.kind, { ...(usage ? { usage } : {}), error: changed.message });
       throw changed;
     }
+  }
+  try {
+    deps.rightsNow?.();
+  } catch (e) {
+    log("refused", { ...(usage ? { usage } : {}), error: "The person may not have the answer any more." });
+    throw e;
   }
   const info = { usage: usage ?? null, model: outcome.model ?? deps.dest.model, estCost: usage ? estimateCost(deps.settings, usage) : null };
   const res = outcome.result;

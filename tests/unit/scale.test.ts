@@ -16,6 +16,7 @@ import { Drafts } from "../../src/core/drafts.js";
 import { reviewable } from "../../src/core/designReview.js";
 import { computeFindings } from "../../src/core/findingChecks.js";
 import { projectNotices } from "../../src/core/notices.js";
+import { maskMessage } from "../../src/core/testing.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
 import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
@@ -68,6 +69,7 @@ import { relationshipKinds } from "../../ui/src/lineColours.js";
 import { createApp } from "../../src/server/app.js";
 import { acceptHubCode, createHubApp } from "../../src/server/hub.js";
 import { Client, client, writeTestUsers, type Res } from "./helpers.js";
+import { CALL, envOf as callEnv, seen } from "./bmoCallFixture.js";
 import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Talk } from "./talkFixture.js";
@@ -182,6 +184,10 @@ const BASE_BUDGET = {
   talkPlan: 350, // measured 56 to 68 ms: the facts and the plan of model M with 20,000 source files (1,900 ms when each file was given to each part that names its folder)
   talkPlanLarge: 900, // measured 142 to 199 ms: the same for model L with 50,000 source files (26,000 ms before)
   talkPatch: 400, // measured 63 to 75 ms: PATCH /api/bmo/talk on model M with that scan and a talk of 40 rounds with 16 answered questions each
+  // Wave 29, arm64, Apple M6, 2026-12-28: one preview of an observed call whose request and reply have a body of 1 MB each, the most that
+  // an intercept point reads.
+  callPreview: 5_700, // measured 1,861 to 1,902 ms, three runs, load average 8: flat JSON, 3 MB once it is laid out (2,500 ms when a text that dp had just looked through was looked through again)
+  callFar: 250, // measured 25 to 27 ms: numbers 20 lists deep, 43 MB once they are laid out, so the bodies are left out before any look at them (16 s with one); floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -954,6 +960,37 @@ describe("a question that names 50 objects of model M, with their code (Wave 33a
     // The code folder was part of what was measured.
     const first = planTask(env, plan.parts[0]!.selectors, planOptionsOf(settings));
     expect(previewOf(first, settings, destinationOf(settings, null)).files.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a call with two bodies of 1 MB, sent to BMO (Wave 29)", () => {
+  const BODY = 1_000_000;
+  const headers: [string, string][] = [["content-type", "application/json"]];
+  /** The preview for a model whose window dp does not know: what a run takes at most is then the only limit. */
+  const look = (body: string) => {
+    const bytes = Buffer.from(body);
+    expect(bytes.length).toBeLessThanOrEqual(BODY);
+    const call = seen("{}", null, {
+      request: maskMessage({ method: "POST", path: "/api/payments", headers, body: bytes }),
+      response: maskMessage({ status: 200, headers, body: bytes }),
+    });
+    const root = tmp();
+    initProject(root, { demo: true });
+    const env = callEnv(root, call);
+    const settings = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m" }).settings!;
+    return () => previewOf(planTask(env, CALL, planOptionsOf(settings)), settings, destinationOf(settings, null));
+  };
+
+  it("is previewed whole", { timeout: TIMEOUT }, async () => {
+    const rows = JSON.stringify({ rows: Array.from({ length: 16_500 }, (_, i) => ({ id: i, name: `Customer ${i}`, note: "ordinary text" })) });
+    const p = await timedBest("preview of a call with two bodies of 1 MB", BUDGET.callPreview, look(rows));
+    expect(p.user).toContain("Customer 16499");
+  });
+
+  it("and without its bodies when they grow far too large once they are laid out", { timeout: TIMEOUT }, async () => {
+    const nested = `${"[".repeat(20)}${Array.from({ length: 499_000 }, () => 1).join(",")}${"]".repeat(20)}`;
+    const p = await timedBest("preview of a call that is far too large", BUDGET.callFar, look(nested));
+    expect(p.call).toEqual({ part: null, pieces: null, cut: null, withoutBodies: true, folder: null });
   });
 });
 

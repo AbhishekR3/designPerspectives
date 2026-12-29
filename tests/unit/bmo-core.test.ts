@@ -522,7 +522,7 @@ describe("model text", () => {
 const TEMPLATE_HASHES: Record<string, string> = {
   "explain-object@6": "d33973ea3e98e720c27a05d5541432306e6647ab",
   "explain-relationship@6": "c02aa327c065ba2ac06e6e1f12a908226dca45fa",
-  "explain-call@1": "61614a8a74853967fc6d0a1b6d9c5ed8610bfe0b",
+  "explain-call@1": "f563cc7d63598fc4b833db2f14e2d6f4ff29aa23",
   "explain-diagram@6": "2df7fa36689e4a5ce9860d6ea31d90abc12d296b",
   "ask@6": "9696fe755d7ccab3af3879845cd764de9281501c",
   "help@4": "1c406d0e7afb84e6f2c53b4872b88eb0ae3c48e3",
