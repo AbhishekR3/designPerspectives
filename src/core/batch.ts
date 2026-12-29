@@ -5,7 +5,8 @@
  *
  * The format is public. A list of 1 to BATCH_MAX operations, run in order:
  *
- *   {op: "add_element", ref?, kind, name, parent?, description?, technology?, external?, archType?, owner?, notes?, tags?, codePaths?, keyCode?}
+ *   {op: "add_element", ref?, kind, name, parent?, description?, technology?, external?, archType?, owner?, notes?, tags?, codePaths?, keyCode?,
+ *    data?}
  *   {op: "add_relationship", ref?, from, to, description?, technology?, kind?, notes?, endpoints?, dataAccess?, condition?, contract?,
  *    codePaths?, codeFrom?, codeTo?}
  *   {op: "change", id, set: {...}}     the fields above of an element (but for kind and parent) or of a relationship (but for from and to)
@@ -16,7 +17,8 @@
  *   never read as an ID, and nothing else is ever read as a ref, so the two cannot be mixed up (an ID that dp makes has no "$").
  * - A value in `set` takes the place of the whole old value, so a list is sent whole. An empty text, an empty list or an empty
  *   condition clears; in `tags` only the groups that are named change, and null takes a tag off. Null means nothing anywhere else.
- * - `notes` is the exception: the text is added to the note that is there. An agent never writes over a note.
+ * - `notes` and `data` are the exceptions, because people write there too: they only add. The text goes after the note that is there. An
+ *   entry of `data` goes after those that are there, and one whose name is there already stays as it is, whatever is sent of it.
  *
  * The reader is strict, and what is wrong is said in plain words with the place of the operation, because an LLM reads it and puts its
  * list right. The rules of the model are those of modelEdits.ts alone: every operation goes through its functions, and what they refuse
@@ -31,20 +33,25 @@ import {
   appendNote,
   ARCH_TYPES,
   buildIndex,
+  cleanData,
   CONNECTOR_KINDS,
   createElement,
   createRelationship,
+  DATA_KEY,
   deleteElement,
   deleteRelationship,
   getJson,
+  isUnreadList,
   ModelError,
+  NOTE_THERE,
+  setJson,
   STAGES_KEY,
   updateElement,
   updateRelationship,
   type Index,
 } from "./modelEdits.js";
 import { canon, flatten, isLayoutUnit, type Unit } from "./modelUnits.js";
-import { isObj, ONE_LINE_BAD, terminalLine, UNSEEN } from "./util.js";
+import { isObj, ONE_LINE_BAD, str, terminalLine, UNSEEN } from "./util.js";
 import type { Element, Kind, Relationship, Workspace } from "./workspace.js";
 import { NOTE_ADD_MAX } from "../shared/talkWords.js";
 import {
@@ -52,11 +59,13 @@ import {
   CONTRACT_KINDS,
   CONTRACTS_MAX,
   DATA_ACCESS_MAX,
+  DATA_KINDS,
+  DATA_NAME_MAX,
   KEY_CODE_MAX,
   type ChangeSet,
   type Condition,
   type ContractRef,
-  type Decision,
+  type DataAsset,
   type FlowStep,
   type KeyCodeEntry,
   type ObjectChange,
@@ -69,6 +78,9 @@ export const BATCH_MAX = 500;
 export const BATCH_PROBLEMS_MAX = 10;
 
 // ------------------------------------------------------------------ the format
+
+/** What an agent may say of a table, a topic or other data that an element holds. Its owner and whether it is sensitive are for a person. */
+export type DataEntry = Pick<DataAsset, "name" | "kind" | "description">;
 
 /** What an agent may say of an element. */
 export interface ElementFields {
@@ -87,6 +99,8 @@ export interface ElementFields {
   tags?: Record<string, string | null>;
   codePaths?: string[];
   keyCode?: KeyCodeEntry[];
+  /** Not of a person. Added to the list that is there. */
+  data?: DataEntry[];
 }
 
 /** What an agent may say of a relationship. */
@@ -278,6 +292,15 @@ const noteText = text(NOTE_ADD_MAX, { lines: true });
 const notes: Reader<string> = (v, say) =>
   v === null || (typeof v === "string" && !v.trim()) ? say(" must hold the text to add. A note is added to, never cleared or written over: leave it out to add nothing.") : noteText(v, say);
 
+/** The parts of a data entry that people say. */
+const ofPeople = (key: string): string | null =>
+  key === "owner" || key === "sensitive"
+    ? "is not for an agent to set: who owns a piece of data, and whether it is sensitive, is for a person to say. Leave it out, and tell the person if it matters."
+    : null;
+const dataEntries = listOf(objectOf<DataEntry>({ name: text(DATA_NAME_MAX), kind: oneOf(DATA_KINDS), description: text(DESCRIPTION, { empty: true }) }, ["name", "kind"], ofPeople), 200);
+const data: Reader<DataEntry[]> = (v, say) =>
+  v === null || (Array.isArray(v) && !v.length) ? say(" must hold the entries to add. The list is added to, never cleared or written over: leave it out to add nothing.") : dataEntries(v, say);
+
 const tagText = text(NAME);
 const tags: Reader<Record<string, string | null>> = (v, say) => {
   if (!isObj(v)) return say(mustBe("an object of tag group to value", v));
@@ -305,6 +328,7 @@ const ELEMENT_READERS: Readers<ElementFields> = {
   tags,
   codePaths: listOf(text(PATH), 200),
   keyCode: listOf(objectOf<KeyCodeEntry>({ path: text(PATH), name: text(NAME), line: lineNumber, note: text(NAME) }, ["path"]), KEY_CODE_MAX),
+  data,
 };
 
 const endpoint: Reader<string | { method?: string; path: string }> = (v, say) =>
@@ -334,7 +358,6 @@ const PEOPLE_ONLY: ReadonlyMap<string, string> = new Map(
       [["tradeoffs"], "weighing them is a person's judgement"],
       [["usage"], "who uses a part, and how often, is for a person to say"],
       [["details"], "a table can hold connection details that people act on; a fact about the code can go into notes"],
-      [["data"], "the list also holds what people said of each entry, its owner and whether it is sensitive"],
       [["acks"], "whether a finding is accepted is a person's judgement"],
       [["runUrl"], "dp sends calls to this address when a person tests"],
       [["otelService"], "dp finds the calls of a part in trace files by it"],
@@ -446,15 +469,25 @@ export interface BatchDone {
   unchanged: { place: number; id: string }[];
 }
 
-/** What `appendNote` says when the note holds the text already. There is then nothing to do, which is no mistake of the list (tests/unit/batch.test.ts holds the two together). */
-const NOTE_THERE = "This is in the note already.";
-
+/** Add to a note. A text that is there already is no mistake of the list: there is nothing to do. */
 function addNote(ws: Workspace, type: ObjectType, id: string, added: string): void {
   try {
     appendNote(ws, { type, id }, added);
   } catch (e) {
     if (!(e instanceof ModelError) || e.message !== NOTE_THERE) throw e;
   }
+}
+
+/** Add to the data that an element holds, by the rules of `cleanData`. What is stored stays as it is, also what dp cannot read of a row, so nothing that a person said of it is lost. */
+function addData(el: Element, kind: Kind, sent: DataEntry[]): void {
+  if (kind === "person") throw new ModelError('A person holds no "data". Software systems, containers and components do.');
+  if (isUnreadList(el, DATA_KEY)) throw new ModelError(`The data stored on "${el.name}" cannot be read, so nothing can be added to it. A person must fix ${DATA_KEY} in workspace.json first.`);
+  const stored = getJson<unknown>(el, DATA_KEY);
+  // Two names are the same as `cleanData` compares them.
+  const nameOf = (entry: unknown): string => (isObj(entry) ? str(entry.name).trim().toLowerCase() : "");
+  const there = new Set(stored.map(nameOf));
+  const fresh = cleanData(sent).filter((entry) => !there.has(nameOf(entry)));
+  if (fresh.length) setJson(el, DATA_KEY, [...stored, ...fresh]);
 }
 
 /** All that an object says of itself, to compare it before and after: not what stands in it, and a field with nothing in it as one that is not there. */
@@ -477,10 +510,9 @@ function checkFits(set: ChangeObject["set"], type: ObjectType, id: string): void
 /**
  * Run a list that `parseBatch` read, in order, on the copies of a model that an edit works on. Throws one ModelError when an operation is
  * refused; the caller then drops the copies. The views and flows are brought in step by the edit afterwards, so `removedBy` compares the
- * versions before and after the edit, not these copies. `_decisions`: no operation changes one; it is here so that the call is that of
- * an edit.
+ * versions before and after the edit, not these copies.
  */
-export function runBatch(ws: Workspace, sidecar: Sidecar, _decisions: readonly Decision[], ops: readonly BatchOp[]): BatchDone {
+export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[]): BatchDone {
   let added: BatchAdded[] = [];
   const changed = new Set<string>();
   const removed = new Set<string>();
@@ -522,10 +554,11 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, _decisions: readonly D
     const idx = buildIndex(ws); // as the model is before this operation
     switch (op.op) {
       case "add_element": {
-        const { op: _op, ref, kind, name, parent, description, notes: note, ...more } = op;
+        const { op: _op, ref, kind, name, parent, description, notes: note, data: entries, ...more } = op;
         const id = createElement(ws, { kind, name, parentId: parent === undefined ? null : elementNamed(idx, parent), description });
         // Everything else as a change of the new element: `createElement` says nothing about a field that the kind does not have.
         if (Object.keys(more).length) updateElement(ws, sidecar, id, more);
+        if (entries !== undefined) addData(buildIndex(ws).el(id), kind, entries);
         return add(place, ref, "element", id, note);
       }
       case "add_relationship": {
@@ -540,11 +573,12 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, _decisions: readonly D
         checkFits(op.set, type, id);
         const object = type === "element" ? idx.el(id) : idx.rel(id);
         const before = ownText(object);
-        const { notes: note, ...patch } = op.set;
+        const { notes: note, data: entries, ...patch } = op.set;
         if (Object.keys(patch).length) {
           if (type === "element") updateElement(ws, sidecar, id, patch);
           else updateRelationship(ws, id, patch);
         }
+        if (entries !== undefined) addData(idx.el(id), idx.kindOf(id), entries);
         if (note !== undefined) addNote(ws, type, id, note);
         if (ownText(object) === before) unchanged.push({ place, id });
         else if (!added.some((a) => a.id === id)) changed.add(id);

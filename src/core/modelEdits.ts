@@ -2010,6 +2010,9 @@ export function cleanCodeEnd(value: unknown, end: Element, verb: "leaves" | "arr
   return p;
 }
 
+/** What `appendNote` says when the note holds the text already: for a caller to whom that is no mistake (batch.ts). */
+export const NOTE_THERE = "This is in the note already.";
+
 /**
  * Add `text` after the notes of an element or a relationship, with one blank line between (Wave 20). The old note stays as it
  * is (but for line feeds at its end), so nothing a person wrote is written over. `text` is kept with "\n" line breaks.
@@ -2029,7 +2032,7 @@ export function appendNote(ws: Workspace, target: NoteTarget, text: string): voi
       .map((l) => l.trimEnd())
       .join("\n")
       .trim()}\n\n`;
-  if (paragraphs(old).includes(paragraphs(added))) throw new ModelError("This is in the note already.");
+  if (paragraphs(old).includes(paragraphs(added))) throw new ModelError(NOTE_THERE);
   setProp(holder, NOTES_KEY, old.trim() ? `${trimTrailingNewlines(old)}\n\n${added}` : added);
 }
 
