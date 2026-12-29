@@ -1062,13 +1062,14 @@ export function Canvas({
         pressedWith.current = [pressedWith.current[1], selRef.current];
       }}
       onKeyDown={(e) => {
-        // Enter or Space on a box that has the focus selects it and nothing else, as a click does. The canvas library only reports the key, and
-        // selecting is ours (see onNodesChange); this runs after its report, so it also counts while several boxes are selected.
+        // Enter or Space on a box or a line that has the focus selects it and nothing else, as a click does. The canvas library only reports the key,
+        // and selecting is ours (see onNodesChange); this runs after its report, so it also counts while several boxes are selected.
         if ((e.key !== "Enter" && e.key !== " ") || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-        const id = e.target instanceof Element && e.target.matches(".react-flow__node") ? e.target.getAttribute("data-id") : null;
+        const on = e.target instanceof Element && e.target.matches(".react-flow__node, .react-flow__edge") ? e.target : null;
+        const id = on?.getAttribute("data-id");
         if (!id) return;
         e.preventDefault();
-        onSelect({ type: "node", id });
+        onSelect({ type: on!.matches(".react-flow__edge") ? "edge" : "node", id });
       }}
     >
       <ReactFlow

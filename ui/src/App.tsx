@@ -104,6 +104,7 @@ import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useAppearsInFocus } from "./panels/AppearsInSection";
+import { useFocusKept } from "./hooks/useFocusKept";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -565,6 +566,7 @@ export default function App({
   const tx = useTesting(testingOn, !!state?.can.test);
   /** The call a person went back to the run log from: the keyboard goes on at its row. */
   const callLeft = useRef<string | null>(null);
+  useFocusKept(panelRef, testingOn);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
   const recentTraces = useRecentTraces(testingOn);
@@ -1767,7 +1769,11 @@ export default function App({
                 onPickTrace={setTraceId}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
-                onExit={() => setTesting(false)}
+                onExit={() => {
+                  // The strip goes with its button: the keyboard goes back to the one that opens it.
+                  document.querySelector<HTMLElement>('[data-testid="testing-toggle"]')?.focus();
+                  setTesting(false);
+                }}
               />
             )}
             <div className={`canvas-wrap${loading ? " loading-diagram" : ""}`} ref={setWrapEl} data-cw={cw} aria-busy={loading || undefined} data-testid="canvas-wrap">

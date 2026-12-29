@@ -292,7 +292,9 @@ export function BmoSheet({
       ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.`
       : summary
         ? `BMO answered. ${summary.notKept === undefined ? SUMMARY_KEPT : plainPermissions(summary.notKept)}`
-        : "";
+        : aboutCall && phase.name === "done" && phase.result.output === "text"
+          ? `BMO answered${typeof callPart === "object" ? ` ${pieceName(callPart).toLowerCase()}` : ""}.`
+          : "";
 
   // One set for the answer on screen and for those to other pieces.
   const chips = {
@@ -485,7 +487,16 @@ export function BmoSheet({
       {phase.name === "preview" && !over && callFolder && <CallFolderWarning folder={callFolder} command={!handoff && !!phase.preview.destination.command} id={folderId} />}
 
       {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
-        <BmoHandoffSteps key={JSON.stringify(callPart ?? null)} request={sent} preview={runPhase.preview} onResult={readBack} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptReplies} />
+        <BmoHandoffSteps
+          key={JSON.stringify(callPart ?? null)}
+          request={sent}
+          preview={runPhase.preview}
+          onResult={readBack}
+          onPreviewAgain={againClear}
+          overId="bmo-too-large"
+          warnId={callFolder ? folderId : undefined}
+          kept={keptReplies}
+        />
       )}
 
       <div className="modal-actions" ref={actions}>

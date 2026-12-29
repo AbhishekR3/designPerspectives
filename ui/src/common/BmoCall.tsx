@@ -81,9 +81,12 @@ export function CallFolderWarning({ folder, command, id }: { folder: string; com
   const w = folderWarning(command);
   return (
     <p className="warn-note" id={id} data-testid="bmo-call-folder">
-      <strong>A file is written.</strong> {w.before}
-      <code>{folder}</code>
-      {w.after}
+      {/* One sentence: the parts of a note stand beside each other, and it has a path in it. */}
+      <span>
+        <strong>A file is written.</strong> {w.before}
+        <code>{folder}</code>
+        {w.after}
+      </span>
     </p>
   );
 }
