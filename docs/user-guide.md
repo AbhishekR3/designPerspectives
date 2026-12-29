@@ -1299,9 +1299,15 @@ they reach their target. Model editing is off while the mode is on. Steps:
 4. Set a breakpoint on a line, an object, a flow step or a pipeline stage, optionally with a method, path or condition.
 5. When a call pauses, change it, continue it, drop it, or answer it by hand. A paused reply can be changed or dropped.
 
+Values that look secret are shown as `•••`. Leave `•••` where it is and the real value goes on; type another value
+to replace it. dp refuses a change that puts `•••` in another place, that would send a hidden value to another
+host, or after which dp would show it. A body that dp cannot look through reads "A binary body, N bytes" and goes
+on unchanged.
+
 The first time a browser opens an intercept point, dp says once what it opened.
 
-Keys: F8 continue, F10 step, F9 breakpoint. A call that matches no endpoint is flagged, with an endpoint to add.
+Keys: F8 continue, F10 step, F9 breakpoint. A line that has the focus is selected with Enter or Space. A call that
+matches no endpoint is flagged, with an endpoint to add. A parameter in a path (`;jsessionid=1`) does not count.
 Flows and pipelines follow the paused call. It is meant for local or test targets.
 
 **The run log** keeps the newest 1,000 calls, with at most 32 MB of bodies, in memory only. The page draws 100
@@ -1315,12 +1321,13 @@ off it shows no names.
 - At most 50 calls are paused at once (1 to 200), and only while their bodies together stay under 32 MB.
 - **Write a log file**, off by default. It adds one line for each finished call to `.dp/testing-log.jsonl`:
   time, method, path without the query, status, relationship and duration. It never holds a body or a header.
+  A path can hold a name or a token that dp does not hide. A problem with the file is shown in this dialog only.
   Only the account that runs dp can read it. At 10 MB it becomes `testing-log.1.jsonl`, and one old file is kept.
 
 All paused calls are released when no testing page has been open for 30 seconds.
 
 **Who can use it.** Opening points and seeing calls needs the permission `testing` (Architect and Engineer in the
-presets), in a browser on the machine that runs dp, and never for a role that
+presets), in a browser on the machine that runs dp (not through a proxy or a tunnel), and never for a role that
 [cannot see everything](#what-a-role-cannot-see). A person without `testing` can still open the mode to look at
 traces.
 
@@ -1334,12 +1341,12 @@ needs one and how to connect one.
 - A call too large for one request can be asked in numbered pieces (at most 20), each previewed and sent on its
   own, or without its bodies. The answers stay in the sheet until you close it, and each can be copied. Nothing is
   stored, and no answer puts the pieces together.
-- With an LLM that dp calls directly, nothing about the call is written to disk. BMO's run records never hold the
-  prompt of a call.
+- With an LLM that dp calls directly, nothing that the call holds is written to disk. BMO's run record has the
+  call's number, sizes and counts, never the prompt.
 - With your own agent (the hand-off) or the command backend, the masked call is written to
   `architecture/import/handoff/bmo/`, which git ignores, and the preview says so first. dp removes it when the
   answer is read, when the command ends, when you clear the run log (dp asks first when an answer waits there
-  unread), when the project leaves the hub, and when `dp serve` starts or stops.
+  unread), when the project leaves the hub, and when `dp serve` starts or stops (not with `--read-only`).
 
 With `dp serve --demo` the demo system gives you live calls to try this on, and its services follow open points
 by themselves, so there is no base URL to change. In your own system you set it.

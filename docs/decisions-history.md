@@ -1102,7 +1102,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: wrong path fixed (`src/shared/secretFields.ts`); server-side masking at every depth and the "•••" edit rule moved here from RUN-06. |
 | 2026-12-15 | Changed: the mention of traces is dropped.                                                                                                |
 | 2026-12-15 | Changed: trace attributes are named again among the data that stays masked.                                                               |
-| 2026-12-28 | Changed (Wave 29; the owner's answer): one exception to "never written to disk": a call sent to BMO through the hand-off folder or the command backend is written there, masked, until its answer is read. |
+| 2026-12-28 | Changed (Wave 29; the owner's answer): an exception to "never written to disk": a call sent to BMO through the hand-off folder or the command backend is written there, masked, until its answer is read. The optional log file holds the path of each call, as it is shown. More names count as secret in a call, in more places, and an edit is refused when a hidden value would go to another host or into sight. |
 
 ## RUN-03 - Trace files are read from a folder and laid over the model
 
