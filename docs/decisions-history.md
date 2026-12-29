@@ -948,6 +948,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 31): nothing of a design review is evidence for an import or goes into an import prompt. |
 | 2026-12-27 | Changed (Wave 22): when a summary of a digest is kept, and that nobody can cite one (COD-13). Fixed: facts of the stored scan about a path that was closed after the scan could still go into a prompt; each is now held against what is closed at that moment. |
 | 2026-12-27 | Changed (Wave 20): what is said in "Talk it through" (COD-13) and evidence. Only the words a person typed go into a description, never an option of BMO's that they picked; nothing that BMO says there is evidence; a typed answer that looks like a secret is refused and not stored. |
+| 2026-12-28 | Changed (Wave 29): the one-file pick refuses a file in one of the project's own folders (`architecture/`, the hand-off folder, `.dp/`), because the log file of System Testing and a written hand-off lie there. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -1014,6 +1015,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 22): a 15th task, `digest-summary` (COD-13). An answer is not shown to a person whose account or access to the project was taken away while BMO answered. |
 | 2026-12-27 | Changed (Wave 20): a 16th task, `talk` (COD-13). "Send as it is" for every value at once is not taken for a round of a stored talk. |
 | 2026-12-27 | Changed (0.13.0): an answer in BMO's hand-off folder that nobody has read is kept when the same prompt is written again, for every task, and another prompt takes its place only after the person was asked (`dp bmo run`: is refused). |
+| 2026-12-28 | Changed (Wave 29): a template of its own for one observed call, `explain-call`, with the cite kind `call`. The task stays `explain`; no other template or hash changed. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
