@@ -98,6 +98,9 @@ describe("in the Apply dialog", () => {
   it("says that only the last applies can bring a draft back that goes", () => {
     for (const code of [true, false]) expect(undoBefore(false, code).back).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
     expect(undoBefore(true, false).back).toMatch(/as long as dp keeps running and no file of the model is changed outside dp\.$/); // it stays
+    expect(undoBefore(true, false).back).not.toContain("code");
+    // The code files come from the copy that only the last applies have, also where the draft stays.
+    expect(undoBefore(true, true).back).toMatch(new RegExp(`outside dp\\. The code files that nobody changed since come back too, while this is one of the last ${APPLIES_KEPT} applies\\.$`));
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");

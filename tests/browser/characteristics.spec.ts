@@ -90,7 +90,7 @@ test.describe("the ways in and out", () => {
 
 test.describe("stars", () => {
   const workspace = (server: Server) => fs.readFileSync(path.join(server.root, "architecture", "workspace.json"), "utf-8");
-  const number = (page: Page, row: string) => page.getByTestId(`rating-value-${row}`);
+  const number = (page: Page, row: string, kind: "rating" | "need" = "rating") => page.getByTestId(`${kind}-value-${row}`);
   /** How much of the row of stars is filled, from 0 to 1. */
   const filled = (page: Page, id: string) =>
     page
@@ -181,6 +181,33 @@ test.describe("stars", () => {
     await page.mouse.down();
     await page.mouse.up();
     await rated(server, APP, "Scalability", 3.25);
+  });
+
+  test("what the keys chose stays when the mouse moves on the stars or leaves them, and Enter sets it", async ({ page, server }) => {
+    await openTable(page, APP);
+    const stars = page.getByTestId("need-Security");
+    await expect(number(page, "Security", "need")).toHaveText("4.5"); // from the system
+    await stars.focus();
+    for (const key of ["Home", "PageUp"]) await page.keyboard.press(key);
+    await pointAt(page, "need-Security", 4);
+    await expect(number(page, "Security", "need")).toHaveText("4");
+    await expect(stars).toHaveAttribute("aria-valuetext", "2 of 5, not set yet: Enter sets it");
+    await page.getByTestId("characteristics-csv").hover();
+    await expect(number(page, "Security", "need")).toHaveText("2");
+    await pointAt(page, "need-Security", 3);
+    await page.keyboard.press("Enter");
+    await waitUntil(async () => storedRow(server, APP, "Security")?.target === 2);
+  });
+
+  test("a value that was taken back is not set by a click: the click sets where the pointer is", async ({ page, server }) => {
+    await openTable(page, APP);
+    await page.getByTestId("rate-Scalability").focus();
+    await pointAt(page, "rate-Scalability", 2);
+    for (const key of ["End", "Escape"]) await page.keyboard.press(key);
+    await expect(number(page, "Scalability")).toHaveText("3");
+    await page.mouse.down();
+    await page.mouse.up();
+    await rated(server, APP, "Scalability", 2);
   });
 
   test("Ctrl+S on stars that the keys chose says that they are not set, not that everything is saved", async ({ page, server }) => {

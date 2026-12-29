@@ -111,7 +111,9 @@ function onStrongFill(look: BoxLook, c: Colours): BoxLook {
   const seen = (color: string, ratio: number): boolean => (contrast(color, look.fill) ?? Infinity) >= ratio;
   const icon = look.icon && !seen(look.icon, 3) ? look.text : look.icon;
   if (seen(c.boxFaint, 4.5)) return { ...look, icon };
-  return { ...look, icon, quiet: [0.6, 0.7, 0.8, 0.9].map((share) => mix(look.text, look.fill, share)).find((q) => seen(q, 4.5)) ?? look.text };
+  const nearer = [0.6, 0.7, 0.8, 0.9].map((share) => mix(look.text, look.fill, share)).find((q) => seen(q, 4.5));
+  // A text set by hand can itself be hard to read here: then the better of the two.
+  return { ...look, icon, quiet: nearer ?? (seen(look.text, contrast(c.boxFaint, look.fill) ?? 0) ? look.text : undefined) };
 }
 
 /** A box's look. `colourful`: the diagram has its own colours; `overlayColor`: the colour of the box's value in the overlay (null: it has none, or no overlay is on). */

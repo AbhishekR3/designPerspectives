@@ -37,6 +37,16 @@ describe("the room for a description", () => {
       expect(descriptionRoom(word.repeat(Math.ceil(fits * 1.05))).tooLong, word).toBe(true);
     }
   });
+  it("never says that there is less room than what is there and fits", () => {
+    for (const [word, n] of [
+      ["words ", 10_200],
+      ["service ", 7_650],
+      ["tests ", 10_000],
+    ] as const) {
+      const { says, tooLong } = descriptionRoom(word.repeat(n));
+      expect([says, tooLong], word).toEqual([`${n.toLocaleString("en-US")} words. That is about all there is room for.`, false]);
+    }
+  });
   it("a text without spaces is counted in characters", () => {
     expect(descriptionRoom("支付".repeat(50)).says).toBe("100 characters. There is room for about 20,000.");
     expect(descriptionRoom(`${"支付服务".repeat(30)}\n`.repeat(200))).toEqual({ says: "24,200 characters: too long. Take out about 3,610 characters.", tooLong: true });

@@ -203,6 +203,8 @@ test.describe("the People tab", () => {
     expect(password.length).toBeGreaterThan(8);
     await expect(page.getByTestId("one-time-password-note")).toContainText("Shown only now");
     await page.getByTestId("one-time-password-close").click();
+    // The button of the form that opened this dialog is gone: the focus goes to the one that opened the form.
+    await expect(page.getByTestId("person-add")).toBeFocused();
     await expect(page.getByTestId("one-time-password-dialog")).toHaveCount(0);
     await expect(page.getByTestId("person-row-dana")).toBeVisible();
     // Not in the page any more: not in the text, not in any input value, not in the address.

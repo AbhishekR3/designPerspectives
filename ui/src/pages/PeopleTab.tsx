@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { roleCannotSee } from "../../../src/shared/hidingWords";
 import { PERMISSION_INFO } from "../../../src/shared/permissions";
 import { accessChange, HUB_LABEL, hubChangeLines, whatCanDo, type RoleLabel } from "../../../src/shared/roleWords";
@@ -105,6 +106,12 @@ interface Secret {
 export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleList; reload(): Promise<void> }) {
   const [pending, setPending] = useState<{ title: string; lines: string[]; apply(): Promise<void> } | null>(null);
   const [secret, setSecret] = useState<Secret | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const closeSecret = () => {
+    flushSync(() => setSecret(null));
+    // The dialog gives the focus back to what had it: after "Add person" that was a button of a form that is gone.
+    if (document.activeElement === document.body) addButton.current?.focus();
+  };
   const [adding, setAdding] = useState(false);
   const [can, setCan] = useState<Person | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -239,7 +246,7 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
           A change takes effect on the person's next request.
         </p>
         {list.hubAdmin && canChange && (
-          <button className="primary" onClick={() => setAdding(true)} data-testid="person-add">
+          <button ref={addButton} className="primary" onClick={() => setAdding(true)} data-testid="person-add">
             Add person
           </button>
         )}
@@ -354,7 +361,7 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
           }}
         />
       )}
-      {secret && <PasswordDialog secret={secret} onClose={() => setSecret(null)} />}
+      {secret && <PasswordDialog secret={secret} onClose={closeSecret} />}
       {can && <CanDialog hub={hub} list={list} person={can} onClose={() => setCan(null)} />}
     </div>
   );
@@ -478,7 +485,14 @@ function AddPersonDialog({ list, single, onClose, onAdded }: { list: PeopleList;
         </label>
         <label className="field">
           <span>{single ? "Role in this project" : "Role"}</span>
-          <select value={role} onChange={(e) => setRole(e.target.value)} aria-describedby={single ? undefined : "person-add-role-hint"} data-testid="person-add-role">
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            // Else its name is the label with the hint in it, and the hint is read twice.
+            aria-label={single ? undefined : "Role"}
+            aria-describedby={single ? undefined : "person-add-role-hint"}
+            data-testid="person-add-role"
+          >
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -506,8 +520,8 @@ function AddPersonDialog({ list, single, onClose, onAdded }: { list: PeopleList;
               </select>
             </label>
           ))}
-        <fieldset className="field">
-          <span>Hub permissions</span>
+        <fieldset className="field" aria-labelledby="person-add-hub">
+          <span id="person-add-hub">Hub permissions</span>
           {HUB_PERMISSIONS.map((h) => (
             <label className="check" key={h}>
               <input

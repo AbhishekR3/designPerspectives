@@ -61,7 +61,7 @@ import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { newReviewPage, reviewOfPage, reviewPage } from "./common/reviewText";
 import { ReviewPage } from "./pages/ReviewPage";
 import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
-import type { Decision } from "./types";
+import type { AppState, Decision } from "./types";
 import { followScope } from "./common/followText";
 import { useBmoReviews, type BmoReviewStore } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
@@ -80,6 +80,7 @@ import { FlowPanel } from "./panels/FlowPanel";
 import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { lineToShow } from "./common/lineToShow";
+import { objectName } from "./common/objectName";
 import { needsText } from "./common/permissionText";
 import { UserChip } from "./common/UserChip";
 import { VisibleOnly } from "./common/Visibility";
@@ -172,6 +173,12 @@ const RAIL_SAYS = {
   selected: "Something is selected: open the details panel to see it",
   review: "This draft is an import to review: open the details panel to see it",
   changes: "The list of changes is in the details panel: open it to see them",
+};
+/** The same for a screen reader, when something is selected and no panel opens. */
+const selectionSays = (state: AppState, s: Selection): string => {
+  if (!s) return "";
+  if (s.type === "nodes") return `${s.ids.length} boxes are selected.`;
+  return `${objectName(state, s.id) ?? (s.type === "node" ? "A box" : "A line")} is selected. The details panel is folded.`;
 };
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
@@ -1523,8 +1530,9 @@ export default function App({
         }
       />
     ) : null;
-  /** With changes to see, `changes` is the list; an import draft has its review above it. */
-  const railSays = selection || callSel ? RAIL_SAYS.selected : reviewBlock ? RAIL_SAYS.review : changes && reviewInDefault ? RAIL_SAYS.changes : null;
+  /** The list of changes is there whenever two versions are compared, also when nothing changed, or only where the boxes stand. An import draft has its review above it. */
+  const hasChanges = !!changes && changes.summary.added + changes.summary.changed + changes.summary.removed + changes.summary.code > 0;
+  const railSays = selection || callSel ? RAIL_SAYS.selected : reviewBlock ? RAIL_SAYS.review : hasChanges && reviewInDefault ? RAIL_SAYS.changes : null;
   const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   const findingsToLook = findings.data ? toLookAt(findings.data) : 0;
@@ -1883,9 +1891,14 @@ export default function App({
                 traces={recentTraces.list}
                 traceId={traceId}
                 onPickTrace={(id) => {
-                  setTraceId(id);
-                  // What the trace holds, and that a trace is not there, is said in the panel only.
-                  if (id) showRight();
+                  if (!id) return setTraceId(null);
+                  // What the trace holds, and that a trace is not there, is said in the panel only, and there only with nothing selected.
+                  void select(null).then((ok) => {
+                    if (!ok) return;
+                    tx.setSelectedCall(null);
+                    setTraceId(id);
+                    showRight();
+                  });
                 }}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
@@ -2465,7 +2478,7 @@ export default function App({
             <div />
           )}
           {!rightOpen && (
-            <aside className="panel rail" data-testid="panel-rail">
+            <aside className="panel rail" aria-label="Details" data-testid="panel-rail">
               <button
                 className="ghost rail-open"
                 onClick={pressPanelButton}
@@ -2481,7 +2494,11 @@ export default function App({
               </button>
             </aside>
           )}
-          <aside className="panel" hidden={!rightOpen} ref={panelRef} data-testid="panel">
+          {/* Always here, so that a screen reader hears what the dot on the rail shows: a selection that opens nothing. */}
+          <div className="visually-hidden" role="status" data-testid="selection-said">
+            {!rightOpen && !page ? selectionSays(state, selection) : ""}
+          </div>
+          <aside className="panel" aria-label="Details" hidden={!rightOpen} ref={panelRef} data-testid="panel">
             <div className="panel-head">
               <span className="muted small">Details</span>
               <button className="ghost icon" onClick={pressPanelButton} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">

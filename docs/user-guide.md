@@ -1127,7 +1127,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - **Details**, the panel at the right: name, description, technology, owner, links, tags, details tables, incoming
   and outgoing connections, and decisions about the object. A diagram opens with this panel folded, so that it has the
   room. Click a box or a line, then press **Details** at the right edge of the window; a dot there says that something is
-  selected, or that the list of a draft's changes is in it. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
+  selected, or that a draft's changes or the review of an import are in it. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
   selected it is about the diagram.
 - **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
   to it. It is shown only, never stored.

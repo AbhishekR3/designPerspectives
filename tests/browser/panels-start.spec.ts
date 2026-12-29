@@ -94,6 +94,20 @@ test("a click on a box marks the rail and does not open the panel; the button op
   await expectFolded(page);
 });
 
+test("a screen reader hears what was selected while the panel is folded, and nothing of it when the panel shows it", async ({ page }) => {
+  await openDiagram(page, KEY);
+  const said = id(page, "selection-said");
+  await expect(said).toHaveRole("status");
+  await expect(said).toHaveText("");
+  await page.locator(".react-flow__node", { has: node(page, BOX) }).focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText("Payments Service is selected. The details panel is folded.");
+  await id(page, LINE).click({ force: true });
+  await expect(said).toHaveText(/^Web Application → Single-Page Application: .+ is selected\. The details panel is folded\.$/);
+  await id(page, "panel-open").click();
+  await expect(said).toHaveText("");
+});
+
 test("the keyboard: Tab reaches the button on the rail, Enter opens the panel and folds it, and the focus goes on at the other button", async ({ page }) => {
   await openDiagram(page, "landscape");
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
@@ -218,6 +232,9 @@ test.describe("what is only in the panel opens it for now", () => {
     await expectFolded(page, "testing itself opens nothing");
     const pick = id(page, "testing-trace");
     await expect.poll(() => pick.locator("option").count()).toBeGreaterThan(1);
+    // The panel shows a trace only while nothing is selected.
+    await node(page, "payments-controller").click();
+    await expect(id(page, "panel-selected")).toBeVisible();
     await pick.selectOption({ index: 1 });
     await expect(id(page, "observed-trace")).toBeVisible();
     await expectOpen(page);
@@ -228,6 +245,8 @@ test.describe("what is only in the panel opens it for now", () => {
     const draft = await newDraft(server);
     await showDraft(page, draft);
     await expect(id(page, "panel-open")).toBeVisible();
+    // Nothing is changed in it yet, so there is nothing to look at.
+    await expect(id(page, "panel-selected")).toHaveCount(0);
     agent(server, draft, WORK);
     await showDraft(page, draft);
     await expectFolded(page);

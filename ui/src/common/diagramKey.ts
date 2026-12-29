@@ -185,7 +185,7 @@ function boxRows(p: Facts): KeyRow[] {
       label,
       sample: boxSample(boxLook(el, { colourful: colourful && mine.some(showsKind), accent }, colours), {
         icon: kind,
-        // The colour of the kind, which the icon keeps also where an overlay or a style set by hand colours the card (but for a fill set by hand on which it would not show, in the light theme).
+        // The colour of the kind. On the diagram the icon has it too, but for a card on whose fill (an overlay's, or one set by hand) it would not show.
         iconColor: boxLook(el, { colourful }, colours).icon,
         ...(shape && mine.some((b) => b.node.archType === shape) ? { outline: shape } : {}),
       }),

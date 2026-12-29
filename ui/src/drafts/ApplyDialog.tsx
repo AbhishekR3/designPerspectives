@@ -328,7 +328,8 @@ export function ApplyDialog({
         )}
         {!withCode && preview && preview.code.length > 0 && (
           <p className="muted small" data-testid="apply-code-dropped">
-            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It is" : "They are"} removed with the draft when it is applied.
+            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It" : "They"}{" "}
+            {held ? (preview.code.length === 1 ? "stays in the draft." : "stay in the draft.") : `${preview.code.length === 1 ? "is" : "are"} removed with the draft when it is applied.`}
           </p>
         )}
         {branch && preview && preview.code.length > 0 && (

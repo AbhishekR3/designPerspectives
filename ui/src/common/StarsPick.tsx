@@ -39,24 +39,32 @@ export function StarsPick({ onSave, ...props }: Omit<Props, "onSave"> & { onSave
 function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props) {
   const colours = useColours();
   const { value: own, choose } = useChosen(value);
-  /** The value that shows and is not set, and whether an arrow key asked for it: Enter sets only that one, never what the pointer is over. */
-  const [asked, setAsked] = useState<{ value: number; byKey: boolean } | null>(null);
+  /** Two values that are not set, which know nothing of each other: what the keys chose, which Enter sets, and what the pointer is over, which shows as long as it is there. */
+  const [keyed, setKeyed] = useState<number | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null);
   const stars = useRef<HTMLSpanElement>(null);
-  /** The value under the pointer. A click sets this one: the place it reports itself can be rounded into another quarter. */
+  /** The value that a click sets: the one under the pointer, because the place a click reports itself can be rounded into another quarter. */
   const under = useRef<number | null>(null);
+  /** A pointer went down on the stars: a click with none before it is a screen reader's, which has a place only by chance. */
+  const pressed = useRef(false);
 
-  const shown = asked?.value ?? own ?? inherited;
-  const pending = asked !== null && asked.value !== own;
+  const asked = pointed ?? keyed;
+  const shown = asked ?? own ?? inherited;
+  const pending = asked !== null && asked !== own;
   const fromSystem = !pending && own === undefined && inherited !== undefined;
   // For the keyboard and a screen reader the stars have the value that is set, or the one the keys chose: never the pointer's.
-  const chosen = asked?.byKey ? asked.value : undefined;
-  const said = chosen ?? own ?? inherited;
-  const unsaved = chosen !== undefined && chosen !== own;
+  const said = keyed ?? own ?? inherited;
+  const unsaved = keyed !== null && keyed !== own;
   const color = kind === "current" && isStars(shown) ? colours.rating[nearestRating(shown)] : undefined;
   const testId = kind === "current" ? { stars: "rate", number: "rating-value", clear: "rating-clear" } : { stars: "need", number: "need-value", clear: "need-clear" };
 
+  const forget = () => {
+    under.current = null;
+    setKeyed(null);
+    setPointed(null);
+  };
   const save = (v: number | null) => {
-    setAsked(null);
+    forget();
     // Stars that are the system's have no `own`: a click on the same number makes them the part's.
     if ((v ?? undefined) !== own) choose(v ?? undefined, onSave(v));
   };
@@ -67,7 +75,8 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
   const askByKey = (value: number) => {
     // The pointer may still be here: a click without a move sets what shows now.
     under.current = value;
-    setAsked({ value, byKey: true });
+    setPointed(null);
+    setKeyed(value);
   };
   const at = (e: MouseEvent) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -77,11 +86,11 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
     // A finger does not point: it scrolls the table, or it taps.
     if (e.pointerType === "touch") return;
     under.current = at(e);
-    setAsked({ value: under.current, byKey: false });
+    setPointed(under.current);
   };
   const onLeave = () => {
     under.current = null;
-    setAsked(null);
+    setPointed(null);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -93,7 +102,7 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
     else if (e.key === "End") askByKey(STARS_MAX);
     else if (e.key === "Enter" || e.key === " ") apply();
     else if (e.key === "Delete" || e.key === "Backspace") save(null);
-    else if (e.key === "Escape") setAsked(null);
+    else if (e.key === "Escape") forget();
     else return;
     // Else the key also moves or deletes the box that is selected on the diagram.
     e.preventDefault();
@@ -119,9 +128,18 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
         data-testid={`${testId.stars}-${ids}`}
         onPointerMove={onMove}
         onPointerLeave={onLeave}
-        onClick={(e) => (e.detail === 0 ? apply() : save(under.current ?? at(e)))}
+        onPointerDown={() => (pressed.current = true)}
+        onClick={(e) => {
+          const placed = pressed.current && e.detail !== 0;
+          pressed.current = false;
+          if (!placed) return apply();
+          const v = under.current ?? at(e);
+          save(v);
+          // A second click without a move is on the same place.
+          under.current = v;
+        }}
         onKeyDown={onKey}
-        onBlur={() => setAsked(null)}
+        onBlur={() => (pointed === null ? forget() : setKeyed(null))}
       >
         <svg viewBox="0 0 105 21" aria-hidden="true">
           <path d={STARS} />

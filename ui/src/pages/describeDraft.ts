@@ -33,7 +33,9 @@ export function descriptionRoom(text: string): { says: string; tooLong: boolean 
   if (!words) return bytes > MAX_DESCRIPTION ? { says: "Too long: shorten it.", tooLong: true } : { says: `Room for about ${said(ABOUT_WORDS)} words.`, tooLong: false };
   const [n, what] = bytes > words * NO_WORDS ? [[...text].length, "character"] : [words, "word"];
   if (bytes > MAX_DESCRIPTION) return { says: `${counted(n, what)}: too long. Take out about ${counted(Math.ceil((n * (bytes - MAX_DESCRIPTION)) / bytes / 10) * 10, what)}.`, tooLong: true };
-  return { says: `${counted(n, what)}. There is room for about ${said(what === "word" && n < ENOUGH ? ABOUT_WORDS : about((n * MAX_DESCRIPTION) / bytes))}.`, tooLong: false };
+  const room = what === "word" && n < ENOUGH ? ABOUT_WORDS : about((n * MAX_DESCRIPTION) / bytes);
+  // Rounded down, the room can be less than what is there and fits.
+  return { says: `${counted(n, what)}. ${room > n ? `There is room for about ${said(room)}.` : "That is about all there is room for."}`, tooLong: false };
 }
 
 export const emptyDescribe = (): DescribeDraft => ({ text: "", fromTalk: null });

@@ -62,8 +62,9 @@ export const stepRefusal = (state: Pick<AppState, "stepNeedsApply" | "me">, way:
 export const lostApplyText = ({ what, before, copy }: LostApply): string =>
   `Files of the model were changed outside dp, so ${what}${before ? ` and ${plural(before, "apply", "applies")} before it` : ""} cannot be undone here any more.${copy ? `\nA copy of what it took away is in ${copy}. The file apply.json there says how to bring it back by hand.` : ""}`;
 
-/** How long a draft that goes can come back: `APPLIES_KEPT` of core/recovery.ts. */
-const WHILE = "as long as dp keeps running, no file of the model is changed outside dp, and this is one of the last 5 applies.";
+/** How long a draft that goes, and the code files, can come back: `APPLIES_KEPT` of core/recovery.ts. */
+const LAST = "this is one of the last 5 applies.";
+const WHILE = `as long as dp keeps running, no file of the model is changed outside dp, and ${LAST}`;
 
 /**
  * Said before an apply: what becomes of the draft, in a sentence, and behind "What Undo brings back" the rest.
@@ -73,7 +74,7 @@ export function undoBefore(held: boolean, writesCode: boolean): { draft: string;
   if (held)
     return {
       draft: `${writesCode ? "The code edits are written to the code folder. " : ""}The draft is not deleted.`,
-      back: "Undo brings back the model, the draft as it was, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.",
+      back: `Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.${writesCode ? ` The code files that nobody changed since come back too, while ${LAST}` : ""}`,
     };
   if (writesCode)
     return {
