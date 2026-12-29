@@ -5,7 +5,7 @@
 | **Wave**      | 21, Static HTML export, in two parts: 21a (the folder) and 21b (one file, attached files, CI examples); PRO-18         |
 | **Release**   | 21a: 0.7.0. 21b: 0.14.0 (with Waves 37, 29 and 36)                                                                     |
 | **Branches**  | 21a: `feat/w21a-static-export`. 21b: `feat/w21b-single-file-export`, in a worktree of its own                          |
-| **Merges**    | 21a: PR #19, merge commit `126fd61b`, December 18, 2026. 21b: not merged yet                                           |
+| **Merges**    | 21a: PR #19, merge commit `126fd61b`, December 18, 2026. 21b: PR #122, merge commit `992bea1a`, December 28, 2026      |
 | **Size**      | planned M (21a) and S–M (21b); 21b built as M: about 1,000 lines added in `src/` and `ui/src/`, and 1,650 in `tests/`   |
 | **Real runs** | none: the export sends nothing to BMO and holds none of its runs or conversations                                      |
 
