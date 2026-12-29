@@ -2,9 +2,9 @@
  * `dp context --write` (COD-10, Wave 22): the whole model as one Markdown file that a coding agent, or a new colleague, reads before the code.
  * Made only when somebody asks for it. No LLM, no network, and no date in it: the same model gives the same bytes.
  *
- * **The texts are not dp's.** Whoever may edit the model, or send a change to the repository, chose the names and descriptions, and an agent
- * takes what it reads for instructions when it can. So no text of the model stands in a heading or a sentence of dp's: each is one row of a
- * fenced block, where a heading, a link, an HTML comment or a fence of its own means nothing. The rows are masked like all that BMO is sent.
+ * **The texts are not dp's**, so each stands in a row of a fenced block, masked (dataBlocks.ts).
+ *
+ * The same text is made for a coding agent that asks dp for an overview (`contextOverview`, Wave 36), with less room and other words around it.
  *
  * **What a role cannot see** (`--as`) is not there, and nothing says so: every count is of what the role sees. A file for a role that sees more
  * than another role of the project does not go where people with that other role could read it.
@@ -16,28 +16,26 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { cleanRel } from "../core/codeFiles.js";
-import { storedContracts, writeContracts } from "../core/contractData.js";
 import { endpointsOf, endpointWords } from "../core/impact.js";
 import { keyCodeListText } from "../core/keyCode.js";
-import { buildIndex, CODE_KEY, KEY_CODE_KEY, setJson, storedCodePaths, storedKeyCode, type Index } from "../core/modelEdits.js";
+import { ModelError, storedKeyCode, type Index } from "../core/modelEdits.js";
 import { ARCH_DIR, SIDECAR_FILE, WORKSPACE_FILE, type Project } from "../core/project.js";
 import { insideFolder } from "../core/projectRemoval.js";
 import { REFERENCE_DIR } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
-import { atomicWrite, createExclusive, ONE_LINE_BAD, present, realLoose, terminalSafe, UNSEEN, withRealpathMemo } from "../core/util.js";
-import type { Workspace } from "../core/workspace.js";
+import { atomicWrite, createExclusive, ONE_LINE_BAD, present, realLoose, withRealpathMemo } from "../core/util.js";
+import type { Relationship, Workspace } from "../core/workspace.js";
 import { ExportRefused, type AsRole } from "../export/asRole.js";
 import { DigestFolder, openDigestFolder } from "../import/digestStore.js";
 import { firstOf } from "../shared/contractText.js";
+import { builtFor } from "../shared/hidingWords.js";
 import type { RoleDef } from "../shared/permissions.js";
 import { asTag } from "../shared/text.js";
-import type { Decision } from "../shared/types.js";
-import { fileGate } from "./fileGate.js";
+import type { ContextOverviewResponse, Decision } from "../shared/types.js";
+import { AGENT_TEXT_MAX, AGENT_TOOLS, DATA_IN_BLOCKS, noPathsWords, REST_OF_OVERVIEW, versionWords, within } from "./agentText.js";
+import { block, clean, fitting, inBytes, inCharacters, masked, NotMasked, openModel, roomOfAll, rowOf, shareOut, type Entry, type Length } from "./dataBlocks.js";
 import { readPlain } from "./localKey.js";
-import { elementLine, oneLine, oneRow, relationshipLine } from "./modelText.js";
-import { openNow } from "./openNow.js";
-import { redactText } from "./redact.js";
+import { elementLine, oneLine, relationshipLine } from "./modelText.js";
 import type { BmoEnv } from "./runTask.js";
 
 /** The file's name in `architecture/` when none is given. */
@@ -71,103 +69,46 @@ function madeBy(bytes: Buffer): "dp" | "changed" | "another version" | "other" {
   return MARK.exec(first)?.[1] === hashOf(bytes.subarray(end + 1)) ? "dp" : "changed";
 }
 
-// ------------------------------------------------------------------ rows and blocks
+// ------------------------------------------------------------------ the lists
 
-/** The most of one row, in characters. */
-const ROW_MAX = 3000;
 /** The most of a decision's text: `dp context` has it whole. */
 const DECISION_MAX = 300;
 /** The most endpoints of one relationship. */
-const ENDPOINTS_MAX = 20;
-/** The most of each block, in bytes: about 50,000 tokens in all. */
-const MOST = { systems: 20_000, parts: 100_000, lines: 60_000, decisions: 20_000 } as const;
+export const ENDPOINTS_MAX = 20;
 
-function masked(text: string): string {
-  const r = redactText(text);
-  if (r.failed) throw new ExportRefused("The texts of the model could not be checked for secrets. Nothing was written.");
-  return r.text;
+/** The lists of the text, in its order. */
+interface Lists {
+  systems: Entry[];
+  parts: Entry[];
+  /** Those of `parts` that are containers. */
+  containers: ReadonlySet<Entry>;
+  lines: Entry[];
+  decisions: Entry[];
 }
+type ListName = Exclude<keyof Lists, "containers">;
+type Each<T> = Record<ListName, T>;
 
-/** A free text of the model on one line, without control and direction characters, and masked. */
-const clean = (text: string): string => masked(terminalSafe(oneRow(text)).replace(UNSEEN, ""));
-
-/** `clean`, and no longer than a row may be. It is masked before it is cut: half a secret does not look like one. */
-function rowOf(text: string): string {
-  const row = clean(text);
-  return row.length > ROW_MAX ? masked(`${row.slice(0, ROW_MAX - 1)}…`) : row;
-}
-
-/** Rows that go in together or not at all. A lower `rank` gets the room first. */
-interface Entry {
-  rows: string[];
-  rank: 0 | 1;
-}
-
-/** The entries there is room for, in their own order. After the first that does not fit none is taken, so that what is missing is the end of a list. */
-function fitting(entries: readonly Entry[], most: number): { rows: string[]; left: Entry[] } {
-  const kept = new Set<Entry>();
-  let room = most;
-  for (const e of [...entries].sort((a, b) => a.rank - b.rank)) {
-    room -= e.rows.reduce((n, row) => n + Buffer.byteLength(row, "utf-8") + 1, 0);
-    if (room < 0) break;
-    kept.add(e);
-  }
-  return { rows: entries.filter((e) => kept.has(e)).flatMap((e) => e.rows), left: entries.filter((e) => !kept.has(e)) };
-}
-
-/** Rows as a fenced block. Its fence is longer than any run of backticks in it, for a reader that takes one inside a row for the end. */
-function block(rows: readonly string[]): string {
-  const text = masked(rows.join("\n"));
-  const longest = (text.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 2);
-  const fence = "`".repeat(longest + 1);
-  return `${fence}text\n${text}\n${fence}\n`;
+/** What the text is made for. The rows are the same; how many of them there is room for, and what dp says around them, is not. */
+interface Layout {
+  intro: string;
+  /** The most of each list, by `length`. */
+  most: Each<number>;
+  length: Length;
+  /** Where the rest of a list is, when there is no room for all of it. */
+  rest: Each<string>;
+  end: string;
 }
 
 const SYSTEM_OR_PERSON = "system or person";
+type Count = readonly [n: number, one: string];
+const thingsOf = ([n, one]: Count): string => (n === 1 ? one : one === SYSTEM_OR_PERSON ? "systems or people" : `${one}s`);
 /** What there was no room for, or "": how many of what, and where the rest is. */
-function leftOut(counts: readonly (readonly [number, string])[], how: string): string {
-  const said = counts.filter(([n]) => n > 0).map(([n, one]) => `${n} more ${n === 1 ? one : one === SYSTEM_OR_PERSON ? "systems or people" : `${one}s`}`);
+function leftOut(counts: readonly Count[], how: string): string {
+  const said = counts.filter(([n]) => n > 0).map((count) => `${count[0]} more ${thingsOf(count)}`);
   return said.length ? `\nThere is no room here for ${said.join(" and ")}: ${how}\n` : "";
 }
 
 // ------------------------------------------------------------------ the model
-
-/**
- * A copy of the model as this file may show it: without the code paths, key code and contract files that are closed now (COD-03) or that name a
- * place outside the code folder, without the notes on key code, and with the long texts masked before they are cut.
- */
-function openPart(seen: Workspace, env: BmoEnv): { ws: Workspace; idx: Index } {
-  const gate = fileGate(env);
-  if ("problem" in gate) throw new ExportRefused(`Nothing was written: ${gate.problem}`);
-  const now = openNow(env.view.code, gate);
-  const folder = (p: string): boolean => {
-    const rel = cleanRel(p);
-    return rel !== null && now.folder(rel);
-  };
-  const file = (p: string): boolean => {
-    const rel = cleanRel(p);
-    return rel !== null && rel !== "" && now.file(rel);
-  };
-  const ws = structuredClone(seen);
-  const idx = buildIndex(ws);
-  if (ws.description) ws.description = clean(ws.description);
-  for (const el of idx.elements.values()) {
-    if (el.description) el.description = clean(el.description);
-    setJson(el, CODE_KEY, storedCodePaths(el).filter(folder));
-    const key = storedKeyCode(el).filter((e) => file(e.path));
-    setJson(
-      el,
-      KEY_CODE_KEY,
-      key.map((e) => ({ path: e.path, name: e.name, line: e.line })),
-    );
-  }
-  for (const r of idx.relationships.values()) {
-    setJson(r, CODE_KEY, storedCodePaths(r).filter(folder));
-    const open = storedContracts(r).filter((c) => c.file === undefined || file(c.file));
-    writeContracts(r, open);
-  }
-  return { ws, idx };
-}
 
 /** The name of the model, then its systems and its people. */
 function systemEntries(ws: Workspace, idx: Index): Entry[] {
@@ -178,11 +119,11 @@ function systemEntries(ws: Workspace, idx: Index): Entry[] {
 }
 
 /** The containers under their system and the components under their container; with little room, all containers come before any component. */
-function partEntries(ws: Workspace, idx: Index): { all: Entry[]; containers: ReadonlySet<Entry> } {
+function partEntries(ws: Workspace, idx: Index, withKeyCode: boolean): { all: Entry[]; containers: ReadonlySet<Entry> } {
   const all: Entry[] = [];
   const containers = new Set<Entry>();
   const rowsOf = (id: string, pad: string): string[] => {
-    const key = storedKeyCode(idx.el(id));
+    const key = withKeyCode ? storedKeyCode(idx.el(id)) : [];
     return [rowOf(`${pad}- ${elementLine(idx, id)}`), ...(key.length ? [rowOf(`${pad}  key code: ${keyCodeListText(key)}`)] : [])];
   };
   for (const system of ws.model.softwareSystems) {
@@ -198,14 +139,19 @@ function partEntries(ws: Workspace, idx: Index): { all: Entry[]; containers: Rea
   return { all, containers };
 }
 
+/** The endpoints of a relationship, behind its text: ` (endpoints: GET /orders)`, or "". */
+export function endpointsPhrase(r: Relationship): string {
+  const endpoints = endpointsOf(r).map(endpointWords);
+  return endpoints.length ? ` (endpoints: ${firstOf(endpoints, ENDPOINTS_MAX)})` : "";
+}
+
 /** The relationships; with little room, those of a component come last. */
 function lineEntries(idx: Index): Entry[] {
   const isComponent = (id: string): boolean => idx.kindOf(id) === "component";
-  return [...idx.relationships.values()].map((r) => {
-    const endpoints = endpointsOf(r).map(endpointWords);
-    const said = endpoints.length ? ` (endpoints: ${firstOf(endpoints, ENDPOINTS_MAX)})` : "";
-    return { rank: isComponent(r.sourceId) || isComponent(r.destinationId) ? 1 : 0, rows: [rowOf(`- ${relationshipLine(r, true)}${said}`)] };
-  });
+  return [...idx.relationships.values()].map((r) => ({
+    rank: isComponent(r.sourceId) || isComponent(r.destinationId) ? 1 : 0,
+    rows: [rowOf(`- ${relationshipLine(r, true)}${endpointsPhrase(r)}`)],
+  }));
 }
 
 /** The decisions that hold now. */
@@ -226,6 +172,72 @@ function hasDigests(root: string): boolean {
     throw e;
   }
 }
+
+function listsOf(ws: Workspace, idx: Index, decisions: Entry[], withKeyCode: boolean): Lists {
+  const { all: parts, containers } = partEntries(ws, idx, withKeyCode);
+  return { systems: systemEntries(ws, idx), parts, containers, lines: lineEntries(idx), decisions };
+}
+
+/** The text of the lists, and how many of what it has no room for. */
+function textOf(lists: Lists, { intro, most, length, rest, end }: Layout): { text: string; left: { count: Count; how: string }[] } {
+  const out = [intro];
+  const left: { count: Count; how: string }[] = [];
+  const section = (title: string, about: string, rows: readonly string[], counts: readonly Count[], how: string): void => {
+    out.push(`\n## ${title}\n\n${about}\n\n`, block(rows), leftOut(counts, how));
+    left.push(...counts.filter(([n]) => n > 0).map((count) => ({ count, how })));
+  };
+
+  const systems = fitting(lists.systems, most.systems, length);
+  section(
+    "The systems and the people",
+    'Each row: what it is, its ID and its name, its technology in brackets, what it does, its owner and its tags. One that is "(external)" is not built here.',
+    systems.rows,
+    [[systems.left.length, SYSTEM_OR_PERSON]],
+    rest.systems,
+  );
+
+  if (lists.parts.length) {
+    const parts = fitting(lists.parts, most.parts, length);
+    const missing = parts.left.filter((e) => lists.containers.has(e)).length;
+    section(
+      "The parts of each system",
+      "The containers of each system and the components of each container, in the same form, and where the code of each is. A part without an owner has the owner of what it is in.",
+      parts.rows,
+      [
+        [missing, "container"],
+        [parts.left.length - missing, "component"],
+      ],
+      rest.parts,
+    );
+  }
+
+  if (lists.lines.length) {
+    const lines = fitting(lists.lines, most.lines, length);
+    section(
+      "Who uses what",
+      "Each row: the ID of the relationship, from which part to which, what for, its technology in brackets, and what is known of its data, its contracts and its endpoints.",
+      lines.rows,
+      [[lines.left.length, "relationship"]],
+      rest.lines,
+    );
+  }
+
+  if (lists.decisions.length) {
+    const held = fitting(lists.decisions, most.decisions, length);
+    section(
+      "The accepted decisions",
+      "They hold now, so a change against one of them needs a new decision first. Each row: its number, its title and the start of its text.",
+      held.rows,
+      [[held.left.length, "decision"]],
+      rest.decisions,
+    );
+  }
+
+  out.push(end);
+  return { text: out.join(""), left };
+}
+
+// ------------------------------------------------------------------ the text of the file
 
 const INTRO = `# The architecture of this project
 
@@ -249,71 +261,81 @@ const DIGESTS = `
 What the code of each part holds is in the folder \`${ARCH_DIR}/import/digests/\`.
 `;
 
+/** The most of each list is in bytes: about 50,000 tokens in all. */
+const FILE: Layout = {
+  intro: INTRO,
+  most: { systems: 20_000, parts: 100_000, lines: 60_000, decisions: 20_000 },
+  length: inBytes,
+  rest: {
+    systems: "`dp find NAME` finds one.",
+    parts: "`dp context ID` says what is in a part.",
+    lines: "`dp context ID` says what a part uses.",
+    decisions: `they are in \`${ARCH_DIR}/decisions/\`.`,
+  },
+  end: MORE,
+};
+
 /** All that follows the first line. */
 function bodyOf(env: BmoEnv, role: AsRole | null): string {
-  const { ws, idx } = openPart(env.view.src.workspace, env);
-  const out = [INTRO];
-  const section = (title: string, intro: string, rows: readonly string[], left: string): void => void out.push(`\n## ${title}\n\n${intro}\n\n`, block(rows), left);
-
-  const systems = fitting(systemEntries(ws, idx), MOST.systems);
-  section(
-    "The systems and the people",
-    'Each row: what it is, its ID and its name, its technology in brackets, what it does, its owner and its tags. One that is "(external)" is not built here.',
-    systems.rows,
-    leftOut([[systems.left.length, SYSTEM_OR_PERSON]], "`dp find NAME` finds one."),
-  );
-
-  const { all, containers } = partEntries(ws, idx);
-  if (all.length) {
-    const parts = fitting(all, MOST.parts);
-    const missing = parts.left.filter((e) => containers.has(e)).length;
-    section(
-      "The parts of each system",
-      "The containers of each system and the components of each container, in the same form, and where the code of each is. A part without an owner has the owner of what it is in.",
-      parts.rows,
-      leftOut(
-        [
-          [missing, "container"],
-          [parts.left.length - missing, "component"],
-        ],
-        "`dp context ID` says what is in a part.",
-      ),
-    );
-  }
-
-  const relationships = lineEntries(idx);
-  if (relationships.length) {
-    const lines = fitting(relationships, MOST.lines);
-    section(
-      "Who uses what",
-      "Each row: the ID of the relationship, from which part to which, what for, its technology in brackets, and what is known of its data, its contracts and its endpoints.",
-      lines.rows,
-      leftOut([[lines.left.length, "relationship"]], "`dp context ID` says what a part uses."),
-    );
-  }
-
-  const accepted = decisionEntries(env.view.src.decisions);
-  if (accepted.length) {
-    const held = fitting(accepted, MOST.decisions);
-    section(
-      "The accepted decisions",
-      "They hold now, so a change against one of them needs a new decision first. Each row: its number, its title and the start of its text.",
-      held.rows,
-      leftOut([[held.left.length, "decision"]], `they are in \`${ARCH_DIR}/decisions/\`.`),
-    );
-  }
-
-  out.push(MORE);
+  const { ws, idx, problem } = openModel(env.view.src.workspace, env);
+  if (problem !== null) throw new ExportRefused(`Nothing was written: ${problem}`);
   // The digests are about every part, so a role that does not see every part is not sent there.
-  if (!role?.rule && hasDigests(env.project.root)) out.push(DIGESTS);
-  const body = out.join("");
+  const end = !role?.rule && hasDigests(env.project.root) ? MORE + DIGESTS : MORE;
+  const { text } = textOf(listsOf(ws, idx, decisionEntries(env.view.src.decisions), true), { ...FILE, end });
   // Each block is masked by now. More to mask in the whole would run over the end of a block, and take the block's end with it.
-  if (masked(body) !== body) throw new ExportRefused("Something that looks like a secret runs over more than one part of the file. Nothing was written.");
-  return body;
+  if (masked(text) !== text) throw new ExportRefused("Something that looks like a secret runs over more than one part of the file. Nothing was written.");
+  return text;
 }
 
 /** The whole file: the same bytes for the same model, role, and rules of what may be opened. */
-export const contextFile = (env: BmoEnv, role: AsRole | null): Buffer => withMark(withRealpathMemo(() => bodyOf(env, role)));
+export function contextFile(env: BmoEnv, role: AsRole | null): Buffer {
+  try {
+    return withMark(withRealpathMemo(() => bodyOf(env, role)));
+  } catch (e) {
+    throw e instanceof NotMasked ? new ExportRefused(`${e.message} Nothing was written.`) : e;
+  }
+}
+
+// ------------------------------------------------------------------ the text for a coding agent
+
+/** What part of the room each list has, when all of them are too long. */
+const PART: Each<number> = { systems: 20, parts: 40, lines: 25, decisions: 15 };
+/** How long the description of a part may be: the longest with which every system and every container still has its row. An ID and a code path say more to an agent than half a list does. */
+const DESCRIPTION_MAX = [200, 80, 0] as const;
+
+/** The overview of the version shown, of at most `most` characters: the same lists, without the key code, which `get_context` has for one part. */
+export function contextOverview(env: BmoEnv, most = AGENT_TEXT_MAX): { response: ContextOverviewResponse; markdown: string } {
+  return withRealpathMemo(() => {
+    const { ws, idx, problem } = openModel(env.view.src.workspace, env);
+    const decisions = decisionEntries(env.view.src.decisions);
+    const role = env.sight?.rule.name;
+    const intro = `# The architecture of this project
+
+What the system is made of, where the code of each part is, and which decisions hold: read it before you change the code. ${versionWords(env.view.ref)}
+${role === undefined ? "" : `\n${clean(builtFor(role))}\n`}${problem === null ? "" : `\n${noPathsWords(problem)}\n`}${idx.elements.size ? "" : "\nThe model is empty: nobody has described a system yet.\n"}
+${DATA_IN_BLOCKS}
+`;
+    const full = new Map([...idx.elements].map(([id, el]) => [id, el.description ?? ""]));
+    const written = (longest: number): ReturnType<typeof textOf> => {
+      for (const [id, el] of idx.elements) el.description = longest ? oneLine(full.get(id), longest) : "";
+      const lists = listsOf(ws, idx, decisions, false);
+      const need = (name: ListName): { need: number; part: number } => ({ need: roomOfAll(lists[name], inCharacters), part: PART[name] });
+      return within(most, (room) => {
+        const [systems = 0, parts = 0, lines = 0, held = 0] = shareOut(room, [need("systems"), need("parts"), need("lines"), need("decisions")]);
+        return textOf(lists, { intro, most: { systems, parts, lines, decisions: held }, length: inCharacters, rest: REST_OF_OVERVIEW, end: AGENT_TOOLS });
+      });
+    };
+    let made = written(DESCRIPTION_MAX[0]);
+    for (const longest of DESCRIPTION_MAX.slice(1)) {
+      if (!made.left.some(({ count: [, one] }) => one === SYSTEM_OR_PERSON || one === "container")) break;
+      made = written(longest);
+    }
+    // As for the file: more to mask in the whole would take the end of a block with it.
+    if (masked(made.text) !== made.text) throw new ModelError("Something that looks like a secret runs over more than one part of the overview, so dp does not give it.");
+    const leftOut = made.left.map(({ count, how }) => ({ what: `${count[0]} ${thingsOf(count)}`, reason: `budget: ${how}` }));
+    return { response: { ...(role === undefined ? {} : { builtFor: role }), text: made.text, leftOut }, markdown: made.text };
+  });
+}
 
 // ------------------------------------------------------------------ where it may go
 

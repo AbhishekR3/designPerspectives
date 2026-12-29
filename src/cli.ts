@@ -2951,7 +2951,7 @@ function contextCommands(p: Command): void {
     .addOption(
       new Option(
         "--for <kind>",
-        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts and what the digests of the code say (dp digest build).",
+        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts and what the digests of the code say (dp digest build). agent: for a coding agent that has the code itself: where the code is, who uses what and how, contracts, data, decisions and notes, with no code in it.",
       )
         .choices(CONTEXT_FOR)
         .default("explain"),

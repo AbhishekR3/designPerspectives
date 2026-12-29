@@ -657,6 +657,12 @@ function withoutHidden(text: string, rule: Hidden): string {
     .join("\n");
 }
 
+/** Whether a row may be shown, for a text that is no pack (agentContext.ts): the same second look at what was made from the version as the role sees it. */
+export function linesSeen(rule: VisibilityRule): (line: string) => boolean {
+  const hidden = expand(rule, undefined);
+  return !hidden.ids.size && !hidden.paths.length ? () => true : (line) => !mentionsHidden(line, hidden);
+}
+
 const NUMBER = /(?<![\p{L}\p{N}_./:#-])\d[\d,]*(?:\.\d+)?(?![\p{L}\p{N}_])/gu;
 
 function addNumbers(into: Set<string>, text: string): void {

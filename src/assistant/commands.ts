@@ -28,6 +28,7 @@ import { effectivePermissions, PERMISSION_INFO, type RoleDef } from "../shared/p
 import { trimTrailingNewlines } from "../shared/text.js";
 import {
   CODE_SEARCH_QUERY_MAX,
+  FIND_KINDS,
   type BmoCommandLine,
   type BmoCommandResult,
   type BmoFindHit,
@@ -156,7 +157,7 @@ function snippetOf(text: string, words: readonly string[]): string {
 /** The same for a section of dp's own docs, as plain text: no Markdown, and an image by its words. */
 const docSnippet = (file: string, text: string, words: readonly string[]): string => helpExcerpt(file, text, (p) => tokenize(p).some((t) => words.includes(t)), SNIPPET);
 
-const KIND_ORDER: readonly FindKind[] = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"];
+export const isFindKind = (v: string): v is FindKind => (FIND_KINDS as readonly string[]).includes(v);
 
 const lines = (texts: string[]): BmoCommandLine[] => texts.map((text) => ({ text }));
 
@@ -187,8 +188,8 @@ const aboutText = (t: CommentThread, hidden: VisibilityRule, known: string | und
 
 // ------------------------------------------------------------------ find
 
-/** Everything the search covers, as one ranked list (at most `limit`). */
-export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFindHit[] {
+/** Everything the search covers, as one ranked list (at most `limit`). `kinds`: only these, each with the score it has among all. */
+export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: ReadonlySet<FindKind> | null = null): BmoFindHit[] {
   const hidden = c.hidden ?? NO_HIDDEN;
   const ws = c.workspace;
   const idx = buildIndex(ws);
@@ -300,8 +301,8 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
 
   const words = [...new Set(tokenize(query))].sort();
   const hits = search(buildWordIndex(docs), query);
-  const out = hits.map((h) => ({ ...info.get(h.id)!, key: h.id, score: h.score }));
-  out.sort((a, b) => b.score - a.score || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const out = hits.map((h) => ({ ...info.get(h.id)!, key: h.id, score: h.score })).filter((h) => kinds?.has(h.kind) ?? true);
+  out.sort((a, b) => b.score - a.score || FIND_KINDS.indexOf(a.kind) - FIND_KINDS.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // Only for what is shown: a section of the docs is read as Markdown for its excerpt.
   const docFiles = new Map(c.corpus.map((s) => [s.id, s.file]));
   return out.slice(0, limit).map(({ key, ...hit }) => {

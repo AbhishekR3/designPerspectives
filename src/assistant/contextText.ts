@@ -6,6 +6,8 @@
  *   for "explain" (default): the explain pack with the Architect lens's sections, code excerpts left out.
  *   for "code":              the explain pack with code excerpts (and the scan facts of the code paths); same as explain plus `code`, and with the
  *                            digests of the code (Wave 22), which the caller reads first (`digestsForContext`) because that waits.
+ *   for "agent":             no pack of BMO's: one part for a coding agent that has the code itself (Wave 36, agentContext.ts). `code` and the budget of
+ *                            the settings change nothing in it.
  *   for "review":            the challenge pack of a diagram. An object has no challenge pack of its own: a diagram is used. For an
  *                            element, the first diagram whose scope is the element, else the diagram of the nearest parent, else
  *                            the landscape; for a relationship, the deepest diagram that draws its line (reviewDiagramFor).
@@ -21,13 +23,15 @@ import { isVisibleModel, type VisibleModel } from "../core/visibleModel.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { ARCHITECT, makeLens } from "../core/designPerspectivesFile.js";
 import type { ContextResponse } from "../shared/types.js";
+import { agentPack } from "./agentContext.js";
 import type { ResolvedTarget } from "./commands.js";
 import { loadDigests, type Digests } from "./digestPack.js";
 import { oneRow } from "./modelText.js";
 import { digestLookOf, planTask, type BmoEnv, type Selectors } from "./runTask.js";
 
-export const CONTEXT_FOR = ["explain", "review", "code"] as const;
+export const CONTEXT_FOR = ["explain", "review", "code", "agent"] as const;
 export type ContextFor = (typeof CONTEXT_FOR)[number];
+export const isContextFor = (v: string): v is ContextFor => (CONTEXT_FOR as readonly string[]).includes(v);
 
 /** The Architect lens without the code section: explain's default, so a pack holds code only when it is asked for. */
 const NO_CODE_ID = "dp-context-no-code";
@@ -131,6 +135,7 @@ export function digestsForContext(env: BmoEnv, t: ResolvedTarget, kind: ContextF
 /** Build the pack. Throws ModelError / NotFound / BmoError as `planTask` does (an unreadable target, a failed redaction). */
 export function contextOf(env: BmoEnv, t: ResolvedTarget, opts: { for?: ContextFor; code?: boolean; passBudgetTokens?: number; digests?: Digests | null } = {}): ContextPackText {
   const kind: ContextFor = opts.for ?? "explain";
+  if (kind === "agent") return agentPack(env, t);
   const withCode = kind === "code" || opts.code === true;
   let sel: Selectors;
   let diagram: string | null = null;

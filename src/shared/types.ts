@@ -5561,8 +5561,9 @@ export interface NotesResponse {
 
 // ---------------------------------------------------------------- BMO's fixed commands (Wave 2b, COD-10): find, help, show, notes, decisions about
 
-/** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, or a section of dp's own docs. */
-export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "reference" | "doc";
+/** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, a reference note, or a section of dp's own docs. In the order of a tie. */
+export const FIND_KINDS = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"] as const;
+export type FindKind = (typeof FIND_KINDS)[number];
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
@@ -5675,13 +5676,71 @@ export interface ContextResponse {
   /** The role whose rule left parts out of this pack (SEC-04); absent when the person sees everything. */
   builtFor?: string;
   target: { type: "element" | "relationship" | "diagram"; id: string; name: string };
-  /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts). */
-  for: "explain" | "review" | "code";
+  /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts), agent (for a coding agent that has the code itself: no excerpts, and who uses what). */
+  for: "explain" | "review" | "code" | "agent";
   /** The diagram the pack was built for when `for` is review. */
   diagram: string | null;
   hash: string;
   blocks: { name: string; text: string }[];
   leftOut: { what: string; reason: string }[];
+}
+
+/** `GET /api/context?format=json` with no target and no file (Wave 36): the overview of the version shown, for a coding agent. */
+export interface ContextOverviewResponse {
+  /** As in `ContextResponse`. */
+  builtFor?: string;
+  /** The overview as Markdown, as the answer without `format=json` has it. */
+  text: string;
+  /** How many of what there was no room for, and where they are. */
+  leftOut: { what: string; reason: string }[];
+}
+
+/** A part of the model that a file belongs to: an element or a relationship with a code path that holds it. */
+export interface ContextFilePart {
+  type: "element" | "relationship";
+  id: string;
+  name: string;
+  /** person, softwareSystem, container, component or relationship. */
+  kind: string;
+  /** What it is in, the nearest first; of a relationship its two ends, from and to. */
+  parents: { id: string; name: string; kind: string }[];
+  /** The code path that holds the file, the longest one. */
+  codePath: string;
+  /** Whether the file is key code of it. */
+  isKeyCode: boolean;
+}
+
+/** A relationship that names a file as its contract. */
+export interface ContextFileContract {
+  /** The relationship. */
+  id: string;
+  name: string;
+  /** Its two ends, from and to. */
+  ends: { id: string; name: string; kind: string }[];
+  /** What it says of the file, once for each thing in it: the kind of contract (openapi, jsonschema, sample), and the whole in words. */
+  contracts: { kind: string; text: string }[];
+}
+
+/** `GET /api/context?file=&format=json` (Wave 36): which part of the model a file or folder of the code belongs to, and whose contract it is. */
+export interface ContextFileResponse {
+  builtFor?: string;
+  /** The path as it was asked for. */
+  file: string;
+  /** The parts whose code path above the file is the longest. None: no part has it, it is not there or it is closed, which reads the same. */
+  parts: ContextFilePart[];
+  /** How many more there are than those. */
+  more?: number;
+  /** The relationships that name this file as their contract; not there when none does. */
+  contracts?: ContextFileContract[];
+  /** How many more there are than those. */
+  moreContracts?: number;
+  /** The answer as Markdown, with the text of `context`. */
+  text: string;
+  /**
+   * The context pack for a coding agent that `text` ends with: of the one relationship that names the file as its contract, else of the one part.
+   * Null when there is no such one; for a contract of several relationships `text` has who makes it and everybody who uses it.
+   */
+  context: ContextResponse | null;
 }
 
 // ------------------------------------------------------------------ code search and key code (Wave 5a, COD-06, COD-15)
