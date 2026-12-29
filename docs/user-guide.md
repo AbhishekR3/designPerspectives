@@ -1692,16 +1692,21 @@ project has its own session; the shared catalog has none. Not against a draft.
     are in a group at the end, **Qualities**.
   - The whole model lists what is rated, needed or expected, also for components, biggest gap first. Sort it by a column header, **Search** it,
     or tick **Only gaps** for the rows that are short, or needed and not rated. It shows 200 rows at first, with **Show all**.
-  - **Needed** and **Current** are stars from 1 to 5. Click a star, or type a number in the field under it for quarter steps. The arrow keys,
-    Home and End move the stars, and Delete or a second click on the chosen star clears them. A number that is not a step of 0.25 from 1 to 5
-    is refused, never rounded. Ctrl/Cmd+Z after Enter takes the save back.
+  - **Needed** and **Current** are stars from 1 to 5, in steps of a quarter. Point at the stars: they show the value under the pointer, and
+    the number beside them reads it, in grey and slanted. Nothing is saved until you click. The last third of a star is the whole star, the
+    part before it the quarters. When the pointer leaves, the stars go back to what is saved. On a touch screen a tap sets the value. The
+    **×** beside the number takes the stars away.
+  - With the keyboard: the arrow keys change the value by a quarter, Page Up and Page Down by a whole star, Home and End go to 1 and 5. Enter
+    or Space saves it. Escape, or leaving the stars, takes it back. Delete takes the stars away. Ctrl/Cmd+Z undoes the last save.
   - A characteristic that is no longer in the list says so. Its row can only be cleared.
-  - A container with no needed stars of its own shows its system's, marked **from the system**. Current stars are never inherited.
-  - **Gap** says it in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the needed stars
-    minus the current stars.
+  - A container with no needed stars of its own shows its system's, marked **from the system**. A click on them, also on the same value, makes
+    them its own. Current stars are never inherited.
   - **Why** is a short note. **Driving** marks a characteristic the part must be good at. The same stars, note and **Driving** are also in the
-    element's panel, and saving one row changes only that row.
-  - **Details** says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
+    element's panel, and saving one row changes only that row. In the panel a click sets a whole star, and the field under the stars takes a
+    number for quarter steps. A number that is not a step of 0.25 from 1 to 5 is refused, never rounded.
+  - **Details** says the gap in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the
+    needed stars minus the current stars. It is also in **Download CSV**, in **Copy as Markdown** and in the element's panel.
+  - **Details** also says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
     only when the current or the needed stars change, not for a note or **Driving**. The name is the signed-in name, else your git name, else
     "Anonymous". It shows nowhere else. It is in the model file, so it is in your git diffs, and it goes with a static export. A copy of
     an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings, with the needed stars a container takes from its system, and without the name and day.

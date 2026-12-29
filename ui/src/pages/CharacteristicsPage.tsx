@@ -1,6 +1,6 @@
 /**
- * The characteristics table (MOD-14, Wave 9): a page over the diagram with the needed and current stars of each part, the gap, why,
- * and the decisions about it. `p=characteristics` is the whole model, `p=characteristics/<element>` one system or container.
+ * The characteristics table (MOD-14, Wave 9): a page over the diagram with the needed and current stars of each part, why, and the
+ * decisions about it; the gap is in the details of a row. `p=characteristics` is the whole model, `p=characteristics/<element>` one system or container.
  */
 
 import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -47,7 +47,7 @@ import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { VitalitySection } from "./VitalitySection";
 import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts";
-import { StarsField } from "../common/StarsField";
+import { StarsPick } from "../common/StarsPick";
 import { VisibleOnly } from "../common/Visibility";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
 import { usePageEscape } from "../common/usePageEscape";
@@ -212,7 +212,6 @@ const COLUMNS: { id: SortColumn; label: string }[] = [
   { id: "name", label: "Characteristic" },
   { id: "target", label: "Needed" },
   { id: "rating", label: "Current" },
-  { id: "gap", label: "Gap" },
 ];
 
 function Table({ state, table, opening, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
@@ -412,6 +411,7 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
                 <Row
                   row={r}
                   whole={!part}
+                  span={span}
                   def={defs.get(r.name)}
                   listed={defs.has(r.name) || !!wasListed?.has(r.name)}
                   decisions={decisions}
@@ -437,7 +437,7 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
         </button>
       )}
       <p className="muted small" ref={after} tabIndex={-1}>
-        {GAP_FORMULA}
+        {GAP_FORMULA} The gap of a row is in its Details.
       </p>
       {shown.some((r) => hintsOf(r.name).length > 0) && <p className="muted small">{HINT_NOTE}</p>}
     </SettledContext.Provider>
@@ -447,6 +447,8 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
 interface RowProps {
   row: PageRow;
   whole: boolean;
+  /** The columns of the table. */
+  span: number;
   def: CharacteristicDef | undefined;
   /** Its name is in the project's list. Else nothing of the row can be set, only cleared. */
   listed: boolean;
@@ -462,10 +464,12 @@ interface RowProps {
   onMetric: Props["onMetric"];
 }
 
-function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
+function Row({ row, whole, span, def, listed, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
   const { name, part } = row;
   const ids = whole ? `${part.id}-${name}` : name;
   const said = (what: string) => `${whole ? `${part.name}: ` : ""}${name}, ${what}`;
+  /** What a button of the row is about. */
+  const of = whole ? `${part.name}, ${name}` : name;
   const send = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
   const save = listed ? send : undefined;
   const inherited = row.targetFrom !== undefined;
@@ -502,15 +506,8 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
             </span>
           )}
           <span className="char-tools">
-            <DrivingToggle name={whole ? `${part.name}, ${name}` : name} driving={!!row.driving} onSave={save && ((driving) => save({ driving: driving || null }))} />
-            <button
-              className="tiny"
-              aria-expanded={open}
-              aria-controls={open ? details : undefined}
-              aria-label={`Details: ${whole ? `${part.name}, ` : ""}${name}`}
-              onClick={onToggle}
-              data-testid={`char-more-${ids}`}
-            >
+            <DrivingToggle name={of} driving={!!row.driving} onSave={save && ((driving) => save({ driving: driving || null }))} />
+            <button className="tiny" aria-expanded={open} aria-controls={open ? details : undefined} aria-label={`Details: ${of}`} onClick={onToggle} data-testid={`char-more-${ids}`}>
               Details
             </button>
           </span>
@@ -520,7 +517,7 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
               {send && own && (
                 <button
                   className="tiny"
-                  aria-label={`Clear: ${whole ? `${part.name}, ` : ""}${name}`}
+                  aria-label={`Clear: ${of}`}
                   title="Takes the stars, Driving and the reason of this row away"
                   onClick={(e) => {
                     // The button goes once there is nothing left to clear: the focus stays at the table.
@@ -551,10 +548,11 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
             </span>
           )}
         </th>
-        <td>
-          <StarsField
+        <td className="char-stars-cell">
+          <StarsPick
             kind="needed"
             label={said("needed stars")}
+            of={of}
             ids={ids}
             value={inherited ? undefined : row.target}
             inherited={inherited ? row.target : undefined}
@@ -562,11 +560,10 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
           />
           {before("target")}
         </td>
-        <td>
-          <StarsField kind="current" label={said("current stars")} ids={ids} value={row.rating} onSave={save && ((rating) => save({ rating }))} />
+        <td className="char-stars-cell">
+          <StarsPick kind="current" label={said("current stars")} of={of} ids={ids} value={row.rating} onSave={save && ((rating) => save({ rating }))} />
           {before("rating")}
         </td>
-        <td className="char-gap">{row.gap !== null ? gapText(row.gap) : <span className="muted">{noGapText(row.rating, row.target)}</span>}</td>
         <td className="char-why">
           {save ? <TextField label={said("why")} hideLabel value={row.note ?? ""} placeholder="Why? (optional)" onCommit={(note) => save({ note: note.trim() ? note : null })} /> : row.note}
         </td>
@@ -590,8 +587,8 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
       </tr>
       {open && (
         <tr className="char-details-row">
-          <td colSpan={whole ? 7 : 6}>
-            <RatingDetails id={details} testId={`char-details-${ids}`} stored={stored} row={row} def={def} />
+          <td colSpan={span}>
+            <RatingDetails id={details} testId={`char-details-${ids}`} stored={stored} row={row} def={def} gap={row.gap !== null ? gapText(row.gap) : noGapText(row.rating, row.target)} />
           </td>
         </tr>
       )}

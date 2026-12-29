@@ -7,15 +7,22 @@ import { test as plain, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
-import { api, callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
+import { api, callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
-import { APP, BANK, decisionFile, gapCell, gate, newDraft, openTable, PAY, quiet, rate, repo, send, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
+import { APP, BANK, decisionFile, gapLine, gate, newDraft, openTable, PAY, pointAt, quiet, rate, repo, send, setStars, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 
-/** "2 short" is 2, "met" 0, "0.5 over" -0.5; null where there is no gap. */
-const gapNumber = (text: string): number | null => (text === "met" ? 0 : / short$/.test(text) ? parseFloat(text) : / over$/.test(text) ? -parseFloat(text) : null);
-const gaps = async (page: Page) => (await page.locator('[data-testid^="char-row-"] .char-gap').allTextContents()).map(gapNumber);
+/** Needed minus current of each row that shows both, null for the others: the order "biggest gap first" goes by it. */
+const gaps = (page: Page) =>
+  tableRows(page).evaluateAll((rows) =>
+    rows.map((row) => {
+      const [needed, current] = ["need-value-", "rating-value-"].map((id) => parseFloat(row.querySelector(`[data-testid^="${id}"]`)!.textContent!));
+      return Number.isNaN(needed) || Number.isNaN(current) ? null : needed! - current!;
+    }),
+  );
+/** What the row of a characteristic has on disk becomes this. */
+const rated = (server: Server, id: string, name: string, rating: number | undefined) => waitUntil(async () => storedRow(server, id, name)?.rating === rating);
 const rowIds = (page: Page) => tableRows(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!));
 
 test.describe("the ways in and out", () => {
@@ -82,134 +89,269 @@ test.describe("the ways in and out", () => {
 });
 
 test.describe("stars", () => {
-  test("by click, by the number field and cleared by Delete, each saved in workspace.json", async ({ page, server }) => {
+  const workspace = (server: Server) => fs.readFileSync(path.join(server.root, "architecture", "workspace.json"), "utf-8");
+  const number = (page: Page, row: string) => page.getByTestId(`rating-value-${row}`);
+  /** How much of the row of stars is filled, from 0 to 1. */
+  const filled = (page: Page, id: string) =>
+    page
+      .getByTestId(id)
+      .locator(".stars-full")
+      .evaluate((e) => 1 - parseFloat(getComputedStyle(e).clipPath.split(" ")[1]!) / 100);
+
+  test("by click, whole ones and quarters, each saved in workspace.json", async ({ page, server }) => {
     await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-4").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4);
-    await page.getByTestId("need-Elasticity-5").click();
+    await setStars(page, "rate-Elasticity", 4);
+    await rated(server, APP, "Elasticity", 4);
+    await setStars(page, "need-Elasticity", 5);
     await waitUntil(async () => storedRow(server, APP, "Elasticity")?.target === 5);
     // The table is read again after a save: the gap shows that both have come back.
-    await expect(gapCell(page, "Elasticity")).toHaveText("1 short");
-    await page.getByTestId("rating-value-Elasticity").fill("4.25");
-    await page.getByTestId("rating-value-Elasticity").press("Enter");
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4.25);
-    await expect(gapCell(page, "Elasticity")).toHaveText("0.75 short");
-    await page.getByTestId("need-value-Elasticity").fill("4.75");
-    await page.getByTestId("need-value-Elasticity").press("Tab");
+    const gap = await gapLine(page, "Elasticity");
+    await expect(gap).toHaveText("1 short");
+    await setStars(page, "rate-Elasticity", 4.25);
+    await rated(server, APP, "Elasticity", 4.25);
+    await expect(gap).toHaveText("0.75 short");
+    await setStars(page, "need-Elasticity", 4.75);
     await waitUntil(async () => storedRow(server, APP, "Elasticity")?.target === 4.75);
     // A change of the stars says who and when.
     expect(storedRow(server, APP, "Elasticity")!.by).toBeTruthy();
     expect(storedRow(server, APP, "Elasticity")!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await page.reload();
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("4.25");
-    await expect(page.getByTestId("need-value-Elasticity")).toHaveValue("4.75");
+    await expect(number(page, "Elasticity")).toHaveText("4.25");
+    await expect(page.getByTestId("need-value-Elasticity")).toHaveText("4.75");
   });
 
-  test("text typed right after a click on a star is kept while the table is read again", async ({ page, server }) => {
+  test("every place in the five stars shows the value that a click there sets, never below 1", async ({ page, server }) => {
     await openTable(page, APP);
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route("**/api/characteristics", async (route) => {
-      await held;
-      await route.continue();
-    });
-    await page.getByTestId("rate-Elasticity-4").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4);
-    const field = page.getByTestId("rating-value-Elasticity");
-    await field.fill("4.25");
-    const read = page.waitForResponse("**/api/characteristics");
-    release();
-    await read;
-    await expect(page.getByTestId("char-row-Elasticity").getByRole("radio", { name: "4 of 5" }).last()).toHaveAttribute("aria-checked", "true");
-    await expect(field).toHaveValue("4.25");
+    for (let v = 1; v <= 5; v += 0.25) {
+      await pointAt(page, "rate-Elasticity", v);
+      await expect(number(page, "Elasticity")).toHaveText(String(v));
+    }
+    const box = (await page.getByTestId("rate-Elasticity").boundingBox())!;
+    await page.getByTestId("rate-Elasticity").click({ position: { x: 1, y: box.height / 2 } });
+    await rated(server, APP, "Elasticity", 1);
+    // The right end of a star is the whole star.
+    await page.getByTestId("rate-Elasticity").click({ position: { x: (box.width * 2.7) / 5, y: box.height / 2 } });
+    await rated(server, APP, "Elasticity", 3);
   });
 
-  test("by keyboard: one Tab stop per group, arrows move and set, Delete clears", async ({ page, server }) => {
+  test("pointing only shows a value: nothing is sent, and leaving takes it back", async ({ page, server }) => {
     await openTable(page, APP);
-    const stops = async (kind: string) => page.locator(`[data-testid^="${kind}-Elasticity-"][tabindex="0"]`).count();
-    expect(await stops("rate")).toBe(1);
-    expect(await stops("need")).toBe(1);
-    await page.getByTestId("rate-Elasticity-1").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 1);
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByTestId("rate-Elasticity-2")).toBeFocused();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByTestId("rate-Elasticity-3")).toBeFocused();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 3);
-    await expect(page.getByTestId("rate-Elasticity-3")).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("ArrowLeft");
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
-    expect(await stops("rate")).toBe(1);
-    // One Tab leaves the group.
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("rating-value-Elasticity")).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(page.getByTestId("rate-Elasticity-2")).toBeFocused();
-    await page.keyboard.press("Delete");
-    await waitUntil(async () => !storedRow(server, APP, "Elasticity"));
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("");
-    // The key did not reach the diagram: the box is still there.
-    expect(stored(server, APP).length).toBeGreaterThan(0);
-  });
-
-  test("a text that is no number says why in an empty field too", async ({ page }) => {
-    await openTable(page, APP);
-    const field = page.getByTestId("rating-value-Elasticity");
-    await field.click();
-    await field.press("e");
-    await field.press("Tab");
-    await expect(page.getByTestId("rating-bad-Elasticity")).toContainText("Type a number from 1 to 5");
-  });
-
-  test("by keyboard: the first arrow press on an unrated row moves to the next star", async ({ page }) => {
-    await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-1").focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByTestId("rate-Elasticity-2")).toBeFocused();
-    await expect(page.getByTestId("rate-Elasticity-2")).toHaveAttribute("aria-checked", "true");
-  });
-
-  test("by keyboard: Space chooses a star and never takes one away, Enter in the number field stays there", async ({ page, server }) => {
-    await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-4").focus();
-    await page.keyboard.press("Space");
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4);
-    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
+    const before = workspace(server);
     let sent = 0;
-    page.on("request", (r) => void (r.method() === "PATCH" && sent++));
-    await page.keyboard.press("Space");
+    page.on("request", (r) => void (r.method() !== "GET" && sent++));
+    const stars = page.getByTestId("rate-Scalability");
+    const control = page.getByTestId("char-row-Scalability").locator(".stars-pick.current");
+    await expect.poll(() => filled(page, "rate-Scalability")).toBeCloseTo(3 / 5, 5);
+    await pointAt(page, "rate-Scalability", 4.5);
+    await expect(number(page, "Scalability")).toHaveText("4.5");
+    await expect(control).toHaveClass(/pending/);
+    await expect(stars).toHaveAttribute("aria-valuetext", "4.5 of 5, not set yet: Enter sets it");
+    await expect.poll(() => filled(page, "rate-Scalability")).toBeGreaterThan(4.4 / 5);
+    // On the value it has there is nothing to set.
+    await pointAt(page, "rate-Scalability", 3);
+    await expect(control).not.toHaveClass(/pending/);
+    await pointAt(page, "rate-Scalability", 1.25);
+    await expect(number(page, "Scalability")).toHaveText("1.25");
+    await page.getByTestId("characteristics-csv").hover();
+    await expect(number(page, "Scalability")).toHaveText("3");
+    await expect(stars).toHaveAttribute("aria-valuetext", "3 of 5");
+    await expect(control).not.toHaveClass(/pending/);
+    await expect.poll(() => filled(page, "rate-Scalability")).toBeCloseTo(3 / 5, 5);
     await quiet(page);
     expect(sent).toBe(0);
-    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
-    const field = page.getByTestId("rating-value-Elasticity");
-    await field.fill("4.25");
-    await field.press("Enter");
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4.25);
-    await expect(field).toBeFocused();
-    // Five stars are not what it has: none is said to be chosen, and the nearest whole one is where the group is entered.
-    await expect(page.getByTestId("char-row-Elasticity").locator('[data-testid^="rate-"][aria-checked="true"]')).toHaveCount(0);
-    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("tabindex", "0");
+    expect(workspace(server)).toBe(before);
   });
 
-  test("Escape on a text that is no number takes it back and leaves the page open", async ({ page }) => {
+  test("a click on the value it has sends nothing", async ({ page, server }) => {
     await openTable(page, APP);
-    const field = page.getByTestId("rating-value-Scalability");
-    await field.click();
-    await field.press("End");
-    await field.press("e");
-    await expect(page.getByTestId("rating-bad-Scalability")).toBeVisible();
-    await field.press("Escape");
+    const before = workspace(server);
+    let sent = 0;
+    page.on("request", (r) => void (r.method() !== "GET" && sent++));
+    await setStars(page, "rate-Scalability", 3);
+    await quiet(page);
+    expect(sent).toBe(0);
+    expect(workspace(server)).toBe(before);
+  });
+
+  test("the × takes the stars away, and is there only where there are some", async ({ page, server }) => {
+    await openTable(page, APP);
+    await expect(page.getByTestId("rating-clear-Elasticity")).toHaveCount(0);
+    await setStars(page, "rate-Elasticity", 4);
+    await rated(server, APP, "Elasticity", 4);
+    const clear = page.getByRole("button", { name: "Take the current stars away: Elasticity" });
+    await clear.click();
+    await waitUntil(async () => storedRow(server, APP, "Elasticity") === undefined);
+    await expect(number(page, "Elasticity")).toHaveText("–");
+    await expect(clear).toHaveCount(0);
+    // It went with the stars: the focus is not lost.
+    await expect(page.getByTestId("rate-Elasticity")).toBeFocused();
+    // By keyboard it comes right after the stars.
+    await page.getByTestId("rate-Scalability").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("rating-clear-Scalability")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await rated(server, APP, "Scalability", undefined);
+  });
+
+  test("a value that a key shows right after a click is kept while the table is read again", async ({ page, server }) => {
+    await openTable(page, APP);
+    const read = gate();
+    await page.route("**/api/characteristics", async (route) => {
+      await read.until;
+      await route.continue();
+    });
+    await setStars(page, "rate-Elasticity", 4);
+    await rated(server, APP, "Elasticity", 4);
+    await page.keyboard.press("ArrowRight");
+    await expect(number(page, "Elasticity")).toHaveText("4.25");
+    const answered = page.waitForResponse("**/api/characteristics");
+    read.open();
+    await answered;
+    await quiet(page);
+    await expect(number(page, "Elasticity")).toHaveText("4.25");
+    await page.keyboard.press("Escape");
+    await expect(number(page, "Elasticity")).toHaveText("4");
+  });
+
+  test("by keyboard: one Tab stop, the keys only show a value, Enter and Space set it, Delete clears", async ({ page, server }) => {
+    await openTable(page, APP);
+    const stars = page.getByRole("slider", { name: "Elasticity, current stars" });
+    await expect(page.getByTestId("char-row-Elasticity").getByRole("slider")).toHaveCount(2);
+    await expect(stars).toHaveAttribute("aria-valuemin", "1");
+    await expect(stars).toHaveAttribute("aria-valuemax", "5");
+    await expect(stars).toHaveAttribute("aria-valuetext", "not rated");
+    expect(await stars.getAttribute("aria-valuenow")).toBeNull();
+    let sent = 0;
+    page.on("request", (r) => void (r.method() === "PATCH" && sent++));
+    await stars.focus();
+    // With nothing chosen there is nothing to set.
+    await page.keyboard.press("Enter");
+    const steps: [string, string][] = [
+      ["ArrowRight", "1"],
+      ["ArrowRight", "1.25"],
+      ["ArrowUp", "1.5"],
+      ["ArrowLeft", "1.25"],
+      ["ArrowDown", "1"],
+      ["ArrowDown", "1"],
+      ["PageUp", "2"],
+      ["End", "5"],
+      ["ArrowRight", "5"],
+      ["PageDown", "4"],
+      ["Home", "1"],
+      ["PageUp", "2"],
+    ];
+    for (const [key, value] of steps) {
+      await page.keyboard.press(key);
+      await expect(number(page, "Elasticity"), key).toHaveText(value);
+      await expect(stars).toHaveAttribute("aria-valuenow", value);
+      await expect(stars).toHaveAttribute("aria-valuetext", `${value} of 5, not set yet: Enter sets it`);
+    }
+    await quiet(page);
+    expect(sent).toBe(0);
+    await page.keyboard.press("Enter");
+    await rated(server, APP, "Elasticity", 2);
+    await expect(stars).toHaveAttribute("aria-valuetext", "2 of 5");
+    await expect(stars).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Space");
+    await rated(server, APP, "Elasticity", 2.25);
+    // Enter on what is set sends nothing.
+    await quiet(page);
+    await page.keyboard.press("Enter");
+    await quiet(page);
+    expect(sent).toBe(2);
+    // A click with no place, as a screen reader makes one, sets what shows, not what its missing place would mean.
+    await page.keyboard.press("PageUp");
+    await stars.evaluate((e: HTMLElement) => e.click());
+    await rated(server, APP, "Elasticity", 3.25);
+    await page.keyboard.press("Delete");
+    await waitUntil(async () => storedRow(server, APP, "Elasticity") === undefined);
+    await expect(number(page, "Elasticity")).toHaveText("–");
+  });
+
+  test("Escape takes the value back and the page stays; the next one closes it", async ({ page, server }) => {
+    await openTable(page, APP);
+    const before = workspace(server);
+    await page.getByTestId("rate-Scalability").focus();
+    await page.keyboard.press("PageUp");
+    await expect(number(page, "Scalability")).toHaveText("4");
+    await page.keyboard.press("Escape");
+    await expect(number(page, "Scalability")).toHaveText("3");
     await expect(page.getByTestId("characteristics-page")).toBeVisible();
-    await expect(page.getByTestId("rating-bad-Scalability")).toHaveCount(0);
-    await expect(field).toHaveValue("3");
+    await expect(page.getByTestId("rate-Scalability")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("characteristics-page")).toHaveCount(0);
+    expect(workspace(server)).toBe(before);
   });
 
-  test("what is typed in a field is saved when the browser's Back leaves the page", async ({ page, server }) => {
+  test("leaving the stars by keyboard takes the value back", async ({ page, server }) => {
     await openTable(page, APP);
-    await page.getByTestId("rating-value-Elasticity").fill("2.5");
+    const before = workspace(server);
+    await page.getByTestId("rate-Scalability").focus();
+    await page.keyboard.press("End");
+    await expect(number(page, "Scalability")).toHaveText("5");
+    await page.keyboard.press("Tab");
+    await expect(number(page, "Scalability")).toHaveText("3");
+    await quiet(page);
+    expect(workspace(server)).toBe(before);
+  });
+
+  test("the keys of the stars do not reach the box that is selected on the diagram", async ({ page, server }) => {
+    await openDiagram(page, "landscape");
+    await node(page, BANK).click();
+    await page.getByTestId("open-characteristics").click();
+    const before = workspace(server);
+    await page.getByTestId("rate-Elasticity").focus();
+    for (const key of ["ArrowRight", "ArrowUp", "Escape", "Delete", "Backspace"]) await page.keyboard.press(key);
+    await quiet(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(workspace(server)).toBe(before);
+  });
+
+  test("a save that is refused brings the stored stars back", async ({ page, server }) => {
+    await openTable(page, APP);
+    const save = gate();
+    await page.route("**/api/elements/**", async (route) => {
+      await save.until;
+      await route.fulfill({ status: 422, json: { detail: "Not today" } });
+    });
+    await setStars(page, "rate-Scalability", 5);
+    await page.getByTestId("characteristics-csv").hover();
+    // It shows at once, as one that is set.
+    await expect(number(page, "Scalability")).toHaveText("5");
+    save.open();
+    await expect(page.getByTestId("error")).toContainText("Not today");
+    await expect(number(page, "Scalability")).toHaveText("3");
+    expect(storedRow(server, APP, "Scalability")?.rating).toBe(3);
+  });
+
+  test("a new value sweeps to its place, and with reduced motion it is there at once", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await openTable(page, APP);
+    const full = page.getByTestId("rate-Scalability").locator(".stars-full");
+    await expect(full).toHaveCSS("transition-property", /clip-path/);
+    await expect(full).toHaveCSS("transition-duration", /^0\.2s/);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(full).toHaveCSS("transition-property", "none");
+    await pointAt(page, "rate-Scalability", 5);
+    await expect(number(page, "Scalability")).toHaveText("5");
+    expect(await filled(page, "rate-Scalability")).toBeCloseTo(1, 5);
+  });
+
+  test("what is typed as the reason is saved when the browser's Back leaves the page, and a value that only shows is not", async ({ page, server }) => {
+    await openTable(page, APP);
+    await page.getByRole("textbox", { name: "Elasticity, why" }).fill("Two instances are enough");
     await page.goBack();
     await expect(page.getByTestId("characteristics-page")).toHaveCount(0);
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2.5);
+    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.note === "Two instances are enough");
+    await page.goForward();
+    await page.getByTestId("rate-Elasticity").focus();
+    await page.keyboard.press("End");
+    await expect(number(page, "Elasticity")).toHaveText("5");
+    await page.goBack();
+    await expect(page.getByTestId("characteristics-page")).toHaveCount(0);
+    await quiet(page);
+    expect(storedRow(server, APP, "Elasticity")?.rating).toBeUndefined();
   });
 
   test("Driving pressed twice before the table is read again is off again", async ({ page, server }) => {
@@ -233,19 +375,19 @@ test.describe("stars", () => {
 
   test("undo right after a click on a star takes that star back, not the edit before it", async ({ page, server }) => {
     await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-2").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await setStars(page, "rate-Elasticity", 2);
+    await rated(server, APP, "Elasticity", 2);
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route("**/api/elements/**", async (route) => {
       await held;
       await route.continue();
     });
-    await page.getByTestId("rate-Elasticity-5").click();
+    await setStars(page, "rate-Elasticity", 5);
     await page.keyboard.press("ControlOrMeta+z");
     release();
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("2");
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await expect(number(page, "Elasticity")).toHaveText("2");
+    await rated(server, APP, "Elasticity", 2);
   });
 
   test("an undo that waits for a star goes to the version it was pressed in, also when another is on screen by then", async ({ page, server }) => {
@@ -253,18 +395,18 @@ test.describe("stars", () => {
     await rate(server, APP, { name: "Elasticity", rating: 3 }, draft);
     await page.reload();
     await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-2").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await setStars(page, "rate-Elasticity", 2);
+    await rated(server, APP, "Elasticity", 2);
     await quiet(page);
     const save = gate();
     await page.route("**/api/elements/**", async (route) => {
       await save.until;
       await route.continue();
     });
-    await page.getByTestId("rate-Elasticity-5").click();
+    await setStars(page, "rate-Elasticity", 5);
     await page.keyboard.press("ControlOrMeta+z");
     await page.getByTestId("version-showing").selectOption(`draft:${draft}`);
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("3");
+    await expect(number(page, "Elasticity")).toHaveText("3");
     const undone = page.waitForResponse("**/api/undo");
     save.open();
     expect((await undone).ok()).toBe(true);
@@ -274,8 +416,8 @@ test.describe("stars", () => {
 
   test("an undo pressed before a star is refused takes back nothing else", async ({ page, server }) => {
     await openTable(page, APP);
-    await page.getByTestId("rate-Elasticity-2").click();
-    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await setStars(page, "rate-Elasticity", 2);
+    await rated(server, APP, "Elasticity", 2);
     await quiet(page);
     const save = gate();
     let undone = 0;
@@ -284,14 +426,14 @@ test.describe("stars", () => {
       await save.until;
       await route.fulfill({ status: 422, json: { detail: "Not today" } });
     });
-    await page.getByTestId("rate-Elasticity-5").click();
+    await setStars(page, "rate-Elasticity", 5);
     await page.keyboard.press("ControlOrMeta+z");
     save.open();
     await expect(page.getByTestId("error")).toContainText("Not today");
     await quiet(page);
     expect(undone).toBe(0);
     expect(storedRow(server, APP, "Elasticity")?.rating).toBe(2);
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("2");
+    await expect(number(page, "Elasticity")).toHaveText("2");
     // The next undo is one again.
     await page.keyboard.press("ControlOrMeta+z");
     await waitUntil(async () => storedRow(server, APP, "Elasticity") === undefined);
@@ -313,7 +455,7 @@ test.describe("stars", () => {
       await state.until;
       await route.continue();
     });
-    await page.getByTestId("rating-value-Elasticity").fill("2.5");
+    await setStars(page, "rate-Elasticity", 2.5);
     await page.goBack();
     save.open();
     await expect(page.getByTestId("error")).toContainText("Not today");
@@ -326,162 +468,13 @@ test.describe("stars", () => {
   test("two quick edits of two rows are both kept, and somebody else's edit of a third row stays", async ({ page, server }) => {
     await openTable(page, APP);
     await rate(server, APP, { name: "Testability", rating: 1 });
-    await page.getByTestId("rate-Elasticity-4").click();
-    await page.getByTestId("rate-Simplicity-2").click();
+    await setStars(page, "rate-Elasticity", 4);
+    await setStars(page, "rate-Simplicity", 2);
     await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4 && storedRow(server, APP, "Simplicity")?.rating === 2);
     expect(storedRow(server, APP, "Testability")?.rating).toBe(1);
-    await expect(page.getByTestId("rating-value-Testability")).toHaveValue("1");
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("4");
-    await expect(page.getByTestId("rating-value-Simplicity")).toHaveValue("2");
-  });
-
-  test("a refused value says why and changes nothing on disk", async ({ page, server }) => {
-    await openTable(page, APP);
-    const before = fs.readFileSync(path.join(server.root, "architecture", "workspace.json"), "utf-8");
-    const field = page.getByTestId("rating-value-Scalability");
-    await field.fill("6");
-    await field.press("Enter");
-    await expect(page.getByTestId("error")).toContainText("from 1 to 5 in steps of 0.25");
-    await expect(field).toHaveValue("3");
-    await field.fill("3.3");
-    await field.press("Enter");
-    await expect(page.getByTestId("error")).toContainText("steps of 0.25");
-    await expect(field).toHaveValue("3");
-    // A number field takes no letters but "e": "abc" after the number leaves it as it was.
-    await field.click();
-    await field.press("End");
-    await field.pressSequentially("abc");
-    await field.press("Tab");
-    await expect(field).toHaveValue("3");
-    // "e" in its place is no number.
-    await field.press("ControlOrMeta+a");
-    await field.press("e");
-    await field.press("Tab");
-    await expect(page.getByTestId("rating-bad-Scalability")).toContainText("Type a number from 1 to 5");
-    expect(fs.readFileSync(path.join(server.root, "architecture", "workspace.json"), "utf-8")).toBe(before);
-  });
-
-  test("letters typed over the marked number say why and clear nothing; an emptied field still clears", async ({ page, server }) => {
-    await openTable(page, APP);
-    const field = page.getByTestId("rating-value-Scalability");
-    await field.press("ControlOrMeta+a");
-    await field.pressSequentially("abc");
-    await field.press("Enter");
-    await expect(page.getByTestId("rating-bad-Scalability")).toHaveText("Type a number from 1 to 5 in steps of 0.25.");
-    await field.press("Tab");
-    await quiet(page);
-    expect(storedRow(server, APP, "Scalability")?.rating).toBe(3);
-    await field.press("Escape");
-    await expect(field).toHaveValue("3");
-    await field.press("ControlOrMeta+a");
-    await field.press("Delete");
-    await field.press("Enter");
-    await waitUntil(async () => storedRow(server, APP, "Scalability")?.rating === undefined);
-  });
-
-  test("Ctrl/Cmd+Z after Enter in a number field takes the save back, and leaving the field writes nothing", async ({ page, server }) => {
-    await openTable(page, PAY);
-    const before = storedRow(server, PAY, "Availability");
-    expect(before).toMatchObject({ rating: 4, by: "Ana Lima" });
-    let sent = 0;
-    page.on("request", (r) => void (r.method() === "PATCH" && sent++));
-    const field = page.getByTestId("rating-value-Availability");
-    const type = async (text: string) => {
-      await field.press("ControlOrMeta+a");
-      await field.pressSequentially(text);
-    };
-    // Not saved yet: the key is the field's own.
-    await type("2");
-    await field.press("ControlOrMeta+z");
-    await expect(field).toHaveValue("4");
-    await type("2.5");
-    await field.press("Enter");
-    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2.5);
-    // Typed on: the key goes back to what was saved, and no further.
-    await type("3");
-    await field.press("ControlOrMeta+z");
-    await field.press("ControlOrMeta+z");
-    await expect(field).toHaveValue("2.5");
-    await field.press("Enter");
-    await field.press("ControlOrMeta+z");
-    await expect(field).toHaveValue("4");
-    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 4);
-    await field.press("Tab");
-    await quiet(page);
-    expect(sent).toBe(1);
-    expect(storedRow(server, PAY, "Availability")).toEqual(before);
-  });
-
-  test("Ctrl/Cmd+Shift+Z in the same field saves it again", async ({ page, server }) => {
-    await openTable(page, PAY);
-    const field = page.getByTestId("rating-value-Availability");
-    await field.press("ControlOrMeta+a");
-    await field.pressSequentially("2.5");
-    await field.press("Enter");
-    await field.press("ControlOrMeta+z");
-    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 4);
-    await expect(field).toHaveValue("4");
-    await field.press("ControlOrMeta+Shift+z");
-    await expect(field).toHaveValue("2.5");
-    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2.5);
-  });
-
-  test("Ctrl/Cmd+Z in a number field that saved nothing leaves the edit before it alone", async ({ page, server }) => {
-    await openTable(page, PAY);
-    const own = storedRow(server, PAY, "Availability");
-    // An edit of something else, on the same page.
-    await page.getByTestId("rate-Scalability-1").click();
-    await waitUntil(async () => storedRow(server, PAY, "Scalability")?.rating === 1);
-    await quiet(page);
-    let undone = 0;
-    page.on("request", (r) => void (r.url().endsWith("/api/undo") && undone++));
-    const field = page.getByTestId("rating-value-Availability");
-    const undo = async () => {
-      await field.press("ControlOrMeta+z");
-      await quiet(page);
-      expect(undone).toBe(0);
-      expect(storedRow(server, PAY, "Scalability")?.rating).toBe(1);
-      expect(storedRow(server, PAY, "Availability")).toEqual(own);
-    };
-    await field.click();
-    await undo();
-    await field.press("ControlOrMeta+a");
-    await field.pressSequentially("2");
-    await field.press("Escape");
-    await undo();
-    await field.press("ControlOrMeta+a");
-    await field.pressSequentially("4");
-    await field.press("Enter");
-    await undo();
-    // Saved, left and entered again: what was saved is no longer the last thing done here.
-    await field.press("ControlOrMeta+a");
-    await field.pressSequentially("2");
-    await field.press("Enter");
-    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2);
-    await field.press("Tab");
-    await field.focus();
-    await field.press("ControlOrMeta+z");
-    await quiet(page);
-    expect(undone).toBe(0);
-  });
-
-  test("a click takes away only the star that is set: with 3.75 the fourth sets 4, and the arrows go to the next whole star", async ({ page, server }) => {
-    await rate(server, APP, { name: "Elasticity", rating: 3.75 });
-    await page.reload();
-    await openTable(page, APP);
-    const rating = (n: number | undefined) => waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === n);
-    await page.getByTestId("rate-Elasticity-4").focus();
-    await page.keyboard.press("ArrowRight");
-    await rating(4);
-    await expect(page.getByTestId("rate-Elasticity-4")).toBeFocused();
-    await page.keyboard.press("ControlOrMeta+z");
-    await rating(3.75);
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("3.75");
-    await page.getByTestId("rate-Elasticity-4").click();
-    await rating(4);
-    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("rate-Elasticity-4").click();
-    await rating(undefined);
+    await expect(number(page, "Testability")).toHaveText("1");
+    await expect(number(page, "Elasticity")).toHaveText("4");
+    await expect(number(page, "Simplicity")).toHaveText("2");
   });
 
   test("a row whose characteristic is not in the list any more says so and can only be cleared", async ({ page, server }) => {
@@ -493,10 +486,10 @@ test.describe("stars", () => {
     await openTable(page, PAY);
     const row = page.getByTestId("char-row-Deployability");
     await expect(row).toContainText("Not in the project's list of characteristics.");
-    await expect(row.getByRole("radio")).toHaveCount(0);
+    await expect(row.getByRole("slider")).toHaveCount(0);
     await expect(row.locator("input")).toHaveCount(0);
-    await expect(row.getByRole("button", { name: /^Driving/ })).toHaveCount(0);
-    await expect(page.getByTestId("char-row-Security").getByRole("radio")).toHaveCount(10);
+    await expect(row.getByRole("button", { name: /^(Driving|Take the)/ })).toHaveCount(0);
+    await expect(page.getByTestId("char-row-Security").getByRole("slider")).toHaveCount(2);
     await page.getByTestId("char-clear-Deployability").click();
     await expect(page.getByTestId("char-clear-Deployability")).toHaveCount(0);
     await expect(row).toContainText("not rated");
@@ -511,40 +504,84 @@ test.describe("stars", () => {
     await panel.getByRole("button", { name: "Remove Deployability" }).click();
     await waitUntil(async () => storedRow(server, APP, "Deployability") === undefined);
   });
+
+  test.describe("on a touch screen", () => {
+    test.use({ hasTouch: true });
+    test("a tap sets the value under the finger", async ({ page, server }) => {
+      await openTable(page, APP);
+      const stars = page.getByTestId("rate-Scalability");
+      const box = (await stars.boundingBox())!;
+      await stars.tap({ position: { x: (box.width * 4.8) / 5, y: box.height / 2 } });
+      await rated(server, APP, "Scalability", 5);
+      await stars.tap({ position: { x: (box.width * 1.3) / 5, y: box.height / 2 } });
+      await rated(server, APP, "Scalability", 1.5);
+      await page.getByTestId("rating-clear-Scalability").tap();
+      await rated(server, APP, "Scalability", undefined);
+    });
+  });
 });
 
 test.describe("needed stars and the gap", () => {
   test("a container shows its system's needed stars, can set its own, and clearing brings the system's back", async ({ page, server }) => {
     await openTable(page, APP);
     const row = page.getByTestId("char-row-Security");
-    await expect(page.getByTestId("need-value-Security")).toHaveValue("4.5");
+    const needed = page.getByTestId("need-value-Security");
+    await expect(needed).toHaveText("4.5");
     await expect(row).toContainText("from the system");
+    await expect(page.getByTestId("need-Security")).toHaveAttribute("aria-valuetext", "4.5 of 5, from the system");
+    await expect(page.getByTestId("need-clear-Security")).toHaveCount(0);
     expect(storedRow(server, APP, "Security")?.target).toBeUndefined();
-    await page.getByTestId("need-value-Security").fill("3");
-    await page.getByTestId("need-value-Security").press("Enter");
+    await setStars(page, "need-Security", 3);
     await waitUntil(async () => storedRow(server, APP, "Security")?.target === 3);
     await expect(row).not.toContainText("from the system");
-    await expect(gapCell(page, "Security")).toHaveText("1 over");
-    await page.getByTestId("need-value-Security").fill("");
-    await page.getByTestId("need-value-Security").press("Enter");
+    await expect(await gapLine(page, "Security")).toHaveText("1 over");
+    await page.getByRole("button", { name: "Take the needed stars away: Security" }).click();
     await waitUntil(async () => storedRow(server, APP, "Security")?.target === undefined);
-    await expect(page.getByTestId("need-value-Security")).toHaveValue("4.5");
+    await expect(needed).toHaveText("4.5");
     await expect(row).toContainText("from the system");
+  });
+
+  test("a click on the system's needed stars makes them the part's own, also at the same value, and so does Enter", async ({ page, server }) => {
+    await openTable(page, APP);
+    const row = page.getByTestId("char-row-Security");
+    await expect(row).toContainText("from the system");
+    await pointAt(page, "need-Security", 4.5);
+    await expect(page.getByTestId("need-Security")).toHaveAttribute("aria-valuetext", /not set yet/);
+    await setStars(page, "need-Security", 4.5);
+    await waitUntil(async () => storedRow(server, APP, "Security")?.target === 4.5);
+    await expect(row).not.toContainText("from the system");
+    await page.getByTestId("need-clear-Security").click();
+    await waitUntil(async () => storedRow(server, APP, "Security")?.target === undefined);
+    await expect(row).toContainText("from the system");
+    await page.getByTestId("need-Security").press("Enter");
+    await waitUntil(async () => storedRow(server, APP, "Security")?.target === 4.5);
   });
 
   test("the gap reads short, met and over, and says why where there is none", async ({ page, server }) => {
     await openTable(page, APP);
-    await expect(gapCell(page, "Availability")).toHaveText("0.5 short");
+    await expect(await gapLine(page, "Availability")).toHaveText("0.5 short");
     await rate(server, APP, { name: "Scalability", rating: 2 });
     await rate(server, APP, { name: "Deployability", rating: 4 });
     await page.reload();
-    await expect(gapCell(page, "Scalability")).toHaveText("2 short");
-    await expect(gapCell(page, "Deployability")).toHaveText("met");
-    await page.getByTestId("rating-value-Deployability").fill("4.5");
-    await page.getByTestId("rating-value-Deployability").press("Enter");
-    await expect(gapCell(page, "Deployability")).toHaveText("0.5 over");
-    await expect(gapCell(page, "Testability")).toHaveText("Nothing needed");
-    await expect(gapCell(page, "Extensibility")).toHaveText("Not rated");
+    await expect(await gapLine(page, "Scalability")).toHaveText("2 short");
+    await expect(await gapLine(page, "Deployability")).toHaveText("met");
+    await setStars(page, "rate-Deployability", 4.5);
+    await expect(await gapLine(page, "Deployability")).toHaveText("0.5 over");
+    await expect(await gapLine(page, "Testability")).toHaveText("Nothing needed");
+    await expect(await gapLine(page, "Extensibility")).toHaveText("Not rated");
+  });
+
+  test("the gap has no column: it is in the details of a row, which go over the whole table", async ({ page }) => {
+    for (const [part, row, columns] of [
+      [APP, "Availability", ["Characteristic", "Needed", "Current", "Why", "Decisions"]],
+      ["", `${APP}-Availability`, ["Part", "Characteristic", "Needed", "Current", "Why", "Decisions"]],
+    ] as const) {
+      await openTable(page, part);
+      await expect(page.getByTestId("characteristics-table").locator("thead th")).toHaveText([...columns]);
+      await expect(page.getByTestId("characteristics-table")).not.toContainText("0.5 short");
+      await expect(await gapLine(page, row)).toHaveText("0.5 short");
+      await expect(page.getByTestId("characteristics-table").locator(".char-details-row td")).toHaveAttribute("colspan", String(columns.length));
+    }
   });
 
   test("the whole model lists the biggest gap first, sorts, searches, keeps only gaps, and a save moves no row", async ({ page, server }) => {
@@ -556,10 +593,9 @@ test.describe("needed stars and the gap", () => {
     await expect(page.getByTestId("characteristics-count")).toContainText("biggest gap first");
 
     const order = await rowIds(page);
-    await page.getByTestId("rating-value-database-Scalability").fill("5");
-    await page.getByTestId("rating-value-database-Scalability").press("Enter");
-    await waitUntil(async () => storedRow(server, "database", "Scalability")?.rating === 5);
-    await expect(gapCell(page, "database-Scalability")).toHaveText("1 over");
+    await setStars(page, "rate-database-Scalability", 5);
+    await rated(server, "database", "Scalability", 5);
+    await expect(await gapLine(page, "database-Scalability")).toHaveText("1 over");
     expect(await rowIds(page)).toEqual(order);
 
     await page.getByTestId("characteristics-search").fill("mainframe");
@@ -576,9 +612,11 @@ test.describe("needed stars and the gap", () => {
     await page.getByTestId("characteristics-search").fill("");
 
     await page.getByTestId("characteristics-only-gaps").check();
-    const only = await tableRows(page).evaluateAll((els) => els.map((e) => e.querySelector(".char-gap")!.textContent));
+    // Short of what is needed, or needed and not rated.
+    const only = await gaps(page);
+    const needed = await tableRows(page).locator('[data-testid^="need-value-"]').allTextContents();
     expect(only.length).toBeGreaterThan(0);
-    expect(only.filter((t) => !/ short$/.test(t!) && t !== "Not rated")).toEqual([]);
+    expect(only.filter((gap, i) => (gap === null ? !(parseFloat(needed[i]!) > 0) : gap <= 0))).toEqual([]);
     await page.getByTestId("characteristics-only-gaps").uncheck();
 
     const parts = () => page.locator('[data-testid^="char-row-"] th .link').allTextContents();
@@ -589,9 +627,18 @@ test.describe("needed stars and the gap", () => {
     await page.getByTestId("characteristics-sort-part").click();
     await expect(page.locator('th[aria-sort="descending"]')).toHaveText(/Part/);
     expect(await parts()).toEqual([...up].reverse());
-    await page.getByTestId("characteristics-sort-gap").click();
-    const down = (await gaps(page)).filter((g): g is number => g !== null);
-    expect(down).toEqual([...down].sort((a, b) => b - a));
+    await page.getByTestId("characteristics-sort-rating").click();
+    const down = (await tableRows(page).locator('[data-testid^="rating-value-"]').allTextContents()).map(parseFloat);
+    const stars = down.filter((n) => !Number.isNaN(n));
+    expect(stars.length).toBeGreaterThan(5);
+    // What is not rated is last.
+    expect(down.slice(0, stars.length)).toEqual([...stars].sort((a, b) => b - a));
+    // Pressed twice more: as it was opened, the biggest gap first.
+    await page.getByTestId("characteristics-sort-rating").click();
+    await page.getByTestId("characteristics-sort-rating").click();
+    await expect(page.getByTestId("characteristics-count")).toContainText("biggest gap first");
+    const again = (await gaps(page)).filter((g): g is number => g !== null);
+    expect(again).toEqual([...again].sort((a, b) => b - a));
   });
 
   test("more than 200 rows: the first 200, then Show all", async ({ page, server }) => {
@@ -625,7 +672,7 @@ test.describe("who set it", () => {
     const csv = fs.readFileSync((await download.path())!, "utf-8");
     expect(download.suggestedFilename()).toBe(`characteristics-${PAY}.csv`);
     expect(csv).toContain("Element ID,Element,Characteristic,Needed,Needed from,Current,Gap,Driving,Why,Expected change,Decisions");
-    expect(csv).toContain("Four replicas across two zones");
+    expect(csv).toMatch(/,Availability,4\.75,,4,0\.75,yes,Four replicas across two zones/);
     expect(csv).not.toContain("Ana Lima");
     expect(csv).not.toContain("2026-11-10");
 
@@ -635,6 +682,7 @@ test.describe("who set it", () => {
       return t.includes("Four replicas") ? t : "";
     });
     expect(markdown).toContain("| Characteristic |");
+    expect(markdown).toContain("0.75 short");
     expect(markdown).not.toContain("Ana Lima");
     expect(markdown).not.toContain("2026-11-10");
   });
@@ -735,11 +783,36 @@ test("a table wider than its box shows that there is more beyond a side, and the
   await openTable(page, PAY);
   const box = page.getByRole("region", { name: "Table of characteristics" });
   expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(100);
-  // Two lights that stay at the sides, under two covers that move with the table and hide them where it ends.
+  // Two shades that stay at the sides, under two covers that move with the table and hide them where it ends.
   await expect(box).toHaveCSS("background-attachment", "local, local, scroll, scroll");
   await box.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => box.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+});
+
+test.describe("the width of the table, with both side panels open", () => {
+  /** Each column of the header, by its left and right edge in the box that scrolls, and how wide that box is. */
+  const edges = (page: Page) =>
+    page.getByRole("region", { name: "Table of characteristics" }).evaluate((box) => {
+      const { left, width } = box.getBoundingClientRect();
+      const columns = [...box.querySelectorAll("thead th")].map((th) => [th.textContent!.trim(), [th.getBoundingClientRect().left - left, th.getBoundingClientRect().right - left]] as const);
+      return { width, columns: Object.fromEntries(columns) as Record<string, readonly [number, number]> };
+    });
+
+  for (const part of ["", PAY])
+    test(`${part ? "one part" : "the whole model"}: Why is whole at 1440 by 900 and begins in sight at 1100 by 800`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openTable(page, part);
+      await expect(page.getByTestId("panel")).toBeVisible();
+      const wide = await edges(page);
+      expect(wide.columns.Why![1]).toBeLessThanOrEqual(wide.width + 1);
+      expect(wide.columns.Decisions![1]).toBeLessThanOrEqual(wide.width + 1);
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await expect(page.getByTestId("panel")).toBeVisible();
+      const narrow = await edges(page);
+      expect(narrow.columns.Current![1]).toBeLessThan(narrow.width);
+      expect(narrow.columns.Why![0]).toBeLessThan(narrow.width - 30);
+    });
 });
 
 test.describe("the list of characteristics", () => {
@@ -765,7 +838,7 @@ test.describe("the list of characteristics", () => {
     expect(storedRow(server, APP, "Scalability")).toBeUndefined();
 
     await openTable(page, APP);
-    await expect(page.getByTestId("rating-value-Scaling")).toHaveValue("3");
+    await expect(page.getByTestId("rating-value-Scaling")).toHaveText("3");
     const names = await page.getByTestId("characteristics-table").locator("tbody tr").allTextContents();
     const group = names.findIndex((t) => t === "Qualities");
     expect(group).toBeGreaterThan(0);
@@ -948,13 +1021,13 @@ async function onlyText(page: Page): Promise<void> {
   const table = page.getByTestId("characteristics-table");
   await expect(table).toBeVisible();
   await expect(page.getByTestId("char-row-Availability")).toContainText("Availability");
-  await expect(table.locator("input, textarea, select, [role=radio]")).toHaveCount(0);
-  await expect(table.getByRole("button", { name: /^Driving:/ })).toHaveCount(0);
+  await expect(table.locator("input, textarea, select, [role=radio], [role=slider]")).toHaveCount(0);
+  await expect(table.getByRole("button", { name: /^(Driving:|Take the)/ })).toHaveCount(0);
 }
 /** Stars can be changed here. */
 async function controls(page: Page): Promise<void> {
-  await expect(page.getByTestId("rate-Availability-3")).toBeVisible();
-  await expect(page.getByTestId("need-value-Availability")).toBeEditable();
+  await expect(page.getByTestId("rate-Availability")).toBeVisible();
+  await expect(page.getByTestId("need-Availability")).toBeVisible();
 }
 
 test.describe("on a read-only server", () => {
@@ -989,7 +1062,7 @@ test.describe("with sign-in", () => {
     await onlyText(page);
     await page.getByTestId("version-showing").selectOption(`draft:${made.json.id}`);
     await controls(page);
-    await page.getByTestId("rate-Elasticity-4").click();
+    await setStars(page, "rate-Elasticity", 4);
     await waitUntil(async () => storedRow(server, APP, "Elasticity", made.json.id)?.rating === 4);
     expect(storedRow(server, APP, "Elasticity")).toBeUndefined();
     await page.getByTestId("char-more-Elasticity").click();
@@ -1039,7 +1112,7 @@ exported.describe("an exported page", () => {
       await expect(page.getByTestId("version-compared")).toHaveCount(0);
       await page.getByTestId("characteristics-part").selectOption("");
       await expect(tableRows(page).first()).toBeVisible();
-      await expect(page.getByTestId("characteristics-table").locator("input, textarea, [role=radio]")).toHaveCount(0);
+      await expect(page.getByTestId("characteristics-table").locator("input, textarea, [role=radio], [role=slider]")).toHaveCount(0);
       // The whole model: it holds the one rating of the demo that has a day.
       await expect(page.getByTestId("vitality-rating-age")).toContainText(which === "dated" ? /\d+ days?/ : "not counted: this export has no date");
       await expect(page.getByTestId("vitality-decision-age")).toContainText(which === "dated" ? /\d+ days?/ : "not counted: this export has no date");

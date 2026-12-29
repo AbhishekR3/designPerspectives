@@ -26,7 +26,7 @@ export default defineConfig({
   build: {
     outDir: "../static-export",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 2000,
+    chunkSizeWarningLimit: 2200,
     cssCodeSplit: false,
     lib: {
       entry: path.join(here, "src/main.tsx"),

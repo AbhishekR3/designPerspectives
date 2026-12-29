@@ -6,7 +6,7 @@
 | **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
 | **Size** | L in all: 38a M, 38b M–L, 38c M |
 | **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
-| **Depends on** | Hard: Wave 32b (the tokens of both themes, the one empty state, the spacing scale, the marks of the walk-through). Nothing waits for it but Wave 28b |
+| **Depends on** | Hard: Wave 32b (the tokens of both themes, the one empty state, the spacing scale, and the marks of the walk-through, all of which were done there: [the review of Wave 32](wave-32-review.md)). Nothing waits for it but Wave 28b |
 | **Owner items** | "Overall UI improvement"; the UI ideas the owner collected in November 2026 and answered questions about on 2026-12-19 |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -42,6 +42,7 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 - **Selection:** a selected box gets a border and a quick bar. Other boxes are dimmed only in a flow step and by an overlay's Focus (`dimmed` in `ui/src/canvas/Canvas.tsx`).
 - **Opening a box:** a badge says how many parts are inside; a double-click opens the one diagram of the next level (`drill-mark` in `ui/src/canvas/BoxesAndLines.tsx`). Flows through a box, its connectors, its code and its decisions are reached from other places.
+- **The details panel starts folded** to a rail at the right, and the Add list to its button (Wave 32b, the owner's mark): a click on a box selects it and does not open the panel. What a person should see without opening it has to be on the canvas.
 - **The element panel** is one long column of folds (`ui/src/panels/ElementPanel.tsx`). "Appears in" already lists the diagrams that show the element (MOD-08).
 - **The flow panel** lists the steps, and a step is added at the end (`ui/src/panels/FlowPanel.tsx`).
 - **Search** (Ctrl/Cmd+K, `ui/src/common/SearchBox.tsx`) finds elements, diagrams and pages. `GET /api/find` also searches notes, comments, decisions, roles and help, and is used by BMO's commands and `dp find`.
@@ -77,7 +78,6 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 5. **Decisions that read as documents:** the title edited in place, the status as a mark, its history from git at the side. The file format stays (REC-04).
 6. **History in sentences:** under each commit one line for each change, with the names as links.
 7. **One help menu:** search the help, the tour, the keys, what is new in this version, licences, report a problem. A quiet notice when the server runs a newer version than the page.
-8. **The marks of Wave 32b's walk-through that need a new feature:** listed in [the review of Wave 32](wave-32-review.md).
 
 ## Questions still open
 

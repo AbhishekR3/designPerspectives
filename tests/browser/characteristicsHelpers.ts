@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import type { Rating } from "../../src/shared/types.js";
@@ -87,7 +87,27 @@ export async function quiet(page: Page, ms = 400): Promise<void> {
 }
 
 export const tableRows = (page: Page) => page.locator('[data-testid^="char-row-"]');
-export const gapCell = (page: Page, row: string) => page.getByTestId(`char-row-${row}`).locator(".char-gap");
+/** The line of a row's details that says its gap; opens them where they are closed. */
+export async function gapLine(page: Page, row: string): Promise<Locator> {
+  const details = page.getByTestId(`char-more-${row}`);
+  if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+  return page.getByTestId(`char-details-${row}-gap`);
+}
+
+/** The middle of the place in the row of five stars that means a value: the last third of a star is the whole one. */
+const placeOf = (value: number): number => {
+  const before = Math.ceil(value) - 1;
+  const quarters = (value - before) * 4;
+  return (before + (quarters === 4 ? 5 / 6 : ((quarters - 0.5) * 2) / 9)) / 5;
+};
+/** Where to point at the stars `id` ("rate-Elasticity", "need-Elasticity") for a value. */
+async function spot(page: Page, id: string, value: number): Promise<{ position: { x: number; y: number } }> {
+  const box = (await page.getByTestId(id).boundingBox())!;
+  return { position: { x: box.width * placeOf(value), y: box.height / 2 } };
+}
+export const pointAt = async (page: Page, id: string, value: number) => page.getByTestId(id).hover(await spot(page, id, value));
+/** Set stars of the page as a person does, by a click on the value. */
+export const setStars = async (page: Page, id: string, value: number) => page.getByTestId(id).click(await spot(page, id, value));
 
 export function git(server: Server, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: server.root, stdio: "ignore" });
