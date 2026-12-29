@@ -117,10 +117,64 @@ export interface RawMessage {
   body: Buffer;
 }
 
+/** So many encodings of a name or a value are looked through: %-codes and \u-codes. The escaped quotes of JSON in a string are none. */
+const CODES = 3;
+/** Each %-code and \u-code of a plain character as that character: names and signs have no others. Anything else stays as it is, a broken code too. */
+const decoded = (text: string): string => text.replace(/(?:%|\\u00)[0-7][\da-f]/gi, (code) => String.fromCharCode(parseInt(code.slice(-2), 16)));
+
+/** What stands between the parts of a name: `user[password]`, `user.password`, and what is left of a broken code or of quotes. */
+const NAME_PARTS = /[[\].%"'`\\]+/;
+/** Whether a field's name says that its value is a secret: the whole name or one of its parts, as it stands or without its codes. */
+function secretName(name: string): boolean {
+  let n = name.replaceAll("+", " ");
+  for (let level = 0; level <= CODES; level++) {
+    if (SECRET_FIELD.test(n.trim()) || (NAME_PARTS.test(n) && n.split(NAME_PARTS).some((part) => SECRET_FIELD.test(part.trim())))) return true;
+    const next = decoded(n);
+    if (next === n) return false;
+    n = next;
+  }
+  return true; // still in codes: nobody can say what it is
+}
+
+/**
+ * Whether a value is, or holds, JSON, form data or an address with a value under a secret name in it. It is not taken apart: each time its
+ * codes are read once more, the whole text is gone through for `name=` and `"name":`, so the time it takes grows with its length only.
+ */
+function holdsSecret(value: string): boolean {
+  let text = value;
+  for (let level = 0; level <= CODES; level++) {
+    if (secretsIn(text, false).some((s) => text.slice(s.start, s.end) !== MASK)) return true;
+    const next = decoded(text);
+    if (next === text) return false;
+    text = next;
+  }
+  return true; // still in codes
+}
+
+/** The one rule for a field that is shown as "•••": it has a value, and its name says that this is a secret, or a secret is in it. */
+const hides = (name: string, value: unknown): boolean => value !== null && value !== undefined && value !== "" && (secretName(name) || (typeof value === "string" && holdsSecret(value)));
+
 const SECRET_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"]);
 /** Whether a header's value is hidden. */
 export function secretHeader(name: string): boolean {
-  return SECRET_HEADERS.has(name.toLowerCase()) || SECRET_FIELD.test(name);
+  return SECRET_HEADERS.has(name.toLowerCase()) || secretName(name);
+}
+/** Headers whose value is an address: what is secret in one is hidden as in the path of a request. */
+const ADDRESS_HEADERS = new Set(["referer", "location"]);
+
+/** Levels of a JSON body that dp reads. Each takes room on the stack, and lines that are indented further and further. */
+const JSON_LEVELS = 100;
+/** The most characters of a body as it is shown. A JSON body is laid out in lines only while it stays below this. */
+export const SHOWN_MAX = 8_000_000;
+/** Of the hidden fields this many are named, each with at most this many characters. */
+const NAMES_MAX = 1000;
+const NAME_MAX = 200;
+
+const cutTo = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** The name of a field in what holds it. It is cut on the way down, so that no name is put together from a long one again and again. */
+const fieldIn = (at: string, key: string | number): string => (at.length >= NAME_MAX ? at : cutTo(`${at}.${key}`, NAME_MAX));
+function note(masked: string[], name: string): void {
+  if (masked.length < NAMES_MAX) masked.push(name);
 }
 
 function header(headers: [string, string][], name: string): string {
@@ -140,86 +194,343 @@ export function bodyKindOf(headers: [string, string][], body: Buffer): CallMessa
   return "binary";
 }
 
+/** An object, or a list of objects or lists. */
+const JSON_LIKE = /^\s*(?:\{|\[\s*[[{])/;
+/** One line of pairs with no character that a form would have encoded. */
+const FORM_LIKE = /^[^\s=&<>"`{}]+=[^\s<>"`{}]*\s*$/;
+/** What a body is by its text, when its type says no more than text, or form. Many a program sends JSON under the type that it takes when nobody names one. */
+function kindOfText(kind: CallMessage["bodyKind"], text: string): CallMessage["bodyKind"] {
+  if (kind !== "text" && kind !== "form") return kind;
+  if (JSON_LIKE.test(text)) return "json";
+  return FORM_LIKE.test(text) ? "form" : kind;
+}
+
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: JSON.parse(text.replace(/^\uFEFF/, "")) };
   } catch {
     return { ok: false };
   }
 }
 
-function maskJson(v: unknown, at: string, masked: string[]): unknown {
-  if (Array.isArray(v)) return v.map((x, i) => maskJson(x, `${at}.${i}`, masked));
-  if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) {
-      const p = `${at}.${k}`;
-      if (SECRET_FIELD.test(k) && x !== null && x !== "") {
-        masked.push(p);
-        out[k] = MASK;
-      } else out[k] = maskJson(x, p, masked);
-    }
-    return out;
-  }
-  return v;
+/** What comes up while a JSON body is masked. */
+interface Found {
+  masked: string[];
+  /** The characters that laying it out in lines adds, or a few more. */
+  layout: number;
+  tooDeep: boolean;
 }
 
+function maskJson(v: unknown, at: string, found: Found, level = 1): unknown {
+  if (typeof v === "string" && holdsSecret(v)) {
+    note(found.masked, at);
+    return MASK;
+  }
+  if (!v || typeof v !== "object") return v;
+  if (level > JSON_LEVELS) {
+    found.tooDeep = true;
+    return null;
+  }
+  const line = 2 * level + 2;
+  if (Array.isArray(v)) {
+    found.layout += (v.length + 1) * line;
+    return v.map((x, i) => maskJson(x, fieldIn(at, i), found, level + 1));
+  }
+  const entries = Object.entries(v);
+  found.layout += (entries.length + 1) * line;
+  // With no prototype a field called __proto__ is a field like any other.
+  const out = Object.create(null) as Record<string, unknown>;
+  for (const [k, x] of entries) {
+    const p = fieldIn(at, k);
+    if (x !== null && x !== "" && secretName(k)) {
+      note(found.masked, p);
+      out[k] = MASK;
+    } else out[k] = maskJson(x, p, found, level + 1);
+  }
+  return out;
+}
+
+/** A pair of a form or a query, as it is written: `name=` and its value. What has no "=" is a value without a name. */
+function pairOf(pair: string): [name: string, value: string] {
+  const i = pair.indexOf("=") + 1;
+  return [pair.slice(0, i), pair.slice(i)];
+}
+
+/** Every pair stays as it was written; of one that hides something the value is "•••". */
 function maskPairs(text: string, at: string, masked: string[]): string {
-  const q = new URLSearchParams(text);
-  const out = new URLSearchParams();
-  for (const [k, v] of q) {
-    if (SECRET_FIELD.test(k) && v) {
-      masked.push(`${at}.${k}`);
-      out.append(k, MASK);
-    } else out.append(k, v);
-  }
-  return out.toString().replace(/%E2%80%A2/g, "•");
+  return text
+    .split("&")
+    .map((pair) => {
+      const [name, value] = pairOf(pair);
+      if (!hides(name.slice(0, -1), value)) return pair;
+      note(masked, name ? fieldIn(at, decoded(name.slice(0, -1))) : at);
+      return name + MASK;
+    })
+    .join("&");
 }
 
-function splitPath(p: string): [string, string] {
-  const i = p.indexOf("?");
-  return i < 0 ? [p, ""] : [p.slice(0, i), p.slice(i + 1)];
+/** What stands before and after the first `sign`; all of it and "" without one. */
+function splitAt(text: string, sign: string): [string, string] {
+  const i = text.indexOf(sign);
+  return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + 1)];
+}
+const splitPath = (p: string): [string, string] => splitAt(p, "?");
+
+/** A parameter of a path itself: `;name=value`, as in `/cart;jsessionid=…`. */
+const PATH_PARAM = /;([^;=/]+)=([^;/]*)/g;
+/** A path with its query, the values of secret names in both hidden. `inPath` and `inQuery`: what the names in `masked` start with. */
+function maskPath(path: string, inPath: string, inQuery: string, masked: string[]): string {
+  const [p, q] = splitPath(path);
+  const shown = p.replace(PATH_PARAM, (all, name: string, value: string) => {
+    if (!hides(name, value)) return all;
+    note(masked, fieldIn(inPath, name));
+    return `;${name}=${MASK}`;
+  });
+  return q ? `${shown}?${maskPairs(q, inQuery, masked)}` : shown;
+}
+
+/** The path and query of a request as the browser may see it. */
+export const shownPath = (path: string): string => maskPath(path, "path", "query", []);
+
+function maskHeader(name: string, value: string, masked: string[]): string {
+  const at = `header.${name.toLowerCase()}`;
+  if (secretHeader(name)) {
+    note(masked, at);
+    return MASK;
+  }
+  if (!ADDRESS_HEADERS.has(name.toLowerCase())) {
+    if (!holdsSecret(value)) return value;
+    note(masked, at);
+    return MASK;
+  }
+  // A sign-in service sends its token back behind the "#".
+  const inside: string[] = [];
+  const [address, fragment] = splitAt(value, "#");
+  const shown = maskPath(address, at, at, inside) + (fragment ? `#${maskPairs(fragment, at, inside)}` : "");
+  if (!inside.length) return value;
+  for (const n of inside) note(masked, n);
+  return shown;
+}
+
+// A text that should be JSON and is not (cut off, a comma too many, several values, a form under the wrong name) has fields all the same.
+
+/** A value under a secret name in a text: `text.slice(start, end)`. */
+interface Secret {
+  name: string;
+  start: number;
+  end: number;
+}
+
+const QUOTES = "\"'`";
+const BLANKS = " \t\r\n";
+/** No name without quotes has one of these. */
+const NOT_IN_NAME = new Set(`${BLANKS}${QUOTES}{}[](),;&=:?<>|#`);
+/** What comes behind a quoted value. */
+const AFTER_VALUE = new Set(",}]&;)\r\n");
+/** No name of a secret is shorter ("pin"), and a hostile text can hold a great many of those that are. */
+const NAME_MIN = 3;
+/** Where a value without quotes ends. */
+const ENDS_BARE = new Set(",}]&\r\n");
+
+/** The name before the ":" or "=" at `sign`, from `floor` on: what its quotes hold, else back to a character that is in no name. */
+function nameBefore(text: string, sign: number, floor: number): { name: string; quoted: boolean } {
+  let end = sign;
+  while (end > floor && BLANKS.includes(text[end - 1]!)) end--; // above floor, which is 0 or more
+  const last = end > floor ? text[end - 1]! : ""; // above floor
+  const quoted = last !== "" && QUOTES.includes(last);
+  const open = quoted && end > 1 ? text.lastIndexOf(last, end - 2) : -1;
+  if (quoted) end--;
+  let start = end;
+  if (open >= floor) start = open + 1;
+  else {
+    const brackets = last === "]"; // `user[password]`
+    while (start > floor && (!NOT_IN_NAME.has(text[start - 1]!) || (brackets && "[]".includes(text[start - 1]!)))) start--; // above floor
+  }
+  while (end > start && text[end - 1] === "\\") end--; // JSON in a string: its quotes are escaped
+  return { name: text.slice(start, end), quoted };
+}
+
+/**
+ * Whether a quote with `run` backslashes before it closes a value whose opening quote has `slashes` of them: none in JSON itself, one in
+ * JSON in a string, three in a string of that. One with fewer closes the string around the value.
+ */
+const closes = (run: number, slashes: number): boolean => run < slashes || run % (2 * slashes + 2) === slashes;
+
+/** The end of the group that opens at `from`, or of the text. */
+function groupEnd(text: string, from: number): number {
+  let open = 0;
+  let quoted = false;
+  let slashes = -1; // of the first quote in it
+  for (let i = from, run = 0; i < text.length; i++) {
+    const c = text[i]!; // i is a position in text
+    if (c === "\\") {
+      run++;
+      continue;
+    }
+    if (c === '"') {
+      if (slashes < 0) slashes = run;
+      quoted = !quoted || !closes(run, slashes);
+    } else if (!quoted) {
+      if (c === "{" || c === "[") open++;
+      else if ((c === "}" || c === "]") && --open === 0) return i + 1;
+    }
+    run = 0;
+  }
+  return text.length;
+}
+
+/** The value behind the ":" or "=" before `from`. Where its end is not clear it is taken to be longer: hidden too much and not too little. */
+function valueAfter(text: string, from: number): { start: number; end: number; quoted: boolean } {
+  let start = from;
+  while (start < text.length && BLANKS.includes(text[start]!)) start++; // a position in text
+  let slashes = 0;
+  while (text[start + slashes] === "\\") slashes++;
+  const first = text[start + slashes] ?? "";
+  if (first && QUOTES.includes(first)) {
+    start += slashes + 1;
+    // A quote with more of the value behind it does not end it: one that was not escaped is why many a body does not parse.
+    for (let i = start, run = 0; i < text.length; i++) {
+      if (text[i] === "\\") {
+        run++;
+        continue;
+      }
+      if (text[i] === first && closes(run, slashes)) {
+        let next = i + 1;
+        while (text[next] === " " || text[next] === "\t") next++;
+        const after = text[next];
+        if (after === undefined || AFTER_VALUE.has(after) || (slashes > 0 && (after === "\\" || after === '"'))) return { start, end: i - Math.min(run, slashes), quoted: true };
+        i = next - 1;
+      }
+      run = 0;
+    }
+    return { start, end: text.length, quoted: true };
+  }
+  let end = first === "{" || first === "[" ? groupEnd(text, start) : start;
+  while (end < text.length && !ENDS_BARE.has(text[end]!)) end++; // a position in text
+  while (end > start && BLANKS.includes(text[end - 1]!)) end--; // above start
+  return { start, end, quoted: false };
+}
+
+/**
+ * The values under secret names, in order: after `name=` and `"name":`, and with `bare` after `name:` too, which is a word of a sentence
+ * just as often. No part of the text is looked at more than a few times.
+ */
+function secretsIn(text: string, bare: boolean): Secret[] {
+  const out: Secret[] = [];
+  const signs = /[:=]/g;
+  let floor = 0;
+  while (signs.test(text)) {
+    const behind = signs.lastIndex;
+    const { name, quoted: named } = nameBefore(text, behind - 1, floor);
+    if (name.length < NAME_MIN || (text[behind - 1] === ":" && !bare && !named) || !secretName(name)) continue;
+    const { start, end, quoted } = valueAfter(text, behind);
+    if (end > start && (quoted || text.slice(start, end) !== "null")) out.push({ name, start, end });
+    signs.lastIndex = floor = Math.max(end, behind);
+  }
+  return out;
+}
+
+/** `text` with other values in the places of `secrets`, and what is left of it without them. */
+function withValues(text: string, secrets: readonly Secret[], valueOf: (s: Secret) => string): { text: string; rest: string } {
+  const out: string[] = [];
+  const rest: string[] = [];
+  let at = 0;
+  for (const s of secrets) {
+    const before = text.slice(at, s.start);
+    rest.push(before);
+    out.push(before, valueOf(s));
+    at = s.end;
+  }
+  const last = text.slice(at);
+  return { text: [...out, last].join(""), rest: [...rest, last].join("") };
+}
+
+type ShownBody = Pick<CallMessage, "body" | "bodyKind" | "masked">;
+
+/**
+ * The text of a body as the browser may see it. One that dp cannot go through to its end, or whose text would be too long, is withheld as a
+ * body that is no text: it is never cut, and never shown as it is.
+ */
+function maskBody({ headers, body }: RawMessage): ShownBody {
+  const withheld: ShownBody = { body: null, bodyKind: "binary", masked: [] };
+  const byType = bodyKindOf(headers, body);
+  if (byType !== "json" && byType !== "form" && byType !== "text") return { ...withheld, bodyKind: byType };
+  const raw = body.toString("utf-8");
+  const kind = kindOfText(byType, raw);
+  const shown: ShownBody & { body: string } = { body: raw, bodyKind: kind, masked: [] };
+  if (kind === "form") shown.body = maskPairs(raw, "body", shown.masked);
+  if (kind === "json") {
+    const parsed = parseJson(raw);
+    if (parsed.ok) {
+      const found: Found = { masked: shown.masked, layout: 0, tooDeep: false };
+      const value = maskJson(parsed.value, "body", found);
+      if (found.tooDeep) return withheld;
+      shown.body = body.length + found.layout > SHOWN_MAX ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+    } else if (body.includes(0))
+      return withheld; // two bytes for each character: no name in it can be read
+    else {
+      shown.bodyKind = "text";
+      const secrets = secretsIn(raw, true);
+      for (const s of secrets) note(shown.masked, fieldIn("body", s.name));
+      shown.body = withValues(raw, secrets, () => MASK).text;
+      if (holdsSecret(shown.body)) return withheld; // one more in codes, and where its value ends is not known
+    }
+  }
+  return shown.body.length > SHOWN_MAX ? withheld : shown;
 }
 
 /** The message as the browser may see it. The same raw message always gives the same text, so an untouched edit can be told apart. */
 export function maskMessage(raw: RawMessage): CallMessage {
   const masked: string[] = [];
-  const headers = raw.headers.map(([k, v]): [string, string] => {
-    if (!secretHeader(k)) return [k, v];
-    masked.push(`header.${k.toLowerCase()}`);
-    return [k, MASK];
-  });
-  let path = raw.path;
-  if (path !== undefined) {
-    const [p, q] = splitPath(path);
-    path = q ? `${p}?${maskPairs(q, "query", masked)}` : p;
-  }
-  const kind = bodyKindOf(raw.headers, raw.body);
-  let body: string | null = null;
-  let bodyKind = kind;
-  if (kind === "json") {
-    const parsed = parseJson(raw.body.toString("utf-8"));
-    if (parsed.ok) body = JSON.stringify(maskJson(parsed.value, "body", masked), null, 2);
-    else {
-      bodyKind = "text";
-      body = raw.body.toString("utf-8");
-    }
-  } else if (kind === "form") body = maskPairs(raw.body.toString("utf-8"), "body", masked);
-  else if (kind === "text") body = raw.body.toString("utf-8");
+  const headers = raw.headers.map(([k, v]): [string, string] => [k, maskHeader(k, v, masked)]);
+  const path = raw.path === undefined ? undefined : maskPath(raw.path, "path", "query", masked);
+  const shown = maskBody(raw);
   return {
     ...(raw.method !== undefined ? { method: raw.method } : {}),
     ...(path !== undefined ? { path } : {}),
     ...(raw.status !== undefined ? { status: raw.status } : {}),
     headers,
-    body,
-    bodyKind,
+    body: shown.body,
+    bodyKind: shown.bodyKind,
     bytes: raw.body.length,
-    masked,
+    masked: [...masked, ...shown.masked].slice(0, NAMES_MAX),
   };
 }
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const hidden = (what: string) => new ModelError(`${what} is "${MASK}", but there is no hidden value there to keep. Type the value, or leave the field as it was shown.`);
+/** A character in words: itself, or its number when it is one that nobody sees. */
+const inWords = (c: string): string => (/[\p{C}\p{Z}]/u.test(c) ? `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}` : `"${c}"`); // one character
+
+/** Refuses a header that a person typed and Node would not send: `writeHead` and `request` throw for the same characters in a name and in a value. */
+export function checkHeader(name: string, value: string): void {
+  if (!TOKEN.test(name)) throw new ModelError(`"${name}" is not a header name.`);
+  if (/[\r\n\0]/.test(value)) throw new ModelError(`The value of the header ${name} has a line break.`);
+  const bad = /[^\t\x20-\x7e\x80-\xff]/u.exec(value);
+  if (bad) throw new ModelError(`The value of the header ${name} has a character that a header cannot hold: ${inWords(bad[0])}.`);
+}
+
+/** Lists of values by name, each made once however often a name comes. */
+function byName(pairs: Iterable<readonly [string, string]>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [k, v] of pairs) {
+    const list = out.get(k);
+    if (list) list.push(v);
+    else out.set(k, [v]);
+  }
+  return out;
+}
+/** Counts the times a name came before. */
+function counter(): (name: string) => number {
+  const seen = new Map<string, number>();
+  return (name) => {
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return n;
+  };
+}
+
+const tooDeep = (v: unknown, level = 1): boolean => v !== null && typeof v === "object" && (level > JSON_LEVELS || Object.values(v).some((x) => tooDeep(x, level + 1)));
 
 function restoreJson(edited: unknown, original: unknown, at: string): unknown {
   if (edited === MASK) {
@@ -234,26 +545,91 @@ function restoreJson(edited: unknown, original: unknown, at: string): unknown {
   }
   if (edited && typeof edited === "object") {
     const orig = original && typeof original === "object" && !Array.isArray(original) ? (original as Record<string, unknown>) : {};
-    return Object.fromEntries(Object.entries(edited).map(([k, x]) => [k, restoreJson(x, SECRET_FIELD.test(k) || x !== MASK ? orig[k] : undefined, `${at}.${k}`)]));
+    return Object.fromEntries(Object.entries(edited).map(([k, x]) => [k, restoreJson(x, x !== MASK || hides(k, orig[k]) ? orig[k] : undefined, `${at}.${k}`)]));
   }
   return edited;
 }
 
-function restorePairs(edited: string, original: string, at: string): string {
-  const orig = new URLSearchParams(original);
-  const seen = new Map<string, number>();
-  const out = new URLSearchParams();
-  for (const [k, v] of new URLSearchParams(edited)) {
-    const n = seen.get(k) ?? 0;
-    seen.set(k, n + 1);
-    if (v !== MASK) out.append(k, v);
-    else {
-      const real = SECRET_FIELD.test(k) ? orig.getAll(k)[n] : undefined;
-      if (real === undefined) throw hidden(`${at}.${k}`);
-      out.append(k, real);
-    }
+/** Pairs are matched by their names as they are written. Only a pair that a person changed is written anew, in the codes of a form unless `asTyped`. */
+function restorePairs(edited: string, original: string, at: string, asTyped = false): string {
+  const orig = byName(original.split("&").map(pairOf));
+  const nth = counter();
+  return edited
+    .split("&")
+    .map((pair) => {
+      const [name, value] = pairOf(pair);
+      const real = orig.get(name)?.[nth(name)];
+      if (value === real) return pair;
+      const typed = value.replaceAll("%E2%80%A2", "•");
+      if (!typed.includes(MASK)) return asTyped ? pair : new URLSearchParams(pair).toString();
+      if (typed !== MASK || real === undefined || !hides(name.slice(0, -1), real)) throw hidden(name ? `${at}.${decoded(name.slice(0, -1))}` : `A part of the ${at}`);
+      return name + real;
+    })
+    .join("&");
+}
+
+/** The real path of an edited one: what was hidden in it and in its query is put back by name. */
+function restorePath(edited: string, original: string, inPath: string, inQuery: string): string {
+  const [p, q] = splitPath(edited);
+  const [origP, origQ] = splitPath(original);
+  const orig = byName([...origP.matchAll(PATH_PARAM)].map(([, name = "", value = ""]) => [name, value] as const));
+  const nth = counter();
+  const path = p.replace(PATH_PARAM, (all, name: string, value: string) => {
+    const n = nth(name);
+    if (value !== MASK) return all;
+    const real = orig.get(name)?.[n];
+    if (real === undefined || !hides(name, real)) throw hidden(`${inPath}.${name}`);
+    return `;${name}=${real}`;
+  });
+  if (path.includes(MASK)) throw hidden("A part of the path");
+  return q ? `${path}?${restorePairs(q, origQ, inQuery)}` : path;
+}
+
+function restoreAddress(edited: string, original: string, at: string): string {
+  const [address, fragment] = splitAt(edited, "#");
+  const [origAddress, origFragment] = splitAt(original, "#");
+  const real = restorePath(address, origAddress, at, at);
+  return fragment ? `${real}#${restorePairs(fragment, origFragment, at)}` : real;
+}
+
+/** The real text of an edited one that is no JSON (`secretsIn`). The fields of one name are told apart by their order, so their number has to stay. */
+function restoreText(edited: string, original: string): string {
+  const was = secretsIn(original, true);
+  const orig = byName(was.map((s) => [s.name, original.slice(s.start, s.end)] as const));
+  const now = secretsIn(edited, true);
+  const names = byName(now.map((s) => [s.name, ""] as const));
+  const nth = counter();
+  const { text, rest } = withValues(edited, now, (s) => {
+    const value = edited.slice(s.start, s.end);
+    const n = nth(s.name);
+    if (!value.includes(MASK)) return value;
+    const reals = orig.get(s.name);
+    const real = reals?.[n];
+    if (value !== MASK || !reals) throw hidden(`body.${s.name}`);
+    if (real === undefined || reals.length !== names.get(s.name)?.length)
+      throw new ModelError(`The number of fields called ${s.name} changed, so dp cannot tell which hidden value belongs where. Type the values, or keep the fields as they were.`);
+    return real;
+  });
+  if (rest.includes(MASK) && !withValues(original, was, () => "").rest.includes(MASK)) throw hidden("A part of the body");
+  return text;
+}
+
+/** The body of an edited text; `kind`: how the original was shown. */
+function restoreBody(text: string, raw: RawMessage, kind: CallMessage["bodyKind"]): string {
+  const original = raw.body.toString("utf-8");
+  // A text that only looks like a form, such as Base64 with its "=" at the end, is sent as it was typed.
+  if (kind === "form") return restorePairs(text, original, "body", bodyKindOf(raw.headers, raw.body) !== "form");
+  // JSON that is shown as text could not be read.
+  if (kind === "text") return kindOfText(bodyKindOf(raw.headers, raw.body), original) === "json" ? restoreText(text, original) : text;
+  if (kind !== "json") return text;
+  const parsed = parseJson(text);
+  if (!parsed.ok) {
+    if (text.includes(MASK)) throw new ModelError(`The body is not valid JSON, so dp cannot put the hidden values ("${MASK}") back. Fix the JSON, or type the values.`);
+    return text;
   }
-  return out.toString();
+  if (tooDeep(parsed.value)) throw new ModelError(`The body is nested more than ${JSON_LEVELS} levels deep, so dp cannot change it.`);
+  const orig = parseJson(original);
+  return JSON.stringify(restoreJson(parsed.value, orig.ok ? orig.value : undefined, "body"));
 }
 
 /**
@@ -277,37 +653,31 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
   }
   if (edit.path !== undefined && edit.path !== shown.path) {
     if (!edit.path.startsWith("/") || /[\r\n\s]/.test(edit.path)) throw new ModelError('A path starts with "/" and has no spaces.');
-    const [p, q] = splitPath(edit.path);
-    out.path = q ? `${p}?${restorePairs(q, splitPath(raw.path ?? "")[1], "query")}` : p;
+    out.path = restorePath(edit.path, raw.path ?? "", "path", "query");
+    const bad = /[^\x21-\xff]/u.exec(out.path);
+    if (bad) throw new ModelError(`The path has a character that cannot be sent as it is: ${inWords(bad[0])}. Write it as a %-code.`);
     edited = true;
   }
   if (edit.headers !== undefined && JSON.stringify(edit.headers) !== JSON.stringify(shown.headers)) {
-    const seen = new Map<string, number>();
+    const lower = ([k, v]: [string, string]) => [k.toLowerCase(), v] as const;
+    const orig = byName(raw.headers.map(lower));
+    const was = byName(shown.headers.map(lower));
+    const nth = counter();
     out.headers = edit.headers.map(([k, v]): [string, string] => {
-      if (!TOKEN.test(k)) throw new ModelError(`"${k}" is not a header name.`);
-      if (/[\r\n\0]/.test(v)) throw new ModelError(`The value of the header ${k} has a line break.`);
       const key = k.toLowerCase();
-      const n = seen.get(key) ?? 0;
-      seen.set(key, n + 1);
-      if (v !== MASK) return [k, v];
-      const real = secretHeader(k) ? raw.headers.filter(([o]) => o.toLowerCase() === key)[n]?.[1] : undefined;
-      if (real === undefined) throw hidden(`The header ${k}`);
-      return [k, real];
+      const n = nth(key);
+      const real = orig.get(key)?.[n];
+      if (real !== undefined && v === was.get(key)?.[n]) return [k, real]; // left as it was shown
+      const value = real !== undefined && v.includes(MASK) && ADDRESS_HEADERS.has(key) ? restoreAddress(v, real, `header.${key}`) : v;
+      if (value.includes(MASK)) throw hidden(`The header ${k}`);
+      checkHeader(k, value);
+      return [k, value];
     });
     edited = true;
   }
   if (edit.body !== undefined && edit.body !== shown.body) {
     if (shown.bodyKind === "binary") throw new ModelError("This body is not text, so it cannot be changed here. The path and the headers can.");
-    const text = edit.body ?? "";
-    if (shown.bodyKind === "json") {
-      const parsed = parseJson(text);
-      if (parsed.ok) {
-        const orig = parseJson(raw.body.toString("utf-8"));
-        out.body = Buffer.from(JSON.stringify(restoreJson(parsed.value, orig.ok ? orig.value : undefined, "body")), "utf-8");
-      } else if (text.includes(MASK)) throw new ModelError(`The body is not valid JSON, so dp cannot put the hidden values ("${MASK}") back. Fix the JSON, or type the values.`);
-      else out.body = Buffer.from(text, "utf-8");
-    } else if (shown.bodyKind === "form") out.body = Buffer.from(restorePairs(text, raw.body.toString("utf-8"), "body"), "utf-8");
-    else out.body = Buffer.from(text, "utf-8");
+    out.body = Buffer.from(restoreBody(edit.body ?? "", raw, shown.bodyKind), "utf-8");
     edited = true;
   }
   return { message: out, edited };

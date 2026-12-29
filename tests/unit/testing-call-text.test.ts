@@ -1,11 +1,12 @@
 /** System Testing's page words and rules (Wave 29): who did what, which rows the run log draws, and what the BMO sheet says of a call. */
 import { describe, expect, test } from "vitest";
 import { actLines, callNews, lastActText, testButtonTitle, type FollowedCalls } from "../../ui/src/testing/callText.js";
+import { newerState } from "../../ui/src/testing/newerState.js";
 import { runRows } from "../../ui/src/testing/runRows.js";
 import { answerHeading, answersAtRisk, callOffers, folderWarning, isCallRefusal, loseAnswers, partKey } from "../../ui/src/common/bmoCallText.js";
 import { CALL_GONE, CALL_LINE_GONE, CALL_MAIN_ONLY, CALL_NOT_HERE } from "../../src/assistant/observedCall.js";
 import { chipLabel } from "../../ui/src/common/bmoChatText.js";
-import type { BmoCheckedCite, TestCall, TestCallAct } from "../../src/shared/types.js";
+import type { BmoCheckedCite, TestCall, TestCallAct, TestingState } from "../../src/shared/types.js";
 
 const act = (does: TestCallAct["do"], over: Partial<TestCallAct> = {}): TestCallAct => ({ do: does, at: 0, ...over });
 
@@ -13,7 +14,7 @@ describe("who did what with a call", () => {
   test("names the person for each act, and who set the breakpoint", () => {
     const acts = [act("paused", { by: "Anna", breakpoint: true }), act("changed", { by: "Ben" }), act("released", { by: "Ben" })];
     expect(actLines({ acts, edited: true })).toEqual(["Paused by a breakpoint Anna set", "Changed by Ben", "Released by Ben"]);
-    expect(actLines({ acts: [act("paused", { by: "Anna" }), act("answered", { by: "Ben" }), act("dropped", { by: "Ben" }), act("resent", { by: "Ben" })], edited: false })).toEqual([
+    expect(actLines({ acts: [act("paused", { by: "Anna" }), act("answered", { by: "Ben" }), act("dropped", { by: "Ben" }), act("resent", { by: "Ben" })], edited: true })).toEqual([
       "Paused by Anna",
       "Answered by hand by Ben",
       "Dropped by Ben",
@@ -25,6 +26,11 @@ describe("who did what with a call", () => {
     expect(actLines({ acts: [act("paused"), act("released")], edited: false })).toEqual([]);
     expect(actLines({ acts: [act("paused", { breakpoint: true }), act("released")], edited: true })).toEqual(["Paused by a breakpoint", "Changed"]);
     expect(lastActText({ acts: [act("changed"), act("released")] })).toBeNull();
+  });
+
+  test("a call answered by hand is not called changed as well", () => {
+    expect(actLines({ acts: [act("paused"), act("answered")], edited: true })).toEqual([]);
+    expect(actLines({ acts: [act("answered", { by: "Ben" })], edited: true })).toEqual(["Answered by hand by Ben"]);
   });
 
   test("the row of the run log takes the last act with a name", () => {
@@ -61,6 +67,26 @@ describe("what a screen reader is told of the run log", () => {
     expect(looks([call(1, "forwarded")], [call(1, "done", 200), call(2, "failed")])).toEqual(["", ""]);
     const many = [1, 2, 3, 4].map((n) => call(n, "held-request"));
     expect(looks(many, [...many.slice(1), call(1, "done", 200)])).toEqual(["4 calls changed. Paused now: 4.", "Call #1: done, 200."]);
+  });
+});
+
+describe("which state the page keeps", () => {
+  const at = (version: number) => ({ version }) as TestingState;
+
+  test("the newer one, whichever answer comes last", () => {
+    expect(newerState(null, at(3), -1)).toEqual(at(3));
+    const now = at(8);
+    // Asked at 5, and while its answer was on its way the poll brought 8.
+    expect(newerState(now, at(6), 5)).toBe(now);
+    expect(newerState(now, at(8), 5)).toBe(now);
+    expect(newerState(now, at(9), 8)).toEqual(at(9));
+  });
+
+  test("the lower one when the server counts again from the start", () => {
+    expect(newerState(at(40), at(2), 40)).toEqual(at(2));
+    // Asked of the old server at 40, and both answers are of the new one: the newer of the two again.
+    const now = at(3);
+    expect(newerState(now, at(2), 40)).toBe(now);
   });
 });
 

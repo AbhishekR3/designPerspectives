@@ -1,14 +1,18 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { TestingActions } from "../hooks/useTesting";
 import type { TestingOptions, TestingState } from "../types";
 import { LOG_FILE_TEXT } from "./callText";
 
 /** A number of the settings, saved when it is left or on Enter. A refused or empty one goes back to what the server holds. */
 function NumberSetting({ label, stored, min, max, save, testId }: { label: string; stored: number; min: number; max: number; save(n: number): Promise<boolean>; testId: string }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [refusals, setRefusals] = useState(0);
+  // The same input all the time, so that it keeps the focus.
+  useEffect(() => {
+    if (field.current) field.current.value = String(stored);
+  }, [stored, refusals]);
   const commit = (input: HTMLInputElement) => {
-    const back = () => {
-      input.value = String(stored);
-    };
+    const back = () => setRefusals((times) => times + 1);
     const n = Number(input.value);
     if (input.value.trim() === "" || !Number.isFinite(n)) return back();
     if (n !== stored) void save(n).then((ok) => !ok && back());
@@ -19,11 +23,11 @@ function NumberSetting({ label, stored, min, max, save, testId }: { label: strin
         {label} ({min} to {max})
       </span>
       <input
+        ref={field}
         type="number"
         min={min}
         max={max}
         defaultValue={stored}
-        key={stored}
         onBlur={(e) => commit(e.currentTarget)}
         onKeyDown={(e) => e.key === "Enter" && commit(e.currentTarget)}
         data-testid={testId}

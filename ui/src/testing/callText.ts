@@ -36,10 +36,10 @@ export function actText(act: TestCallAct): string | null {
   }
 }
 
-/** Everything people did with a call, oldest first. A changed call says so also when no act does. */
+/** Everything people did with a call, oldest first. A changed call says so also when no act does; one answered by hand counts as changed too, and its act says it. */
 export function actLines(call: Pick<TestCall, "acts" | "edited">): string[] {
   const lines = call.acts.map(actText).filter((t): t is string => t !== null);
-  if (call.edited && !call.acts.some((a) => a.do === "changed")) lines.push("Changed");
+  if (call.edited && !call.acts.some((a) => a.do === "changed" || a.do === "answered")) lines.push("Changed");
   return lines;
 }
 

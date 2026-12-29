@@ -31,6 +31,13 @@ class NotPlain extends Error {
 
 const codeOf = (e: unknown): string => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "");
 
+/** Why a file of dp's own under `.dp/` is not written, in words and without a full path. */
+export function whyNotWritten(e: unknown): string {
+  if (e instanceof NotPlain) return `.dp/${e.file} is not a plain file`;
+  if (e instanceof FolderProblem) return `${e.rel} ${e.kind === "plain" ? "is not a plain folder" : `cannot be used (${whyRefused(e.code)})`}`;
+  return codeOf(e) ? whyRefused(codeOf(e)) : "an unexpected error";
+}
+
 /** A line of the file. `time` is when the call arrived, as the run log shows it. */
 function lineOf(call: TestCall): string {
   const [pathOnly] = call.path.split("?", 1);
@@ -73,15 +80,7 @@ export class TestingLog {
       this.append(Buffer.from(lineOf(call), "utf-8"));
       this.problem = null;
     } catch (e) {
-      const why =
-        e instanceof NotPlain
-          ? `.dp/${e.file} is not a plain file`
-          : e instanceof FolderProblem
-            ? `${e.rel} ${e.kind === "plain" ? "is not a plain folder" : `cannot be used (${whyRefused(e.code)})`}`
-            : codeOf(e)
-              ? whyRefused(codeOf(e))
-              : "an unexpected error";
-      this.problem = `The log file is not written: ${why}.`;
+      this.problem = `The log file is not written: ${whyNotWritten(e)}.`;
     }
   }
 

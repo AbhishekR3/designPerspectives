@@ -73,6 +73,9 @@ export function remoteAddressOf(c: Context): string | null {
   return typeof a === "string" && a ? a : null;
 }
 
+/** True for a request made in process (a test, the static export): it came over no connection. One whose connection is closed by now is none of these. */
+export const madeInProcess = (c: Context): boolean => (c.env as { incoming?: unknown } | undefined)?.incoming === undefined;
+
 /** Headers a proxy adds when it passes a request on: a request that carries one did not come straight from a browser here. */
 const PROXY_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "x-client-ip", "true-client-ip", "cf-connecting-ip", "via"];
 
@@ -86,12 +89,17 @@ function hostName(c: Context): string | null {
   }
 }
 
+/** True if the request was sent to a loopback name. Alone this says little: anybody can write a Host header. */
+export function sentToLoopback(c: Context): boolean {
+  const host = hostName(c);
+  return host !== null && isLoopback(host);
+}
+
 /** True if the request came from a program on this computer: a loopback remote address and Host, and no proxy header. */
 export function fromThisMachine(c: Context): boolean {
   const remote = remoteAddressOf(c);
   if (remote === null || !isLoopback(remote)) return false;
-  const host = hostName(c);
-  if (host === null || !isLoopback(host)) return false;
+  if (!sentToLoopback(c)) return false;
   return PROXY_HEADERS.every((h) => c.req.header(h) === undefined);
 }
 

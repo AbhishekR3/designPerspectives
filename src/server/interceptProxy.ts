@@ -31,6 +31,8 @@ export interface Listener {
   port: number;
   /** "http://127.0.0.1:<port>": the base URL for the caller's settings. */
   origin: string;
+  /** The callers' sides of the connection upgrades that are open. The server has let go of them, and would still wait for them when it closes. */
+  upgraded: Set<Duplex>;
 }
 
 export interface Handlers {
@@ -42,12 +44,18 @@ export interface Handlers {
 export function listen(port: number | null, handlers: Handlers): Promise<Listener> {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => handlers.request(req, res));
-    server.on("upgrade", (req, socket: Duplex, head: Buffer) => handlers.upgrade(req, socket, head));
-    server.once("error", reject);
+    const upgraded = new Set<Duplex>();
+    server.on("upgrade", (req, socket: Duplex, head: Buffer) => {
+      upgraded.add(socket);
+      socket.on("close", () => upgraded.delete(socket));
+      handlers.upgrade(req, socket, head);
+    });
+    // Also once it listens: a connection that could not be accepted is an error too, and one that nobody hears ends dp.
+    server.on("error", reject);
     server.listen(port ?? 0, "127.0.0.1", () => {
       const p = (server.address() as AddressInfo).port;
       server.unref(); // a point never keeps dp (or a test run) alive on its own
-      resolve({ server, port: p, origin: `http://127.0.0.1:${p}` });
+      resolve({ server, port: p, origin: `http://127.0.0.1:${p}`, upgraded });
     });
   });
 }
@@ -56,6 +64,7 @@ export function closeListener(l: Listener): Promise<void> {
   return new Promise((resolve) => {
     l.server.close(() => resolve());
     l.server.closeAllConnections();
+    for (const socket of l.upgraded) socket.destroy();
   });
 }
 
@@ -79,7 +88,7 @@ export function headerPairs(msg: http.IncomingMessage): [string, string][] {
 }
 
 function toNode(headers: [string, string][]): http.OutgoingHttpHeaders {
-  const out: Record<string, string | string[]> = {};
+  const out = Object.create(null) as Record<string, string | string[]>; // no prototype: "constructor" is a header name like any other
   for (const [k, v] of headers) {
     const had = out[k];
     out[k] = had === undefined ? v : [...(Array.isArray(had) ? had : [had]), v];
@@ -153,11 +162,18 @@ function upstream(target: URL, opts: http.RequestOptions): http.ClientRequest {
 
 export class UpstreamError extends Error {
   constructor(
-    readonly timedOut: boolean,
+    /** "wrong answer": the target answered, with something that cannot be passed on. */
+    readonly why: "timeout" | "unreachable" | "wrong answer",
     message: string,
   ) {
     super(message);
   }
+}
+
+/** Why the start of a reply cannot be passed on, or null: `writeHead` throws for what Node's own reader lets through. */
+function unfit({ statusCode = 0, statusMessage = "" }: http.IncomingMessage): string | null {
+  if (statusCode < 100 || statusCode > 999) return `it has the status ${statusCode}, which is no HTTP status`;
+  return /[^\t\x20-\x7e\x80-\xff]/.test(statusMessage) ? "its status text has characters that cannot be sent" : null;
 }
 
 /**
@@ -174,16 +190,25 @@ export function send(
 ): Promise<http.IncomingMessage> {
   return new Promise((resolve, reject) => {
     const headers = forwardHeaders(msg.headers, target, self, rest ? null : msg.body.length);
+    // Said for every method: Node leaves it out for those that seldom have a body, and the target would take the body for the next request.
+    if (rest?.headers["transfer-encoding"] !== undefined) headers.push(["Transfer-Encoding", "chunked"]);
     let up: http.ClientRequest;
     try {
       up = upstream(target, { method: msg.method ?? "GET", path: msg.path ?? "/", headers: toNode(headers) });
     } catch (e) {
-      return reject(new UpstreamError(false, (e as Error).message));
+      return reject(new UpstreamError("unreachable", (e as Error).message));
     }
-    const wait = (): unknown => up.setTimeout(timeoutMs, () => (mayWait() ? wait() : up.destroy(new UpstreamError(true, `no answer within ${Math.round(timeoutMs / 1000)} seconds`))));
+    const wait = (): unknown => up.setTimeout(timeoutMs, () => (mayWait() ? wait() : up.destroy(new UpstreamError("timeout", `no answer within ${Math.round(timeoutMs / 1000)} seconds`))));
     wait();
-    up.on("response", resolve);
-    up.on("error", (e) => reject(e instanceof UpstreamError ? e : new UpstreamError(false, e.message)));
+    up.on("response", (back) => {
+      const wrong = unfit(back);
+      if (wrong === null) return resolve(back);
+      reject(new UpstreamError("wrong answer", wrong));
+      up.destroy();
+    });
+    up.on("error", (e) => reject(e instanceof UpstreamError ? e : new UpstreamError("unreachable", e.message)));
+    // A connection upgrade that nobody asked for closes the request with no other word.
+    up.on("close", () => reject(new UpstreamError("wrong answer", "it is no reply to this request")));
     if (msg.body.length) up.write(msg.body);
     if (rest) {
       rest.pipe(up);
@@ -199,9 +224,10 @@ export function reply(res: http.ServerResponse, msg: RawMessage, target: URL, se
   res.end(msg.body);
 }
 
-/** Answer the caller with a reply that is not held: its headers now, its body as it arrives. `first`: what was already read. */
+/** Answer the caller with a reply that is not held: its headers now, its body as it arrives, however long that takes. `first`: what was already read. */
 export function pipeBack(res: http.ServerResponse, back: http.IncomingMessage, first: Buffer[], target: URL, self: string): void {
   if (res.destroyed) return void back.destroy();
+  back.setTimeout(0); // the time limit is for the start of an answer: an event stream may be quiet for hours
   res.writeHead(back.statusCode ?? 502, back.statusMessage, toNode(backHeaders(headerPairs(back), target, self, null)));
   for (const b of first) res.write(b);
   back.pipe(res);
@@ -215,23 +241,40 @@ export function plain(res: http.ServerResponse, status: number, text: string, no
   res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "X-DP-Intercept": note }).end(text);
 }
 
-/** WebSocket and other upgrades: passed through unchanged. */
-export function passUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, target: URL, self: string): void {
+/** When one side of an upgraded connection breaks off, so does the other. (One that ends as it should ends the other through `pipe`.) */
+function breaksWith(side: Duplex, other: Duplex): void {
+  side.on("error", () => other.destroy());
+  side.on("close", () => {
+    if (!side.readableEnded) other.destroy();
+  });
+}
+
+/** WebSocket and other upgrades: passed through unchanged. The target has `timeoutMs` to accept or refuse; an open connection has no limit. */
+export function passUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, target: URL, self: string, timeoutMs = UPSTREAM_TIMEOUT_MS): void {
+  // Before anything else: the caller can break off at any moment, and an error that nobody hears ends dp.
+  let up: http.ClientRequest | null = null;
+  socket.on("error", () => up?.destroy());
+  socket.on("close", () => up?.destroy());
   const headers = toNode(forwardHeaders(headerPairs(req), target, self, null));
   headers.connection = "Upgrade";
   headers.upgrade = req.headers.upgrade ?? "websocket";
-  const up = upstream(target, { method: req.method, path: req.url, headers });
+  up = upstream(target, { method: req.method, path: req.url, headers });
+  up.setTimeout(timeoutMs, () => socket.destroy());
   up.on("upgrade", (back, upSocket, upHead) => {
+    upSocket.setTimeout(0);
+    breaksWith(upSocket, socket);
+    breaksWith(socket, upSocket);
     const lines = [`HTTP/1.1 ${back.statusCode ?? 101} ${back.statusMessage ?? "Switching Protocols"}`];
     for (let i = 0; i < back.rawHeaders.length; i += 2) lines.push(`${back.rawHeaders[i]}: ${back.rawHeaders[i + 1]}`);
     socket.write(lines.join("\r\n") + "\r\n\r\n");
     if (upHead.length) socket.write(upHead);
     if (head.length) upSocket.write(head);
     upSocket.pipe(socket).pipe(upSocket);
-    upSocket.on("error", () => socket.destroy());
-    socket.on("error", () => upSocket.destroy());
   });
-  up.on("response", (back) => socket.end(`HTTP/1.1 ${back.statusCode} ${back.statusMessage}\r\n\r\n`));
+  up.on("response", (back) => {
+    socket.end(`HTTP/1.1 ${back.statusCode} ${back.statusMessage}\r\nConnection: close\r\n\r\n`);
+    back.destroy(); // only the status is passed on
+  });
   up.on("error", () => socket.destroy());
   up.end();
 }

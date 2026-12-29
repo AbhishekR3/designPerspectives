@@ -145,10 +145,12 @@ export function CallPanel({
     const json = (detail.request.body ? detail.request.bodyKind : detail.response?.bodyKind) === "json";
     void mutate(() => api.updateRelationship(rel.id, { example: body, format: json ? "JSON, seen in a test" : "Text, seen in a test" }));
   };
+  // From the call itself: a long path is cut in the state. The details can still be those of the call before.
+  const suggested = detail?.id === call.id ? detail.suggested : null;
   const addEndpoint = () => {
-    if (!rel || !call.suggested) return;
+    if (!rel || !suggested) return;
     const existing = rel.endpoints.map((e) => (e.method === "*" ? e.path : `${e.method} ${e.path}`));
-    void mutate(() => api.updateRelationship(rel.id, { endpoints: [...existing, `${call.suggested!.method} ${call.suggested!.path}`] }));
+    void mutate(() => api.updateRelationship(rel.id, { endpoints: [...existing, `${suggested.method} ${suggested.path}`] }));
   };
 
   const reqChanges = detail && reqForm ? changes(detail.request, reqForm, ["method", "path", "headers", "body"]) : {};
@@ -326,7 +328,7 @@ export function CallPanel({
               Show trace
             </button>
           )}
-          {canEditModel && rel && call.suggested && (
+          {canEditModel && rel && suggested && call.suggested && (
             <button onClick={addEndpoint} data-testid="call-add-endpoint">
               Add {call.suggested.method} {call.suggested.path} to this relationship
             </button>

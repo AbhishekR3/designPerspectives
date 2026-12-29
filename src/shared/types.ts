@@ -5335,10 +5335,10 @@ export interface Breakpoint {
   by?: string;
 }
 
-/** A request or a reply as shown in the browser: secret-looking values are "•••" (`masked` lists where). */
+/** A request or a reply as shown in the browser: secret-looking values are "•••" (`masked` lists where: at most 1,000 names, each cut at 200 characters). */
 export interface CallMessage {
   method?: string;
-  /** Path and query of a request. */
+  /** Path and query of a request, whole. */
   path?: string;
   status?: number;
   headers: [string, string][];
@@ -5370,6 +5370,7 @@ export interface TestCall {
   relationshipId: string;
   stageId?: string;
   method: string;
+  /** Path and query. The state has the start of a long one ("…" at its end), as it has of `suggested`; the call itself (TestCallDetail) has all of it. */
   path: string;
   /** The endpoint of the relationship the call matched; null when the model has none for it. */
   endpoint: Endpoint | null;

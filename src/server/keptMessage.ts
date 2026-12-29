@@ -9,7 +9,7 @@
 import { SAMPLE_PART } from "../core/contractFields.js";
 import type { LiveShape } from "../core/contractFindings.js";
 import { isProblem, sampleShape } from "../core/contractShape.js";
-import { fieldReader, maskMessage, type RawMessage } from "../core/testing.js";
+import { fieldReader, maskMessage, shownPath, type RawMessage } from "../core/testing.js";
 import { MASK } from "../shared/secretFields.js";
 import type { CallMessage } from "../shared/types.js";
 
@@ -18,9 +18,11 @@ export const NO_BODY = Buffer.alloc(0);
 const VALUE_MAX = 500;
 /** How many names of hidden fields stay once the bytes are gone: a long list of records has one for each, which can be more than its bytes. */
 export const MASKED_KEPT = 100;
+/** Headers and paths stay when a body goes. Up to this many characters of them are ordinary and do not count for the log's limit: 8 MB for 1,000 calls. */
+const HEAD_FREE = 4000;
 
-/** The text by itself, cut: a part of a long string would keep the whole of it in memory. */
-const ownText = (v: string): string => Buffer.from(v.slice(0, VALUE_MAX), "utf16le").toString("utf16le");
+/** The text by itself: a part of a long string would keep the whole of it in memory. */
+const ownText = (v: string): string => Buffer.from(v, "utf16le").toString("utf16le");
 
 /**
  * The names and types at the top level of a JSON body, from the message as the browser may see it: never a value. A hidden value has
@@ -43,17 +45,29 @@ export class KeptMessage {
   /** Per watched field its value, null where the message has none. */
   private values: Map<string, string | null> | null = null;
   private fields: LiveShape["fields"] | null | undefined;
+  /** The path as the browser may see it: of a request only. */
+  readonly path: string | undefined;
+  /** The characters of the headers and the path. */
+  private readonly head: number;
 
-  constructor(private message: RawMessage) {}
+  constructor(private message: RawMessage) {
+    this.path = message.path === undefined ? undefined : shownPath(message.path);
+    this.head = message.headers.reduce((n, [k, v]) => n + k.length + v.length, message.path?.length ?? 0);
+  }
 
-  /** The message as it travelled. Once the bytes are gone it has no body and no headers. */
+  /** The message as it travelled. Once the bytes are gone it has no body, no headers and no path. */
   get raw(): RawMessage {
     return this.message;
   }
 
   /** The bytes of the body that are in memory. */
-  get size(): number {
+  get bytes(): number {
     return this.message.body.length;
+  }
+
+  /** What counts for the log's limit: the body, and what the headers and the path have beyond the ordinary. */
+  get size(): number {
+    return this.bytes + Math.max(0, this.head - HEAD_FREE);
   }
 
   /** The message as the browser may see it. */
@@ -74,7 +88,7 @@ export class KeptMessage {
     for (const f of fields) {
       if (values.has(f)) continue;
       const v = valueOf(f);
-      values.set(f, v === undefined ? null : ownText(v));
+      values.set(f, v === undefined ? null : ownText(v.slice(0, VALUE_MAX)));
     }
   }
 
@@ -89,11 +103,28 @@ export class KeptMessage {
     return this.fields;
   }
 
-  /** Let the bytes go, and the real values with them. The watched values are read first; what is shown stays, without the text. */
+  /** Let the bytes go, and the real values with them. The watched values are read first; what is shown stays, without the text. Never throws: it runs where a reply ends. */
   drop(watched: readonly string[]): void {
-    const shown = this.shown();
-    this.read(watched, shown);
-    this.rest = { ...shown, body: null, bodyKind: shown.bodyKind === "none" ? "none" : "dropped", masked: shown.masked.slice(0, MASKED_KEPT) };
-    this.message = { ...this.message, headers: [], body: NO_BODY };
+    const { method, status, body } = this.message;
+    let headers: CallMessage["headers"] = [];
+    let masked: string[] = [];
+    try {
+      const shown = this.shown();
+      ({ headers, masked } = shown);
+      this.read(watched, shown);
+    } catch {
+      // The bytes go whatever is wrong with them.
+    }
+    this.rest = {
+      ...(method === undefined ? {} : { method }),
+      ...(this.path === undefined ? {} : { path: this.path }),
+      ...(status === undefined ? {} : { status }),
+      headers,
+      body: null,
+      bodyKind: body.length ? "dropped" : "none",
+      bytes: body.length,
+      masked: masked.slice(0, MASKED_KEPT).map(ownText),
+    };
+    this.message = { method, status, headers: [], body: NO_BODY };
   }
 }
