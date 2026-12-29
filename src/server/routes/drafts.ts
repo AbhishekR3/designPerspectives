@@ -16,7 +16,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import type { Workspace } from "../../core/workspace.js";
 import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
 import type { ApplyPreviewResponse, ApplyResponse, ApplyStaleFailure, ApplyThread, CommentThread, RebaseChoice, RebasePreview, RebaseSide, WhoToTell } from "../../shared/types.js";
-import { decide } from "../auth.js";
+import { decide, personOf } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
@@ -102,9 +102,9 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
 
   app.post("/api/drafts", async (c) => {
     const b = await objBody(c);
-    // With sign-in, a draft is always credited to the signed-in user; a sent author is ignored.
-    const user = ctx.who(c).user;
-    const author = user ? user.name : (optStr(b, "author")?.trim() ?? null);
+    // With sign-in, a draft is always credited to the signed-in user; a sent author is ignored, and so is one that an agent sends.
+    const w = ctx.who(c);
+    const author = personOf(w) ?? (w.agent ? null : (optStr(b, "author")?.trim() ?? null));
     if (author !== null && author.length > 80) throw new HttpError(422, '"author" can be at most 80 characters.');
     return c.json({ id: drafts.create(needStr(b, "title"), optStr(b, "description") ?? "", author, undefined, sight()) });
   });

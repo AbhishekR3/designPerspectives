@@ -13,6 +13,7 @@ import { UnreadableFile } from "../core/workspace.js";
 import { createContext, HttpError, isSeen, type AppOptions, type Ctx } from "./routeContext.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { CANNOT_FILTER, PARTS_HIDDEN } from "../shared/hidingWords.js";
+import { keepsHouse } from "./agentAuth.js";
 import { authorize, ruleOf } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { logPerson, requestLog, routeOf, type RequestLogWriter } from "./requestLog.js";
@@ -104,7 +105,7 @@ export function onError(app: Hono): void {
 export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } = {}): { app: Hono; ctx: Ctx } {
   const ctx = createContext(root, opts);
   // BMO's `allowedRoles` of before Wave 26 becomes `bmo.run` in this project's roles, once (a hub does this for its projects).
-  if (!opts.hub && !ctx.readOnly) migrateAllowedRoles(ctx.credentials.root, [{ id: null, root: ctx.project.root }]);
+  if (!opts.hub && keepsHouse(opts)) migrateAllowedRoles(ctx.credentials.root, [{ id: null, root: ctx.project.root }]);
   const app = new Hono();
   onError(app);
 
@@ -162,7 +163,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
 
   app.all("/api/*", (c) => c.json({ detail: "Not Found" }, 404));
 
-  if (!opts.hub) registerUi(app);
+  if (!opts.hub && !opts.agent) registerUi(app); // an agent asks for data, never for the page
 
   return { app, ctx };
 }

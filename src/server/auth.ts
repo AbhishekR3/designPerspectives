@@ -55,6 +55,9 @@
  *   definition says; a refusal says that it needs someone who sees the whole project.
  * - Every route declares how it is filtered (readFilters.ts). One that is not, or has no entry, is refused to a person with a list
  *   (`authorize`, reading included), and a test fails.
+ *
+ * A person's coding agent (Wave 36) is asked for by its own kind of `Auth` (agentAuth.ts): it acts with a role through the same `decide()`
+ * and the same lists, holds no hub permission, and gets the routes of a short list only (`closedRoute`).
  */
 
 import crypto from "node:crypto";
@@ -65,6 +68,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
 import { readableAsCode } from "../core/codeFiles.js";
 import { logError } from "../core/logContext.js";
+import type { AgentIdentity } from "../core/mcpAccept.js";
 import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
@@ -383,6 +387,27 @@ export interface Who {
   defaultLens?: string;
   loginRequired: boolean;
   readOnlyServer: boolean;
+  /**
+   * Set: a person's coding agent asks (agentAuth.ts). For an agent that acts as a role, or only reads, the name in `user` is a stand-in for
+   * nobody: what dp writes down or shows comes from `personOf` and `agentBy`, never from `user`.
+   */
+  agent?: AgentIdentity;
+}
+
+/** The signed-in person a request is from, or whose agent it is from: the name that dp writes down. Null: nobody is signed in. */
+export const personOf = (who: Who): string | null => (who.agent && !("user" in who.agent) ? null : (who.user?.name ?? null));
+
+/** Who an agent's change is by, for what dp writes down beside it: the person it works for, or the name of the role it acts as in the project. Null: no agent asks, or one that only reads. */
+export function agentBy(who: Who): string | null {
+  if (!who.agent || "reader" in who.agent) return null;
+  return "user" in who.agent ? who.agent.user : roleWords(who);
+}
+
+/** Who a line of the server's log names. An agent is never named as if it were a person. */
+export function loggedName(who: Who | undefined): string | null {
+  const agent = who?.agent;
+  if (!agent) return who?.user?.name ?? null;
+  return "user" in agent ? `agent for ${agent.user}` : "as" in agent ? `agent as ${agent.as}` : "agent";
 }
 
 declare module "hono" {
@@ -465,12 +490,14 @@ const sameName = (a: string | null | undefined, b: string) => typeof a === "stri
  * Null if `who` may use the draft right `base` ("draft.edit" or "draft.discard") on the draft whose author is `author`:
  * with `<base>.any` on any draft, with `base` on their own. With sign-in on, a draft's author is always the signed-in
  * user's name (routes/drafts.ts), and names are unique without regard to case, so the author is the owner. A draft with
- * another author, or none (made before sign-in was on), needs `<base>.any`.
+ * another author, or none (made before sign-in was on), needs `<base>.any`. For an agent that acts as a role every draft is its own:
+ * sign-in is off then, so each draft on the computer is the person's whose agent it is (PRO-12).
  */
 function draftRight(who: Who, has: (p: ProjectPermission) => boolean, base: "draft.edit" | "draft.discard", author: string | null | undefined): string | null {
   const any = `${base}.any` as const;
   if (has(any)) return null;
   if (!has(base)) return needPermission(base, who);
+  if (who.agent && "as" in who.agent) return null;
   if (who.user && sameName(author, who.user.name)) return null;
   const verb = base === "draft.edit" ? "change" : "discard";
   return author
@@ -725,6 +752,19 @@ export class Auth {
     return this.broken ? null : (this.users.get(name.toLowerCase()) ?? null);
   }
 
+  /** What a person without access to the project at `root` is told. */
+  protected whyNoAccess(_project: string | null, root: string): string {
+    return noAccessText(root);
+  }
+
+  /**
+   * Why the route `key` (`answeringRoute`) is closed on the version `ref` to everyone who asks through this sign-in, whatever they hold, or
+   * null. Only an agent's sign-in closes any (agentAuth.ts).
+   */
+  closedRoute(_key: string | null, _ref: string): string | null {
+    return null;
+  }
+
   /** Middleware for a project's app (after `authenticate`): the request acts with the user's role in that project and
    *  its permissions; a user with no access to it (SEC-05) is refused everything there, reading included. */
   projectAccess(project: string | null, root: string): MiddlewareHandler {
@@ -732,7 +772,7 @@ export class Auth {
       const w = c.get("dpWho");
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
-        if (!role) return c.json({ detail: noAccessText(root) }, 403);
+        if (!role) return c.json({ detail: this.whyNoAccess(project, root) }, 403);
         c.set("dpWho", { ...actingAs(w, role), defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
@@ -741,7 +781,7 @@ export class Auth {
 
   /** What `projectAccess` says to a person who may not open the project, for a request that never gets to it; null for everybody else. */
   refusedThere(c: Context, project: string | null, root: string): string | null {
-    return OPEN_PATHS.has(c.req.path) || this.canSee(c.get("dpWho")?.user?.name, project, root) ? null : noAccessText(root);
+    return OPEN_PATHS.has(c.req.path) || this.canSee(c.get("dpWho")?.user?.name, project, root) ? null : this.whyNoAccess(project, root);
   }
 
   /** Whether a signed-in user may open a project at all (always true when sign-in is off). */
@@ -753,6 +793,12 @@ export class Auth {
   get loginRequired(): boolean {
     this.refresh();
     return this.on;
+  }
+
+  /** Whether people sign in here, as of now. "broken": they do, and the users file cannot be used at the moment. */
+  protected signInNow(): "off" | "on" | "broken" {
+    this.refresh();
+    return !this.on ? "off" : this.broken === null ? "on" : "broken";
   }
 
   get userCount(): number {
@@ -982,14 +1028,17 @@ export function answeringRoute(c: Context): string | null {
 
 /**
  * Middleware (after the version is selected), the last before the routes: refuses changes the request's person may not make, and to a
- * person whose role has a "Cannot see" list also every route, reading included, that does not leave those parts out (readFilters.ts).
+ * person whose role has a "Cannot see" list also every route, reading included, that does not leave those parts out (readFilters.ts). An
+ * agent gets the routes of its list only, for reading too: that is asked first.
  */
 export function authorize(ctx: Ctx): MiddlewareHandler {
   return async function dpAuthorize(c, next) {
     const safe = SAFE_METHODS.has(c.req.method);
     const partial = ctx.sel().sight !== null;
-    if (safe && !partial) return next();
     const key = answeringRoute(c);
+    const closed = ctx.auth.closedRoute(key, ctx.sel().ref);
+    if (closed !== null) return c.json({ detail: closed }, 403);
+    if (safe && !partial) return next();
     if (key === null) return next(); // nothing answers
     if (partial && needsWhole(key)) return c.json({ detail: NEEDS_WHOLE }, 403);
     if (safe) return next();

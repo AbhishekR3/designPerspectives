@@ -215,6 +215,34 @@ export function usedRoles(root: string): UsedRoles {
 /** The role definitions dp acts on in the project at `root`: the accepted copy, or the presets when there is none. */
 export const rolesFor = (root: string): RoleDef[] => usedRoles(root).roles;
 
+/** The role with this ID, or with this name whatever its case. */
+export function roleNamed(roles: readonly RoleDef[], as: string): RoleDef | undefined {
+  const word = as.trim().toLowerCase();
+  return roles.find((r) => r.id === word) ?? roles.find((r) => r.name.toLowerCase() === word);
+}
+
+/** Whether one of these roles has a "Cannot see" list. */
+export const someHide = (roles: readonly RoleDef[] | null | undefined): boolean => (roles ?? []).some((r) => r.cannotSee.length > 0);
+
+/**
+ * What the "Cannot see" lists of the project at `root` ask of whoever reads it without signing in, for a command or an agent that acts as a
+ * role. `problem`: the roles cannot be read, so nobody can tell. `hiding`: some role has a list, in the definitions dp acts on or in
+ * `architecture/roles.json`. `settled`: false while some role hides and the two differ (a clone has no accepted copy at all): it is not
+ * settled then what a role cannot see.
+ */
+export function hidingState(root: string): { problem: string } | { problem: null; hiding: boolean; settled: boolean } {
+  const used = usedRoles(root);
+  if (used.problem) return { problem: `The roles of this project cannot be used, so its hiding rules cannot be checked: ${used.problem}` };
+  let onDisk: RoleDef[] | null;
+  try {
+    onDisk = readRolesFile(root);
+  } catch (e) {
+    return { problem: `${(e as Error).message} Its hiding rules cannot be checked.` };
+  }
+  const hiding = someHide(used.roles) || someHide(onDisk);
+  return { problem: null, hiding, settled: !hiding || pendingRoles(root) === null };
+}
+
 /** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
  *  (hub.json) goes with the project, so the guard sees who can open it. */
 export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>

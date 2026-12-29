@@ -31,6 +31,7 @@ import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { atomicWrite, realFresh, stableJson } from "./util.js";
 import type { CodePlace } from "./codeFiles.js";
+import { forgetMcp } from "./mcpAccept.js";
 import { ModelError } from "./modelEdits.js";
 import { renewLock, withModelLock } from "./modelLock.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
@@ -498,6 +499,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
   forgetOnApply(root); // what was switched on for an earlier project in this folder
+  forgetMcp(root); // and what a coding agent was allowed to ask it for
   let wsText: string;
   let scText: string;
   if (demo) {

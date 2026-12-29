@@ -2,11 +2,12 @@
  * What was accepted on this computer, kept next to dp's key file (`keyDir()`), outside every project, so that nothing a clone, a
  * copy or a zip brings can count as accepted: BMO's commands (assistant/commandAccept.ts, COD-08), the lists a project adds
  * (acceptedHere.ts, SEC-02, SEC-03), the programs a repository names (gitPrograms.ts, DRF-07), committing when a draft is applied
- * (commitSetting.ts, DRF-07) and the code folders of a hub's projects (codeFolderRecord.ts, HUB-04). One file for each.
+ * (commitSetting.ts, DRF-07), the code folders of a hub's projects (codeFolderRecord.ts, HUB-04) and what a coding agent may ask a project
+ * for (mcpAccept.ts, PRO-12). One file for each.
  *
  *   {"version": 1, "accepted": {"<real path of a folder>": {"hash": "<sha256>", "at": "<ISO time>"}}}
  *
- * (What stands for a folder is the record's own in codeFolderRecord.ts.)
+ * (What stands for a folder is the record's own in codeFolderRecord.ts and mcpAccept.ts.)
  *
  * Mode 0600 in a 0700 folder, written atomically and never through a link. A record that cannot be used (a link, not a plain
  * file, readable by other accounts, another owner, damaged) accepts nothing and is never written over: reading it throws.
