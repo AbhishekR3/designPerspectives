@@ -106,6 +106,11 @@ test("a screen reader hears what was selected while the panel is folded, and not
   await expect(said).toHaveText(/^Web Application → Single-Page Application: .+ is selected\. The details panel is folded\.$/);
   await id(page, "panel-open").click();
   await expect(said).toHaveText("");
+  await id(page, "panel-close").click();
+  // A line that sums up lines of the parts inside is only on the diagram: it is named by its two ends.
+  await openDiagram(page, "landscape");
+  await page.locator('[data-testid^="edge-derived:"]').first().click({ force: true });
+  await expect(said).toHaveText(/^.+ → .+ is selected\. The details panel is folded\.$/);
 });
 
 test("the keyboard: Tab reaches the button on the rail, Enter opens the panel and folds it, and the focus goes on at the other button", async ({ page }) => {

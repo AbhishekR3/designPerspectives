@@ -84,5 +84,6 @@ export function undoBefore(held: boolean, writesCode: boolean): { draft: string;
   return { draft: "The draft is then deleted. Undo can bring it back.", back: `Undo brings back the model, the draft and the comments deleted with it, ${WHILE}` };
 }
 
-/** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */
-export const undoModelOnly = (reason: string | undefined): string => `Undo will bring back the model and the comments, not the draft or the code files${reason ? `: ${reason}` : ""}.`;
+/** Said after an apply that keeps no copy of what it took away. `kept`: the draft stayed, with what is not accepted. `reason` ends a sentence, without its full stop. */
+export const undoModelOnly = (reason: string | undefined, kept = false): string =>
+  `Undo will bring back ${kept ? "the model, the draft as it was and the comments, not the code files" : "the model and the comments, not the draft or the code files"}${reason ? `: ${reason}` : ""}.`;

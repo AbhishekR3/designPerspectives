@@ -45,7 +45,7 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
   const stars = useRef<HTMLSpanElement>(null);
   /** The value that a click sets: the one under the pointer, because the place a click reports itself can be rounded into another quarter. */
   const under = useRef<number | null>(null);
-  /** A pointer went down on the stars: a click with none before it is a screen reader's, which has a place only by chance. */
+  /** A pointer went down on the stars and is still on them: a click with none before it is a screen reader's, which has a place only by chance. */
   const pressed = useRef(false);
 
   const asked = pointed ?? keyed;
@@ -88,7 +88,9 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
     under.current = at(e);
     setPointed(under.current);
   };
-  const onLeave = () => {
+  const onLeave = (e: PointerEvent) => {
+    // A finger leaves before its click comes.
+    if (e.pointerType !== "touch") pressed.current = false;
     under.current = null;
     setPointed(null);
   };
@@ -128,7 +130,8 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
         data-testid={`${testId.stars}-${ids}`}
         onPointerMove={onMove}
         onPointerLeave={onLeave}
-        onPointerDown={() => (pressed.current = true)}
+        onPointerDown={(e) => (pressed.current = e.button === 0)}
+        onPointerCancel={() => (pressed.current = false)}
         onClick={(e) => {
           const placed = pressed.current && e.detail !== 0;
           pressed.current = false;

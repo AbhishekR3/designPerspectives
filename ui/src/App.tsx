@@ -61,7 +61,7 @@ import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { newReviewPage, reviewOfPage, reviewPage } from "./common/reviewText";
 import { ReviewPage } from "./pages/ReviewPage";
 import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
-import type { AppState, Decision } from "./types";
+import type { AppState, Decision, Diagram } from "./types";
 import { followScope } from "./common/followText";
 import { useBmoReviews, type BmoReviewStore } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
@@ -175,10 +175,14 @@ const RAIL_SAYS = {
   changes: "The list of changes is in the details panel: open it to see them",
 };
 /** The same for a screen reader, when something is selected and no panel opens. */
-const selectionSays = (state: AppState, s: Selection): string => {
+const selectionSays = (state: AppState, diagram: Diagram | null, s: Selection): string => {
   if (!s) return "";
   if (s.type === "nodes") return `${s.ids.length} boxes are selected.`;
-  return `${objectName(state, s.id) ?? (s.type === "node" ? "A box" : "A line")} is selected. The details panel is folded.`;
+  // What is only on the diagram: a line that sums up others, a file, a removed box.
+  const box = (id: string) => diagram?.nodes.find((n) => n.id === id)?.name;
+  const line = s.type === "edge" ? diagram?.edges.find((e) => e.id === s.id) : undefined;
+  const drawn = line ? `${box(line.source) ?? line.source} → ${box(line.target) ?? line.target}${line.description ? `: ${line.description}` : ""}` : box(s.id);
+  return `${objectName(state, s.id) ?? drawn ?? (s.type === "node" ? "A box" : "A line")} is selected. The details panel is folded.`;
 };
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
@@ -590,6 +594,8 @@ export default function App({
   useFocusKept(panelRef, testingOn);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
+  /** A trace was just asked for: it is brought into sight below what else the panel holds. */
+  const traceAsked = useRef(false);
   const recentTraces = useRecentTraces(testingOn);
   const [pointsOpen, setPointsOpen] = useState(false);
   useEffect(() => {
@@ -1264,6 +1270,15 @@ export default function App({
     showRight();
   };
 
+  /** What a trace holds, and that it is not there, is said in the panel only, and there only with nothing selected. A call that is open stays: something can be typed in it. */
+  const showTrace = (id: string) =>
+    void select(null).then((ok) => {
+      if (!ok) return;
+      traceAsked.current = true;
+      setTraceId(id);
+      showRight();
+    });
+
   /** The same for a page that sends a person to what is only in the details panel: a note, the data letters of a line. */
   const revealDetails = (id: string): Promise<boolean> =>
     revealFromPage(id).then((ok) => {
@@ -1891,14 +1906,8 @@ export default function App({
                 traces={recentTraces.list}
                 traceId={traceId}
                 onPickTrace={(id) => {
-                  if (!id) return setTraceId(null);
-                  // What the trace holds, and that a trace is not there, is said in the panel only, and there only with nothing selected.
-                  void select(null).then((ok) => {
-                    if (!ok) return;
-                    tx.setSelectedCall(null);
-                    setTraceId(id);
-                    showRight();
-                  });
+                  if (id) showTrace(id);
+                  else setTraceId(null);
                 }}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
@@ -2496,7 +2505,7 @@ export default function App({
           )}
           {/* Always here, so that a screen reader hears what the dot on the rail shows: a selection that opens nothing. */}
           <div className="visually-hidden" role="status" data-testid="selection-said">
-            {!rightOpen && !page ? selectionSays(state, selection) : ""}
+            {!rightOpen && !page ? selectionSays(state, diagram, selection) : ""}
           </div>
           <aside className="panel" aria-label="Details" hidden={!rightOpen} ref={panelRef} data-testid="panel">
             <div className="panel-head">
@@ -2541,7 +2550,7 @@ export default function App({
                     actions={tx.actions}
                     mutate={mutate}
                     onReveal={revealRef}
-                    onShowTrace={setTraceId}
+                    onShowTrace={showTrace}
                     onClose={() => {
                       // Its line was selected with it, and the run log shows only when nothing is.
                       callLeft.current = callSel.id;
@@ -2574,12 +2583,12 @@ export default function App({
                         <Watches testing={tx.state} actions={tx.actions} />
                       </>
                     )}
-                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />}
+                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} />}
                   </div>
                 )}
                 {testingOn && !testingUsable && !selection && traceId && (
                   <div className="panel-body">
-                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />
+                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} />
                   </div>
                 )}
                 {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} state={state} against={againstLabel} />}

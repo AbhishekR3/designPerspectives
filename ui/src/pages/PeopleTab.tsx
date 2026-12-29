@@ -101,6 +101,8 @@ interface Secret {
   name: string;
   password: string;
   why: string;
+  /** Of an account that was just made. */
+  added?: boolean;
 }
 
 export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleList; reload(): Promise<void> }) {
@@ -108,9 +110,10 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
   const [secret, setSecret] = useState<Secret | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const closeSecret = () => {
+    const added = secret?.added;
     flushSync(() => setSecret(null));
     // The dialog gives the focus back to what had it: after "Add person" that was a button of a form that is gone.
-    if (document.activeElement === document.body) addButton.current?.focus();
+    if (added && document.activeElement === document.body) addButton.current?.focus();
   };
   const [adding, setAdding] = useState(false);
   const [can, setCan] = useState<Person | null>(null);
@@ -356,7 +359,7 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
           onClose={() => setAdding(false)}
           onAdded={(a) => {
             setAdding(false);
-            setSecret({ name: a.person.name, password: a.password, why: "The account was made." });
+            setSecret({ name: a.person.name, password: a.password, why: "The account was made.", added: true });
             void reload();
           }}
         />

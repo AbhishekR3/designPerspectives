@@ -262,7 +262,7 @@ export function ApplyDialog({
                 ))}
             </div>
           )}
-          {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason)}</p>}
+          {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason, result.r.kept)}</p>}
           {result.r.notes?.length > 0 && (
             <ul data-testid="apply-notes">
               {result.r.notes.map((n) => (

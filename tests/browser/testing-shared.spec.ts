@@ -103,6 +103,28 @@ test.describe("with sign-in on", () => {
   });
 });
 
+test("a trace that is picked shows below a paused call, and what was typed in the call stays", async ({ page, server }) => {
+  await setRunUrl(server);
+  await page.reload();
+  await enter(page);
+  const base = await openPoint(page);
+  const set = await fetch(`${server.url}api/testing/breakpoints`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ breakpoints: [{ id: "b1", on: { type: "relationship", id: REL } }] }),
+  });
+  expect(set.status).toBe(200);
+  await expect(page.getByTestId(`bp-edge-${REL}`)).toHaveAttribute("data-state", "on");
+  const pending = post(base);
+  await page.getByTestId("call-req-body").fill('{"amount":2}');
+  await expect.poll(() => page.getByTestId("testing-trace").locator("option").count()).toBeGreaterThan(1);
+  await page.getByTestId("testing-trace").selectOption({ index: 1 });
+  await expect(page.getByTestId("observed-trace")).toBeInViewport();
+  await expect(page.getByTestId("call-req-body")).toHaveValue('{"amount":2}');
+  await page.getByTestId("call-continue").click();
+  expect((await pending).status).toBe(200);
+});
+
 test("the run log says why a call was not paused", async ({ page, server }) => {
   await setRunUrl(server);
   await page.reload();

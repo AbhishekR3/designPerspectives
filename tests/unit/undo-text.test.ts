@@ -104,5 +104,7 @@ describe("in the Apply dialog", () => {
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");
+    // An import applied in part: its draft stayed, and dp still holds what it was.
+    expect(undoModelOnly("the disk is full", true)).toBe("Undo will bring back the model, the draft as it was and the comments, not the code files: the disk is full.");
   });
 });

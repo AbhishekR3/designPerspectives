@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
 import type { AppState, ObservedSpan, ObservedTrace, TraceList } from "../types";
 import { EmptyNote } from "../common/Empty";
@@ -71,13 +71,33 @@ export function useRecentTraces(on: boolean) {
  * (each marked with the relationship it uses, or as not in the model), services no element
  * matches, and the spans themselves. With `data` the trace is already loaded; without it the view asks for it itself.
  */
-export function TraceView({ traceId, data, state, onReveal }: { traceId: string; data?: TraceData; state: AppState; onReveal(id: string): void }) {
+export function TraceView({
+  traceId,
+  data,
+  state,
+  onReveal,
+  asked,
+}: {
+  traceId: string;
+  data?: TraceData;
+  state: AppState;
+  onReveal(id: string): void;
+  /** True when a person just asked for this trace: it is brought into sight once. */
+  asked?: RefObject<boolean>;
+}) {
   const own = useObservedTrace(data ? null : traceId);
   const { trace, missing } = data ?? own;
+  const root = useRef<HTMLDivElement>(null);
+  const answered = !!trace || missing;
+  useEffect(() => {
+    if (!asked?.current || !answered) return;
+    asked.current = false;
+    root.current?.scrollIntoView({ block: "nearest" });
+  }, [asked, answered, traceId]);
   const name = (id: string | null) => (id ? (state.elements.find((e) => e.id === id)?.name ?? id) : "?");
   if (!trace)
     return (
-      <div className="muted small" data-testid="trace-pending">
+      <div className="muted small" ref={root} data-testid="trace-pending">
         {missing
           ? `No trace ${traceId.slice(0, 8)}… in the trace files. The backend may not record traces, or writes them elsewhere (dp serve --traces <folder>).`
           : "Looking for this call in the trace files…"}
@@ -87,7 +107,7 @@ export function TraceView({ traceId, data, state, onReveal }: { traceId: string;
   for (const s of trace.spans) depth.set(s.spanId, s.parentId ? (depth.get(s.parentId) ?? 0) + 1 : 0);
   const notInModel = trace.hops.filter((h) => !h.relationshipId);
   return (
-    <div className="observed" data-testid="observed-trace">
+    <div className="observed" ref={root} data-testid="observed-trace">
       <div className="small">
         <strong>Observed in traces</strong>{" "}
         <span className="muted">
