@@ -5,7 +5,7 @@
 | **Wave**      | 36, an MCP server for coding agents; changes to PRO-12, COD-08, COD-14, DRF-01, DRF-03, SEC-04, HUB-05 and HUB-07               |
 | **Release**   | 0.14.0 (with Waves 37, 21b and 29), the last of its group                                                                      |
 | **Branch**    | `feat/w36-mcp`, in a worktree of its own                                                                                       |
-| **Merge**     | not merged yet                                                                                                                 |
+| **Merge**     | PR #127, merge commit `3ae365cc`, December 29, 2026                                                                            |
 | **Size**      | planned M to L in two parts; built larger, as one branch: about 9,800 lines added in `src/` and `ui/src/`, and 12,400 in `tests/` |
 | **Real runs** | A real coding agent (Claude Code with Sonnet 5.6) did each of the three jobs on scratch copies of the demo                      |
 
