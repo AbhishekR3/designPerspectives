@@ -224,17 +224,19 @@ export function BmoSheet({
     const at = (x: CallAsked) => (typeof x === "object" ? x.of * 100 + x.n : 0);
     setCallAnswers((all) => [...all.filter((x) => partKey(x.part) !== partKey(part)), made].sort((x, y) => at(x.part) - at(y.part)));
   };
-  // A direct run: no other piece can be chosen while it goes on, so its answer is that of the piece on screen as it ran.
-  const ranPart = useRef<CallAsked>(callPart);
-  if (runPhase.name === "running") ranPart.current = callPart;
+  // What the answer on screen is about. A direct run: the piece on screen as it ran, because no other can be chosen while it goes on.
+  const answeredPart = useRef<CallAsked>(callPart);
+  if (runPhase.name === "running") answeredPart.current = callPart;
   useEffect(() => {
-    if (aboutCall && runPhase.name === "done") keepAnswer(ranPart.current, runPhase.result, provider.current);
+    if (aboutCall && runPhase.name === "done") keepAnswer(answeredPart.current, runPhase.result, provider.current);
   }, [aboutCall, runPhase]);
   // A hand-off answer belongs to what the read asked for, whatever is on screen when it arrives; it is shown only if that still is.
   const readBack = (r: BmoRunResult, asked: BmoRequest) => {
     if (!aboutCall) return setResult(r);
     keepAnswer(asked.callPart, r, "handoff");
-    if (partKey(asked.callPart) === partKey(shownPart.current)) setResult(r);
+    if (partKey(asked.callPart) !== partKey(shownPart.current)) return;
+    answeredPart.current = asked.callPart;
+    setResult(r);
   };
   const callPreview = phase.name === "preview" || phase.name === "running" ? phase.preview.call : undefined;
   const callFolder = callPreview?.folder ?? null;
@@ -293,7 +295,7 @@ export function BmoSheet({
       : summary
         ? `BMO answered. ${summary.notKept === undefined ? SUMMARY_KEPT : plainPermissions(summary.notKept)}`
         : aboutCall && phase.name === "done" && phase.result.output === "text"
-          ? `BMO answered${typeof callPart === "object" ? ` ${pieceName(callPart).toLowerCase()}` : ""}.`
+          ? `BMO answered${typeof answeredPart.current === "object" ? ` ${pieceName(answeredPart.current).toLowerCase()}` : ""}.`
           : "";
 
   // One set for the answer on screen and for those to other pieces.
@@ -438,7 +440,7 @@ export function BmoSheet({
           <span className="spinner" aria-hidden="true" /> BMO is working. You can cancel; nothing is changed until the answer is checked.
         </p>
       )}
-      {phase.name === "done" && typeof callPart === "object" && <h3 data-testid="bmo-call-piece-heading">{pieceName(callPart)}</h3>}
+      {phase.name === "done" && typeof answeredPart.current === "object" && <h3 data-testid="bmo-call-piece-heading">{pieceName(answeredPart.current)}</h3>}
       {phase.name === "done" && (
         <ResultView
           result={phase.result}
@@ -480,7 +482,7 @@ export function BmoSheet({
       {aboutCall && (
         <CallAnswers
           // Not the answer that is shown just above.
-          answers={callAnswers.filter((a) => !(phase.name === "done" && partKey(a.part) === partKey(callPart)))}
+          answers={callAnswers.filter((a) => !(phase.name === "done" && partKey(a.part) === partKey(answeredPart.current)))}
           handlers={chips}
         />
       )}
