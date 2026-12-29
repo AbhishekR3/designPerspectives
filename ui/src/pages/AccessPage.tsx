@@ -31,6 +31,8 @@ import {
 } from "../../../src/shared/dataAccess";
 import { DATA_ACCESS_LETTERS, type AppState, type CatalogEntry } from "../types";
 import { peopleLink } from "./PeoplePage";
+import { EmptyPage } from "../common/Empty";
+import { accessEmpty } from "../common/emptyText";
 
 type Tab = "person" | "container";
 const TAB_TITLE: Record<Tab, string> = { person: "People", container: "Containers" };
@@ -127,6 +129,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
 
   const nRows = shown.rows.length;
   const nCols = shown.columns.length;
+  const empty = nRows && nCols ? null : accessEmpty(tab, full, !!state.partial);
   const at = { r: Math.min(pos.r, Math.max(nRows - 1, 0)), c: Math.min(pos.c, Math.max(nCols - 1, 0)) };
   cellAt.current = at;
 
@@ -338,15 +341,10 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
             </p>
           )}
         </details>
-        {nCols === 0 || nRows === 0 ? (
-          <div className="empty-start" data-testid="access-empty">
-            <h2>{nRows === 0 ? `No ${TAB_TITLE[tab].toLowerCase()} in this model` : "No data access to show"}</h2>
-            <p>
-              {full.columns.length === 0
-                ? "List the data of a database, topic or bucket in its panel, then tick C, R, U or D on the lines that use it."
-                : "No data matches the filters. Clear a filter to see the rest."}
-            </p>
-          </div>
+        {empty ? (
+          <EmptyPage title={empty.title} testId="access-empty">
+            {empty.next}
+          </EmptyPage>
         ) : (
           <div className="table-wrap access-scroll">
             <table

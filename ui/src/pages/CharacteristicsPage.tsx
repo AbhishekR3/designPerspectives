@@ -53,6 +53,7 @@ import type { CharacteristicsApi } from "../hooks/useCharacteristics";
 import { usePageEscape } from "../common/usePageEscape";
 import { TextField } from "../panels/formParts";
 import { KIND_LABEL, type AppState, type CharacteristicDecision, type CharacteristicDef, type ElementSummary, type RatingPatch } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 /** Rows shown before "Show all". */
 const SHOWN = 200;
@@ -280,14 +281,24 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
         {data.problem}
       </p>
     );
-  if (!part && !state.elements.some((e) => e.kind === "softwareSystem")) return <Empty title="No part to rate yet">Add a software system to the model. Its stars go in this table.</Empty>;
+  if (!part && !state.elements.some((e) => e.kind === "softwareSystem"))
+    return (
+      <EmptyPage title="No part to rate yet" testId="characteristics-empty">
+        Add a software system to the model. Its stars go in this table.
+      </EmptyPage>
+    );
   if (!state.characteristics.length && !rows.length)
     return (
-      <Empty title="No characteristic in the list">
+      <EmptyPage title="No characteristic in the list" testId="characteristics-empty">
         {`Add them with Characteristics in the sidebar, or with the gear of the Characteristics tab at the bottom left of the diagram.${asksBmo ? " BMO can be asked for ratings once the list has one." : ""}`}
-      </Empty>
+      </EmptyPage>
     );
-  if (!part && !rows.length && !found.length) return <Empty title="Nothing is rated yet">Pick a software system or a container above, and give it stars.</Empty>;
+  if (!part && !rows.length && !found.length)
+    return (
+      <EmptyPage title="Nothing is rated yet" testId="characteristics-empty">
+        Pick a software system or a container above, and give it stars.
+      </EmptyPage>
+    );
 
   const compared = data.before;
   const title = `Characteristics of ${part ? part.name : "the whole model"}`;
@@ -419,7 +430,7 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
           </tbody>
         </table>
       </div>
-      {found.length === 0 && <p className="muted">No row matches.</p>}
+      {found.length === 0 && <EmptyNote>No row matches.</EmptyNote>}
       {found.length > shown.length && (
         <button onClick={() => setAll(true)} data-testid="characteristics-all">
           Show all {found.length}
@@ -430,15 +441,6 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
       </p>
       {shown.some((r) => hintsOf(r.name).length > 0) && <p className="muted small">{HINT_NOTE}</p>}
     </SettledContext.Provider>
-  );
-}
-
-function Empty({ title, children }: { title: string; children: string }) {
-  return (
-    <div className="empty-start" data-testid="characteristics-empty">
-      <h2>{title}</h2>
-      <p>{children}</p>
-    </div>
   );
 }
 

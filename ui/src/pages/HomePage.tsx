@@ -22,6 +22,7 @@ import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConne
 import { isExport } from "../exportMode";
 import { VisibleOnly } from "../common/Visibility";
 import type { BmoStatus } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -211,7 +212,15 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
               </button>
             </div>
           </div>
-          {view === "grid" ? (
+          {cards.length === 0 ? (
+            q ? (
+              <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
+            ) : (
+              <EmptyPage title="No projects yet" testId="home-empty">
+                {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
+              </EmptyPage>
+            )
+          ) : view === "grid" ? (
             <div className="p-cards">
               {cards.map((p) => (
                 <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} onSettings={setSettings} />

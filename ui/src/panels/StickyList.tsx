@@ -10,6 +10,7 @@ import { BOX_W, canHoldStickies, stickableLine } from "../canvas/anchors";
 import { useStickyUi } from "../canvas/stickyState";
 import type { Diagram } from "../types";
 import { firstLine } from "./stickyText";
+import { EmptyNote } from "../common/Empty";
 
 export function StickyList({ diagram, about }: { diagram: Diagram; about?: string }) {
   const ui = useStickyUi();
@@ -24,7 +25,7 @@ export function StickyList({ diagram, about }: { diagram: Diagram; about?: strin
   return (
     <div className="sticky-list" data-testid={about ? "sticky-list-object" : "sticky-list"}>
       <h3 className="panel-subtitle">Sticky notes{list.length ? ` (${list.length})` : ""}</h3>
-      {list.length === 0 && <p className="muted small">None yet.</p>}
+      {list.length === 0 && <EmptyNote>No sticky notes here yet.</EmptyNote>}
       {list.length > 0 && (
         <ul className="sticky-rows">
           {list.map((s) => (

@@ -4,6 +4,7 @@ import type { TestingActions } from "../hooks/useTesting";
 import { CALL_STATE_LABEL, isPaused, lastActText } from "./callText";
 import { RUN_ROWS_STEP, runRows } from "./runRows";
 import { plural } from "../common/plural";
+import { EmptyNote } from "../common/Empty";
 
 /** The run log: every call that came through an intercept point, paused ones first. */
 export function RunLog({
@@ -57,11 +58,11 @@ export function RunLog({
         </button>
       </div>
       {rows.length === 0 && (
-        <div className="empty-note" data-testid="run-log-empty">
+        <EmptyNote testId="run-log-empty">
           {testing.points.some((p) => p.state === "open")
             ? "No calls yet. Send a request to the base URL of an intercept point."
             : "No intercept point is open. Click a line, then Open intercept point, and point the calling service at its base URL."}
-        </div>
+        </EmptyNote>
       )}
       <ul className="run-rows" ref={list}>
         {rows.map((c) => {

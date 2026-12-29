@@ -82,7 +82,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
         <strong>Built in:</strong> {info.builtIn.join(" ")}
       </p>
       <p className="small">
-        <strong>Added here:</strong> {added.length === 0 && <span className="muted">none</span>}{" "}
+        <strong>Added here:</strong> {added.length === 0 && <span className="muted">nothing yet</span>}{" "}
         {added.map((e, i) => (
           <span key={e} className="chip" data-testid={`dot-path-${e}`}>
             {e}

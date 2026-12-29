@@ -5,6 +5,7 @@ import { KIND_LABEL, type DiagramNode, type Stage } from "../types";
 import type { Common } from "./panelProps";
 import { ExampleFields } from "./listEditors";
 import { SamplePayload } from "../inspect/SamplePayload";
+import { EmptyNote } from "../common/Empty";
 
 export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
   const { state, mutate, diagram } = p;
@@ -70,7 +71,7 @@ export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
       {st.example ? (
         <SamplePayload text={st.example} previous={previousSample} testId="stage-sample" />
       ) : (
-        <div className="empty-note">No sample yet.{!state.readOnly && " Add what this stage produces below."}</div>
+        <EmptyNote>No sample yet.{!state.readOnly && " Add what this stage produces below."}</EmptyNote>
       )}
       {!state.readOnly && (
         <Section title="Edit example data" count={st.example ? 1 : 0} testId="sec-stage-example">

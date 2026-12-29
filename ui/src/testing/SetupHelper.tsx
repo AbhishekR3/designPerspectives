@@ -4,6 +4,7 @@ import type { TestingActions } from "../hooks/useTesting";
 import { Modal } from "../panels/formParts";
 import type { AppState, InterceptPoint, TestingState } from "../types";
 import { TestingSettings } from "./TestingSettings";
+import { EmptyNote } from "../common/Empty";
 
 const POINT_STATE: Record<InterceptPoint["state"], string> = { open: "open", saved: "saved", error: "error" };
 
@@ -39,7 +40,7 @@ export function SetupHelper({
         </p>
         <p className="small muted">To add one, click a line on the diagram, then Open intercept point.</p>
         {testing.points.length === 0 ? (
-          <div className="empty-note">No intercept points yet.</div>
+          <EmptyNote>No intercept points yet.</EmptyNote>
         ) : (
           <table className="points-table small" data-testid="points-table">
             <thead>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AppState, ObservedSpan, ObservedTrace, TraceList } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** Re-asks for a trace while its spans arrive: exporters write a little after the response. */
 const RETRY_MS = [400, 800, 1500, 3000, 6000];
@@ -160,6 +161,7 @@ export function RecentTraces({ state, onReveal }: { state: AppState; onReveal(id
     <details className="trace-list" data-testid="recent-traces" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="muted small">Recent traces{list ? ` (${list.traces.length})` : ""}</summary>
       {list && !list.exists && <div className="muted small">No trace folder at {list.dir}. Point dp at one with dp serve --traces &lt;folder&gt;.</div>}
+      {list?.exists && list.traces.length === 0 && <EmptyNote testId="traces-empty">No trace files in {list.dir} yet. Save one there, then press Refresh.</EmptyNote>}
       <button className="small" onClick={refresh}>
         Refresh
       </button>

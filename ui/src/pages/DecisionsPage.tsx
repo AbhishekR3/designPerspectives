@@ -40,6 +40,7 @@ import {
   type DecisionSummary,
   type ChecklistItem,
 } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** What a decision asks of the reader now (shared rules with the server's home summary). */
 export const decisionFlags = (d: Parameters<typeof sharedFlags>[0], now: string) => sharedFlags(d, now);
@@ -272,7 +273,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             )}
           </div>
           {shown.length === 0 ? (
-            <p className="empty-note">{summaries.length ? "No decision matches." : "No decisions recorded yet."}</p>
+            <EmptyNote pad testId="decisions-empty">
+              {summaries.length ? "No decision matches." : "No decisions recorded yet."}
+            </EmptyNote>
           ) : (
             <ul className="dec-items">
               {shown.map((d) => (
@@ -324,7 +327,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             />
           )}
           {!creating && !selected && <DecisionsIntro state={state} onSelect={onSelect} />}
-          {!creating && selected && !currentSummary && <p className="empty-note">There is no decision {selected} in this version of the model.</p>}
+          {!creating && selected && !currentSummary && <EmptyNote>There is no decision {selected} in this version of the model.</EmptyNote>}
           {!creating && currentSummary?.error && (
             <div className="dec-record">
               <h2>{currentSummary.file}</h2>
@@ -763,9 +766,9 @@ function DecisionRecord({
           <Prose key={i} text={s.body} />
         ))}
       <h3>Context</h3>
-      {d.context ? <Prose text={d.context} /> : <p className="empty-note">Not written yet.</p>}
+      {d.context ? <Prose text={d.context} /> : <EmptyNote>Not written yet.</EmptyNote>}
       <h3>{d.kind === "deferred" ? "Where it stands" : "Decision"}</h3>
-      {d.decision ? <Prose text={d.decision} /> : <p className="empty-note">Not written yet.</p>}
+      {d.decision ? <Prose text={d.decision} /> : <EmptyNote>Not written yet.</EmptyNote>}
       {d.alternatives.length > 0 && (
         <>
           <h3>{conditional ? "What we would choose instead, and when" : "Alternatives considered"}</h3>

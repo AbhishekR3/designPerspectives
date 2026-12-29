@@ -58,7 +58,7 @@ export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onP
             )}
           </li>
         ))}
-        {listed.length === 0 && !error && <li className="muted">{entries.length ? "No file of this kind here" : "Empty folder"}</li>}
+        {listed.length === 0 && !error && <li className="muted">{entries.length ? "No file of this kind here." : "This folder is empty."}</li>}
       </ul>
     </Modal>
   );

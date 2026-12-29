@@ -17,6 +17,7 @@ import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { TagInput } from "../panels/formParts";
 import { noteAt, noteOfHash, notePage, readNote } from "./referenceRoute";
 import { REFERENCE_KIND_LABEL, REFERENCE_KINDS, type ReferenceEntry, type ReferenceEntryInput, type ReferenceKind, type ReferenceListResponse, type ReferenceSummary } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references.";
 
@@ -311,7 +312,11 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
                 <ListRow e={e} on={editing !== "new" && noteAt(e) === at} hubPage={hub} onSelect={() => !editing && pick(noteAt(e))} />
               </li>
             ))}
-            {list && total > 0 && shown.length === 0 && <li className="empty-note pad">No note matches.</li>}
+            {list && total > 0 && shown.length === 0 && (
+              <EmptyNote as="li" pad>
+                No note matches.
+              </EmptyNote>
+            )}
           </ul>
         </aside>
         <section className="dec-detail">
@@ -324,15 +329,20 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
             </p>
           )}
           {empty && !editing && (
-            <div className="empty-start" data-testid="reference-empty">
-              <h2>No reference notes yet</h2>
-              <p>{explain}</p>
-              {canEdit && starterLeft > 0 && (
-                <button className="primary" onClick={addStarters} disabled={busy} data-testid="reference-starters-empty">
-                  Add starter entries ({starterLeft})
-                </button>
-              )}
-            </div>
+            <EmptyPage
+              title="No reference notes yet"
+              testId="reference-empty"
+              actions={
+                canEdit &&
+                starterLeft > 0 && (
+                  <button className="primary" onClick={addStarters} disabled={busy} data-testid="reference-starters-empty">
+                    Add starter entries ({starterLeft})
+                  </button>
+                )
+              }
+            >
+              {explain}
+            </EmptyPage>
           )}
           {!empty && !editing && !entry && !entryError && (
             <div className="dec-intro">

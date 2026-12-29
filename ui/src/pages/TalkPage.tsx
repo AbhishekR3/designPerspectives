@@ -39,6 +39,7 @@ import type { AppState, BmoTalk, BmoTalkQuestion, Decision } from "../types";
 import { importPagePath, talkPath } from "./importRoute";
 import { TalkRound } from "./TalkRound";
 import type { TalkUses, Used } from "./TalkUse";
+import { EmptyPage } from "../common/Empty";
 
 export interface TalkPageProps {
   state: AppState;
@@ -367,7 +368,9 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
                 )}
               </div>
             ) : (
-              <p data-testid="talk-empty">There is nothing to talk about yet. Add a system to the model first, for example with the Import page.</p>
+              <EmptyPage title="Nothing to talk about yet" testId="talk-empty">
+                Add a system to the model first, for example with the Import page.
+              </EmptyPage>
             )}
           </section>
         </div>

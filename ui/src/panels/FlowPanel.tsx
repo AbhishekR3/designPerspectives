@@ -12,6 +12,7 @@ import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowSt
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
 import { HiddenNote } from "../common/Visibility";
+import { EmptyNote } from "../common/Empty";
 
 export function FlowPanel({
   flow,
@@ -102,6 +103,7 @@ export function FlowPanel({
         Steps <span className="count">{flow.steps.length}</span>
       </h4>
       {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
+      {flow.steps.length === 0 && <EmptyNote testId="flow-no-steps">No steps yet.{!state.readOnly && " Add the first one below."}</EmptyNote>}
       <ol className="steps" data-testid="flow-steps">
         {flow.steps.map((s, i) => (
           <li key={`${i}-${s.relationshipId}`} className={flowStep === i ? "current" : ""}>
@@ -286,11 +288,7 @@ function StepView({
             {info.response ? "Sent back by" : "Sent by"} {sender.name}
             {output.format && <> · {output.format}</>}
           </div>
-          {output.example ? (
-            <SamplePayload text={output.example} testId="step-example" />
-          ) : (
-            <div className="empty-note">No example data for this step.{!readOnly && " Add one under the step below."}</div>
-          )}
+          {output.example ? <SamplePayload text={output.example} testId="step-example" /> : <EmptyNote>No example data for this step.{!readOnly && " Add one under the step below."}</EmptyNote>}
           {info.cameIn && (
             <div className="small step-chain">
               Came in at step {info.cameIn.step}
@@ -307,7 +305,7 @@ function StepView({
           {inputDiffers && input.example ? (
             <SamplePayload text={input.example} previous={output.example} testId="step-input-example" />
           ) : (
-            <div className="empty-note">{inputDiffers ? `No sample of what ${receiver.name} gets.` : output.example ? "Arrives as sent." : "Nothing recorded."}</div>
+            <EmptyNote>{inputDiffers ? `No sample of what ${receiver.name} gets.` : output.example ? "Arrives as sent." : "Nothing recorded."}</EmptyNote>
           )}
           {info.goesOn && (
             <div className="small step-chain">

@@ -41,6 +41,7 @@ import {
   type ShownThread,
   type UnreadableFile,
 } from "../types";
+import { EmptyNote } from "./Empty";
 
 export interface CommentCount {
   open: number;
@@ -926,7 +927,7 @@ export function DiagramComments({
         {onThis.length > 0 ? (
           list(onThis, true)
         ) : (
-          <p className="muted small">{filter === "open" ? "No open comments on the objects in this diagram. Right-click a box or a line and choose Comment…" : "Nothing here with this filter."}</p>
+          <EmptyNote>{filter === "open" ? "No open comments on the objects in this diagram. Right-click a box or a line and choose Comment…" : "No comment matches this filter."}</EmptyNote>
         )}
       </section>
       {elsewhere.length > 0 && (

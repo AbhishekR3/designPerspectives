@@ -31,6 +31,7 @@ import { isExport } from "../exportMode";
 import { useScanMetrics, type MetricsApi } from "../hooks/useMetrics";
 import { usePageEscape } from "../common/usePageEscape";
 import { CODE_COVERAGE, METRIC_LEVELS, type AppState, type MetricBefore, type MetricLevel, type MetricsResponse, type ScanContainerMetrics, type ScanCoupling } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 const LEVEL_WORD: Record<MetricLevel, string> = { system: "Systems", container: "Containers", component: "Components" };
 const LEVEL_NAME: Record<MetricLevel, string> = { system: "systems", container: "containers", component: "components" };
@@ -199,10 +200,9 @@ function ModelTab({ state, metrics, level, setLevel, figure, onReveal, onOpenDia
       )}
       {empty ? (
         !data.problem && (
-          <div className="empty-start" data-testid="metrics-empty">
-            <h2>Nothing to measure yet</h2>
-            <p>Add software systems and the lines between them. The figures are computed from those.</p>
-          </div>
+          <EmptyPage title="Nothing to measure yet" testId="metrics-empty">
+            Add software systems and the lines between them. The figures are computed from those.
+          </EmptyPage>
         )
       ) : (
         <>
@@ -337,7 +337,7 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
           </tbody>
         </table>
       </div>
-      {found.length === 0 && <p className="muted">No name matches.</p>}
+      {found.length === 0 && <EmptyNote>No name matches “{query.trim()}”.</EmptyNote>}
       {found.length > shown.length && (
         <button onClick={() => setAll(true)} data-testid="metrics-all">
           Show all {found.length}
@@ -515,17 +515,21 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
       )}
       {!data.scan ? (
         !data.problem && (
-          <div className="empty-start" data-testid="metrics-no-scan">
-            <h2>No code scan yet</h2>
-            <p>{state.codeOff ?? "Scan the code on the Import code page, and its imports give figures here."}</p>
-            {state.codeOff && !isExport() ? null : onOpenImport ? (
-              <button onClick={onOpenImport} data-testid="metrics-to-import">
-                Import code
-              </button>
-            ) : (
-              <p className="muted">Someone who may import code can scan it.</p>
-            )}
-          </div>
+          <EmptyPage
+            title="No code scan yet"
+            testId="metrics-no-scan"
+            actions={
+              (!state.codeOff || isExport()) &&
+              onOpenImport && (
+                <button onClick={onOpenImport} data-testid="metrics-to-import">
+                  Import code
+                </button>
+              )
+            }
+          >
+            {state.codeOff ?? "Scan the code on the Import code page, and its imports give figures here."}
+            {(!state.codeOff || isExport()) && !onOpenImport && " Someone who may import code can scan it."}
+          </EmptyPage>
         )
       ) : (
         <>

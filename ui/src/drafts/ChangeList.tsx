@@ -11,6 +11,7 @@ import { conditionText } from "../../../src/shared/conditions";
 import { contractListText } from "../../../src/shared/contractText";
 import { accessListText } from "../../../src/shared/dataAccess";
 import { KIND_LABEL, type AppState, type ChangeSet, type Condition, type ContractRef, type DataAccess, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** A file that is in both versions, when only its place in the model came or went. */
 
@@ -23,10 +24,10 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
   const groups = CHANGE_GROUPS.filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length)
     return (
-      <p className="empty-note">
+      <EmptyNote>
         No changes{partial ? " in the parts you can see" : ""}
         {changes.summary.layout ? ` (only ${plural(changes.summary.layout, "layout change")})` : ""}.
-      </p>
+      </EmptyNote>
     );
   return (
     <div className="change-list" data-testid="change-list">

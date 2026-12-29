@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "../panels/formParts";
 import { errorMessage } from "./notify";
 import { KIND_LABEL, type AppState, type ElementSummary } from "../types";
+import { EmptyNote } from "./Empty";
 
 /** More targets than this get a filter box. */
 const FILTER_FROM = 9;
@@ -92,7 +93,7 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
         Pick the {word} this {KIND_LABEL[element.kind].toLowerCase()} should sit in. Its connections stay.
       </p>
       {targets.length === 0 ? (
-        <p className="empty-note">There is no other {word} to move it to.</p>
+        <EmptyNote>There is no other {word} to move it to.</EmptyNote>
       ) : (
         <>
           {targets.length >= FILTER_FROM && (
@@ -142,7 +143,7 @@ export function MoveDialog({ state, element, onMove, onClose }: { state: AppStat
             }}
             data-testid="move-list"
           >
-            {shown.length === 0 && <div className="empty-note">Nothing matches.</div>}
+            {shown.length === 0 && <EmptyNote>No {word} matches.</EmptyNote>}
             {[...grouped].map(([g, rows]) => (
               <div key={g ?? ""} className="move-group">
                 {g !== null && <div className="move-group-name muted small">{g}</div>}

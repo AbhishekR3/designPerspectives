@@ -4,6 +4,7 @@ import { Section } from "./formParts";
 import { StatusBadge } from "../pages/DecisionsPage";
 import { DECISION_KIND_INFO } from "../types";
 import type { Common } from "./panelProps";
+import { EmptyNote } from "../common/Empty";
 
 /** The decisions about an element or relationship, and a button to record a new one (REC-04). */
 export function DecisionSection({ id, name, state, mutate, onOpenDecision }: Pick<Common, "state" | "mutate" | "onOpenDecision"> & { id: string; name: string }) {
@@ -31,7 +32,7 @@ export function DecisionSection({ id, name, state, mutate, onOpenDecision }: Pic
       }
     >
       {about.length === 0 ? (
-        <p className="panel-note">No decision is about this yet.</p>
+        <EmptyNote>No decision is about this yet.</EmptyNote>
       ) : (
         <ul className="dec-mini">
           {about.map((d) => (

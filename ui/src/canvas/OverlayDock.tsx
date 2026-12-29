@@ -26,6 +26,7 @@ import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { removedLabel } from "../drafts/ghostText";
 import { useColours } from "../hooks/useTheme";
+import { EmptyNote } from "../common/Empty";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -287,11 +288,11 @@ export function Dock({
                 {s.label} <span className="n">{s.count}</span>
               </button>
             ))}
-            {tab === "tags" && subTabs.length === 0 && <span className="empty-note">No tag groups yet.</span>}
-            {tab === "findings" && !findings?.marks && <span className="empty-note">The findings are not known yet.</span>}
+            {tab === "tags" && subTabs.length === 0 && <EmptyNote as="span">No tag groups yet.{!state.readOnly && " Add one in the sidebar."}</EmptyNote>}
+            {tab === "findings" && !findings?.marks && <EmptyNote as="span">The findings are not known yet.</EmptyNote>}
             {tab === "coupling" && !metrics?.marks && (
-              <span className="empty-note" role="status">
-                {metrics?.error ? `Could not load the figures: ${metrics.error}` : "The figures are not known yet."}
+              <span role="status">
+                <EmptyNote as="span">{metrics?.error ? `Could not load the figures: ${metrics.error}` : "The figures are not known yet."}</EmptyNote>
               </span>
             )}
             <span className="spacer" />

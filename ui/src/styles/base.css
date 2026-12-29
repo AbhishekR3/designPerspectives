@@ -186,7 +186,30 @@ button[aria-busy="true"]::after {
     transform: rotate(360deg);
   }
 }
-/* A muted one-line empty state, the same in every panel and list. */
+/* Where there is nothing to show (common/Empty.tsx): one line in a list or a panel, and a card in the place where a page's content would start. */
+.empty-page {
+  width: min(460px, 100%);
+  box-sizing: border-box;
+  padding: var(--space-4) var(--space-5);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.empty-page > h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+}
+.empty-page > p {
+  margin: 0;
+  color: var(--muted);
+}
+.empty-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
 .empty-note {
   color: var(--muted);
   font-size: 12px;

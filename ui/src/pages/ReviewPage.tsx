@@ -27,6 +27,7 @@ import type { AppState, DesignReviewRequest, DesignReviewResponse, DesignReviewR
 import { ReviewAskPanel } from "./ReviewBmo";
 import { ReviewRow, type RowCtx } from "./ReviewRow";
 import { ReviewStart, type FormBmo } from "./ReviewStart";
+import { EmptyPage } from "../common/Empty";
 
 interface Props {
   state: AppState;
@@ -220,9 +221,9 @@ function Reviews({ reviews, onOpen }: { reviews: DesignReviewSummary[] | null; o
     );
   if (!reviews.length)
     return (
-      <p className="muted" data-testid="review-none">
-        No design was reviewed here yet. A review goes through a list of problems to look for, one row at a time, with what dp itself finds beside each. It needs no LLM.
-      </p>
+      <EmptyPage title="No design reviewed yet" testId="review-none">
+        A review goes through a list of problems to look for, one row at a time, with what dp itself finds beside each. It needs no LLM.
+      </EmptyPage>
     );
   return (
     <ul className="dreview-list" role="list">

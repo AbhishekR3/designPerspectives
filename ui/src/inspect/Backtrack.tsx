@@ -6,6 +6,7 @@ import { sameEntry } from "../panels/keyCodeText";
 import { CodeFileView, type PinControl } from "./CodeLines";
 import { asRecord, SamplePayload } from "./SamplePayload";
 import type { AppState, BacktrackFile, BacktrackResult, BacktrackStep, CodeFile, CommitInfo, KeyCodeEntry } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 const WINDOWS = [7, 14, 30];
 const DEFAULT_DAYS = 7;
@@ -223,15 +224,15 @@ export function Backtrack({
           </button>
         </div>
       </div>
-      {error && <div className="empty-note overlay-page-error">{error}</div>}
+      {error && (
+        <p className="error-text overlay-page-error" role="alert">
+          {error}
+        </p>
+      )}
       {result && (
         <div className="backtrack-body">
           <div className="backtrack-steps panel-body" data-testid="backtrack-steps">
-            {result.historyProblem && (
-              <div className="empty-note" data-testid="backtrack-history-problem">
-                Some history is missing. {result.historyProblem}
-              </div>
-            )}
+            {result.historyProblem && <EmptyNote testId="backtrack-history-problem">Some history is missing. {result.historyProblem}</EmptyNote>}
             {suspects.length > 0 ? (
               <div className="backtrack-suspects" data-testid="backtrack-suspects">
                 <strong>Changed {windowText}:</strong> {suspects.map((s) => `${s.index ? `${s.index}. ` : ""}${s.name}`).join(", ")}
@@ -303,17 +304,13 @@ export function Backtrack({
                   )}
                 </>
               ) : (
-                <div className="empty-note">No sample for this step. Add one in the stage or flow step so this path can be followed.</div>
+                <EmptyNote>No sample for this step. Add one in the stage or flow step so this path can be followed.</EmptyNote>
               )}
               {follow && <FieldHistory field={follow} steps={steps} onPick={setPicked} />}
 
               <h4>Code</h4>
-              {result.codeOff && (
-                <div className="empty-note" data-testid="backtrack-code-off">
-                  {result.codeOff}
-                </div>
-              )}
-              {!result.codeOff && step.files.length === 0 && <div className="empty-note">No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</div>}
+              {result.codeOff && <EmptyNote testId="backtrack-code-off">{result.codeOff}</EmptyNote>}
+              {!result.codeOff && step.files.length === 0 && <EmptyNote>No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</EmptyNote>}
               {(result.codeOff ? [] : step.files).map((f) => (
                 <CodeFileView
                   key={`${step.index}:${f.path}`}

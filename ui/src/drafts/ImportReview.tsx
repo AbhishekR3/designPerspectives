@@ -11,6 +11,7 @@ import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
 import { acceptedText, acceptedUnchecked, answeredText, goneItems, goneText, NOTE_KEPT } from "./importReviewText";
+import { EmptyNote } from "../common/Empty";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
 
@@ -272,11 +273,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           ({low.length})
         </span>
       </h4>
-      {low.length === 0 && (
-        <p className="empty-note" data-testid="review-low-empty">
-          No unverified item is waiting for a decision.
-        </p>
-      )}
+      {low.length === 0 && <EmptyNote testId="review-low-empty">No unverified item is waiting for a decision.</EmptyNote>}
       {key && item && (
         <div className="review-item" data-testid="review-item" data-key={key}>
           <div className="row between">

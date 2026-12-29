@@ -37,6 +37,7 @@ import { importPagePath, interviewPath, opensAtLevel, talkPath, type ImportLevel
 import { mayAskBmo } from "./interviewBmoText";
 import { TalkPage } from "./TalkPage";
 import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText, waitingText } from "./interviewText";
+import { EmptyNote } from "../common/Empty";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
 const MAX_DESCRIPTION = 60 * 1024;
@@ -314,9 +315,7 @@ function ImportHome({
 
             <Section id="drafts" title="Import drafts" badge={NO_LLM_BADGE}>
               {overview.importDrafts.length === 0 ? (
-                <p className="empty-note" data-testid="import-drafts-empty">
-                  No import drafts yet.
-                </p>
+                <EmptyNote testId="import-drafts-empty">No import drafts yet. What is brought in goes into one first, for a person to review.</EmptyNote>
               ) : (
                 <ul className="import-drafts" data-testid="import-drafts">
                   {overview.importDrafts.map((d) => (
@@ -728,7 +727,7 @@ function Candidates({
       <details className="import-details" open={ignore.length > 0} data-testid="ignore-list">
         <summary>Ignore list ({ignore.length})</summary>
         <p className="muted small">Paths, patterns or candidate names the scan and BMO leave out.</p>
-        {ignore.length === 0 && <p className="empty-note">Nothing is ignored.</p>}
+        {ignore.length === 0 && <EmptyNote>Nothing is ignored.</EmptyNote>}
         <ul className="import-list">
           {ignore.map((p) => (
             <li key={p}>

@@ -25,6 +25,7 @@ import {
 } from "../types";
 import { ago } from "./HomePage";
 import { BmoSettings } from "./BmoSettings";
+import { EmptyPage } from "../common/Empty";
 
 const LABEL: Record<string, string> = {
   github: "GitHub",
@@ -152,7 +153,9 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
-        <p className="muted">No credentials yet. BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.</p>
+        <EmptyPage title="No credentials yet" testId="credentials-empty">
+          BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.
+        </EmptyPage>
       ) : (
         <div className="table-wrap">
           <table className="home-table" data-testid="credentials-table">

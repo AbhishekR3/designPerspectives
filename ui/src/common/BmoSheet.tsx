@@ -59,6 +59,7 @@ import { objectName } from "./objectName";
 import { confirmScope, unsavedIn } from "./unsavedRegistry";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
+import { EmptyNote } from "./Empty";
 
 export const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
@@ -693,9 +694,7 @@ function PreviewView({
         </p>
       )}
       {preview.files.length === 0 ? (
-        <p className="empty-note" data-testid="bmo-no-files">
-          {preview.call ? "No file excerpts: the model text, the call and the question." : "No file excerpts: only the model text and the question."}
-        </p>
+        <EmptyNote testId="bmo-no-files">{preview.call ? "No file excerpts: the model text, the call and the question." : "No file excerpts: only the model text and the question."}</EmptyNote>
       ) : (
         <div className="table-wrap">
           <table className="home-table" data-testid="bmo-files">

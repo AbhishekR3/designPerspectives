@@ -272,7 +272,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
         )}
         {data && items.length > 0 && shownItems.length === 0 && (
           <p className="muted small bmo-chat-hint" data-testid="checklist-none">
-            {active === "open" ? "Nothing is open." : active === "selection" ? "Nothing on the checklist is about this." : "Nothing here."}
+            {active === "open" ? "Nothing is open." : active === "selection" ? "Nothing on the checklist is about this." : "Nothing is on the checklist."}
             {active === "open" && (
               <>
                 {" "}

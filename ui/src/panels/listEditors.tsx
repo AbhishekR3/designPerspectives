@@ -29,6 +29,7 @@ import { sameKeys, type Common } from "./panelProps";
 import { sampleProblem } from "../../../src/shared/samples";
 import { trimSample } from "../../../src/shared/text";
 import { gapOf, gapText, isStars, neededFor, noGapText } from "../../../src/shared/characteristics";
+import { EmptyNote } from "../common/Empty";
 
 // ------------------------------------------------------------------ small editors
 
@@ -390,7 +391,7 @@ export function ConnectionList({
       <h4>
         {title} <span className="count">{rels.length}</span>
       </h4>
-      {rels.length === 0 && <div className="empty-note">None</div>}
+      {rels.length === 0 && <EmptyNote>No {direction} lines.</EmptyNote>}
       <ul>
         {rels.map((r) => (
           <ConnectionRow

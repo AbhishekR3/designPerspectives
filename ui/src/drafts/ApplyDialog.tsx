@@ -17,6 +17,7 @@ import { ConsumersToTellList } from "./ConsumersToTell";
 import { SummaryChips } from "./DraftList";
 import { aboutCodeFile, updateHelps } from "./mergeEditorText";
 import { undoBefore, undoModelOnly } from "./undoText";
+import { EmptyNote } from "../common/Empty";
 
 /** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
 const partOf = (draftId: string): Promise<string | null> =>
@@ -616,7 +617,7 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
           Checked against {plan.checkedAgainst}: <strong>{plan.summary.done} done</strong> · {plan.summary.open} open · {plan.summary.manual} to check by hand
         </p>
       )}
-      {plan && !work.length && <p className="empty-note">No code work: the draft changes only the model's documentation.</p>}
+      {plan && !work.length && <EmptyNote>No code work: the draft changes only the model's documentation.</EmptyNote>}
       {plan && !showMd && (
         <div className="plan-list" data-testid="plan-list">
           {sections.map((s) => (
