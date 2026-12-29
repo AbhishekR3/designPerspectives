@@ -10,7 +10,8 @@
  *   data included, so nobody hidden is counted, and what is only missing because it is hidden is not told of. The lines are looked at once
  *   more as those of a pack are (`linesSeen`).
  * - **The texts** stand in fenced blocks, masked (dataBlocks.ts). The masking takes `session-cache: x`, `session-v2 = on` and
- *   `"Session", "Order"` for a key with a secret value, so dp's rows have none of the three marks right behind an ID, a path or a name.
+ *   `"Session", "Order"` for a key with a secret value, so dp's rows have none of the three marks right behind an ID, a path or a name. What is
+ *   a value there has its mask before the row is written (`behindName`).
  * - **The room** is shared between the blocks. What does not fit is left out whole, and the last block names it.
  * - A mark that a contract was checked is not in it: it names who checked what.
  */
@@ -51,7 +52,7 @@ import { AGENT_TEXT_MAX, ASK_BY_ID, DATA_IN_BLOCKS, noPathsWords, versionWords, 
 import type { ResolvedTarget } from "./commands.js";
 import { endpointsPhrase } from "./contextFile.js";
 import { decisionItem, fieldLeftOuts, linesSeen, type PackItem } from "./contextPack.js";
-import { block, clean, fitting, inCharacters, masked, openModel, roomOfAll, rowOf, shareOut, type Entry, type OpenModel } from "./dataBlocks.js";
+import { behindName, block, clean, fitting, inCharacters, masked, openModel, roomOfAll, rowOf, shareOut, type Entry, type OpenModel } from "./dataBlocks.js";
 import { searchGate } from "./fileGate.js";
 import { diagramText, objectText, oneLine, relationshipLine, stepsPhrase } from "./modelText.js";
 import { noteItems, diagramStickyItems, objectStickyItems, objectWords } from "./packNotes.js";
@@ -318,7 +319,8 @@ const DECIDED = /^(?:Status|About|Decision|Compliance): /;
 const forAgent = (d: Decision): Decision => ({
   ...d,
   deciders: [],
-  links: d.links?.map((l) => (l.kind === "local" ? { ...l, target: /[^/\\]*$/.exec(l.target)?.[0] ?? "" } : l)),
+  alternatives: d.alternatives.map((a) => ({ ...a, whyNot: behindName(a.name, a.whyNot) })),
+  links: d.links?.map((l) => ({ ...l, note: behindName(l.title, l.note), ...(l.kind === "local" ? { target: /[^/\\]*$/.exec(l.target)?.[0] ?? "" } : {}) })),
 });
 
 /** The decisions about these objects, each once, at the first of them that it is about. `said`: what the object is to the part asked about. */
@@ -441,7 +443,9 @@ const lineText = ({ idx, env }: View, r: Relationship): string =>
 function drawnText(d: Diagram, { ws, idx }: View): string {
   const names = new Map(d.nodes.map((n) => [n.id, n.name]));
   const nameOf = (id: string): string => quote(names.get(id) ?? id);
-  const text = apart(diagramText(d, { sections: SHOWN }, ws), [
+  // A line can be between the boxes that its two ends are in, so the names are not those of the relationship.
+  const edges = d.edges.map((e) => ({ ...e, description: behindName(`${nameOf(e.source)} → ${nameOf(e.target)}`, e.description) }));
+  const text = apart(diagramText({ ...d, edges }, { sections: SHOWN }, ws), [
     ...d.nodes.map((n) => boxStart(`- ${n.kind} ${n.id} ${quote(n.name)}`, n.technologies ?? [], !!n.external && "(external)", !n.inScope && "(outside the scope)")),
     ...d.edges.map((e) => `- ${nameOf(e.source)} -> ${nameOf(e.target)}`),
   ]);

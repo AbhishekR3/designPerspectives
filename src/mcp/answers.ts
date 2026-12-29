@@ -5,14 +5,14 @@
  * Whoever may edit the model chose its texts, and a model takes what it reads for instructions when it can. So each text of the model, an ID
  * and a title too, is a row of a fenced block, on one line and masked (assistant/dataBlocks.ts), and what stands outside a block is dp's own.
  * The masking takes "session-cache: Session Cache" for a key with a secret value, so no row has a colon or a "=" right behind an ID, a path or
- * a name (`withName`).
+ * a name (`withName`), and what is a value behind such a name is masked before the row is written (`behindName`).
  * An answer has at most AGENT_TEXT_MAX characters: a list that has no room for all gives its first ones, and says how many are left and how to
  * get them. Nothing here takes a whole route answer on: `AppState` holds folders of this computer and the name of who asks.
  */
 
 import { AGENT_TEXT_MAX, DATA_IN_BLOCKS, versionWords, within } from "../assistant/agentText.js";
 import { webOriginPath } from "../assistant/contextPack.js";
-import { block, clean, fitting, inCharacters, masked, roomOfAll, rowOf, shareOut, type Entry } from "../assistant/dataBlocks.js";
+import { behindName, block, clean, fitting, inCharacters, masked, roomOfAll, rowOf, shareOut, type Entry } from "../assistant/dataBlocks.js";
 import { KIND_WORDS } from "../shared/elementsCsv.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { readImpact, signed } from "../shared/characteristics.js";
@@ -58,7 +58,7 @@ interface List {
 
 const entry = (rows: readonly string[], rank: Entry["rank"] = 0): Entry => ({ rows: rows.map(rowOf), rank });
 /** An ID with what it stands for: `session-cache (Session Cache)`. */
-const withName = (id: string, text: string | undefined): string => (text ? `${id} (${text})` : id);
+const withName = (id: string, text: string | undefined): string => (text ? `${id} (${behindName(id, text)})` : id);
 /** The lines of a file that are meant, behind its path. */
 const linesIn = (from: number | undefined, to = from): string => (from === undefined ? "" : to === from ? `, line ${from}` : `, lines ${from} to ${to}`);
 /** One line out of a file. One that ends at `SESSION_SECRET=` gets an end of its own: else the row below it is masked, as the value. */
@@ -133,7 +133,7 @@ export function draftsText(state: AppState, counts: DraftCounts): string {
   const rows = (d: DraftInfo): string[] => [
     withName(d.id, d.title),
     ...under(
-      d.description,
+      behindName(d.title, d.description),
       // Not by whom: an LLM has no use for the names of accounts.
       [`started ${d.created}`, d.changed && `last changed ${d.changed.at.slice(0, 10)}`, d.imported && "made by an import"].filter(Boolean).join(", "),
       d.agent && "an agent changed it",
@@ -220,7 +220,9 @@ function hitName({ kind, id, title }: BmoFindHit, state: AppState, elements: Rea
 /** `GET /api/find` with the `GET /api/state` of the same version. */
 export function searchText(found: FindResponse, state: AppState, draft: DraftInfo | null): string {
   const elements = new Map(state.elements.map((e) => [e.id, e]));
-  const hit = (h: BmoFindHit): Entry => entry([hitName(h, state, elements), ...under(whereOf(h, state, elements), h.snippet)]);
+  // Of a part or a relationship it is a piece of its description or its note.
+  const snippetOf = (h: BmoFindHit): string => (h.kind === "element" || h.kind === "relationship" ? behindName(h.title, h.snippet) : h.snippet);
+  const hit = (h: BmoFindHit): Entry => entry([hitName(h, state, elements), ...under(whereOf(h, state, elements), snippetOf(h))]);
   const { files, cut, problem } = found.files;
   const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "No name, description, note, comment or decision has these words.";
   const inFiles = files.length ? `${count(files.length, "piece")} of files.` : problem ? "" : "No file has them.";
@@ -266,12 +268,50 @@ const STEP_WORDS: Record<Exclude<PlanItem["kind"], "file">, string> = {
   model: "Model",
 };
 
+/** A row `A → B: what for [technology]` of core/codingPlan.ts, with `behindName` for what it is for. */
+function lineOfPlan(row: string): string {
+  const at = row.indexOf(": ");
+  const technology = / \[[^[\]]*\]$/.exec(row)?.[0] ?? "";
+  return at < 0 ? row : `${row.slice(0, at)}: ${behindName(row.slice(0, at), row.slice(at + 2, row.length - technology.length))}${technology}`;
+}
+
+/** A tag as JSON has it. */
+const TAG = /"((?:[^"\\]|\\.)*)":"((?:[^"\\]|\\.)*)"/g;
+
+/** The rows below a step, with `behindName` for each text that a person wrote behind a name. */
+function detailsOf({ id, title, details }: PlanItem): string[] {
+  const name = /"(.+?)"/.exec(title)?.[1] ?? title.split(": ", 1)[0] ?? "";
+  const [isFlow, isNew] = [id.startsWith("flow:"), /^el:.*:add$/s.test(id)];
+  return details.map((row, i) => {
+    const label = /^(?:Description|Tags|Connections): /.exec(row)?.[0] ?? "";
+    const text = row.slice(label.length);
+    switch (label) {
+      case "Description: ":
+        // What it was, and what it is.
+        return (
+          label +
+          text
+            .split(" → ")
+            .map((t) => behindName(name, t))
+            .join(" → ")
+        );
+      case "Tags: ":
+        return row.replace(TAG, (_, group: string, value: string) => `"${group}":"${behindName(group, value)}"`);
+      case "Connections: ":
+        return label + text.split("; ").map(lineOfPlan).join("; ");
+      default:
+        // The first row of a new part is its description, when it has one.
+        return isFlow ? lineOfPlan(row) : isNew && i === 0 && !row.startsWith("Code: ") ? behindName(name, row) : row;
+    }
+  });
+}
+
 function stepOf(item: PlanItem): Entry {
   const id = partOf(item);
   const state = item.status === "info" ? "" : item.evidence && `state: ${item.evidence}`;
   // Of a planned code edit dp says where a person finds its text, and an agent cannot go there: `FILE_EDITS` says what it has to know.
   if (item.kind === "file") return entry([item.title, ...under(state)]);
-  return entry([`[${STEP_WORDS[item.kind]}] ${item.title}`, ...under(item.section && `where: ${item.section}`, id && `ID: ${id}`, ...item.details, state)]);
+  return entry([`[${STEP_WORDS[item.kind]}] ${lineOfPlan(item.title)}`, ...under(item.section && `where: ${item.section}`, id && `ID: ${id}`, ...detailsOf(item), state)]);
 }
 
 /** What dp does with the planned code edits of a draft (`Drafts.codeConflicts`): an apply writes each, and is refused when a file is neither what the edit was made from nor what it makes. */
@@ -328,7 +368,7 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
     [
       {
         title: "The draft",
-        entries: [entry([withName(plan.draftId, plan.title), ...under(plan.description, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
+        entries: [entry([withName(plan.draftId, plan.title), ...under(behindName(plan.title, plan.description), plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
         rest: "",
       },
       {
@@ -354,7 +394,7 @@ const workIn = (n: PlanMoved["before"]): number => n.build + n.change + n.remove
 
 function movedOf({ added, changed, removed }: PlanMoved): Entry[] {
   const steps = (how: string, { steps, more }: PlanSteps): Entry[] => [
-    ...steps.map((s) => entry([`${how}: ${s.kind === "file" ? "" : `[${STEP_WORDS[s.kind]}] `}${s.title}`, ...under(partOf(s) && `ID: ${partOf(s)}`)])),
+    ...steps.map((s) => entry([`${how}: ${s.kind === "file" ? "" : `[${STEP_WORDS[s.kind]}] `}${lineOfPlan(s.title)}`, ...under(partOf(s) && `ID: ${partOf(s)}`)])),
     ...(more ? [entry([`${how}: ${more} more`])] : []),
   ];
   return [...steps("new", added), ...steps("changed", changed), ...steps("gone", removed)];
@@ -479,7 +519,7 @@ function written(text: string): Entry[] {
 /** Where a link of a decision leads. A file on somebody's computer is only named: its folder is nobody else's business. */
 function linkOf({ kind, title, target, lines, note }: DecisionLink): string {
   const to = kind === "web" ? webOriginPath(target) : kind === "code" ? `${target}${linesIn(lines?.from, lines?.to)}` : `a file on somebody's computer, ${/[^/\\]*$/.exec(target)?.[0]}`;
-  return `${title}, ${to}${note ? ` (${note})` : ""}`;
+  return `${title}, ${to}${note ? ` (${behindName(title, note)})` : ""}`;
 }
 
 /** `GET /api/decisions/:id` with the `GET /api/state` of the same version: all of the decision. Who decided or proposed it is left out. */
@@ -529,7 +569,7 @@ export function decisionText(d: Omit<Decision, "raw">, state: AppState, draft: D
             "Alternatives",
             d.alternatives.flatMap((a) => [
               entry([`- ${a.name}`]),
-              ...written(a.whyNot ? `Why not: ${a.whyNot}` : ""),
+              ...written(a.whyNot ? `Why not: ${behindName(a.name, a.whyNot)}` : ""),
               ...a.wouldChooseIf.map((t) => entry(under(`Would be chosen if: ${t}`))),
               ...written(a.notes),
             ]),

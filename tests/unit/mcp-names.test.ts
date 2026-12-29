@@ -1,4 +1,4 @@
-/** The names of a model in the answers of `dp mcp` (Wave 36, PRO-12): what is called "session" or "token" is no key with a secret value, so its rows are whole in every answer, and a real secret beside them is still masked. */
+/** The names of a model in the answers of `dp mcp` (Wave 36, PRO-12): what is called "session" or "token" is no key with a secret value, so its rows are whole in every answer, and a real secret beside them or behind such a name is still masked. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONTRACT_KEY } from "../../src/core/contractData.js";
@@ -203,6 +203,97 @@ describe("a model whose things are called session and token", () => {
       ' when "session-v2 is on; for all people" ',
       'Condition: "session-v2 is on; for all people"\n',
       '  condition: "session-v2 is on; for all people"\n',
+    ])
+      expect(all).toContain(row);
+  });
+
+  it("masks a short value that a person kept behind such a name, in every answer, and leaves plain words", async () => {
+    // Each place has its own, so that a failure names the place.
+    const kept: string[] = [];
+    const value = (place: string): string => {
+      kept.push(`8sk${kept.length}x9${place}`);
+      return kept.at(-1) ?? "";
+    };
+    const [tagOfKey, tagOfToken, flag] = [value("tag"), value("tagtoken"), value("")];
+    const dir = await sessions((ws, sc, decisions) => {
+      const named = (...names: string[]): { name: string; color: string }[] => names.map((name) => ({ name, color: "#aabbcc" }));
+      sc.tagGroups.push({ name: "API key", values: named(tagOfKey) }, { name: "Auth token", values: named("Opaque", tagOfToken) });
+      const container = (name: string, description: string): string => createElement(ws, { kind: "container", parentId: "login", name, description });
+      container("API key", value("element"));
+      container("Token", `The old one is ${value("sentence")}, and it issues OAuth2.0 tokens for single-sign-on at /v1/token2.`);
+      updateElement(ws, sc, "session-cache", { tags: { "API key": tagOfKey, "Auth token": "Opaque" } });
+      updateElement(ws, sc, "token-store", {
+        tags: { "Auth token": tagOfToken },
+        data: [
+          { name: "Tokens", kind: "table", description: value("data") },
+          { name: "Session keys", kind: "table", description: "SHA-256 of each one" },
+        ],
+        keyCode: [{ path: "src/session.ts", name: "sessionToken", note: value("keycode") }],
+        codePaths: ["src/session.ts"],
+      });
+      createRelationship(ws, { sourceId: "web-session", destinationId: "api-key", description: value("line") });
+      updateRelationship(ws, LINE, { condition: { flag: "auth-token", value: flag, text: "for all people" }, stages: [{ name: "Token", description: value("stage"), elementId: "session-reader" }] });
+      createDecision(
+        decisions,
+        {
+          title: "Rotate them",
+          status: "accepted",
+          date: "2026-12-01",
+          decision: "We do it.",
+          affects: ["session-cache"],
+          alternatives: [
+            { name: "Session token", whyNot: value("alternative") },
+            { name: "Session cookie", whyNot: "It is too large." },
+          ],
+          links: [{ kind: "code", title: "Token", target: "src/session.ts", note: value("link") }],
+        },
+        { characteristics: ["Session"] },
+      );
+    });
+    const person = client(dir);
+    const { id } = await ok(person.post("/api/drafts", { title: "Login token", description: value("draft") }));
+    const draft = person.at(`draft:${id}`);
+    await ok(draft.post("/api/elements", { kind: "container", name: "New token", parentId: "login", description: value("new") }));
+    await ok(draft.post("/api/relationships", { sourceId: "web-session", destinationId: "new-token", description: value("connect"), technology: "OAuth2.0" }));
+    await ok(draft.patch("/api/elements/api-key", { description: value("changed") }));
+    await ok(draft.patch("/api/elements/web-session", { tags: { "API key": tagOfKey, "Auth token": "Opaque" } }));
+
+    const { answers, ask } = agentOn(dir);
+    for (const where of [{}, { draft: "Login token" }]) {
+      for (const query of ["token", "session", "key", "8sk", ...kept]) await ask("search", { query, limit: 50, ...where });
+      for (const thing of [...EACH_ID, "0003", "api-key", "token", "web-session--api-key"]) await ask("get_context", { id: thing, ...where });
+      await ask("get_context", { file: "src/session.ts", ...where });
+      for (const tool of ["get_context", "get_plan", "check"] as const) await ask(tool, where);
+    }
+    const [, version] = /The version of the draft is `([^`]+)`/.exec(await ask("get_plan", { draft: "Login token" })) ?? [];
+    await ask("propose_draft", {
+      draft: "Login token",
+      version,
+      operations: [
+        { op: "add_relationship", from: "new-token", to: "api-key", description: value("proposed") },
+        { op: "remove", id: "token" },
+      ],
+    });
+
+    const all = answers.join("\n");
+    expect(kept.filter((x) => all.includes(x))).toEqual([]);
+    for (const row of [
+      'Tags: API key "•••", Auth token "Opaque"\n',
+      '; tags API key "•••", Auth token "Opaque"; code src/session.ts)\n',
+      '  condition: "auth-token is •••; for all people"\n',
+      '- container api-key "API key", •••\n',
+      "Container api-key (API key)\n  in Login (login)\n  •••\n",
+      '- container token "Token", The old one is ••• and it issues OAuth2.0 tokens for single-sign-on at /v1/token2.\n',
+      '- table "Tokens", •••\n- table "Session keys", SHA-256 of each one\n',
+      'Key code: src/session.ts, sessionToken "•••"\n',
+      '- "Token", •••\n',
+      "- Session token, •••\n- Session cookie, It is too large.\n",
+      "- Session token\n  Why not: •••\n- Session cookie\n  Why not: It is too large.\n",
+      "login-token (Login token)\n  •••\n",
+      "[Connect] Connect Web session → New token: ••• [OAuth2.0]\n",
+      "  Description: ••• → •••\n",
+      '  Tags: {} → {"API key":"•••","Auth token":"Opaque"}\n',
+      "Container token-store (Token store)\n  in Login (login)\n  Keeps the tokens\n",
     ])
       expect(all).toContain(row);
   });

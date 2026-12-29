@@ -6,18 +6,39 @@
  * sentence of dp's: each is one row of a fenced block, where a heading, a link, an HTML comment or a fence of its own means nothing. The rows
  * are masked like all that BMO is sent, before they are cut.
  *
- * Also here: `openModel`, the copy of a model that such a text is made from, and `shareOut`, how the room of a text is shared.
+ * Also here: `behindName`, which masks what the marks of a row would have shown (`API key: …`) in a row without them, `openModel`, the copy of a
+ * model that such a text is made from, and `shareOut`, how the room of a text is shared.
  */
 
 import { cleanRel } from "../core/codeFiles.js";
 import { storedContracts, writeContracts } from "../core/contractData.js";
-import { buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, KEY_CODE_KEY, ModelError, setJson, storedCodePaths, storedKeyCode, type Index } from "../core/modelEdits.js";
-import { terminalSafe, UNSEEN } from "../core/util.js";
+import {
+  buildIndex,
+  CODE_FROM_KEY,
+  CODE_KEY,
+  CODE_TO_KEY,
+  CONDITION_KEY,
+  conditionOf,
+  DATA_KEY,
+  elementTags,
+  getJson,
+  KEY_CODE_KEY,
+  ModelError,
+  setJson,
+  setProp,
+  STAGES_KEY,
+  storedCodePaths,
+  storedKeyCode,
+  TAG_PREFIX,
+  type Index,
+} from "../core/modelEdits.js";
+import { isObj, terminalSafe, UNSEEN } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
+import { isSecretName, MASK } from "../shared/secretFields.js";
 import { fileGate, type GateEnv } from "./fileGate.js";
 import { oneRow } from "./modelText.js";
 import { openNow } from "./openNow.js";
-import { redactText } from "./redact.js";
+import { isValueText, redactText } from "./redact.js";
 
 /** A text of the model could not be looked at for secrets, so nothing of it is given. */
 export class NotMasked extends ModelError {
@@ -42,6 +63,44 @@ const ROW_MAX = 3000;
 export function rowOf(text: string): string {
   const row = clean(text);
   return row.length > ROW_MAX ? masked(`${row.slice(0, ROW_MAX - 1)}…`) : row;
+}
+
+// ------------------------------------------------------------------ what stands behind a name
+
+/** A word without the marks of a sentence around it. (A "!" stays: a password can end in one.) */
+const bare = (word: string): string => word.replace(/^[("'`[{<]+/, "").replace(/[)"'`\]}>,;:.?…]{1,3}$/, "");
+const plain = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const LETTERS = /^\p{L}+$/u;
+/** Words and numbers as people write them together: `OAuth2`, `SHA-256`, `EC2-based`, `30s`. Letters behind digits behind letters are none (`k7Qx2m`). */
+const WITH_NUMBERS = /^(?:\p{L}+\d*|\d+\p{L}{0,3})?(?:[-_./:%+](?:\p{L}+\d*|\d+\p{L}{0,3})?)*$/u;
+/** What a sentence can hold that is no single word: words that are joined (`single-sign-on`, `user's`), and a product with its version (`OAuth2.0`). */
+const IN_SENTENCE = /^(?:\p{L}+(?:[-_.'’&]\p{L}+)*|\p{Lu}[\p{L}-]*\d+(?:\.\d+)*)$/u;
+
+/**
+ * A text that a person wrote behind a name of theirs (a tag behind its group, the value of a feature flag, a description), for a row that has no
+ * ":" or "=" between the two. The masking goes by those marks: it takes `session-cache: Session Cache` for a key with its secret, and sees no
+ * key in `API key "8sk2x9qq"`. So it is done here, by the same two rules: behind a name that says "secret" (`isSecretName`), what looks like a
+ * value (`isValueText`) is masked, and words are not. The first word is where a value stands: there a short one is masked too. A later one that
+ * is a path, an address, a number or `IN_SENTENCE` is part of what the person says. What the name itself holds ("eu-west-1") is no secret behind it.
+ */
+export function behindName(name: string, text: string): string {
+  const key = name.trim().replace(/\s+/g, "_").slice(-120);
+  if (!isSecretName(key)) return text;
+  const known = plain(name);
+  let isFirst = true;
+  return text.replace(/\S+/g, (word) => {
+    const [starts, w] = [isFirst, bare(word)];
+    isFirst = false;
+    const isShort = starts && w.length >= 6 && /\p{L}/u.test(w) && /\d/.test(w) && !WITH_NUMBERS.test(w);
+    if (!(isShort || isValueText(key, word)) || LETTERS.test(w) || (plain(w) && known.includes(plain(w)))) return word;
+    if (!starts && (!/\p{L}/u.test(w) || w.includes("/") || IN_SENTENCE.test(w))) return word;
+    const quote = /^(["'`]).*\1$/.exec(word)?.[1] ?? "";
+    return quote + MASK + quote;
+  });
 }
 
 /** Rows that go in together or not at all. A lower `rank` gets the room first. */
@@ -115,6 +174,33 @@ export function block(rows: readonly string[]): string {
   return `${fence}text\n${text}\n${fence}\n`;
 }
 
+/** `behindName` for each text of a model that a person wrote behind a name, whatever row it goes in later. `idx` is that of a copy. */
+function hideBehindNames(idx: Index): void {
+  const inRows = (o: Parameters<typeof setJson>[0], key: string, field: "description" | "note"): void => {
+    const rows = getJson<unknown>(o, key);
+    // A list that cannot be read has no row, and stays as it is.
+    if (!rows.length) return;
+    const row = (x: unknown): unknown => {
+      if (!isObj(x)) return x;
+      const text = x[field];
+      return typeof x.name === "string" && typeof text === "string" ? { ...x, [field]: behindName(x.name, text) } : x;
+    };
+    setJson(o, key, rows.map(row));
+  };
+  for (const el of idx.elements.values()) {
+    if (el.description) el.description = behindName(el.name, el.description);
+    for (const [group, value] of Object.entries(elementTags(el))) setProp(el, TAG_PREFIX + group, behindName(group, value));
+    inRows(el, DATA_KEY, "description");
+    inRows(el, KEY_CODE_KEY, "note");
+  }
+  for (const r of idx.relationships.values()) {
+    if (r.description) r.description = behindName([r.sourceId, r.destinationId].map((id) => idx.elements.get(id)?.name ?? id).join(" → "), r.description);
+    const { flag, value, text } = conditionOf(r) ?? {};
+    if (flag && value) setProp(r, CONDITION_KEY, JSON.stringify({ flag, value: behindName(flag, value), text }));
+    inRows(r, STAGES_KEY, "description");
+  }
+}
+
 /** What an answer may show of the code. */
 export interface OpenModel {
   ws: Workspace;
@@ -125,7 +211,8 @@ export interface OpenModel {
 
 /**
  * A copy of the model as such a text may show it: without the code paths, key code and contract files that are closed now (COD-03) or that name
- * a place outside the code folder, and with the long texts masked before they are cut. `keyCodeNotes`: with the notes on key code.
+ * a place outside the code folder, with the long texts masked before they are cut, and with `behindName` done for each text that a person
+ * wrote behind a name, whatever row it goes in. `keyCodeNotes`: with the notes on key code.
  */
 export function openModel(seen: Workspace, env: GateEnv, { keyCodeNotes = false }: { keyCodeNotes?: boolean } = {}): OpenModel {
   const gate = fileGate(env);
@@ -160,5 +247,6 @@ export function openModel(seen: Workspace, env: GateEnv, { keyCodeNotes = false 
     const open = storedContracts(r).filter((c) => c.file === undefined || file(c.file));
     writeContracts(r, open);
   }
+  hideBehindNames(idx);
   return { ws, idx, problem: "problem" in gate ? gate.problem : null };
 }
