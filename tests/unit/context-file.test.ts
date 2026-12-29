@@ -447,8 +447,9 @@ describe("where the file may go", () => {
     const { p, top, at } = places();
     for (const dir of [["shop", ".dp"], ["shop", ".git"], ["shop", "src", ".github"], ["beside", ".cache"], [".git"]]) {
       fs.mkdirSync(at(...dir), { recursive: true });
+      const there = fs.readdirSync(at(...dir)); // in .dp/ the folder of the lock
       expect(refused(() => write(p, at(...dir, "a.md")))).toContain("starts with a dot");
-      expect(fs.readdirSync(at(...dir))).toEqual([]);
+      expect(fs.readdirSync(at(...dir))).toEqual(there);
     }
     expect(refused(() => write(p, at("shop", ".a.md")))).toContain("starts with a dot");
     fs.mkdirSync(at(".trees"));
@@ -488,7 +489,7 @@ describe("where the file may go", () => {
     fs.mkdirSync(at("shop", ".dp"), { recursive: true });
     fs.symlinkSync(at("shop", ".dp"), at("beside", "in"));
     expect(refused(() => write(p, at("beside", "in", "a.md")))).toContain("starts with a dot");
-    expect([fs.readdirSync(at("beside")), fs.readdirSync(at("shop", ".dp"))]).toEqual([["in"], []]);
+    expect([fs.readdirSync(at("beside")), fs.readdirSync(at("shop", ".dp"))]).toEqual([["in"], ["lock"]]);
     // architecture/ itself, moved out of the project.
     fs.renameSync(p.dir, at("beside", "model"));
     fs.symlinkSync(at("beside", "model"), p.dir);

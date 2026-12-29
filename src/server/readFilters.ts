@@ -103,6 +103,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
 
   // ---- changes of the model
   "PATCH /api/workspace": "model",
+  "POST /api/edits": "model",
   "POST /api/elements": "model",
   "POST /api/notes": "model",
   "PATCH /api/elements/:id": "model",
@@ -146,14 +147,18 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/redo": { own: "core/seenDrafts.ts needSeenStep; what it says of the apply of a draft: routes/readModel.ts stepSeen" },
 
   // ---- drafts. The one in a path is looked up by what the person's lists call it (core/drafts.ts named).
-  "POST /api/drafts": { own: "core/drafts.ts create: a copy of main as it is; its answer is an ID" },
+  "POST /api/drafts": { own: "core/drafts.ts create: a copy of main as it is; its answer is an ID, and with a list of changes what core/batchEdit.ts says of them, made on what the person sees" },
   "PATCH /api/drafts/:id": { own: "core/drafts.ts update: refused for a draft that touches a hidden part" },
   "DELETE /api/drafts/:id": { own: "core/drafts.ts remove: refused for a draft that touches a hidden part" },
   "POST /api/drafts/:id/apply": { own: "core/drafts.ts applyAndReport: the merge of what they see, carried into main; routes/commit.ts commitApplied" },
-  "GET /api/drafts/:id/apply-preview": { own: "core/drafts.ts previewWithResult: the merge of what they see; routes/commit.ts commitAhead" },
+  "GET /api/drafts/:id/apply-preview": { own: "core/drafts.ts previewWithResult: the merge of what they see, and showsOnApply, which names nothing to them; routes/commit.ts commitAhead" },
   "GET /api/drafts/:id/plan": { own: "core/drafts.ts plan: the base and the draft as they see them; the code without closed files" },
   "POST /api/drafts/:id/rebase": { own: "core/drafts.ts rebase: the update of what they see, carried into main" },
   "POST /api/drafts/:id/rebase-preview": { own: "core/drafts.ts rebasePreview: the update of what they see" },
+  // The copies of a draft that these three go by hold the draft as it was, hidden parts and all (core/draftCopies.ts).
+  "GET /api/drafts/:id/agent-changes": "whole",
+  "POST /api/drafts/:id/take-out": "whole",
+  "POST /api/drafts/:id/put-back": "whole",
 
   // ---- code
   "GET /api/code/tree": CODE_SEEN,

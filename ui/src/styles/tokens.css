@@ -40,6 +40,7 @@
   --radius-xl: 12px;
   --control-h: 28px;
   --bar-h: 40px;
+  --panel-head-h: calc(var(--control-h) + 4px); /* the row "Details" at the top of the right panel, which stays when the panel scrolls */
   --gutter: 10px; /* distance of floating bars from the canvas edge */
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
   /* Panel widths for the .app grid before the inline style applies. They come from ui/src/layoutLimits.ts (layoutCssVars); a test keeps them equal. */
@@ -47,6 +48,7 @@
   --layout-right-default: clamp(320px, 25vw, 320px);
   --layout-resizer: 5px;
   /* z-index scale */
+  --z-panel-sticky: 1; /* what stays in place in a panel that scrolls */
   --z-person-badge: 2;
   --z-drill-mark: 2;
   --z-ov-chip: 3;

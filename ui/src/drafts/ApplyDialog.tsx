@@ -1,6 +1,7 @@
 /** Confirm applying a draft, and the draft's coding plan. */
 import { useEffect, useId, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { flushSync } from "react-dom";
+import { api, ApiError, isStale } from "../api";
 import { useCodeOff } from "../common/codeOff";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
@@ -29,6 +30,12 @@ const partAfter = (part: string): Promise<InterviewSection | null> =>
     () => null,
   );
 
+/** The draft or main is another one than the dialog showed: what is said, and stays, while the person looks again. `pressed`: Apply was pressed by then. */
+const CHANGED = {
+  pressed: "The draft or the main model changed meanwhile: an agent or somebody else did that. Nothing was applied. What you see now is the new state. Look at it, then press Apply again.",
+  open: "The draft or the main model changed while this was open: an agent or somebody else did that. What you see now is the new state. Look at it before you press Apply.",
+} as const;
+
 /** Confirm applying a draft: what main will get, and conflicts that stop it. */
 export function ApplyDialog({
   draftId,
@@ -43,6 +50,8 @@ export function ApplyDialog({
   onApplied,
   beforeApply,
   onUpdate,
+  settled,
+  onStale,
 }: {
   draftId: string;
   title: string;
@@ -62,6 +71,10 @@ export function ApplyDialog({
   beforeApply?(): Promise<boolean>;
   /** Set for a person who may edit the draft: update it from main, to decide the conflicts there. */
   onUpdate?(): void;
+  /** No edit of this page is on its way (`useModel`): what a person typed before they opened the dialog belongs to what it shows. */
+  settled: boolean;
+  /** The draft or main is another one than the page shows. */
+  onStale(): void;
   /** `next`: the address in the guided import the person goes on at. The dialog has said already that the draft is applied. */
   onApplied(r: ApplyResponse, acceptedItems: number | null, next?: string): void;
 }) {
@@ -87,25 +100,62 @@ export function ApplyDialog({
   // With no code folder the planned edits cannot be written: only the model can be applied.
   const codeOff = useCodeOff();
   const codeOffId = useId();
+  const showsId = useId();
   const withCode = wanted && codeOff === null;
-  useEffect(() => {
-    // The answers of an earlier choice (conflicts, an error) do not belong to this one.
-    setPreview(null);
-    setConflicts([]);
+  const [changed, setChanged] = useState<keyof typeof CHANGED | null>(null);
+  const changedLine = useRef<HTMLParagraphElement>(null);
+  const conflictsHead = useRef<HTMLHeadingElement>(null);
+  /** What the person looks at. */
+  const shown = useRef<ApplyPreviewResponse | null>(null);
+  const show = (p: ApplyPreviewResponse | null) => {
+    shown.current = p;
+    setPreview(p);
+    setConflicts(p?.conflicts ?? []);
     setError(null);
-    let current = true;
-    api
-      .applyPreview(draftId, withCode)
-      .then((p) => {
-        if (!current) return;
-        setPreview(p);
-        setConflicts(p.conflicts);
-      })
-      .catch((e) => current && setError(errorMessage(e)));
-    return () => {
-      current = false;
-    };
-  }, [draftId, withCode]);
+  };
+  /** Say that what is shown is not what was. The focus goes there, so that a press meant for the old state does nothing. */
+  const sayChanged = (why: keyof typeof CHANGED) => {
+    flushSync(() => setChanged(why));
+    const line = changedLine.current;
+    const at = document.activeElement;
+    if (at === document.body || line?.closest('[role="dialog"]')?.contains(at)) line?.focus();
+  };
+  /** The newest question for a preview: the answer to an older one is dropped. */
+  const asked = useRef(0);
+  /** The newest question is answered, and no edit of this page is on its way. */
+  const calm = useRef(false);
+  const waiting = useRef<(() => void)[]>([]);
+  const ask = async () => {
+    const my = ++asked.current;
+    calm.current = false;
+    let p: ApplyPreviewResponse | null = null;
+    try {
+      p = await api.applyPreview(draftId, withCode);
+    } catch (e) {
+      if (my !== asked.current) return;
+      show(null);
+      setError(errorMessage(e));
+    }
+    if (my !== asked.current) return;
+    const was = shown.current;
+    if (p) show(p);
+    calm.current = true;
+    const go = waiting.current;
+    waiting.current = [];
+    for (const f of go) f();
+    if (p && was && was.of !== p.of) sayChanged("open");
+  };
+  const choice = useRef<string | null>(null);
+  useEffect(() => {
+    // The answers of an earlier choice (conflicts, an error) do not belong to this one. What the page only stored meanwhile (where it placed the boxes) leaves them.
+    if (choice.current !== `${withCode} ${draftId}`) show(null);
+    choice.current = `${withCode} ${draftId}`;
+    calm.current = false;
+    const count = asked;
+    if (settled) void ask();
+    return () => void count.current++;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ask` and `show` go by these
+  }, [draftId, withCode, settled]);
   const held = preview?.held;
   useEffect(() => {
     if (!held) return setReview(null);
@@ -122,12 +172,16 @@ export function ApplyDialog({
   // The server says when no item is accepted: then nothing is applied, whatever else the draft changed (positions, styles, tag groups).
   const nothing = !!held && held.nothingAccepted;
   const apply = async () => {
-    if (busy) return;
+    if (busy || !preview) return;
     if (beforeApply && !(await beforeApply())) return;
     setBusy(true);
+    setError(null);
     try {
-      const mine = (preview?.threads ?? []).filter((t) => t.mayDelete);
-      const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
+      // The page is storing something, or asks anew after that: what the person agreed to has to be the same afterwards.
+      if (!calm.current) await new Promise<void>((done) => waiting.current.push(done));
+      if (shown.current?.of !== preview.of) return void (shown.current && sayChanged("pressed"));
+      const mine = preview.threads.filter((t) => t.mayDelete);
+      const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : [], preview.of);
       const from = r.kept ? null : ((await part.current) ?? null);
       const next = from ? await partAfter(from) : null;
       if (next || (r.commit && commitSays(r.commit)) || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
@@ -136,8 +190,16 @@ export function ApplyDialog({
       }
       onApplied(r, accepted);
     } catch (e) {
-      if (e instanceof ApiError && e.conflicts.length) setConflicts(e.conflicts);
-      else setError(errorMessage(e));
+      if (isStale(e)) {
+        onStale();
+        await ask();
+        sayChanged("pressed");
+      } else if (e instanceof ApiError && e.conflicts.length) {
+        const { conflicts: found } = e;
+        // Apply is off with them: the focus goes from it to what it was refused for.
+        flushSync(() => setConflicts(found));
+        conflictsHead.current?.focus();
+      } else setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -229,6 +291,16 @@ export function ApplyDialog({
       {/* Not closed while it applies: the answer, a refused commit included, is shown here and nowhere else. */}
       <Modal title={`Apply "${title}" to the main model`} onClose={() => !busy && onClose()} wide>
         {note && <p data-testid="apply-which">{note}</p>}
+        {changed && (
+          <p className="warn-note" ref={changedLine} tabIndex={-1} data-testid="apply-stale">
+            {CHANGED[changed]}
+          </p>
+        )}
+        {preview?.shows && (
+          <p className="warn-note" id={showsId} data-testid="apply-shows">
+            {preview.shows}
+          </p>
+        )}
         {!preview && !error && <p className="muted">Checking…</p>}
         {preview && preview.code.length > 0 && (
           <label className="check" title="Without this, only the model changes are applied; write the code yourself (see the coding plan)">
@@ -259,7 +331,11 @@ export function ApplyDialog({
             This draft has a branch ({branch}), so the code is expected to come from there.
           </p>
         )}
-        {error && <p className="danger-text">{error}</p>}
+        {error && (
+          <p className="danger-text" role="alert">
+            {error}
+          </p>
+        )}
         {(preview?.renumbered ?? []).length > 0 && (
           <ul className="muted small" data-testid="apply-renumbered">
             {(preview?.renumbered ?? []).map((n) => (
@@ -271,7 +347,9 @@ export function ApplyDialog({
         )}
         {conflicts.length > 0 && (
           <div data-testid="apply-conflicts">
-            <h4 className="danger-text">Conflicts: the draft cannot be applied</h4>
+            <h4 className="danger-text" ref={conflictsHead} tabIndex={-1}>
+              Conflicts: the draft cannot be applied
+            </h4>
             <p className="muted small">
               These objects or files were changed both on the main side (since the draft was made) and in the draft.
               {!update && ` Change one side so they agree, then apply again${preview?.code.length ? ", or apply the model only" : ""}.`}
@@ -382,7 +460,7 @@ export function ApplyDialog({
             disabled={!preview || conflicts.length > 0 || nothing}
             aria-disabled={busy}
             title={nothing ? "Nothing is accepted yet" : undefined}
-            aria-describedby={preview?.commit && conflicts.length === 0 && !nothing ? commitAheadId : undefined}
+            aria-describedby={[preview?.shows && showsId, preview?.commit && conflicts.length === 0 && !nothing && commitAheadId].filter(Boolean).join(" ") || undefined}
             aria-busy={busy}
             data-testid="apply-confirm"
           >

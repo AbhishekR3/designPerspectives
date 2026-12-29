@@ -119,6 +119,11 @@ class Trial implements ModelSource {
     return false;
   }
 
+  /** An edit runs in this. Nothing is saved, so there is nothing to lock. */
+  saving<T>(work: () => T): T {
+    return work();
+  }
+
   /** What an edit calls on a project to write its result. */
   put(model: ModelParts): void {
     this.result = model;

@@ -4,24 +4,30 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
- *   GET /api/find?q=                       ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
+ *   GET /api/find?q=[&kinds=][&limit=]     ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
- *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/)
- *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
+ *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/).
+ *                                          `kinds`: only these, FIND_KINDS with a comma between; `limit`: at most this many hits, 1 to 50 (default 20)
+ *   GET /api/context?target=[&for=explain|review|code|agent][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
+ *   GET /api/context[?format=json]         no target and no file: the overview of the version shown, for a coding agent (Wave 36)
+ *   GET /api/context?file=[&format=json]   the part of the model that a file or folder of the code belongs to, and the relationships that name the
+ *                                          file as their contract, with the pack for a coding agent of the one that says most
  *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about; a leading
  *                                          `/` is allowed) or, if it is not a command, as `find` (searchedInstead: true)
  *
  * A person whose role has a "Cannot see" list gets all of it from the version as they see it (Wave 19, sight.ts). What stays: words, in the
  * reference notes, in comments and in the docs of files that are open to them, whatever they name.
  *
- * `q` and `target` are at most 500 characters; `line` at most BMO_ASK_LIMITS.questionChars (4000), the chat's own limit.
+ * `q` and `target` are at most 500 characters, `file` FILE_PATH_MAX; `line` at most BMO_ASK_LIMITS.questionChars (4000), the chat's own limit.
  */
 
 import type { Context, Hono } from "hono";
+import { agentFile, FILE_PATH_MAX } from "../../assistant/agentContext.js";
 import { BmoError } from "../../assistant/backend.js";
-import { findAll, findQueryOf, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
-import { contextOf, CONTEXT_FOR, digestsForContext, type ContextFor } from "../../assistant/contextText.js";
+import { findAll, findQueryOf, isFindKind, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
+import { contextOverview } from "../../assistant/contextFile.js";
+import { contextOf, CONTEXT_FOR, digestsForContext, isContextFor } from "../../assistant/contextText.js";
 import { searchGate } from "../../assistant/fileGate.js";
 import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
@@ -35,7 +41,18 @@ import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
 import { tokenize } from "../../core/wordIndex.js";
 import { boundedText, helpExcerpt } from "../../shared/helpText.js";
-import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindFiles, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
+import {
+  BMO_ASK_LIMITS,
+  FIND_KINDS,
+  type BmoCommandResult,
+  type ContextFileResponse,
+  type ContextOverviewResponse,
+  type ContextResponse,
+  type FindFiles,
+  type FindKind,
+  type FindResponse,
+  type HelpSearchResponse,
+} from "../../shared/types.js";
 import { actingAs } from "../auth.js";
 import { HttpError, type Ctx } from "../routeContext.js";
 import { filesOf } from "../seenFiles.js";
@@ -59,6 +76,19 @@ function queryOf(c: Context, name = "q", max = QUERY_CHARS): string {
   if (q === undefined) throw new HttpError(422, `"${name}" is required.`);
   if (q.length > max) throw new HttpError(422, `"${name}" is longer than ${max} characters.`);
   return q;
+}
+
+/** The most hits that `GET /api/find` gives when it is asked for a number of them. */
+const FIND_MAX = 50;
+
+/** Which hits `GET /api/find` gives; undefined and null: as without the parameter. */
+function hitsOf(c: Context): { limit: number | undefined; kinds: ReadonlySet<FindKind> | null } {
+  const n = c.req.query("limit");
+  if (n !== undefined && !(/^\d{1,2}$/.test(n) && Number(n) >= 1 && Number(n) <= FIND_MAX)) throw new HttpError(422, `"limit" must be a whole number from 1 to ${FIND_MAX}.`);
+  const list = c.req.query("kinds");
+  const kinds = list?.split(",").map((kind) => kind.trim());
+  if (kinds && !kinds.every(isFindKind)) throw new HttpError(422, `"kinds" must be one or more of ${FIND_KINDS.join(", ")}, with a comma between them.`);
+  return { limit: n === undefined ? undefined : Number(n), kinds: kinds ? new Set(kinds) : null };
 }
 
 /** `GET /api/help/search`: needs no project, so a hub registers it too. */
@@ -157,8 +187,10 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
 
   app.get("/api/find", async (c) => {
     const q = queryOf(c);
+    const { limit, kinds } = hitsOf(c);
     const files = await inFiles(c, q);
-    return c.json({ query: q, hits: findAll(commandContext(), q), files } satisfies FindResponse);
+    const context = { ...commandContext(), forAgent: ctx.who(c).agent !== undefined };
+    return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse);
   });
 
   /** What the person sees, asked again after something waited: 409 when it is something else by now. */
@@ -172,11 +204,25 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
   };
 
   app.get("/api/context", async (c) => {
-    const target = queryOf(c, "target");
-    const f = c.req.query("for") ?? "explain";
-    if (!(CONTEXT_FOR as readonly string[]).includes(f)) throw new HttpError(422, `"for" must be one of ${CONTEXT_FOR.join(", ")}.`);
+    const target = c.req.query("target") === undefined ? null : queryOf(c, "target");
+    const asked = c.req.query("for");
+    const f = asked ?? "explain";
+    if (!isContextFor(f)) throw new HttpError(422, `"for" must be one of ${CONTEXT_FOR.join(", ")}.`);
     const format = c.req.query("format") ?? "markdown";
     if (format !== "markdown" && format !== "json") throw new HttpError(422, '"format" must be markdown or json.');
+    const answer = (out: { response: ContextResponse | ContextOverviewResponse | ContextFileResponse; markdown: string }): Response =>
+      format === "json" ? c.json(out.response) : c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
+
+    const isFile = c.req.query("file") !== undefined;
+    if (target === null || isFile) {
+      // The overview and the answer for a file are for a coding agent, and are of no other kind.
+      if (asked !== undefined && asked !== "agent") throw new HttpError(422, `"for=${asked}" needs a "target", and no "file".`);
+      if (!isFile) return answer(asHttp(() => contextOverview(env())));
+      if (target !== null) throw new HttpError(422, 'Send "target" or "file", not both.');
+      const file = queryOf(c, "file", FILE_PATH_MAX);
+      if (!file.trim()) throw new HttpError(422, '"file" must be the path of a file or a folder, from the code folder.');
+      return answer(asHttp(() => agentFile(env(), file)));
+    }
     const code = ["1", "true"].includes(c.req.query("code") ?? "");
     const { src } = sel();
     const r = resolveTarget(src.workspace, target, visibilityOf(src));
@@ -184,12 +230,10 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     if ("ambiguous" in r) throw new HttpError(422, `"${target}" matches more than one object. Say which, by its ID: ${r.ambiguous.map((t) => t.id).join(", ")}.`);
     const from = env();
     const again = seesTheSame(c, from);
-    const digests = await digestsForContext(from, r.target, f as ContextFor, c.req.raw.signal);
+    const digests = await digestsForContext(from, r.target, f, c.req.raw.signal);
     // Also when there is none: dp may have looked for a while.
     again();
-    const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget(), digests }));
-    if (format === "json") return c.json(out.response satisfies ContextResponse);
-    return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
+    return answer(asHttp(() => contextOf(env(), r.target, { for: f, code, passBudgetTokens: budget(), digests })));
   });
 
   app.get("/api/bmo/command", async (c) => {

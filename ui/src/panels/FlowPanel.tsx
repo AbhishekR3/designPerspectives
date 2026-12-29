@@ -75,7 +75,7 @@ export function FlowPanel({
   );
   const info = flowStep !== null ? stepInfo(state, flow, flowStep) : null;
   return (
-    <div className="panel-body" data-testid="flow-panel">
+    <div className="panel-body" data-testid="flow-panel" tabIndex={-1}>
       {info && <StepView info={info} flow={flow} readOnly={state.readOnly} onBacktrack={onBacktrack} onOpenDiagram={onOpenDiagram} />}
       <div className="panel-kind">Flow</div>
       <Fields loose>

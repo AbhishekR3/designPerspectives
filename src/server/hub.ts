@@ -72,6 +72,7 @@ import { repositoryOf } from "../core/gitPlace.js";
 import { forgetPrograms } from "../core/gitPrograms.js";
 import { forgetRemote } from "../core/gitRemote.js";
 import { gitRunsIn } from "../core/gitWriteRun.js";
+import { forgetMcp } from "../core/mcpAccept.js";
 import { keepFiles, newPaths, removePaths } from "../core/newProjectFiles.js";
 import { isMadeId, makeOwnRepository, ownRepositoryProblem } from "../core/ownRepository.js";
 import { deletePaths, insideFolder, nameInside, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
@@ -94,7 +95,8 @@ import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, WORKSP
 import { attachmentsPath, AttachmentStore } from "../core/attachments.js";
 import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
-import { answeringRoute, Auth } from "./auth.js";
+import { agentOptions, authFor, keepsHouse } from "./agentAuth.js";
+import { answeringRoute, type Auth } from "./auth.js";
 import { needsWhole } from "./readFilters.js";
 import { NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { buildApp, onError, type ServerOptions } from "./app.js";
@@ -460,8 +462,8 @@ export class Hub {
     readonly auth: Auth,
   ) {
     this.dir = path.resolve(dir);
-    this.credentials = new CredentialStore(this.dir, { keys: opts.keys, readOnly: opts.readOnly ?? false });
-    if (!opts.readOnly) sealAtStart(this.credentials);
+    this.credentials = new CredentialStore(this.dir, { keys: opts.keys, readOnly: !keepsHouse(opts) });
+    if (keepsHouse(opts)) sealAtStart(this.credentials);
     this.reload();
     // Who may open a project made with "Only people I add" depends on hub.json, read live like the users file.
     auth.setProjectRules((id) => ({ onlyPeopleIAdd: this.onlyPeopleIAdd(id) }));
@@ -648,11 +650,11 @@ export class Hub {
    * element's name, description and technology as soon as the catalog's main model has them. Checked
    * on a project request once the person has passed its access check, on the hub pages for the projects the person
    * may open, and after each catalog change (every project: the change is the catalog's), cheaply (by revisions). Not on
-   * a read-only server. Drafts get the change when they are applied, like any change made on main.
+   * a read-only server, nor in an agent's app. Drafts get the change when they are applied, like any change made on main.
    * `only`: the project IDs to bring in step (null: every project).
    */
   syncCatalog(only: readonly string[] | null = null): void {
-    if (this.opts.readOnly) return;
+    if (!keepsHouse(this.opts)) return;
     this.reload();
     if (!this.file.catalog) return;
     let cat;
@@ -721,8 +723,8 @@ export class Hub {
   /**
    * Remove project `id` from the hub (HUB-05). The project is unlisted first (hub.json written without it; the other entries
    * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
-   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply, and the programs and the
-   * remote of a repository that goes) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
+   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply, what an agent may ask for, and the
+   * programs and the remote of a repository that goes) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
    * `expected`: the absolute paths the person was shown, and `historyState` the state of a history that goes too (null: nothing was
    * committed yet); when they differ from the plan now, `RemovalChanged` is thrown and nothing is done. Nor is it while dp runs git in the
    * project's repository. Closing the testing session takes a moment in which others go on working, so the plan is made again right before
@@ -764,7 +766,7 @@ export class Hub {
       takes &&= isDeepStrictEqual(this.planFor(p), plan) && !gitRunsIn(repositoryOf(plan.folder));
     }
     // From here to the delete nothing else runs.
-    if (takes) forgetOnApply(plan.folder);
+    if (takes) for (const forget of [forgetOnApply, forgetMcp]) forget(plan.folder);
     if (takes) dropIndexOf(plan.folder); // what is being read for it now must not make its .dp/ again
     // Before it goes: its place on the disk is what was accepted, and another repository can come there.
     if (takes && plan.history?.goes) for (const forget of [forgetPrograms, forgetRemote]) forget(realLoose(path.join(plan.folder, ".git")));
@@ -1089,15 +1091,19 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 /** What a new project can start with (`template` of `POST /api/hub/projects`; left out: empty). */
 const TEMPLATES = ["empty", "demo", "copy"] as const;
 
+/** The key of the route that passes a request on to its project. */
+const PASSED_ON = "ALL /api/*";
+
 /** The hub's app: sign-in, hub routes and the UI here; project routes passed on by `X-DP-Project`. `opts.requestLog`: this
  *  app writes the lines of the requests it answers itself, and each project's app those of the requests passed on to it. */
-export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono; hub: Hub } {
+export function createHubApp(dir: string, given: ServerOptions = {}): { app: Hono; hub: Hub } {
+  const opts = agentOptions(given);
   const hubDir = path.resolve(dir);
   const readOnly = opts.readOnly ?? false;
-  const auth = new Auth(hubDir, { usersFile: opts.usersFile, readOnly, codeRoot: hubDir, now: opts.now, limits: opts.authLimits });
+  const auth = authFor(hubDir, { usersFile: opts.usersFile, readOnly, codeRoot: hubDir, now: opts.now, limits: opts.authLimits }, opts.agent);
   const hub = new Hub(hubDir, opts, auth);
   // BMO's `allowedRoles` of before Wave 26 becomes `bmo.run` in the projects' roles, once (not on a read-only server).
-  if (!readOnly)
+  if (keepsHouse(opts))
     migrateAllowedRoles(
       hubDir,
       hub.entries().map((e) => ({ id: e.id, root: e.root })),
@@ -1111,9 +1117,11 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
   app.use("/api/*", auth.authenticate);
   app.use("/api/*", logPerson);
   // The last middleware before the routes: what the hub answers itself and does not filter (readFilters.ts) is refused to a person who has a
-  // rule in any project they may open. What it passes on to a project is decided there.
+  // rule in any project they may open. What it passes on to a project is decided there. An agent gets none of the hub's own.
   app.use("/api/*", async function hubReadGuard(c, next) {
     const key = answeringRoute(c);
+    const closed = key === PASSED_ON ? null : auth.closedRoute(null, "main");
+    if (closed !== null) return c.json({ detail: closed }, 403);
     if (key !== null && needsWhole(key) && ruleAnywhere(hubCtx, c)) return c.json({ detail: NEEDS_WHOLE }, 403);
     await next();
   });
@@ -1306,7 +1314,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     return res;
   });
 
-  registerUi(app);
+  if (!opts.agent) registerUi(app); // an agent asks for data, never for the page
   return { app, hub };
 }
 
@@ -1319,8 +1327,15 @@ export function copyDemoHub(dir: string): void {
   const src = path.join(DEMO_DIR, "hub");
   if (!fs.existsSync(path.join(src, HUB_FILE))) throw new HubError("This installation has no demo hub.");
   const hubNew = !present(path.join(dir, HUB_FILE));
-  const listed = readHubFile(src).projects;
+  const { projects: listed, catalog } = readHubFile(src);
   const fresh = new Set(listed.filter((p) => !present(path.resolve(dir, p.path))).map((p) => p.id));
+  for (const root of [...listed.map((p) => p.path), ...(catalog ? [catalog] : [])].map((p) => path.resolve(dir, p))) {
+    if (fs.existsSync(path.join(root, ARCH_DIR, WORKSPACE_FILE))) continue;
+    // A new project, as `initProject` makes one: what was accepted for an earlier one in this folder was accepted for that one.
+    fs.mkdirSync(root, { recursive: true });
+    forgetOnApply(root);
+    forgetMcp(root);
+  }
   fs.cpSync(src, dir, { recursive: true, force: false, errorOnExist: false });
   if (!hubNew || !fresh.size) return;
   const copied = readHubFile(dir);

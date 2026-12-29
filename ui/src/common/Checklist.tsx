@@ -11,11 +11,12 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { timeAgo, UnreadableFiles } from "./comments";
+import { UnreadableFiles } from "./comments";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { plural } from "./plural";
 import { newReviewPage, progressText, reviewLock, reviewName, reviewPage, rowState } from "./reviewText";
+import { timeAgo } from "./timeAgo";
 import { useDismiss } from "./useDismiss";
 import { VisibleOnly } from "./Visibility";
 import { isExport } from "../exportMode";

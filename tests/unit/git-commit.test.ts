@@ -104,7 +104,15 @@ describe("what goes into a commit", () => {
   it("not what dp keeps to itself, is just writing, or git ignores; and not a repository inside", () => {
     const dir = shopRepo();
     put(dir, ".gitignore", "*.log\n");
-    for (const f of [".dp/x.json", ".workspace.json.123.0123456789ab.tmp", "attachments/tmp-0123456789abcdef.part", "drafts/.plan.0123456789ab.gone/draft.json", "run.log", "note.txt"])
+    for (const f of [
+      ".dp/x.json",
+      ".workspace.json.123.0123456789ab.tmp",
+      "attachments/tmp-0123456789abcdef.part",
+      "drafts/.plan.0123456789ab.gone/draft.json",
+      "drafts/.plan.0123456789ab.new/workspace.json",
+      "run.log",
+      "note.txt",
+    ])
       put(dir, `architecture/${f}`, "x\n");
     fs.mkdirSync(path.join(dir, "architecture", "inner"));
     initRepo(path.join(dir, "architecture", "inner"));

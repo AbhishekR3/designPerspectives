@@ -46,8 +46,10 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.8",
+    "@modelcontextprotocol/server": "^2.6.0",
     "commander": "^12.1.0",
-    "hono": "^4.6.0"
+    "hono": "^4.6.0",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

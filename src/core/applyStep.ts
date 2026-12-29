@@ -25,7 +25,6 @@
  * applied draft and the contents of the code files are read from the copy again, and only when their hashes are the recorded ones.
  */
 
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { foldApplied, dropPending, dropReview, ledgerPath, linkedOut, pendingPath, refuseLinkedOut, reviewPath } from "../import/lastImport.js";
@@ -34,13 +33,15 @@ import { hashesIn } from "./attachmentRefs.js";
 import { CodePlan } from "./codeFiles.js";
 import type { CommentStore } from "./comments.js";
 import type { Snapshot } from "./diff.js";
-import { BASE_DIR, DraftFiles, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import type { DraftCopies } from "./draftCopies.js";
+import { BASE_DIR, DraftFiles, HIDDEN_NAME_RE, hiddenName, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { FileJournal, removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type Project, type StepEffect, type StepWay } from "./project.js";
 import { APPLIES_KEPT, folderPrint, NoCopy, Recovery, TRASH_DAYS, type ApplyCopy } from "./recovery.js";
 import type { RecordCopy } from "./recordFiles.js";
+import { withModelLock } from "./modelLock.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import type { UndoneApply } from "../shared/types.js";
@@ -76,6 +77,8 @@ export interface ApplyJob {
   /** Refuse (ModelError) when a folder or a file of the draft is a link that this step would write, or move something, through. */
   refuseLinks(): void;
   threads: ThreadRemoval | null;
+  /** What an agent changed in the draft: it goes with a draft that is applied whole. */
+  copies: DraftCopies;
   /** Forget what this process holds of the draft. */
   forget(): void;
   /** Whether a person took a step in the draft since it was forgotten. What the page saves by itself is no step. */
@@ -135,6 +138,8 @@ export class AppliedDraft implements StepEffect {
   /** Main before the apply. */
   private readonly mainBefore: Pick<ModelSource, "workspace" | "sidecar" | "decisions">;
   private first = true;
+  /** The draft had copies of what an agent changed in it, and they went with the apply. */
+  private hadCopies = false;
   private state: State;
   /** The key of the draft's folder as it was applied, and the stored files that the draft refers to. */
   private print = "";
@@ -307,6 +312,8 @@ export class AppliedDraft implements StepEffect {
     if (way === "redo") {
       this.store.keepLast(APPLIES_KEPT, this.state.copy);
       this.store.dropOlderThan(job.now(), this.state.copy);
+      if (!job.partial && job.copies.remove(job.id)) this.hadCopies = true;
+      job.copies.dropOlderThan(job.now());
     }
     this.tidy();
   }
@@ -559,7 +566,7 @@ export class AppliedDraft implements StepEffect {
       }
     }
     // Out of the way with one rename, which can be taken back, and deleted once the step is taken: never half a draft.
-    const gone = path.join(path.dirname(folder), `.${id}.${randomBytes(6).toString("hex")}.gone`); // GONE_RE
+    const gone = path.join(path.dirname(folder), hiddenName(id, "gone"));
     try {
       fs.renameSync(folder, gone);
     } catch (e) {
@@ -622,6 +629,7 @@ export class AppliedDraft implements StepEffect {
     this.back.push(() => copy.take(folder));
     next.draft = "back";
     this.outcome.draft = "restored";
+    if (this.hadCopies) notes.push("What a coding agent changed in the draft can no longer be taken out change by change or put back: dp's copies for that went with the apply.");
     this.swapRecord("pending");
     this.swapRecord("review");
   }
@@ -761,19 +769,28 @@ function commentFiles(dir: string): Map<string, string> {
   return out;
 }
 
-/** The name of an applied draft that is being deleted (`draftAway`). */
-const GONE_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.gone$/;
-
-/** At a start: delete the applied drafts in the folder `drafts` that a crash left there; what they held is in main. Only real folders with exactly such a name, and nothing behind a link. Never throws. */
-export function removeGone(drafts: string): void {
+/**
+ * At a start, and before a new draft: delete what a process that was stopped left in the folder `drafts` under a name for the time being (`hiddenName`): an applied
+ * draft, which is in main, or a new one that nobody was told of. Only real folders with exactly such a name, and nothing behind a link. Where there can be
+ * no lock it stays: another dp could be at work on it. Never throws.
+ */
+export function removeHalfDrafts(drafts: string): void {
   try {
     if (!realFolder(drafts)) return;
-    for (const name of fs.readdirSync(drafts)) {
-      const dir = path.join(drafts, name);
-      if (GONE_RE.test(name) && realFolder(dir)) fs.rmSync(dir, { recursive: true, force: true });
-    }
+    const left = (): string[] =>
+      fs
+        .readdirSync(drafts)
+        .filter((n) => HIDDEN_NAME_RE.test(n))
+        .map((n) => path.join(drafts, n))
+        .filter(realFolder);
+    if (!left().length) return;
+    // Another dp process can be in the middle of an apply, and still move its draft back, or of making one: what is there when nobody saves was left.
+    const remove = (): void => {
+      for (const dir of left()) fs.rmSync(dir, { recursive: true, force: true });
+    };
+    withModelLock(path.dirname(path.dirname(drafts)), remove, { needed: true });
   } catch (e) {
-    logError(`Could not delete what an apply left in ${drafts}:`, e);
+    logError(`Could not delete what a stopped dp left in ${drafts}:`, e);
   }
 }
 

@@ -2,7 +2,7 @@
 
 A free, open-source tool that shows how software is built (its architecture). You describe yours once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that description.
 
-It is for everyone who works with the software, whether or not they write code.
+For everyone who works with the software, whether or not they write code.
 
 **[Look without installing](#look-without-installing)** · **[Install it](#install-it-and-try-the-demo)** · **[User guide](docs/user-guide.md)**
 
@@ -12,7 +12,7 @@ _The demo that comes with the app: a made-up bank._
 
 ## What it is
 
-Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages. Often few people know how it fits together.
+Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages. Few people know how it fits together.
 
 In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change.
 
@@ -27,11 +27,11 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
 - **New team members** start with the big picture and read why things are as they are.
 
-Your team types in costs and owners; the app does not measure them.
+Costs and owners are typed in, not measured.
 
 ## What you can do
 
-Most pictures show one problem of the bank: a payment that looks like fraud waits until a person has checked it, and customers ask where it is.
+Most pictures show one problem of the bank: a payment that looks like fraud waits for a person's check, and customers ask where it is.
 
 ### Show each person what they need
 
@@ -41,7 +41,7 @@ A **lens** shows the same boxes with the details that matter to one group. A pro
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_Tier 1 marks the parts that must never stop. Costs are for a month._
+_Tier 1 must never stop. Costs are for a month._
 
 If people sign in, you can choose parts that a group, such as a partner, **cannot see**. The app says when something is left out.
 
@@ -53,13 +53,13 @@ A **flow** plays an action on the diagram. Press **Next**: the app lights up the
 
 ### Watch a real call
 
-Run your services on your computer, and the app can hold a call between two of them. Read it, change it, let it go on. This is basic testing, called **System Testing**.
+Run your services on your computer, and the app can hold a call between two of them. Read it, change it, let it go on. This basic testing is called **System Testing**.
 
 ![System Testing on the bank's "Payments Service". The line from the "Fraud Check Client" to the "Fraud Detection System" is lit up and marked "paused". The panel at the right shows the call, POST /score, with an amount of 120 pounds. The account number is hidden. It says "Paused by a breakpoint" and that the call goes on by itself in 117 seconds.](docs/images/testing.png)
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy in which you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it if your team agrees, or throw it away.
+A **draft** is a copy where you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it if your team agrees, or throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
@@ -79,7 +79,7 @@ Press **Commit** to save a version of your model, with your reason and a list of
 
 The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. If something is fine, say why.
 
-Review a design yourself, with a list of common problems. BMO, the AI assistant, can help.
+Review a design with a list of common problems. BMO, the AI assistant, can help.
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
@@ -103,7 +103,7 @@ How fast must a part be, how safe, how easy to change? Your team gives stars for
 
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft that you check. It can also sum up each part's code, and say when it changed. This needs no AI.
+The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft you check. It can also sum up each part's code, and say when it changed. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
@@ -111,13 +111,17 @@ _"dp" is short for designPerspectives._
 
 ### Ask a question
 
-Search for any name. With an AI connected, ask **BMO**, the assistant. It gets code that fits your question, and shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
+Search for any name. With an AI connected, ask **BMO**, the assistant. It shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
 
-BMO can ask you, too: **Talk it through** takes your system part by part and asks what the code cannot say. Only you see your answers until you save one.
+BMO can ask you, too: **Talk it through** asks, part by part, what the code cannot say. Only you see your answers until you save one.
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
 _An example._
+
+### Let your coding agent use the model
+
+An AI app that writes code, such as Claude Code, can ask the model who uses a part and what was decided, and propose a change in a draft. You decide what stays. [How to connect it](docs/user-guide.md#connect-a-coding-agent).
 
 ## Look without installing
 
@@ -131,7 +135,7 @@ Nobody has it? Send this page to a developer and ask: _"Please install this, run
 
 ## Install it and try the demo
 
-**This part is technical.** You type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app. The app's command is `dp`.
+**This part is technical.** Type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app.
 
 ```bash
 npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
@@ -141,25 +145,25 @@ dp serve --demo
 
 Your browser opens your copy of the bank:
 
-1. Click **Payments Service** to read about it. Double-click it to look inside.
+1. Click **Payments Service** to read about it. Double-click to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
 3. Open **Flows** and play **Make a payment**.
 4. At the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
 **Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 
-**A read-only copy for an e-mail:** run `dp export html --single-file --out ../model.html`. It lists what the copy would hold; only `--yes` writes the file. Or publish [a website](docs/user-guide.md#static-export).
+**A read-only copy for an e-mail:** run `dp export html --single-file --out ../model.html`. It lists what the copy would hold; `--yes` writes it. Or publish [a website](docs/user-guide.md#static-export).
 
-**For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
+**For the whole team:** see [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and [serving the app to other computers](docs/user-guide.md#commands).
 
-**In your build:** `dp check` runs the same checks as the app, and `dp diff` sums up what a pull request changes ([example build files](demo/ci-examples/)).
+**In your build:** `dp check` runs the app's checks, and `dp diff` sums up what a pull request changes ([example build files](demo/ci-examples/)).
 
 ## Good to know
 
 - **Your information stays with you.** The model is text files in your project's folder. No online service is behind it.
-- **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
+- **Nothing goes to an AI** unless you connect one and say so. BMO shows you the exact text first; a coding agent, once allowed, reads by itself. Values that look like passwords are hidden.
 - **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
-- **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
+- **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change one thing at once, the last one counts.
 - **It is not finished.** This is Version **0.13.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app

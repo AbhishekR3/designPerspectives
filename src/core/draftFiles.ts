@@ -6,22 +6,32 @@
  * what it points to, and the decisions routes serve a plain file (security review of Wave 34, finding A).
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DECISION_FILE_RE, DECISIONS_DIR, serializeDecision } from "./decisions.js";
+import { DECISION_FILE_RE, DECISIONS_DIR, parseDecision, serializeDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, sidecarData } from "./designPerspectivesFile.js";
-import { prune, setPositions, syncViews } from "./diagrams.js";
+import { prune, syncViews } from "./diagrams.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
-import { canon, flatten, sameUnit, type Unit, type Units } from "./modelUnits.js";
-import { SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type StepWay } from "./project.js";
+import { canon, flatten, isBareView, sameUnit, type Unit, type Units } from "./modelUnits.js";
+import { SIDECAR_FILE, WORKSPACE_FILE, type ModelParts, type ModelSource, type StepWay } from "./project.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { allViews, dumpWorkspace, toWorkspace } from "./workspace.js";
 
 export const DRAFT_FILE = "draft.json";
 export const BASE_DIR = "base";
+/** The ID of a draft, which is the name of its folder. */
+export const DRAFT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+/**
+ * A name in the folder of the drafts for one that is not there yet ("new"), or is on its way out after an apply ("gone"). It is no ID, so no list shows
+ * it, and dp commits nothing of it (commitFiles.ts). With one rename the whole draft is there, or away.
+ */
+export const hiddenName = (id: string, as: "new" | "gone"): string => `.${id}.${randomBytes(6).toString("hex")}.${as}`;
+export const HIDDEN_NAME_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.(?:new|gone)$/;
 
 /** The files of a model (its two JSON files and the decision records), by their path in the folder that holds them: `architecture/`, or a draft's `base/`. */
 export type ModelFiles = Map<string, Buffer>;
@@ -59,29 +69,33 @@ export const linkedModel = (dir: string): boolean => [dir, path.join(dir, DECISI
  * Whether `b` is `a` with nothing but what the page saves by itself when a person only opens diagrams: places for boxes that had none
  * (Canvas.tsx, `onPositions(…, true)`). They are in the view of a diagram or flow (`vel`), and for a code or connector diagram, which has
  * no view, in its layout in the sidecar (`lay`). What the server writes along with them counts as nothing too: the view of a diagram that
- * had none, and what each save does to a model (`Project.edit`). The decision records are not compared.
+ * had none (`isBareView`), and what each save does to a model (`Project.edit`). The decision records are not compared.
  */
 export function onlyPlacesAdded(a: ModelFiles, b: ModelFiles): boolean {
   try {
     const [was, now] = [modelIn(a), modelIn(b)];
-    const before = allViews(was.workspace);
-    const [there, numbered] = [new Set(before.map((v) => v.key)), new Set(before.filter((v) => typeof v.order === "number").map((v) => v.key))];
-    for (const v of allViews(now.workspace)) if (!there.has(v.key)) setPositions(was.workspace, v.key, {}); // throws for a diagram that `a` does not have
+    const numbered = new Set(allViews(was.workspace).flatMap((v) => (typeof v.order === "number" ? [v.key] : [])));
     syncViews(was.workspace);
     syncFlows(was.workspace);
     prune(was.workspace, was.sidecar);
     // The number of a new view tells only which diagram was opened first.
     for (const v of [...allViews(was.workspace), ...allViews(now.workspace)]) if (!numbered.has(v.key)) v.order = null;
-    const [old, found] = [was, now].map((m) => flatten(m.workspace, m.sidecar)) as [Units, Units];
+    const [old, found] = [was, now].map((m): Units => new Map([...flatten(m.workspace, m.sidecar)].filter(([, u]) => !isBareView(u)))) as [Units, Units];
     return [...old.keys()].every((k) => found.has(k)) && [...found].every(([k, u]) => sameUnit(u, old.get(k)) || placeAdded(old.get(k), u));
   } catch {
-    return false; // one of them cannot be read, or they do not have the same diagrams
+    return false; // one of them cannot be read
   }
 }
 
 function modelIn(files: ModelFiles): Pick<ModelSource, "workspace" | "sidecar"> {
   const [ws, sc] = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => files.get(f)?.toString("utf-8"));
   return { workspace: toWorkspace(JSON.parse(ws ?? "")), sidecar: sc === undefined ? emptySidecar() : parseSidecar(sc) };
+}
+
+/** The model that the files hold. Throws when one of them cannot be read. */
+export function modelOfFiles(files: ModelFiles): ModelParts {
+  const decisions = [...files].flatMap(([f, data]) => (path.dirname(f) === DECISIONS_DIR ? [parseDecision(path.basename(f), data.toString("utf-8"))] : []));
+  return { ...modelIn(files), decisions: decisions.sort((a, b) => a.file.localeCompare(b.file)) };
 }
 
 /** Whether `now` is `was` with a place for a box that had none, and nothing else. */

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 
 /**
@@ -131,14 +131,27 @@ export function useErrorSlot(): [string | null, (message: string | null, action?
   return [error, setError];
 }
 
+/** Where the focus was before it came into a message: it goes back there when the message is dismissed, because its button is gone then. */
+function useWayBack() {
+  const from = useRef<HTMLElement | null>(null);
+  return {
+    onFocus: (e: ReactFocusEvent<HTMLElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) from.current = e.relatedTarget as HTMLElement | null;
+    },
+    goBack: () => {
+      const back = from.current?.isConnected ? from.current : document.querySelector<HTMLElement>('[data-testid="canvas"]');
+      if (back && !back.matches(":disabled")) back.focus();
+    },
+  };
+}
+
 /**
  * The report that stays. Its live region is always there, so that a screen reader says a report that comes into it. A report can
  * stand over a control for as long as it likes: when the focus moves to one that it hides, it goes to the bottom (or back up).
  */
 function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; aside: boolean; setAside(set: (was: boolean) => boolean): void }) {
   const box = useRef<HTMLDivElement>(null);
-  // Where the focus was before it came into the report: it goes back there when the report is dismissed.
-  const from = useRef<HTMLElement | null>(null);
+  const { onFocus: noteFrom, goBack } = useWayBack();
   useEffect(() => {
     if (!report) return setAside(() => false);
     const onFocus = ({ target }: FocusEvent) => {
@@ -151,22 +164,13 @@ function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; 
     return () => document.removeEventListener("focusin", onFocus);
   }, [report, setAside]);
   const dismiss = () => {
-    const back = from.current?.isConnected ? from.current : document.querySelector<HTMLElement>('[data-testid="canvas"]');
     notify.clearReport();
-    if (back && !back.matches(":disabled")) back.focus();
+    goBack();
   };
   return (
     <div className="toast-live" role="status">
       {report && (
-        <div
-          ref={box}
-          className="float toast info"
-          onFocus={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) from.current = e.relatedTarget as HTMLElement | null;
-          }}
-          data-testid="toast-report"
-          data-aside={aside || undefined}
-        >
+        <div ref={box} className="float toast info" onFocus={noteFrom} data-testid="toast-report" data-aside={aside || undefined}>
           <span className="toast-msg">{report.message}</span>
           {report.action && (
             <button className="small" onClick={() => report.action?.run()} data-testid="report-action">
@@ -186,6 +190,7 @@ function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; 
 export function Toasts({ children }: { children?: ReactNode }) {
   const { error, errorAction, report, successes } = useSyncExternalStore(subscribe, getSnapshot);
   const [aside, setAside] = useState(false);
+  const { onFocus, goBack } = useWayBack();
   return (
     <div className="toasts" data-aside={aside || undefined}>
       {children}
@@ -196,14 +201,22 @@ export function Toasts({ children }: { children?: ReactNode }) {
       ))}
       <ReportToast report={report} aside={aside} setAside={setAside} />
       {error && (
-        <div className="float toast error" role="alert" data-testid="error">
+        <div className="float toast error" role="alert" onFocus={onFocus} data-testid="error">
           <span className="toast-msg">{error}</span>
           {errorAction && (
             <button className="ghost" onClick={() => errorAction.run()} data-testid="error-action">
               {errorAction.label}
             </button>
           )}
-          <button className="ghost icon" onClick={() => notify.clearError()} aria-label="Dismiss" title="Dismiss">
+          <button
+            className="ghost icon"
+            onClick={(e) => {
+              notify.clearError();
+              if (e.detail === 0) goBack(); // pressed with a key
+            }}
+            aria-label="Dismiss"
+            title="Dismiss"
+          >
             <Icon name="close" size={13} />
           </button>
         </div>

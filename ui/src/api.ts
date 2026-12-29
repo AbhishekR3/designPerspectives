@@ -57,6 +57,9 @@ import type {
   ReferenceEntry,
   ReferenceEntryInput,
   ReferenceListResponse,
+  AgentChangesResponse,
+  PutBackResponse,
+  TakeOutResponse,
   AppState,
   ApplyPreviewResponse,
   ApplyResponse,
@@ -203,6 +206,9 @@ export class ApiError extends Error {
     return (this.data?.rebase as RebasePreview | undefined) ?? null;
   }
 }
+
+/** What was asked for was about another state of the draft (or of main) than it has now: nothing was changed (`DraftStaleFailure`). */
+export const isStale = (e: unknown): boolean => e instanceof ApiError && e.status === 409 && e.data?.stale === true;
 
 /** The answer did not come, or it is not dp's: what was asked for may be done all the same. */
 export const mayBeDone = (e: unknown): boolean => !(e instanceof ApiError) || (e.status >= 500 && e.code === null);
@@ -624,7 +630,15 @@ export const api = {
   rebasePreview: (id: string, choices: RebaseChoice[]) => request<RebasePreview>("POST", `/drafts/${enc(id)}/rebase-preview`, { choices }, { main: true }),
   rebaseDraft: (id: string, choices: RebaseChoice[]) => request<RebaseResponse>("POST", `/drafts/${enc(id)}/rebase`, { choices }, { main: true }),
   applyPreview: (id: string, code = true) => request<ApplyPreviewResponse>("GET", `/drafts/${enc(id)}/apply-preview${code ? "" : "?code=0"}`),
-  applyDraft: (id: string, code = true, deleteThreads: string[] = []) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads }),
+  /** `of`: what the preview on screen was made of. The server refuses (409, see `isStale`) once the draft or main is another one. */
+  applyDraft: (id: string, code: boolean, deleteThreads: string[], of: string) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads, of }),
+  // What a person's coding agent changed in a draft (Wave 36). About the draft in the path, as the update from main.
+  agentChanges: (id: string, run?: number, take?: string) => {
+    const q = new URLSearchParams({ ...(run === undefined ? {} : { run: String(run) }), ...(take === undefined ? {} : { take }) }).toString();
+    return request<AgentChangesResponse>("GET", `/drafts/${enc(id)}/agent-changes${q ? `?${q}` : ""}`, undefined, { main: true });
+  },
+  takeOut: (id: string, body: { run: number; keys: string[]; version: string }) => request<TakeOutResponse>("POST", `/drafts/${enc(id)}/take-out`, body, { main: true }),
+  putBack: (id: string, body: { run: number; version: string }) => request<PutBackResponse>("POST", `/drafts/${enc(id)}/put-back`, body, { main: true }),
   plan: (id: string, against: string | null) => request<CodingPlan>("GET", `/drafts/${enc(id)}/plan${against ? `?against=${enc(against)}` : ""}`),
   // Import (COD-02): the page, an import file, the handoff, the review of an import draft (the draft the context selects).
   importOverview: () => request<ImportOverview>("GET", "/import"),

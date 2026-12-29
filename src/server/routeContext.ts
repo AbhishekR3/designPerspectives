@@ -30,13 +30,14 @@ import { needSeenStep } from "../core/seenDrafts.js";
 import { editSeen, HiddenPart } from "../core/visibleEdit.js";
 import { isVisibleModel, realOf, sightOf, type Sight, type VisibleModel } from "../core/visibleModel.js";
 import { Recovery } from "../core/recovery.js";
-import { removeGone } from "../core/applyStep.js";
+import { removeHalfDrafts } from "../core/applyStep.js";
 import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, PartialView, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
 import { CANNOT_FILTER } from "../shared/hidingWords.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
-import { actingAs, Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { actingAs, Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, personOf, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { AGENT_KEEPS_MAIN, AgentAuth, agentOptions, authFor, keepsHouse, type AgentIdentity } from "./agentAuth.js";
 import { audienceOf } from "./audience.js";
 import { TestSession } from "./testSession.js";
 import { canOpenHere, type Opener } from "./openLocal.js";
@@ -83,7 +84,7 @@ export interface Selection {
   cmpCode: CodeSource | null;
   /** Files the shown draft plans to edit, and those of the draft it is compared with. */
   readonly planned: string[];
-  /** The signed-in person making the request, else null: who changed a draft (`changed` in draft.json, DRF-03). */
+  /** The signed-in person making the request, or whose agent makes it, else null (`personOf` in auth.ts): who changed a draft (`changed` in draft.json, DRF-03). */
   person: string | null;
   /** What the person's role sees of this project's versions; null: everything. */
   sight: Sight | null;
@@ -387,6 +388,11 @@ export interface AppOptions {
    * folder holds the model without the hidden parts already, so where their marks go comes with it. Not a CLI option of the server.
    */
   viewAs?: { rule: HideRule; marks: Omit<PartialView, "role"> } | null;
+  /**
+   * Internal (Wave 36, PRO-12): the app answers a person's coding agent and nobody else, and this says whom it acts as (agentAuth.ts). `dp mcp`
+   * sets it, for one project or a hub; `dp serve` never does, and no request or header can.
+   */
+  agent?: AgentIdentity;
   /** A backend for BMO runs, plugged in by code (tests and e2e: a fake). Never chosen by a request or the settings; without it BMO uses the direct backend the settings name. */
   bmoBackend?: Backend;
   /** How BMO's command backend starts its program (tests: a spawn they watch, shorter limits). Never the command itself:
@@ -528,10 +534,15 @@ export function sealAtStart(store: CredentialStore): void {
   }
 }
 
-export function createContext(root: string, opts: AppOptions = {}): Ctx {
+export function createContext(root: string, given: AppOptions = {}): Ctx {
+  const opts = agentOptions(given);
   const readOnly = opts.readOnly ?? false;
   const project = new Project(root, opts.codeRoot);
-  const auth = opts.auth ?? new Auth(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits });
+  const auth = opts.auth ?? authFor(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits }, opts.agent);
+  if (auth instanceof AgentAuth !== !!opts.agent) throw new Error("An agent's app and an agent's sign-in go together.");
+  if (opts.agent) project.writesOff = AGENT_KEEPS_MAIN;
+  /** The app changes no file by itself, and an agent changes none of the stores beside the model either. */
+  const quiet = !keepsHouse(opts);
   // A single project's Auth refuses such a file itself; a hub's looks at the hub folder, not at each project's code folder.
   if (opts.auth && project.codeRoot !== null && readableAsCode(project.codeRoot, auth.file)) {
     throw new HttpError(500, "This project cannot be opened: the hub's users file is inside its folder, where dp could show it as code. Someone with access to the server must move that file.");
@@ -552,13 +563,14 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const ok = (c: Context) => c.json({ ok: true });
   let credentials = opts.credentials;
   if (!credentials) {
-    credentials = new CredentialStore(project.root, { keys: opts.keys, readOnly });
-    if (!readOnly) sealAtStart(credentials);
+    credentials = new CredentialStore(project.root, { keys: opts.keys, readOnly: quiet });
+    if (!quiet) sealAtStart(credentials);
   }
-  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply that was cut off leaves nothing.
-  if (!readOnly) {
+  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply or a new draft that was cut off leaves nothing.
+  if (!quiet) {
     new Recovery(project.root).dropOlderThan(now());
-    removeGone(drafts.dir);
+    drafts.copies.dropOlderThan(now());
+    removeHalfDrafts(drafts.dir);
   }
 
   // Nothing that answers a person runs outside a request: every route comes after `selectVersion`. What does (the background work of the
@@ -667,7 +679,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     const header = (name: string): string | null => (open && who(c).loginRequired ? null : c.req.header(name)?.trim() || null);
     const dots = dotPaths.rule();
     const sight = open ? null : sightFor(who(c));
-    const person = who(c).user?.name ?? null;
+    const person = personOf(who(c));
     // The one place where what the person calls a draft becomes the ID it has on disk: before anything reads it.
     const onDisk = (ref: string): string => (ref.startsWith("draft:") ? `draft:${drafts.named(draftId(ref), sight, person)}` : ref);
     const read = readerFor(sight);
@@ -742,9 +754,9 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   };
 
   const traces = new TraceStore(opts.tracesDir ? path.resolve(opts.tracesDir) : path.join(project.root, "traces"));
-  const comments = new CommentStore(commentsPath(project.root), { now: opts.now, readOnly });
-  const attachments = new AttachmentStore(attachmentsPath(project.root), { now: opts.now, readOnly });
-  const reference = new ReferenceStore(referencePath(project.root), "project", { readOnly });
+  const comments = new CommentStore(commentsPath(project.root), { now: opts.now, readOnly: quiet });
+  const attachments = new AttachmentStore(attachmentsPath(project.root), { now: opts.now, readOnly: quiet });
+  const reference = new ReferenceStore(referencePath(project.root), "project", { readOnly: quiet });
   const refSources = (): RefSources => {
     project.reloadIfChanged();
     return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
@@ -752,7 +764,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   let gitNameCache: string | null | undefined;
   const gitName = (): string | null => (gitNameCache === undefined ? (gitNameCache = gitUserName(project.dir)) : gitNameCache);
   /** The name on an attachment: never the request's, and cleaned as every name on an attachment is (util.ts `cleanAttacher`). */
-  const attacherOf = (c: Context): string => cleanAttacher(who(c).user?.name ?? gitName());
+  const attacherOf = (c: Context): string => cleanAttacher(personOf(who(c)) ?? gitName());
   return {
     readOnly,
     auth,
@@ -792,10 +804,11 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       if (why) throw new HttpError(403, why);
     },
     attachOptions: (c) => ({ by: attacherOf(c), at: new Date(now()).toISOString(), lookup: (hash) => attachments.info(hash) }),
-    checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly }),
+    checklist: new ChecklistStore(checklistPath(project.root), { now: opts.now, readOnly: quiet }),
     reference,
     hubReference: opts.hubReferenceDir ? new ReferenceStore(opts.hubReferenceDir, "hub", { readOnly: true }) : null,
-    catalog: opts.catalog ?? (() => null),
+    // An agent adds nothing from the catalog, and what it may see there is another project's to say.
+    catalog: opts.agent ? () => null : (opts.catalog ?? (() => null)),
     credentials,
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
     projectId: opts.projectId ?? null,

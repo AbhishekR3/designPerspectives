@@ -287,14 +287,17 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const nothing = (): Error => new ModelError("No such file. Use New file to plan a new one.");
     const rel = writeRel(b.path, nothing);
     const plan = drafts.codePlan(v.draft);
-    const planned = plan.files().get(rel);
     const current = disk.read(rel);
-    if (!planned && current === null) throw nothing();
-    const curMtime = planned && planned.change !== "deleted" ? plan.mtime(rel) : current === null ? null : codemod.readCodeFile(project, rel).mtime;
-    if (mtime !== null && curMtime !== null && Math.abs(curMtime - mtime) > 0.001) {
-      throw new ModelError("The file changed since you opened it. Reopen it to see the new version.");
-    }
-    plan.write(rel, str(b.content), current);
+    // In one lock, so that no other dp process plans another content between the look at the time and the write.
+    drafts.saving(() => {
+      const planned = plan.files().get(rel);
+      if (!planned && current === null) throw nothing();
+      const curMtime = planned && planned.change !== "deleted" ? plan.mtime(rel) : current === null ? null : codemod.readCodeFile(project, rel).mtime;
+      if (mtime !== null && curMtime !== null && Math.abs(curMtime - mtime) > 0.001) {
+        throw new ModelError("The file changed since you opened it. Reopen it to see the new version.");
+      }
+      plan.write(rel, str(b.content), current);
+    });
     return c.json({ path: rel, mtime: plan.mtime(rel) ?? (current === null ? 0 : codemod.readCodeFile(project, rel).mtime) });
   });
 
@@ -303,28 +306,28 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const id = draftOnly("New files");
     const rel = writeRel(b.path, () => new HiddenPart());
-    if (drafts.code(id).kind(rel) !== null) throw new ModelError(`${rel} already exists.`);
-    const plan = drafts.codePlan(id);
     // `mapTo`: also add the path to that element's (or relationship's) code paths. Both or neither:
     // the model edit validates first (it can refuse), the planned file is written last, and a
-    // failed write puts the model back.
+    // failed write puts the model back. In one lock, so the step that is taken back then is this one.
     const mapTo = b.mapTo === undefined || b.mapTo === null ? null : str(b.mapTo);
-    if (mapTo === null) {
-      plan.write(rel, str(b.content), null);
-      return c.json({ path: rel });
-    }
-    const content = str(b.content);
-    checkSize(content);
-    const draft = writable();
-    // A path inside a folder the object already maps needs no new code path.
-    const mapped = codePathCovered(sel().src.workspace, mapTo, rel);
-    if (!mapped) ctx.edit((ws) => addCodePath(ws, mapTo, rel));
-    try {
-      plan.write(rel, content, null);
-    } catch (e) {
-      if (!mapped) draft.undo();
-      throw e;
-    }
+    drafts.saving(() => {
+      if (drafts.code(id).kind(rel) !== null) throw new ModelError(`${rel} already exists.`);
+      const plan = drafts.codePlan(id);
+      const content = str(b.content);
+      if (mapTo === null) return plan.write(rel, content, null);
+      checkSize(content);
+      const draft = writable();
+      draft.reloadIfChanged();
+      // A path inside a folder the object already maps needs no new code path.
+      const mapped = codePathCovered(sel().src.workspace, mapTo, rel);
+      if (!mapped) ctx.edit((ws) => addCodePath(ws, mapTo, rel));
+      try {
+        plan.write(rel, content, null);
+      } catch (e) {
+        if (!mapped) draft.undo();
+        throw e;
+      }
+    });
     return c.json({ path: rel });
   });
 
@@ -332,8 +335,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   app.delete("/api/code/file", (c) => {
     const id = draftOnly("Removing files");
     const rel = writeRel(c.req.query("path"), noFile);
-    if (drafts.code(id).kind(rel) !== "file") throw noFile();
-    drafts.codePlan(id).remove(rel, disk.read(rel));
+    drafts.saving(() => {
+      if (drafts.code(id).kind(rel) !== "file") throw noFile();
+      drafts.codePlan(id).remove(rel, disk.read(rel));
+    });
     return ok(c);
   });
 

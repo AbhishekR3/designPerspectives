@@ -20,10 +20,10 @@ import { STEP_DATA_PROPERTY } from "./flows.js";
 import { modelOf } from "./merge.js";
 import { ATTACHMENTS_KEY, attachmentsOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, KEY_CODE_KEY, STAGES_KEY, storedCodePaths, TAG_PREFIX } from "./modelEdits.js";
 import { flatten, PROJECT_HOLDER, sameUnit, type Unit, type Units } from "./modelUnits.js";
-import { isSynced, nextRevision, type ModelParts, type ModelSource } from "./project.js";
+import { besideVersions, isSynced, nextRevision, type ModelParts, type ModelSource } from "./project.js";
 import { STICKIES_KEY } from "./stickyData.js";
 import { CONTRACT_KEY, CONTRACT_SEEN_KEY, isContractKind, markKey } from "./contractData.js";
-import { deepEqual, inlineJson, isObj, type Obj } from "./util.js";
+import { inlineJson, isObj, type Obj } from "./util.js";
 import { errors } from "./validate.js";
 import { closesPath, hiddenBeside, hidesDiagram, hidesKey, hidesObject, type HiddenSet, type HideRule } from "./visibility.js";
 import { emptyWorkspace, type RelationshipView, type Workspace } from "./workspace.js";
@@ -487,8 +487,8 @@ export function visibleUnits(units: Units, hidden: HiddenSet): Units {
 
 // ------------------------------------------------------------------ the units of a real version
 
-const flat = new WeakMap<Workspace, { of: ModelParts; units: Units }>();
-const inStep = new WeakMap<Workspace, { of: ModelParts; units: Units }>();
+const flat = besideVersions<{ of: ModelParts; units: Units }>();
+const inStep = besideVersions<{ of: ModelParts; units: Units }>();
 
 function kept(cache: typeof flat, of: ModelParts, make: () => Units): Units {
   const had = cache.get(of.workspace);
@@ -510,8 +510,8 @@ export const unitsInStep = (model: ModelParts): Units =>
         return flatten(m.workspace, m.sidecar, m.decisions);
       });
 
-/** Whether two units are the same: `sameUnit`, quick where they are, which nearly all are. */
-export const alike = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || sameUnit(a, b)));
+/** Whether two units are the same. */
+export const alike = sameUnit;
 
 // ------------------------------------------------------------------ the version without the hidden parts
 
@@ -527,7 +527,7 @@ interface Shown extends ModelParts {
 /** How many of them are kept for one version: one for each set of hidden things that was asked for lately. */
 const SHOWN_KEPT = 8;
 
-const shownOf = new WeakMap<Workspace, { of: ModelParts; by: Map<string, Shown> }>();
+const shownOf = besideVersions<{ of: ModelParts; by: Map<string, Shown> }>();
 
 /**
  * `model` without what `hidden` hides. Made once for all that hide the same in it: beside each open draft main is another view, and nearly

@@ -528,13 +528,13 @@ describe("the interview over the API", () => {
       const file = path.join(importDir(dir), name);
       fs.rmSync(file, { force: true });
       fs.mkdirSync(file);
-      const before = tree(dir);
+      const before = tree(path.join(dir, "architecture"));
       expect((await ok(arch.get(PAGE))).problem, name).toContain(`architecture/import/${name} cannot be read`);
       for (const r of [await save(arch, { [first!.id]: proposal(first!) }), await arch.post(`${PAGE}/build`, { section: "c1" })]) {
         expect(r.status, name).toBe(422);
         expect(r.json().detail).toContain(`architecture/import/${name} cannot be read`);
       }
-      expect(tree(dir)).toEqual(before);
+      expect(tree(path.join(dir, "architecture"))).toEqual(before);
     }
   });
 

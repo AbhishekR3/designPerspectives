@@ -592,6 +592,7 @@ describe("the copy in .dp/trash", () => {
     const outside = tmpDir();
     fs.mkdirSync(path.join(outside, "apply-1"));
     fs.writeFileSync(path.join(outside, "apply-1", "kept.txt"), "mine");
+    fs.rmSync(path.join(s.dir, ".dp"), { recursive: true }); // the folder of the lock is in it by now
     prepare(s.dir, outside);
     const [there, before] = [snapshot(outside), project(s.dir)];
     const r = s.apply();
@@ -995,6 +996,7 @@ describe("an import draft", () => {
 
   it("applied in part without a place for the copy: the draft and the records still go back", () => {
     const s = imported();
+    fs.rmSync(path.join(s.dir, ".dp"), { recursive: true }); // the folder of the lock is in it by now
     fs.writeFileSync(path.join(s.dir, ".dp"), "");
     const before = project(s.dir);
     expect(s.drafts.applyAndReport(s.id)).toMatchObject({ kept: true, undo: "all" });
@@ -1108,7 +1110,7 @@ describe("the names and the age of the copies", () => {
     }
   });
 
-  it("an applied draft that a crash left half deleted goes at a start, and nothing else", () => {
+  it("an applied draft that a crash left half deleted goes at a start, and a new one that was not finished, and nothing else", () => {
     const s = shop();
     const outside = tmpDir();
     fs.writeFileSync(path.join(outside, "kept.txt"), "mine");
@@ -1116,12 +1118,13 @@ describe("the names and the age of the copies", () => {
     fs.mkdirSync(at(".plan.0123456789ab.gone/code"), { recursive: true });
     fs.symlinkSync(outside, at(".plan.0123456789ab.gone/link"));
     fs.symlinkSync(outside, at(".plan.0123456789ac.gone"));
-    for (const name of [".plan.0123.gone", "plan.0123456789ab.gone", ".plan.0123456789ab.gone.txt"]) fs.mkdirSync(at(name));
+    fs.mkdirSync(at(".plan.0123456789ab.new/base"), { recursive: true });
+    for (const name of [".plan.0123.gone", "plan.0123456789ab.gone", ".plan.0123456789ab.gone.txt", "plan.0123456789ab.new", ".plan.0123456789ab.old"]) fs.mkdirSync(at(name));
     const names = fs.readdirSync(s.drafts.dir).sort();
     client(s.dir, { readOnly: true });
     expect(fs.readdirSync(s.drafts.dir).sort()).toEqual(names);
     client(s.dir);
-    expect(fs.readdirSync(s.drafts.dir).sort()).toEqual(names.filter((n) => n !== ".plan.0123456789ab.gone"));
+    expect(fs.readdirSync(s.drafts.dir).sort()).toEqual(names.filter((n) => ![".plan.0123456789ab.gone", ".plan.0123456789ab.new"].includes(n)));
     expect(fs.readdirSync(outside)).toEqual(["kept.txt"]);
   });
 });

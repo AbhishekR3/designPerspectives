@@ -78,8 +78,11 @@ export function afterRemovals({ workspace, sidecar, decisions }: Version, base: 
 /** The kinds of units that a removal of something else changes. */
 const CHANGED_BY_REMOVALS: ReadonlySet<Unit["t"]> = new Set(["el", "rel", "view", "stk", "lens", "rule", "dec"]);
 
-/** `side` with the units that a removal changed as they are without that removal. `was` and `now`: the base after all that the side removed, and after only what stays removed. */
-export function withBack(side: Units, was: Units, now: Units): Units {
+/**
+ * `side` with the units that a removal changed as they are without that removal. `was` and `now`: the base after all that the side removed,
+ * and after only what stays removed. `left` is told the keys of those that stay as the side has them.
+ */
+export function withBack(side: Units, was: Units, now: Units, left?: (key: string) => void): Units {
   const out = new Map(side);
   for (const [key, u] of side) {
     if (!CHANGED_BY_REMOVALS.has(u.t)) continue;
@@ -87,6 +90,7 @@ export function withBack(side: Units, was: Units, now: Units): Units {
     if (!before || !after || sameUnit(before, after)) continue;
     const back = sameUnit(u, before) ? after : ownWorkOn(u, before, after);
     if (back) out.set(key, back);
+    else left?.(key);
   }
   return out;
 }

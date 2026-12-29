@@ -12,7 +12,8 @@
  * in the comments and in the project's reference notes, and, on a running server, in the undo and redo steps of the main
  * model and of each draft, with what such a step holds beside the model: the old copy of main of an updated draft, and of an
  * applied one the draft and the comment threads that the apply deleted (so an undo never brings back a reference to a file
- * removed meanwhile). Something dp cannot read keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value,
+ * removed meanwhile); and in the copies of a draft from before an agent changed it (draftCopies.ts), which a person can put back. Something
+ * dp cannot read keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value,
  * a draft's workspace file or a decision, comment or reference file that does not parse, a decision's Attachments section and a
  * comment's or reply's attachments that are kept as written are searched for any 64 hex digits.
  *
@@ -403,6 +404,7 @@ export function keptHashes(src: RefSources, opts: { history?: boolean } = {}): S
       /* no readable base copy (an older or hand-made draft) */
     }
   }
+  for (const text of src.drafts.copies.texts()) for (const hash of hashesIn(text)) keep.add(hash);
   add(recordRefs(src, true));
   return keep;
 }

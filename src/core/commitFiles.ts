@@ -136,8 +136,8 @@ const SETTLED_MS = 2000;
 
 // ------------------------------------------------------------------ the folder
 
-/** Files that dp writes beside the real one and renames (util.ts, attachments.ts), and a draft on its way out (applyStep.ts). */
-const HALF_WRITTEN = [/^\..+\.\d+\.[0-9a-f]{12}\.tmp$/, /^\..+\.\d+\.\d+\.[0-9a-z]+\.tmp$/, /^tmp-[0-9a-f]+\.part$/, /^\..+\.[0-9a-f]{12}\.gone$/];
+/** Files that dp writes beside the real one and renames (util.ts, attachments.ts), and a draft that is not there yet or on its way out (`hiddenName`, draftFiles.ts). */
+const HALF_WRITTEN = [/^\..+\.\d+\.[0-9a-f]{12}\.tmp$/, /^\..+\.\d+\.\d+\.[0-9a-z]+\.tmp$/, /^tmp-[0-9a-f]+\.part$/, /^\..+\.[0-9a-f]{12}\.(?:new|gone)$/];
 
 /** Whether dp leaves this path alone: a private folder, a half-written file, or a name that is no text. */
 const leftOut = (rel: string): boolean => rel.includes("\uFFFD") || rel.split("/").some((part) => part.toLowerCase() === ".dp" || HALF_WRITTEN.some((re) => re.test(part)));

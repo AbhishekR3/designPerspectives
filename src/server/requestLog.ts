@@ -9,7 +9,8 @@
  *   {"time":"2026-12-20T10:15:02.123Z","person":"ann","project":"payments","method":"PATCH","route":"/api/elements/:id","status":200,"ms":12}
  *
  * - `time`: when the request came in (ISO); `ms`: the milliseconds until the answer was ready (a streamed body may go on).
- * - `person`: the signed-in name, or null (sign-in off, not signed in, or a page or asset, which does not look at the sign-in).
+ * - `person`: the signed-in name, or null (sign-in off, not signed in, or a page or asset, which does not look at the sign-in). For a
+ *   person's coding agent (agentAuth.ts) "agent for ann" or "agent as engineer" (`loggedName`).
  * - `project`: the project's ID in a hub, or null (a single project; a request the hub answers itself).
  * - `route`: the pattern of the route that answered or, when a middleware refused the request first (a 401, a 403 from the
  *   access or permission check, a 413, a refused host), of the route it asked for (`routeOf`). Never the path that was
@@ -25,6 +26,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 import { runWithLogContext, setLogPerson, type LogContext } from "../core/logContext.js";
+import { loggedName } from "./auth.js";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -91,6 +93,6 @@ export function requestLog(opts: { project: string | null; write?: RequestLogWri
 
 /** Middleware, right after `authenticate` (which sets `dpWho`): the rest of the request's lines name the signed-in person. */
 export const logPerson: MiddlewareHandler = async (c, next) => {
-  setLogPerson(c.get("dpWho")?.user?.name ?? null);
+  setLogPerson(loggedName(c.get("dpWho")));
   await next();
 };

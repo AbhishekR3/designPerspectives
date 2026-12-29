@@ -574,14 +574,14 @@ export function readDecisions(modelDir: string): Decision[] {
   return decisionFiles(dir).map((f) => parseDecision(f, fs.readFileSync(path.join(dir, f), "utf-8")));
 }
 
-/** A cheap fingerprint of the decision files (names, sizes, times), to notice changes on disk. */
+/** A cheap fingerprint of the decision files (names, sizes, times and which file it is, as in project.ts), to notice changes on disk. */
 export function decisionsStamp(modelDir: string): string {
   const dir = decisionsDir(modelDir);
   return decisionFiles(dir)
     .map((f) => {
       try {
         const s = fs.statSync(path.join(dir, f), { bigint: true });
-        return `${f}:${s.mtimeNs}:${s.size}`;
+        return `${f}:${s.mtimeNs}:${s.size}:${s.ino}`;
       } catch {
         return `${f}:-`;
       }

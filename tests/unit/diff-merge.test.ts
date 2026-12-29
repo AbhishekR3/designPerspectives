@@ -9,7 +9,7 @@ import { merge3 } from "../../src/core/merge.js";
 import * as ops from "../../src/core/modelEdits.js";
 import { stableJson } from "../../src/core/util.js";
 import { parseSidecar, sidecarData, type Sidecar } from "../../src/core/designPerspectivesFile.js";
-import { flatten, unflatten } from "../../src/core/modelUnits.js";
+import { flatten, unflatten, type Units } from "../../src/core/modelUnits.js";
 import { dumpWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { demoDir, demoWs } from "./helpers.js";
 
@@ -125,6 +125,38 @@ describe("merge3", () => {
     const main = changed(base, (ws, sc) => ops.updateElement(ws, sc, "atm", { name: "ATM 2" }));
     const draft = changed(base, (ws, sc) => ops.updateElement(ws, sc, "atm", { name: "ATM 3" }));
     expect(merged(base, main, draft).conflicts).toEqual([{ label: 'Software system "ATM 3"', reason: "Changed in both main and the draft, differently." }]);
+  });
+
+  it("takes the other side where one only opened a diagram, and refuses only what both put there", () => {
+    type View = Record<string, unknown> | null;
+    const view = (v: View): Units =>
+      new Map(v && [["view:context-atm", { t: "view", list: "systemContextViews", mode: "diagram", v: { key: "context-atm", properties: { "dp.level": "context" }, softwareSystemId: "atm", ...v } }]]);
+    const [opened, later] = [
+      { description: "ATM — context", order: 7 },
+      { description: "Cash machine — context", order: 9 },
+    ];
+    const [mine, yours, was] = [
+      { ...opened, title: "Mine" },
+      { ...opened, title: "Yours" },
+      { ...opened, title: "Was" },
+    ];
+    const cases: [string, base: View, ours: View, theirs: View, now: View | "both"][] = [
+      ["both opened it", null, opened, later, opened],
+      ["main opened it", null, opened, yours, yours],
+      ["the draft opened it", null, mine, later, mine],
+      ["it was opened before", opened, mine, later, mine],
+      ["main took its system away", opened, null, later, null],
+      ["the draft took its system away", opened, later, null, null],
+      ["both gave it a title", null, mine, yours, "both"],
+      ["main took the title away", was, opened, yours, "both"],
+      ["the draft took the title away", was, mine, later, "both"],
+      ["main took all of it away", was, null, later, "both"],
+    ];
+    for (const [what, base, ours, theirs, now] of cases) {
+      const { units: got, conflicts } = merge3(view(base), view(ours), view(theirs));
+      expect(conflicts.length, what).toBe(now === "both" ? 1 : 0);
+      if (now !== "both") expect([...got], what).toEqual([...view(now)]);
+    }
   });
 
   it("accepts the same change made on both sides", () => {

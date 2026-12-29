@@ -31,7 +31,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 
 The demo is a made-up bank, Big Bank plc, modelled the way a team would model a system it runs in production. It starts from the C4 model's Internet Banking System example and adds what surrounds that system in real life: payments with fraud checks, notifications, sessions, statements, monitoring and the people who run it all. Every name, number, cost, rating and link is invented.
 
-The first eight stops take about half an hour. The other stops take a few minutes each, and you can do them another day. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder, except a few small records that dp keeps for this computer in `~/.config/dp/` (stop 33).
+The first eight stops take about half an hour. The other stops take a few minutes each, and you can do them another day. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder, except a few small records that dp keeps for this computer in `~/.config/dp/` (stops 33 and 38).
 
 ### Start the demo
 
@@ -573,6 +573,23 @@ The second round, in which BMO goes on from what you typed in the first, is in [
 A talk is always about the main model. It is kept on this computer and is no part of the model. With sign-in on, only you see it, and each action needs its own permission: asking and answering `bmo.run`, a note `edit`, a proposed decision `decision.propose` (or `edit`), a task `checklist`, and a draft from your words `import` and `draft.create`.
 
 In a terminal, in the demo folder, `dp bmo run talk` lists the parts that have a round, and `dp bmo run talk --element payments-service` shows what a round about one of them would send. It keeps no answers: for a talk that goes on, use the page.
+
+### 38. Let your coding agent use the model
+
+If an AI app writes code for you, it can ask dp about the bank and propose changes. This stop uses Claude Code. For other apps, look at the table in the [user guide](../docs/user-guide.md#connect-a-coding-agent). What the agent reads here goes to the LLM of its app. The bank is made up, so nothing real leaves.
+
+1. In a second terminal, go to the demo folder and run `dp mcp accept --as architect`. Read what the agent may do and what no agent can do, type `y` and press Enter. dp prints the lines for your AI app.
+2. In the same terminal, connect Claude Code. Take the `command` and the `args` that dp printed, one after the other: `claude mcp add designperspectives -- COMMAND ARGS`. Then start `claude` in this folder. `/mcp` shows whether dp is connected.
+3. **Build what a draft designs.** Type: _Read the plan of the draft "Tell customers when a payment is held". Do not write code yet: what is there to build, and what is in the code already?_ The draft has one new part, the **Held Payment Notifier**, and one line to it. dp cannot look for them in the code, because the draft does not say where their code will be. The agent should say so. (If you applied or discarded this draft in an earlier stop, go on with the next step.)
+4. **Keep to the design.** Type: _I want to rename amountPence to totalPence in sample_code/payments/openapi.json. Do not change it yet. Who would that break, and what was decided about this part?_ The model says that the **Single-Page Application** uses this contract. It does not say whether the **Mobile App** does, and the agent should tell you that too.
+5. **Propose a change.** Type: _Propose a draft: the Payments Service no longer calls the fraud provider directly. A new container, Fraud Gateway, makes the call and keeps each score for 10 minutes in the Session Cache._ The agent looks at the model first, and then makes a draft. Your main model stays as it is.
+6. Go back to the browser. Under **Drafts** is the new draft, with the mark "Changed by an agent". Open it and press **What the agent changed** in the strip above the diagram. **Next** goes through the changes and shows each on its diagram.
+7. Take one change out. At a change that you do not want, press **Take out**. When other things hang on it, dp names them first, and the button says how many go with it. Then press **Undo** at the top: the change is back.
+8. A line that the agent removed has the button **Bring back**. Try it on the line from the **Fraud Check Client** to the **Fraud Detection System**, if your agent removed that one: the two steps of the flow **Make a payment** that ran along it come back as well.
+9. **Put back…** takes the draft to how it was before the agent began. This agent made the draft itself, so the draft is empty then. Discard it.
+10. When you are done, run `dp mcp revoke` in the demo folder. The agent gets nothing from dp any more, whatever is in the settings of its app.
+
+Your agent will use other words than these, and its draft will differ a little each time. What it says about the model comes from dp, and what it makes of that is its own. So look at a draft before you apply it, as you would look at one from a colleague.
 
 ### Start your own
 

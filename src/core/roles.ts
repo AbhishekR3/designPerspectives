@@ -25,13 +25,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logError } from "./logContext.js";
-import { buildIndex, ModelError, TAG_PREFIX } from "./modelEdits.js";
+import { buildIndex, elementTags, ModelError, TAG_PREFIX } from "./modelEdits.js";
 import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
-import { atomicWrite, isObj } from "./util.js";
-import { tagTest } from "./visibility.js";
+import { atomicWrite, isObj, str } from "./util.js";
+import { ruleFor, tagTest, type HideRule } from "./visibility.js";
 import type { Element, Workspace } from "./workspace.js";
 import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
 import { diffRoles } from "../shared/roleWords.js";
+import { asTag } from "../shared/text.js";
 import type { TagGroup } from "../shared/types.js";
 
 /** The diff in words is shared with the People and permissions page (src/shared/roleWords.ts), so the page shows before
@@ -215,6 +216,34 @@ export function usedRoles(root: string): UsedRoles {
 /** The role definitions dp acts on in the project at `root`: the accepted copy, or the presets when there is none. */
 export const rolesFor = (root: string): RoleDef[] => usedRoles(root).roles;
 
+/** The role with this ID, or with this name whatever its case. */
+export function roleNamed(roles: readonly RoleDef[], as: string): RoleDef | undefined {
+  const word = as.trim().toLowerCase();
+  return roles.find((r) => r.id === word) ?? roles.find((r) => r.name.toLowerCase() === word);
+}
+
+/** Whether one of these roles has a "Cannot see" list. */
+export const someHide = (roles: readonly RoleDef[] | null | undefined): boolean => (roles ?? []).some((r) => r.cannotSee.length > 0);
+
+/**
+ * What the "Cannot see" lists of the project at `root` ask of whoever reads it without signing in, for a command or an agent that acts as a
+ * role. `problem`: the roles cannot be read, so nobody can tell. `hiding`: some role has a list, in the definitions dp acts on or in
+ * `architecture/roles.json`. `settled`: false while some role hides and the two differ (a clone has no accepted copy at all): it is not
+ * settled then what a role cannot see.
+ */
+export function hidingState(root: string): { problem: string } | { problem: null; hiding: boolean; settled: boolean } {
+  const used = usedRoles(root);
+  if (used.problem) return { problem: `The roles of this project cannot be used, so its hiding rules cannot be checked: ${used.problem}` };
+  let onDisk: RoleDef[] | null;
+  try {
+    onDisk = readRolesFile(root);
+  } catch (e) {
+    return { problem: `${(e as Error).message} Its hiding rules cannot be checked.` };
+  }
+  const hiding = someHide(used.roles) || someHide(onDisk);
+  return { problem: null, hiding, settled: !hiding || pendingRoles(root) === null };
+}
+
 /** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
  *  (hub.json) goes with the project, so the guard sees who can open it. */
 export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>
@@ -318,13 +347,8 @@ function valueNamed(entry: string, group: string): string | null {
   return parts.map((_, i) => parts.slice(i + 1).join(":")).find((value) => hides(tagged(group, value))) ?? null;
 }
 
-/**
- * Why a tag group may not be changed like this, or null: a role's "Cannot see" list names it, or a value of it that goes or gets another
- * name, in the definitions dp acts on or in those that wait to be accepted. The elements would be shown again to people with that role, and
- * nobody would have decided so. `to`: what the group is afterwards; null when it is removed. `renamed`: old value to new value. What counts
- * is every value the group has and every value an element of the model `ws` has in it.
- */
-export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to: TagGroup | null, renamed: ReadonlyMap<string, string> = new Map()): string | null {
+/** The roles with a "Cannot see" list, in the definitions dp acts on, and in those that wait to be accepted (`waits`). */
+function hidingLists(root: string): { role: RoleDef; waits: boolean }[] {
   const used = usedRoles(root).roles;
   let waiting: RoleDef[] = [];
   try {
@@ -332,7 +356,45 @@ export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to
   } catch {
     /* a file that is not valid cannot be accepted, so nothing in it counts yet */
   }
-  const lists = [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+  return [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+}
+
+/** Each "Cannot see" list there is once, as a rule: also one that waits to be accepted, since somebody may accept it tomorrow. */
+export function hidingRules(root: string): HideRule[] {
+  const lists = hidingLists(root).flatMap(({ role }) => ruleFor(role) ?? []);
+  return [...new Map(lists.map((rule) => [JSON.stringify([...new Set(rule.cannotSee.map(asTag))].sort()), rule])).values()];
+}
+
+/**
+ * Tells of an element, as it was and as it is, which tag it lost that somebody's "Cannot see" list names (`Access: Secret`), or null: people
+ * with that role would see the element from then on. A tag that became another one is lost too, unless the same entry names both. Null instead of
+ * the function: no role has such a list.
+ */
+export function listedTagLost(root: string): ((was: Element, is: Element) => string | null) | null {
+  const entries = [...new Set(hidingLists(root).flatMap(({ role }) => role.cannotSee))].map((entry) => tagTest([entry]));
+  if (!entries.length) return null;
+  /** Each tag of an element by itself. */
+  const single = (e: Element): { place: string; shown: string; as: Element }[] => [
+    ...Object.entries(elementTags(e)).map(([group, value]) => ({ place: group, shown: `${group}: ${value}`, as: tagged(group, value) })),
+    ...str(e.tags)
+      .split(",")
+      .map((t) => ({ place: "", shown: t.trim(), as: { id: "", name: "", tags: t, relationships: [] } })),
+  ];
+  return (was, is) => {
+    const now = single(is);
+    const lost = single(was).find(({ place, as }) => entries.some((names) => names(as) && !now.some((t) => t.place === place && names(t.as))));
+    return lost?.shown ?? null;
+  };
+}
+
+/**
+ * Why a tag group may not be changed like this, or null: a role's "Cannot see" list names it, or a value of it that goes or gets another
+ * name, in the definitions dp acts on or in those that wait to be accepted. The elements would be shown again to people with that role, and
+ * nobody would have decided so. `to`: what the group is afterwards; null when it is removed. `renamed`: old value to new value. What counts
+ * is every value the group has and every value an element of the model `ws` has in it.
+ */
+export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to: TagGroup | null, renamed: ReadonlyMap<string, string> = new Map()): string | null {
+  const lists = hidingLists(root);
   if (!lists.length) return null;
   const values = new Set(group.values.map((v) => v.name));
   for (const el of buildIndex(ws).elements.values()) {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { tmpDir } from "./helpers.js";
 import { modelFiles, planProblems, REPOS, Walk, type Repo } from "./interviewWalkFixture.js";
 import { createElement } from "../../src/core/modelEdits.js";
+import { withModelLock } from "../../src/core/modelLock.js";
 import { InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import type { InterviewValue } from "../../src/shared/types.js";
@@ -110,6 +111,8 @@ describe("a build that fails", () => {
     w.approve("c1");
     w.say("c1:ask:outside", "some", rows(row("Bank")));
     const before = all(w);
+    // Where the lock cannot be written a build goes without one (model-lock.test.ts): its folder is there already, and it does not count.
+    withModelLock(w.dir, () => {});
     let failed = 0;
     let made: string | null = null;
     for (let n = 1; n < 200 && made === null; n++) {
@@ -118,7 +121,8 @@ describe("a build that fails", () => {
         const real = fs[name] as (...a: unknown[]) => unknown;
         return vi.spyOn(fs, name).mockImplementation(((...a: unknown[]) => {
           const reads = name === "openSync" && (a[1] === undefined || a[1] === "r" || typeof a[1] === "number");
-          if (!reads && (full ? ++writes >= n : ++writes === n)) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+          const lock = String(a[0]).includes(`${path.sep}.dp${path.sep}`);
+          if (!reads && !lock && (full ? ++writes >= n : ++writes === n)) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
           return real.apply(fs, a);
         }) as never);
       });

@@ -39,6 +39,8 @@
  * give `Drafts.apply` the items to hold, so a client cannot apply a held item by calling apply directly. A draft
  * that has an import file but no readable review is not applied at all (`verifyAgain(..., null)` makes the review
  * again with every item pending).
+ *
+ * Each of these runs in the project's lock (`Drafts.saving`), so what another dp process decided meanwhile is not written over.
  */
 
 import fs from "node:fs";
@@ -52,6 +54,7 @@ import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { isImportDraft, registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
 import { ImportReader, type ImportEdge } from "../core/importReader.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
+import { renewLock } from "../core/modelLock.js";
 import { NotFound } from "../core/project.js";
 import { flatten, sameUnit, type Units } from "../core/modelUnits.js";
 import { atomicWrite, isHidden, isObj, stableJson } from "../core/util.js";
@@ -535,8 +538,13 @@ export function reviewText(s: ReviewState): string {
   return stableJson({ schemaVersion: 1, importFileSha1: s.importFileSha1, revision: s.revision, items, ...(s.draftFeedback ? { draftFeedback: s.draftFeedback } : {}) });
 }
 
-function writeReview(modelDir: string, draftId: string, s: ReviewState): void {
+/**
+ * Write the review of a draft. `draftWritten`: the draft has the change already that this belongs to. Then it is written also when another
+ * process took the lock over in between: "Nothing was changed" would not be true any more, and the review would not say what the draft holds.
+ */
+function writeReview(modelDir: string, draftId: string, s: ReviewState, draftWritten = false): void {
   refuseLinkedOut(modelDir);
+  if (!draftWritten) renewLock(path.dirname(modelDir)); // the checks can have read much code
   atomicWrite(reviewPath(modelDir, draftId), reviewText(s));
 }
 
@@ -725,45 +733,47 @@ function liveItems(drafts: Drafts, draftId: string, state: ReviewState): Map<str
  * accepted, in the same write: a person answered their cards. One of "Approve all of these" that dp could not check waits.
  */
 export function createReview(drafts: Drafts, draftId: string, file: ImportFile, origins: ImportOrigin[], opts: ReviewOptions = {}): ReviewState {
-  const dir = drafts.main.dir;
-  const text = stableJson(file);
-  ensureImportGitignore(importDir(dir));
-  atomicWrite(importFilePath(dir, draftId), text);
-  if (opts.sourceText) atomicWrite(sourceTextPath(dir, draftId), opts.sourceText);
-  const items: Record<string, ReviewItem> = {};
-  for (const o of origins) {
-    const seed = opts.seeds?.get(o.pointer);
-    items[o.key] ??= {
-      kind: o.kind,
-      name: "",
-      pointer: o.pointer,
-      level: "unverified",
-      checks: [],
-      decision: "pending",
-      ...(seed ? { cards: seed.cards, typed: seed.typed, answeredBy: seed.answeredBy } : {}),
-      ...(o.oldDescription !== undefined ? { oldDescription: o.oldDescription } : {}),
-    };
-  }
-  const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
-  recheck(
-    {
-      state,
-      file,
-      view: viewOf(drafts, draftId),
-      code: codeOf(drafts, draftId, opts),
-      evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root),
-      typed: typedTexts(dir, draftId, state),
-    },
-    null,
-  );
-  for (const item of Object.values(items)) {
-    const seed = opts.seeds?.get(item.pointer);
-    if (!seed || (seed.all && item.level === "unverified")) continue;
-    item.decision = "accepted";
-    if (seed.by) item.by = seed.by;
-  }
-  writeReview(dir, draftId, state);
-  return state;
+  return drafts.saving(() => {
+    const dir = drafts.main.dir;
+    const text = stableJson(file);
+    ensureImportGitignore(importDir(dir));
+    atomicWrite(importFilePath(dir, draftId), text);
+    if (opts.sourceText) atomicWrite(sourceTextPath(dir, draftId), opts.sourceText);
+    const items: Record<string, ReviewItem> = {};
+    for (const o of origins) {
+      const seed = opts.seeds?.get(o.pointer);
+      items[o.key] ??= {
+        kind: o.kind,
+        name: "",
+        pointer: o.pointer,
+        level: "unverified",
+        checks: [],
+        decision: "pending",
+        ...(seed ? { cards: seed.cards, typed: seed.typed, answeredBy: seed.answeredBy } : {}),
+        ...(o.oldDescription !== undefined ? { oldDescription: o.oldDescription } : {}),
+      };
+    }
+    const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
+    recheck(
+      {
+        state,
+        file,
+        view: viewOf(drafts, draftId),
+        code: codeOf(drafts, draftId, opts),
+        evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root),
+        typed: typedTexts(dir, draftId, state),
+      },
+      null,
+    );
+    for (const item of Object.values(items)) {
+      const seed = opts.seeds?.get(item.pointer);
+      if (!seed || (seed.all && item.level === "unverified")) continue;
+      item.decision = "accepted";
+      if (seed.by) item.by = seed.by;
+    }
+    writeReview(dir, draftId, state);
+    return state;
+  });
 }
 
 function itemOf(state: ReviewState, key: string): ReviewItem {
@@ -786,60 +796,62 @@ const slugOf = (s: string): string =>
  * decisions; each is matched to its entry in the import file for the evidence.
  */
 export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptions = {}): ReviewState {
-  drafts.info(draftId);
-  const dir = drafts.main.dir;
-  refuseLinkedOut(dir);
-  const file = readImportFile(dir, draftId);
-  if (!file) throw new ModelError(`The import file of draft "${draftId}" is missing, so its review cannot be made again.`);
-  const view = viewOf(drafts, draftId);
-  const base = drafts.base(draftId);
-  const B = flatten(base.workspace, base.sidecar, base.decisions);
-  const draft = drafts.get(draftId);
-  const T = flatten(draft.workspace, draft.sidecar, draft.decisions);
-  const idx = buildIndex(view.ws);
-  const baseIdx = buildIndex(base.workspace);
-  const items: Record<string, ReviewItem> = {};
-  const add = (kind: ReviewItemKind, id: string, pointer: string) => {
-    items[itemKey(kind, id)] ??= { kind, name: "", pointer, level: "unverified", checks: [], decision: "pending" };
-  };
-  const changed = (unitKey: string) => !sameUnit(B.get(unitKey), T.get(unitKey));
-  for (const id of idx.elements.keys()) {
-    if (!changed(`el:${id}`)) continue;
-    const i = file.objects.findIndex((o) => o.id === id);
-    add("object", id, i >= 0 ? `/objects/${i}` : "");
-  }
-  for (const [id, r] of idx.relationships) {
-    if (!changed(`rel:${id}`)) continue;
-    const i = file.relationships.findIndex(
-      (x) =>
-        (x.source === r.sourceId && x.target === r.destinationId && x.description === r.description) ||
-        (x.via &&
-          ((x.source === r.sourceId && x.via === r.destinationId && x.description === r.description) ||
-            (x.via === r.sourceId && x.target === r.destinationId && (x.viaDescription ?? x.description) === r.description))),
+  return drafts.saving(() => {
+    drafts.info(draftId);
+    const dir = drafts.main.dir;
+    refuseLinkedOut(dir);
+    const file = readImportFile(dir, draftId);
+    if (!file) throw new ModelError(`The import file of draft "${draftId}" is missing, so its review cannot be made again.`);
+    const view = viewOf(drafts, draftId);
+    const base = drafts.base(draftId);
+    const B = flatten(base.workspace, base.sidecar, base.decisions);
+    const draft = drafts.get(draftId);
+    const T = flatten(draft.workspace, draft.sidecar, draft.decisions);
+    const idx = buildIndex(view.ws);
+    const baseIdx = buildIndex(base.workspace);
+    const items: Record<string, ReviewItem> = {};
+    const add = (kind: ReviewItemKind, id: string, pointer: string) => {
+      items[itemKey(kind, id)] ??= { kind, name: "", pointer, level: "unverified", checks: [], decision: "pending" };
+    };
+    const changed = (unitKey: string) => !sameUnit(B.get(unitKey), T.get(unitKey));
+    for (const id of idx.elements.keys()) {
+      if (!changed(`el:${id}`)) continue;
+      const i = file.objects.findIndex((o) => o.id === id);
+      add("object", id, i >= 0 ? `/objects/${i}` : "");
+    }
+    for (const [id, r] of idx.relationships) {
+      if (!changed(`rel:${id}`)) continue;
+      const i = file.relationships.findIndex(
+        (x) =>
+          (x.source === r.sourceId && x.target === r.destinationId && x.description === r.description) ||
+          (x.via &&
+            ((x.source === r.sourceId && x.via === r.destinationId && x.description === r.description) ||
+              (x.via === r.sourceId && x.target === r.destinationId && (x.viaDescription ?? x.description) === r.description))),
+      );
+      add("relationship", id, i >= 0 ? `/relationships/${i}` : "");
+      // A relationship that was in the base with another description: the import replaced it (suggest-labels).
+      const was = baseIdx.relationships.get(id);
+      if (was && (was.description || "") !== (r.description || "")) items[itemKey("relationship", id)]!.oldDescription = was.description || "";
+    }
+    for (const f of listFlows(view.ws)) {
+      if (!changed(`view:${f.key}`)) continue;
+      const i = (file.flows ?? []).findIndex((x) => `flow-${slugOf(x.title)}` === f.key);
+      add("flow", f.key, i >= 0 ? `/flows/${i}` : "");
+    }
+    for (const d of view.decisions) {
+      if (!changed(`dec:${d.file}`)) continue;
+      const i = (file.decisions ?? []).findIndex((x) => slugOf(x.title) === decisionSlug(d.file));
+      add("decision", decisionSlug(d.file), i >= 0 ? `/decisions/${i}` : "");
+    }
+    const text = stableJson(file);
+    const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
+    recheck(
+      { state, file, view, code: codeOf(drafts, draftId, opts), evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root), typed: typedTexts(dir, draftId, state) },
+      null,
     );
-    add("relationship", id, i >= 0 ? `/relationships/${i}` : "");
-    // A relationship that was in the base with another description: the import replaced it (suggest-labels).
-    const was = baseIdx.relationships.get(id);
-    if (was && (was.description || "") !== (r.description || "")) items[itemKey("relationship", id)]!.oldDescription = was.description || "";
-  }
-  for (const f of listFlows(view.ws)) {
-    if (!changed(`view:${f.key}`)) continue;
-    const i = (file.flows ?? []).findIndex((x) => `flow-${slugOf(x.title)}` === f.key);
-    add("flow", f.key, i >= 0 ? `/flows/${i}` : "");
-  }
-  for (const d of view.decisions) {
-    if (!changed(`dec:${d.file}`)) continue;
-    const i = (file.decisions ?? []).findIndex((x) => slugOf(x.title) === decisionSlug(d.file));
-    add("decision", decisionSlug(d.file), i >= 0 ? `/decisions/${i}` : "");
-  }
-  const text = stableJson(file);
-  const state: ReviewState = { schemaVersion: 1, importFileSha1: sha1(text), revision: 1, items };
-  recheck(
-    { state, file, view, code: codeOf(drafts, draftId, opts), evidence: opts.evidence !== undefined ? opts.evidence : readEvidence(drafts.main.root), typed: typedTexts(dir, draftId, state) },
-    null,
-  );
-  writeReview(dir, draftId, state);
-  return state;
+    writeReview(dir, draftId, state);
+    return state;
+  });
 }
 
 /**
@@ -847,21 +859,23 @@ export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptio
  * For every item (null) on a draft whose review is missing or unreadable, the review is made again (`rebuildReview`).
  */
 export function verifyAgain(drafts: Drafts, draftId: string, itemKey: string | null, opts: ReviewOptions = {}): ReviewState {
-  if (itemKey === null) {
-    drafts.info(draftId);
-    let ok: boolean;
-    try {
-      ok = readReview(drafts.main.dir, draftId) !== null;
-    } catch {
-      ok = false;
+  return drafts.saving(() => {
+    if (itemKey === null) {
+      drafts.info(draftId);
+      let ok: boolean;
+      try {
+        ok = readReview(drafts.main.dir, draftId) !== null;
+      } catch {
+        ok = false;
+      }
+      if (!ok && isImportDraft(drafts.main.dir, draftId)) return rebuildReview(drafts, draftId, opts);
     }
-    if (!ok && isImportDraft(drafts.main.dir, draftId)) return rebuildReview(drafts, draftId, opts);
-  }
-  const l = load(drafts, draftId, opts);
-  if (itemKey !== null) itemOf(l.state, itemKey);
-  recheck(l, itemKey === null ? null : [itemKey]);
-  writeReview(drafts.main.dir, draftId, l.state);
-  return l.state;
+    const l = load(drafts, draftId, opts);
+    if (itemKey !== null) itemOf(l.state, itemKey);
+    recheck(l, itemKey === null ? null : [itemKey]);
+    writeReview(drafts.main.dir, draftId, l.state);
+    return l.state;
+  });
 }
 
 export interface DecisionResult {
@@ -878,36 +892,38 @@ export interface DecisionResult {
  * (one undo step there). An item no longer in the draft (rejected, or undone) can only be rejected.
  */
 export function setDecision(drafts: Drafts, draftId: string, itemKey: string, decision: ReviewDecision, by: string | null, opts: ReviewOptions = {}): DecisionResult {
-  if (!REVIEW_DECISIONS.includes(decision)) throw new ModelError(`A decision is one of ${REVIEW_DECISIONS.join(", ")}.`);
-  const l = load(drafts, draftId, opts);
-  const item = itemOf(l.state, itemKey);
-  const before = liveItems(drafts, draftId, l.state);
-  const mark = (i: ReviewItem, d: ReviewDecision) => {
-    i.decision = d;
-    if (d === "pending" || !by) delete i.by;
-    else i.by = by;
-  };
-  let reverted: string[] = [];
-  const alsoRejected: string[] = [];
-  if (decision === "rejected") {
-    if (before.get(itemKey)) {
-      reverted = drafts.revertUnits(draftId, itemUnits(itemKey, l.view));
-      const after = liveItems(drafts, draftId, l.state);
-      for (const [k, live] of after) {
-        if (k === itemKey || live || !before.get(k) || l.state.items[k]!.decision === "rejected") continue;
-        mark(l.state.items[k]!, "rejected");
-        alsoRejected.push(k);
+  return drafts.saving(() => {
+    if (!REVIEW_DECISIONS.includes(decision)) throw new ModelError(`A decision is one of ${REVIEW_DECISIONS.join(", ")}.`);
+    const l = load(drafts, draftId, opts);
+    const item = itemOf(l.state, itemKey);
+    const before = liveItems(drafts, draftId, l.state);
+    const mark = (i: ReviewItem, d: ReviewDecision) => {
+      i.decision = d;
+      if (d === "pending" || !by) delete i.by;
+      else i.by = by;
+    };
+    let reverted: string[] = [];
+    const alsoRejected: string[] = [];
+    if (decision === "rejected") {
+      if (before.get(itemKey)) {
+        reverted = drafts.revertUnits(draftId, itemUnits(itemKey, l.view));
+        const after = liveItems(drafts, draftId, l.state);
+        for (const [k, live] of after) {
+          if (k === itemKey || live || !before.get(k) || l.state.items[k]!.decision === "rejected") continue;
+          mark(l.state.items[k]!, "rejected");
+          alsoRejected.push(k);
+        }
       }
+      mark(item, "rejected");
+    } else {
+      if (!before.get(itemKey)) {
+        throw new ModelError(`"${item.name || itemKey}" is no longer in the draft${item.decision === "rejected" ? " (it was rejected)" : ""}. Undo in the draft, or import again, to bring it back.`);
+      }
+      mark(item, decision);
     }
-    mark(item, "rejected");
-  } else {
-    if (!before.get(itemKey)) {
-      throw new ModelError(`"${item.name || itemKey}" is no longer in the draft${item.decision === "rejected" ? " (it was rejected)" : ""}. Undo in the draft, or import again, to bring it back.`);
-    }
-    mark(item, decision);
-  }
-  writeReview(drafts.main.dir, draftId, l.state);
-  return { review: l.state, reverted, alsoRejected: alsoRejected.sort() };
+    writeReview(drafts.main.dir, draftId, l.state, reverted.length > 0);
+    return { review: l.state, reverted, alsoRejected: alsoRejected.sort() };
+  });
 }
 
 /**
@@ -915,41 +931,45 @@ export function setDecision(drafts: Drafts, draftId: string, itemKey: string, de
  * verified becomes accepted (by `by`). Unverified items are skipped: they need `setDecision` one by one.
  */
 export function acceptAll(drafts: Drafts, draftId: string, by: string | null, opts: ReviewOptions = {}): { review: ReviewState; accepted: string[]; skipped: string[] } {
-  const l = load(drafts, draftId, opts);
-  recheck(l, null);
-  const live = liveItems(drafts, draftId, l.state);
-  const accepted: string[] = [];
-  const skipped: string[] = [];
-  for (const key of Object.keys(l.state.items).sort()) {
-    const item = l.state.items[key]!;
-    if (item.decision !== "pending" || !live.get(key)) continue;
-    if (item.level === "unverified") {
-      skipped.push(key);
-      continue;
+  return drafts.saving(() => {
+    const l = load(drafts, draftId, opts);
+    recheck(l, null);
+    const live = liveItems(drafts, draftId, l.state);
+    const accepted: string[] = [];
+    const skipped: string[] = [];
+    for (const key of Object.keys(l.state.items).sort()) {
+      const item = l.state.items[key]!;
+      if (item.decision !== "pending" || !live.get(key)) continue;
+      if (item.level === "unverified") {
+        skipped.push(key);
+        continue;
+      }
+      item.decision = "accepted";
+      if (by) item.by = by;
+      accepted.push(key);
     }
-    item.decision = "accepted";
-    if (by) item.by = by;
-    accepted.push(key);
-  }
-  writeReview(drafts.main.dir, draftId, l.state);
-  return { review: l.state, accepted, skipped };
+    writeReview(drafts.main.dir, draftId, l.state);
+    return { review: l.state, accepted, skipped };
+  });
 }
 
 /** Typed guidance for BMO on one item, or on the whole draft (`itemKey` null); stored as written, never
  *  interpreted. Text that is only spaces clears it. At most MAX_FEEDBACK characters. */
 export function setFeedback(drafts: Drafts, draftId: string, itemKey: string | null, text: string): ReviewState {
-  if (typeof text !== "string") throw new ModelError("Feedback must be text.");
-  if (text.length > MAX_FEEDBACK) throw new ModelError(`Feedback is at most ${MAX_FEEDBACK} characters (this has ${text.length}).`);
-  drafts.info(draftId);
-  const dir = drafts.main.dir;
-  const state = readReview(dir, draftId);
-  if (!state) throw new ModelError(`Draft "${draftId}" is not an import draft: it has no review.`);
-  const target: { feedback?: string; draftFeedback?: string } = itemKey === null ? state : itemOf(state, itemKey);
-  const field = itemKey === null ? "draftFeedback" : "feedback";
-  if (text.trim()) target[field] = text;
-  else delete target[field];
-  writeReview(dir, draftId, state);
-  return state;
+  return drafts.saving(() => {
+    if (typeof text !== "string") throw new ModelError("Feedback must be text.");
+    if (text.length > MAX_FEEDBACK) throw new ModelError(`Feedback is at most ${MAX_FEEDBACK} characters (this has ${text.length}).`);
+    drafts.info(draftId);
+    const dir = drafts.main.dir;
+    const state = readReview(dir, draftId);
+    if (!state) throw new ModelError(`Draft "${draftId}" is not an import draft: it has no review.`);
+    const target: { feedback?: string; draftFeedback?: string } = itemKey === null ? state : itemOf(state, itemKey);
+    const field = itemKey === null ? "draftFeedback" : "feedback";
+    if (text.trim()) target[field] = text;
+    else delete target[field];
+    writeReview(dir, draftId, state);
+    return state;
+  });
 }
 
 /** Keys of the items that wait for an explicit accept: pending and unverified. */

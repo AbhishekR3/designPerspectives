@@ -195,7 +195,8 @@ describe("a copy of a project", () => {
 
     await ok(c.post("/api/hub/projects", { id: "copy", name: "Copy", template: "copy", from: "demo" }));
     const dst = path.join(dir, "copy");
-    expect(fs.readdirSync(dst).sort()).toEqual(["architecture"]);
+    expect(fs.readdirSync(dst).sort()).toEqual([".dp", "architecture"]);
+    expect(fs.readdirSync(path.join(dst, ".dp"))).toEqual(["lock"]); // its own: every save takes the lock
     expect(fs.readdirSync(path.join(dst, "architecture")).sort()).toEqual(["attachments", "decisions", "designperspectives.json", "workspace.json"]);
     // Of the attached files only those the model names; the demo also has one that only a comment has.
     const files = (d: string) => fs.readdirSync(path.join(d, "architecture", "attachments")).sort();

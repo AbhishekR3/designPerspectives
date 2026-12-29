@@ -8,6 +8,7 @@ import { diffModels } from "../../src/core/diff.js";
 import { ApplyConflict, Drafts, registerDraftHooks } from "../../src/core/drafts.js";
 import { listFlows } from "../../src/core/flows.js";
 import { buildIndex, deleteElement, updateElement } from "../../src/core/modelEdits.js";
+import { LOCK_FILE, LOCK_FOLDER, lockEnv } from "../../src/core/modelLock.js";
 import { Project } from "../../src/core/project.js";
 import { addedErrors, errors } from "../../src/core/validate.js";
 import { importToDraft } from "../../src/import/importer.js";
@@ -503,6 +504,50 @@ describe("accept and reject", () => {
     // An existing object the import changed goes back to how it was.
     setDecision(s.drafts, id, "object:database", "rejected", "Ann");
     expect(draftChanges(s, id)).not.toContain("el:database");
+  });
+
+  it("a reject that has changed the draft is written in the review too, also when another dp takes the lock over in between; before that, nothing is changed", () => {
+    const s = setup();
+    const id = run(s, bigImport());
+    const lock = path.join(s.dir, LOCK_FOLDER);
+    /** Another process follows the lock of this one. */
+    const takeOver = (): void => {
+      const { id: mine } = JSON.parse(fs.readFileSync(path.join(lock, LOCK_FILE), "utf-8")) as { id: string };
+      fs.writeFileSync(path.join(lock, `after-${mine}.lock`), JSON.stringify({ id: "00000000000000bb", pid: process.pid, host: lockEnv.host() }));
+    };
+    /** Decide, and let that happen when the import file was read (before anything is written), or when the draft is written. */
+    const decide = (decision: "accepted" | "rejected", when: "read" | "written") => {
+      const [read, rename] = [fs.readFileSync, fs.renameSync];
+      if (when === "read")
+        vi.spyOn(fs, "readFileSync").mockImplementation(((...args: Parameters<typeof read>) => {
+          const text = read(...args);
+          if (args[0] === importFilePath(s.main.dir, id)) takeOver();
+          return text;
+        }) as typeof read);
+      else
+        vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+          rename(from, to);
+          if (to === path.join(draftFolder(s, id), "designperspectives.json")) takeOver();
+        });
+      try {
+        return setDecision(s.drafts, id, "object:ledger-service", decision, "Ann");
+      } finally {
+        vi.restoreAllMocks();
+      }
+    };
+    const before = [filesOf(draftFolder(s, id)), readReview(s.main.dir, id)];
+    for (const decision of ["accepted", "rejected"] as const) {
+      expect(() => decide(decision, "read"), decision).toThrow("Saving this took so long that another dp began to save this project. Nothing was changed. Try again.");
+      expect([filesOf(draftFolder(s, id)), readReview(s.main.dir, id)], decision).toEqual(before);
+      fs.rmSync(lock, { recursive: true });
+    }
+
+    const { reverted, alsoRejected } = decide("rejected", "written");
+    expect(fs.readdirSync(lock).filter((f) => f.endsWith(".lock"))).toHaveLength(2); // it was taken over
+    expect(reverted).toContain("el:ledger-service");
+    expect(buildIndex(new Drafts(new Project(s.dir)).get(id).workspace).elements.has("ledger-service")).toBe(false);
+    const { items } = readReview(s.main.dir, id)!;
+    for (const key of ["object:ledger-service", ...alsoRejected]) expect(items[key], key).toMatchObject({ decision: "rejected", by: "Ann" });
   });
 
   it("the page's list of items that left the draft is exactly the items an accept is refused for, and an undo empties it (goneItems)", () => {

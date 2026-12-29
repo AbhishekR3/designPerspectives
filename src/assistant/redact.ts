@@ -1753,7 +1753,7 @@ function maskHex(text: string, hit: HitFn): string {
  * `kind: TokenKind = "refresh"` and `limits: tokens = 128000`. A person chooses a password: 6 characters or more and no plain words, much as
  * `secretLike` reads a sentence. A machine makes the others: 8 characters or more, with a letter and a digit.
  */
-function isValueText(key: string, value: string): boolean {
+export function isValueText(key: string, value: string): boolean {
   const v = value.replace(/^[\\"'`*_]+/, "").replace(/[\\"'`*_.:?]{1,4}$/, "");
   if (PASSWORD_NAME.test(key)) return v.length >= 6 && !WORDS.test(v);
   return v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v) && !TYPE_NAME.test(v);

@@ -1,11 +1,12 @@
 /** Undoing the apply of a draft through the routes, over a restart and after a process that stopped half way: who may, what comes back, what still refers to it, and what a person can bring back by hand. */
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { createDecision } from "../../src/core/decisions.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { buildIndex, createElement, createRelationship, deleteElement, updateElement } from "../../src/core/modelEdits.js";
+import { lockEnv } from "../../src/core/modelLock.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { TRASH_DAYS } from "../../src/core/recovery.js";
 import { acceptRoles, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
@@ -437,6 +438,10 @@ const model = (dir: string) => {
 };
 
 describe("a process that stops half way", () => {
+  // The copies hold the lock of this process, which stands for the one that stopped.
+  beforeEach(() => void vi.spyOn(lockEnv, "gone").mockReturnValue(true));
+  afterEach(() => vi.restoreAllMocks());
+
   it.each(["apply", "undo", "redo"] as const)("in an %s: the project opens again and nothing is lost", async (step) => {
     const s = shop();
     const c = client(s.dir);

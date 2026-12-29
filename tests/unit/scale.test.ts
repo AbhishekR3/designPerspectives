@@ -40,6 +40,7 @@ import {
   BMO_TALK_LIMITS,
   CHECKLIST_RULES,
   type AppState,
+  type BatchAnswer,
   type BmoTalk,
   type CharacteristicsResponse,
   type CommitState,
@@ -187,6 +188,11 @@ const BASE_BUDGET = {
   // Wave 29, arm64, Apple M6, 2026-12-28: one preview of an observed call whose request and reply have a body of 1 MB each, the most that
   // an intercept point reads.
   callPreview: 5_700, // measured 1,861 to 1,902 ms, three runs, load average 8: flat JSON, 3 MB once it is laid out (2,500 ms when a text that dp had just looked through was looked through again)
+  // Wave 36, arm64, Apple M6, 2026-12-29: model L through the routes, five runs, load average 9 to 17. Each stays under what it took
+  // before, when every save looked at every line for each of the 221 diagrams and every change of a list went through the whole model.
+  editLarge: 540, // measured 173 to 229 ms: PATCH of one description (1,029 to 1,337 ms before)
+  moveLarge: 1_300, // measured 431 to 535 ms: a component moved to another container (2,645 to 2,875 ms before)
+  listLarge: 1_400, // measured 455 to 589 ms: POST /api/edits with 500 changes (4,556 to 4,755 ms before)
   callFar: 250, // measured 25 to 27 ms: a list of 499,000 numbers in each, 7.5 MB with its line numbers once it is laid out, so the bodies are left out before any look at them; floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
@@ -566,6 +572,36 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const app = createApp(root);
     const res = await timedBest("L findings", BUDGET.findingsLarge, () => app.request("/api/findings"));
     expect(res.status).toBe(200);
+  });
+
+  it("saves a small change, a move to another container and a list of 500 changes (Wave 36)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const c = client(root);
+    await c.get("/api/state");
+    let n = 0;
+    const saved = async (res: Promise<Res>): Promise<Res> => {
+      const r = await res;
+      expect(r.status, r.text).toBe(200);
+      return r;
+    };
+    await timedBest("L edit via route", BUDGET.editLarge, () => saved(c.patch("/api/elements/s01-c01", { description: `Changed ${++n}` })));
+    await timedBest("L move via route", BUDGET.moveLarge, () => saved(c.post("/api/elements/s01-c01-k01/move", { parentId: `s01-c0${2 + (++n % 7)}` })));
+    // One list of what an agent sends: changes, new components, and a line to each.
+    const list = (): object[] => {
+      n++;
+      return Array.from({ length: 100 }, (_, i) => {
+        const [s, k] = [String(1 + (i % 10)).padStart(2, "0"), String(2 + (i % 20)).padStart(2, "0")];
+        const change = (id: string) => ({ op: "change", id, set: { description: `List ${n}, ${i}` } });
+        return [
+          ...[`s${s}-c09`, `s${s}-c10-k${k}`, `s${s}-c11-k${k}`].map(change),
+          { op: "add_element", ref: `$new${i}`, kind: "component", parent: `s${s}-c12`, name: `Listed ${n}, ${i}`, technology: ["Go"] },
+          { op: "add_relationship", from: `$new${i}`, to: `s${s}-c13-k${k}`, description: "Asks" },
+        ];
+      }).flat();
+    };
+    const done = (await timedBest("L list of 500 changes via route", BUDGET.listLarge, () => saved(c.post("/api/edits", { operations: list() })))).json() as BatchAnswer;
+    expect(done.added).toHaveLength(200);
   });
 
   it("answers GET /api/findings when every description, technology and label is empty (Wave 8)", { timeout: 300_000 }, async () => {

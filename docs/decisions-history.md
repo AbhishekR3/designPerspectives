@@ -123,6 +123,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Out of scope: the MCP server moved to local/decisions.md; its read-only first step (`dp context`, `dp find`) stays planned for Wave 2. |
 | 2026-12-26 | Back in scope and in decisions.md: the MCP server is in 1.0.0 as Wave 36; the agent reads and proposes drafts, for a project or a hub on one computer. |
 | 2026-12-28 | OQ-PRO-3 answered: three jobs and their tools only; proposals may remove; the agent has a role and may change the person's drafts; one OK per project on the computer; "Use an LLM" off stops the server; not an MCP client in 1.0.0. |
+| 2026-12-29 | Built (Wave 36). Settled by the owner while it was built: two dp processes on one project share a short lock; a draft can be put back to before the agent began, and each of its changes can be edited or taken out alone. A tag that a role's "Cannot see" list names stays out of the agent's reach. |
 
 ## PRO-13 - Sharing: read-only serve now, static export after the deployment stage
 
@@ -563,6 +564,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 17a): an apply that writes code files, and undoing or redoing one, is refused while dp runs git in that repository (DRF-07). |
 | 2026-12-26 | Changed (Wave 19): for a person whose role has a "Cannot see" list, apply, update, undo and redo work on what they see and are refused when they would touch a hidden part; for everybody, a step that loses a tag which a role's list names is refused. |
 | 2026-12-27 | Changed (Wave 13): what was checked of a contract is a merge unit of its own (MOD-21); when both sides checked, the draft's stays. |
+| 2026-12-29 | Changed (Wave 36): every save takes the project's lock, so two dp processes lose nothing of each other. An apply is refused when main or the draft is not what its preview showed. The view that dp stores when somebody first opens a diagram is no conflict any more. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -586,6 +588,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 34): `draft.json` records the last change by someone other than the author (`changed: {by, at}`), written only with sign-in on. |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main makes main its base, so "main +N" is gone (DRF-01). |
 | 2026-12-26 | Changed (Wave 19): a draft with parts a person's role cannot see is listed for them with a fixed text and a stand-in for its ID; they can look at its visible part and not change it. |
+| 2026-12-29 | Changed (Wave 36): a draft says that a coding agent changed it and for whom, and keeps a copy from before each run of an agent's changes; each change can be edited or taken out, and the whole run put back. |
 
 ## DRF-04 - The model version is chosen per request
 
@@ -704,6 +707,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 13): a contract is left out whole when its line, its file, its producer or what holds its data is hidden (MOD-21), and a person with a "Cannot see" list cannot acknowledge a finding about a contract. |
 | 2026-12-27 | Changed (Wave 22): the digests of the code are closed to a role with a "Cannot see" list; `dp context --write` takes `--as ROLE`, and its file for a role that sees more than another role must lie outside the project. Fixed: a person whose account or access was taken away while BMO answered still got the answer. |
 | 2026-12-27 | Changed (Wave 20): "Talk it through" (COD-13) is open to a role with a "Cannot see" list, made from what that role sees. Nobody can read another person's talk in dp, whatever they may do. |
+| 2026-12-29 | Changed (Wave 36): a role can be named for a coding agent also with sign-in off, and an agent's changes are refused when they would show people what their role cannot see. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -877,6 +881,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Built (Wave 17b): the removal lists and deletes a `.git` that dp made, under stated conditions, with the number of commits shown first; a removal that would take another project's code folder is refused, and no code folder is deleted. Changed: `.gitignore` stays. |
 | 2026-12-26 | Built (Wave 17c): the removal says how many commits were never pushed, and the accepted address is forgotten with a repository that goes. |
 | 2026-12-26 | Changed (release walk of 0.12.0): a folder that dp made stays when another git repository is in it, when `hub.json` names the folder itself as the code folder, or when dp could not look through it. Before, a repository that a person put in it went with it, and the dialog did not say so. A code folder in `architecture/` stops the removal of the files. |
+| 2026-12-29 | Changed (Wave 36): a removal that deletes files, and a new project in a folder, forget the OK for a coding agent there. |
 
 ## HUB-06 - Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it
 
@@ -901,6 +906,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26a: the catalog sync runs only for projects the person may open (`/api/hub`, `/api/home`, `/api/catalog/usage`, a project request after its access check). |
 | 2026-12-25 | Changed (Wave 17a; owner's answer): "dp does not commit these changes" reads "on its own": copies waiting in `workspace.json` go into a commit a person asked for, and are listed under Changes. |
 | 2026-12-26 | Built (Wave 17c): a repository with several projects is pushed only by a person with `push` in all of them, and `hub.admin` when it holds the hub. |
+| 2026-12-29 | Changed (Wave 36): an agent's server brings no linked copies in step, because it never writes a main model. |
 
 ## COD-01 - Stage B (codebase to model) moves to the Future stage [superseded by 051]
 
@@ -1016,6 +1022,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 20): a 16th task, `talk` (COD-13). "Send as it is" for every value at once is not taken for a round of a stored talk. |
 | 2026-12-27 | Changed (0.13.0): an answer in BMO's hand-off folder that nobody has read is kept when the same prompt is written again, for every task, and another prompt takes its place only after the person was asked (`dp bmo run`: is refused). |
 | 2026-12-28 | Changed (Wave 29): a template of its own for one observed call, `explain-call`, with the cite kind `call`. The task stays `explain`; no other template or hash changed. |
+| 2026-12-29 | Changed (Wave 36): a coding agent connected over MCP (PRO-12) reads with no preview; one OK for each project on this computer stands in its place. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1329,6 +1336,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 14b): `find` also shows what is in the files of the code folder and in the attached files, after its other results (COD-19); `dp find --json` has them as `files`, and `dp find` stores its index in `.dp/index/`. |
 | 2026-12-26 | Changed (Wave 14b): the entry says that `dp context` does not search the code, so a run can hold pieces that its text does not show (COD-19). |
 | 2026-12-27 | Changed (Wave 22): `dp context --write` writes the model as one file for coding agents, only when somebody asks for it (the open question of import-design.md, section 7, whether it should follow each apply, is answered: no). `dp context --for code` also prints the digests of the code. |
+| 2026-12-29 | Changed (Wave 36): `GET /api/context` also gives a coding agent's view (`for=agent`), the part a file belongs to (`file=`) and the overview; `GET /api/find` takes `kinds` and `limit`; `dp context --for agent`. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 

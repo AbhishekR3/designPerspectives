@@ -51,6 +51,11 @@ export class FileJournal {
     this.known.add(file);
   };
 
+  /** Nothing was recorded, so nothing was written yet. */
+  get empty(): boolean {
+    return this.log.length === 0;
+  }
+
   private look(file: string): Was {
     let st: fs.Stats;
     try {

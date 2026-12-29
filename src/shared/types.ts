@@ -2092,6 +2092,8 @@ export interface DraftInfo {
   canEdit?: boolean;
   /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
   changed?: { by: string; at: string };
+  /** The last change by a person's coding agent (`agent` in draft.json), with sign-in off too; also when it only made the draft. Absent: no agent changed it, or its changes were put back. */
+  agent?: AgentMark;
   /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
   imported?: true;
   /** For a person with a rule: it touches parts they cannot see, so `title` is a fixed text, `description`, `branch` and `link` are empty, and the counts are of the visible parts. */
@@ -2107,6 +2109,181 @@ export interface ApplyPreview extends WhoToTell {
   held?: ApplyHeld;
   /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
   renumbered: DecisionRenumber[];
+  /** Only for a draft that an agent changed: a whole sentence on what the apply shows to people whose role cannot see it now. It stops no apply; who applies decides that. */
+  shows?: string;
+  /** What the preview was worked out from (main, the draft and its planned code edits), as one short text. Sent back with the apply (`of`), it lets dp refuse when one of them changed since. Places and styles do not count. */
+  of: string;
+}
+
+/** The 409 answer of `POST /api/drafts/:id/apply` when the draft or main is not as the preview with this `of` showed them. Nothing was
+ *  applied. `stale` tells it apart from the other 409s: conflicts (`conflicts` is there), and git at work in the code folder. */
+export interface ApplyStaleFailure {
+  detail: string;
+  stale: true;
+}
+
+// --------------------------------------------- a list of changes in one step, and what an agent changed in a draft (Wave 36)
+
+/** Something that a list of changes added. `place`: the operation that did (from 1); `ref`: the name it has in the list. */
+export interface BatchAdded {
+  place: number;
+  ref?: string;
+  type: "element" | "relationship";
+  id: string;
+}
+
+/** What a line about something that went is about. `part`: something of an object that is still there; `stage`: of a connector. */
+export type GoneKind = "element" | "flow" | "decision" | "sticky" | "stage" | "part" | "setting" | "relationship" | "acknowledgement" | "mark";
+
+export interface Gone {
+  kind: GoneKind;
+  /** The ID of the object (for a stage: of its relationship). */
+  id: string;
+  line: string;
+}
+
+/** Everything that went with a change, not only what somebody named. */
+export interface Removed {
+  lines: Gone[];
+  /** How many lines are not in `lines`, because there are more than 200. */
+  leftOut: number;
+  /** Diagrams that are no longer there. */
+  diagrams: number;
+  /** Stored positions, sizes, line shapes and styles that are no longer there. */
+  looks: number;
+}
+
+/** A step of a coding plan, without its details. */
+export interface PlanStep {
+  id: string;
+  kind: PlanItem["kind"];
+  title: string;
+}
+
+/** Steps of a coding plan: the first 20, and how many more there are. */
+export interface PlanSteps {
+  steps: PlanStep[];
+  more: number;
+}
+
+/** How a change of a draft moved its coding plan. */
+export interface PlanMoved {
+  /** How many steps of each kind the plan had, and has now. */
+  before: Record<PlanItem["kind"], number>;
+  after: Record<PlanItem["kind"], number>;
+  /** Steps that are new, steps that ask for something else than before, and steps that are not there any more. */
+  added: PlanSteps;
+  changed: PlanSteps;
+  removed: PlanSteps;
+}
+
+/** What a list of changes did (`POST /api/edits`), as the person who asked sees the model. */
+export interface BatchAnswer {
+  added: BatchAdded[];
+  /** IDs of the elements and relationships that were changed, and of those that the list named to be removed. What went with them is in `gone`. */
+  changed: string[];
+  removed: string[];
+  /** Operations that had nothing to do, by their place (from 1). */
+  unchanged: { place: number; id: string }[];
+  gone: Removed;
+  /** The version of the draft (or of the main model) after it: see `CodingPlan.version`. */
+  version: string;
+  /** Not for the main model, nor for a draft without its copy of main. */
+  plan?: PlanMoved;
+}
+
+/** The answer of `POST /api/drafts`: the ID, and with `operations` what they did. */
+export type NewDraft = { id: string } | ({ id: string } & BatchAnswer);
+
+/** The 409 answer of a change that was asked for on another version of a draft (or of the main model) than it has now. Nothing was changed. */
+export interface DraftStaleFailure {
+  detail: string;
+  stale: true;
+}
+
+/** The last change by an agent. `by`: the person it works for, or the name of the role it acts as. */
+export interface AgentMark {
+  at: string;
+  by: string;
+}
+
+/**
+ * A run of an agent's changes in a draft: all of them in a row, until somebody else changed the draft. dp keeps the draft as it was before
+ * the run and as the agent left it, on this computer only. `usable` false: that copy was damaged, and `problem` says how.
+ */
+export type AgentRun =
+  | {
+      run: number;
+      usable: true;
+      /** The first and the last change. */
+      began: string;
+      last: string;
+      /** See `AgentMark`. */
+      by: string;
+      /** The agent made the draft with it, so "before" is a draft with no change. */
+      made: boolean;
+    }
+  | { run: number; usable: false; problem: string };
+
+/**
+ * Where a change of an agent stands now. `there`: as the agent left it. `out`: as before the run, so it was taken out already. `since`:
+ * somebody changed the object since. `main`: an update of the draft from main since made it a matter of the main model, which has the same
+ * change now, or something of its own under that ID (then what the agent added has another ID); it is not taken out by this route.
+ */
+export type AgentChangeState = "there" | "out" | "since" | "main";
+
+/** One row of the changes of a run. `type` and `id` are those of the `ObjectChange`; `key` names it in `take` and `keys`. */
+export interface AgentChangeRow {
+  type: ObjectChange["type"];
+  id: string;
+  key: string;
+  state: AgentChangeState;
+}
+
+/** What taking out changes of an agent does. */
+export interface TakenOut {
+  /** The keys that are undone. */
+  taken: string[];
+  /**
+   * The keys that were asked for and stay as they are, or of which a part stays (they are in `taken` too then), each with why, as a sentence.
+   * Also an object that nobody asked for and that should have got something back with a removal, such as a flow its steps, but was changed since.
+   */
+  left: { key: string; name: string; why: string }[];
+  /** Everything that goes with it, and everything that comes back. */
+  gone: Removed;
+  back: Removed;
+  /** Objects that stay and are changed by it. */
+  changed: { type: ObjectChange["type"]; id: string; name: string }[];
+}
+
+/** The answer of `GET /api/drafts/:id/agent-changes`. No run: `runs` and `rows` are empty, and `changes` is null. */
+export interface AgentChangesResponse {
+  /** The newest first. */
+  runs: AgentRun[];
+  /** The run that the rest is about; null: there is none that can be used. */
+  run: number | null;
+  /** What the agent changed in it. */
+  changes: ChangeSet | null;
+  rows: AgentChangeRow[];
+  /** The version of the draft now, for `POST …/take-out` and `…/put-back`. */
+  version: string;
+  /** Whether anybody changed the draft since the run (places and styles do not count), and whether it was updated from main since. */
+  changedSince: boolean;
+  updatedSince: boolean;
+  /** With `?take=<key>`: what taking out that change would do. */
+  take?: TakenOut;
+}
+
+/** The answer of `POST /api/drafts/:id/take-out`. */
+export interface TakeOutResponse extends TakenOut {
+  ok: true;
+  version: string;
+}
+
+/** The answer of `POST /api/drafts/:id/put-back`. */
+export interface PutBackResponse {
+  ok: true;
+  version: string;
 }
 
 /** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
@@ -2252,6 +2429,8 @@ export interface CodingPlan {
   items: PlanItem[];
   summary: { done: number; open: number; manual: number; unchecked: number };
   markdown: string;
+  /** A short text for what the draft holds, as the person who asked sees it: another one when anything of its model changed, whichever program changed it. Places and styles do not count, nor do planned code edits. */
+  version: string;
 }
 
 // ------------------------------------------------------------------ backtracking (GET /api/backtrack)
@@ -4369,7 +4548,7 @@ export interface ApplyPreviewResponse extends ApplyPreview {
 }
 
 /** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted.
- *  The body may name threads to delete (`deleteThreads`): the IDs deleted, and those kept with why. */
+ *  The body may name threads to delete (`deleteThreads`): the IDs deleted, and those kept with why. With `of`, the preview's, only what it showed is applied (`ApplyStaleFailure`). */
 export interface ApplyResponse extends ApplyOutcome {
   ok: true;
   threadsDeleted: string[];
@@ -5552,8 +5731,9 @@ export interface NotesResponse {
 
 // ---------------------------------------------------------------- BMO's fixed commands (Wave 2b, COD-10): find, help, show, notes, decisions about
 
-/** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, or a section of dp's own docs. */
-export type FindKind = "element" | "relationship" | "sticky" | "decision" | "comment" | "role" | "reference" | "doc";
+/** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, a reference note, or a section of dp's own docs. In the order of a tie. */
+export const FIND_KINDS = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"] as const;
+export type FindKind = (typeof FIND_KINDS)[number];
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
@@ -5666,13 +5846,71 @@ export interface ContextResponse {
   /** The role whose rule left parts out of this pack (SEC-04); absent when the person sees everything. */
   builtFor?: string;
   target: { type: "element" | "relationship" | "diagram"; id: string; name: string };
-  /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts). */
-  for: "explain" | "review" | "code";
+  /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts), agent (for a coding agent that has the code itself: no excerpts, and who uses what). */
+  for: "explain" | "review" | "code" | "agent";
   /** The diagram the pack was built for when `for` is review. */
   diagram: string | null;
   hash: string;
   blocks: { name: string; text: string }[];
   leftOut: { what: string; reason: string }[];
+}
+
+/** `GET /api/context?format=json` with no target and no file (Wave 36): the overview of the version shown, for a coding agent. */
+export interface ContextOverviewResponse {
+  /** As in `ContextResponse`. */
+  builtFor?: string;
+  /** The overview as Markdown, as the answer without `format=json` has it. */
+  text: string;
+  /** How many of what there was no room for, and where they are. */
+  leftOut: { what: string; reason: string }[];
+}
+
+/** A part of the model that a file belongs to: an element or a relationship with a code path that holds it. */
+export interface ContextFilePart {
+  type: "element" | "relationship";
+  id: string;
+  name: string;
+  /** person, softwareSystem, container, component or relationship. */
+  kind: string;
+  /** What it is in, the nearest first; of a relationship its two ends, from and to. */
+  parents: { id: string; name: string; kind: string }[];
+  /** The code path that holds the file, the longest one. */
+  codePath: string;
+  /** Whether the file is key code of it. */
+  isKeyCode: boolean;
+}
+
+/** A relationship that names a file as its contract. */
+export interface ContextFileContract {
+  /** The relationship. */
+  id: string;
+  name: string;
+  /** Its two ends, from and to. */
+  ends: { id: string; name: string; kind: string }[];
+  /** What it says of the file, once for each thing in it: the kind of contract (openapi, jsonschema, sample), and the whole in words. */
+  contracts: { kind: string; text: string }[];
+}
+
+/** `GET /api/context?file=&format=json` (Wave 36): which part of the model a file or folder of the code belongs to, and whose contract it is. */
+export interface ContextFileResponse {
+  builtFor?: string;
+  /** The path as it was asked for. */
+  file: string;
+  /** The parts whose code path above the file is the longest. None: no part has it, it is not there or it is closed, which reads the same. */
+  parts: ContextFilePart[];
+  /** How many more there are than those. */
+  more?: number;
+  /** The relationships that name this file as their contract; not there when none does. */
+  contracts?: ContextFileContract[];
+  /** How many more there are than those. */
+  moreContracts?: number;
+  /** The answer as Markdown, with the text of `context`. */
+  text: string;
+  /**
+   * The context pack for a coding agent that `text` ends with: of the one relationship that names the file as its contract, else of the one part.
+   * Null when there is no such one; for a contract of several relationships `text` has who makes it and everybody who uses it.
+   */
+  context: ContextResponse | null;
 }
 
 // ------------------------------------------------------------------ code search and key code (Wave 5a, COD-06, COD-15)

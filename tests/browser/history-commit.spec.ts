@@ -378,6 +378,8 @@ test("the focus stays in the Apply dialog while a slow hook runs", async ({ page
   await call(server, "PUT", "/commit/on-apply", { on: true });
   await openApply(page, id);
   const dialog = page.getByRole("dialog", { name: 'Apply "Add payments" to the main model' });
+  // Until its preview is there the button is off and takes no focus: Enter would press Cancel.
+  await expect(dialog.getByTestId("apply-confirm")).toBeEnabled();
   await dialog.getByTestId("apply-confirm").focus();
   await page.keyboard.press("Enter");
   await expect(dialog.getByTestId("apply-busy")).toContainText("Applying, then committing.");

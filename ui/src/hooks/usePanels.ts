@@ -93,5 +93,8 @@ export function usePanels() {
     storage.remove(RIGHT_KEY);
   };
 
-  return { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns };
+  /** A tiny window: opening one does nothing. */
+  const noPanels = vw < limits.tinyWindow;
+
+  return { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels };
 }

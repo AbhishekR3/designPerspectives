@@ -396,7 +396,7 @@
           "value": "required"
         },
         {
-          "choices": ["explain", "review", "code"],
+          "choices": ["explain", "review", "code", "agent"],
           "default": "explain",
           "flags": "--for <kind>",
           "value": "required"
@@ -887,6 +887,91 @@
         {
           "flags": "--own-history",
           "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp mcp",
+      "options": [
+        {
+          "flags": "--as <role>",
+          "value": "required"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--user <name>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp mcp accept",
+      "options": [
+        {
+          "flags": "--as <role>",
+          "value": "required"
+        },
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--project <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--user <name>",
+          "value": "required"
+        },
+        {
+          "flags": "--users <file>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp mcp revoke",
+      "options": [
+        {
+          "flags": "--hub",
+          "value": "none"
+        },
+        {
+          "flags": "--project <id>",
+          "value": "required"
         }
       ]
     },
@@ -1555,6 +1640,10 @@
     "find and help": {
       "found": 0,
       "none": 1
+    },
+    "mcp": {
+      "done": 0,
+      "refused": 1
     },
     "metrics": {
       "noModel": 2,
@@ -2239,6 +2328,11 @@
       "permission": "draft.edit"
     },
     {
+      "method": "GET",
+      "path": "/api/drafts/:id/agent-changes",
+      "permission": "open"
+    },
+    {
       "method": "POST",
       "path": "/api/drafts/:id/apply",
       "permission": "draft.apply"
@@ -2255,6 +2349,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/drafts/:id/put-back",
+      "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
       "path": "/api/drafts/:id/rebase",
       "permission": "draft.edit"
     },
@@ -2262,6 +2361,16 @@
       "method": "POST",
       "path": "/api/drafts/:id/rebase-preview",
       "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/drafts/:id/take-out",
+      "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/edits",
+      "permission": "edit"
     },
     {
       "method": "POST",

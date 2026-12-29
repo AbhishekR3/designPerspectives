@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { keyDir } from "../../src/core/credentials.js";
 import { acceptOnApply, commitsOnApply, onApplySetting, saysOnApply, setCommitsOnApply } from "../../src/core/commitSetting.js";
 import { initProject } from "../../src/core/project.js";
-import { createHubApp, initHub } from "../../src/server/hub.js";
+import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
 import { ownGitWorld, put, shopRepo } from "./commitFixture.js";
 import { Client, ok, tmpDir } from "./helpers.js";
 
@@ -61,6 +61,18 @@ describe("commit on apply", () => {
     fs.mkdirSync(path.join(dir, ".dp"));
     fs.writeFileSync(path.join(dir, ".dp/commit.json"), file);
     expect(onApplySetting(dir)).toBe("ignored");
+  });
+
+  it("is forgotten when dp makes the demo hub's projects and its catalog again, and stays for one that is still there", () => {
+    const hub = path.join(tmpDir(), "hub");
+    copyDemoHub(hub);
+    const roots = ["onboarding", "payments", "catalog"].map((name) => path.join(hub, name));
+    for (const root of roots) setCommitsOnApply(root, true);
+    const file = fs.readFileSync(path.join(hub, "payments", ".dp/commit.json"));
+    for (const root of roots.slice(1)) fs.rmSync(root, { recursive: true });
+    copyDemoHub(hub);
+    for (const root of roots.slice(1)) put(root, ".dp/commit.json", file.toString());
+    expect(roots.map(onApplySetting)).toEqual(["on", "ignored", "ignored"]);
   });
 
   it("is forgotten when a hub deletes the project's files, and stays when it only takes the project off its list", async () => {

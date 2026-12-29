@@ -14,8 +14,10 @@
  * the project and its undo history stay as they were. A step of the history can carry an effect (`StepEffect`): what it changes
  * beside the model, which is undone and redone with it, or not at all.
  *
- * The server handles one request at a time per project (Node is single-threaded and every edit
- * here is synchronous), so no lock is needed.
+ * One process handles one change at a time (Node is single-threaded and every edit here is synchronous). Between processes, `dp serve` and
+ * `dp mcp` on the same project, a lock does that (modelLock.ts): whatever changes the model runs in `saving`, from its first look at the
+ * files to its last write, and looks at them again there. Reading takes no lock: what was read while another process writes several files
+ * can be a mix of two versions until the next look, and is never what a change is made on.
  */
 
 import fs from "node:fs";
@@ -29,7 +31,9 @@ import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { atomicWrite, realFresh, stableJson } from "./util.js";
 import type { CodePlace } from "./codeFiles.js";
+import { forgetMcp } from "./mcpAccept.js";
 import { ModelError } from "./modelEdits.js";
+import { renewLock, withModelLock } from "./modelLock.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
 import { addedErrors, errors } from "./validate.js";
 import { dumpWorkspace, emptyWorkspace, parseWorkspace, UnreadableFile, type Workspace } from "./workspace.js";
@@ -77,7 +81,8 @@ export type StepWay = "undo" | "redo";
  * caller. So `check` changes nothing, and `rollback` puts back whatever this call changed so far, and nothing when that is nothing.
  */
 export interface StepEffect {
-  readonly kind: "update" | "apply";
+  /** `agent`: a change that a person's coding agent made in a draft (agentChanges.ts); `back`: a draft that was put back to before one. */
+  readonly kind: "update" | "apply" | "agent" | "back";
   /** The step in words, for a refusal: `the apply of draft "Plan"`. */
   readonly what?: string;
   /** Refuse with a ModelError, before anything is changed. */
@@ -109,7 +114,8 @@ type Stamp = string;
 function stampOf(file: string): string {
   try {
     const s = fs.statSync(file, { bigint: true });
-    return `${s.mtimeNs}:${s.size}`;
+    // Each write puts a new file in place (`atomicWrite`). On Linux two of them within a few milliseconds can have the same time.
+    return `${s.mtimeNs}:${s.size}:${s.ino}`;
   } catch {
     return "-";
   }
@@ -162,6 +168,24 @@ export type EditFn<T> = (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T
 /** Models whose views and flows are known to be in step with their elements: the results of edits. A file read from disk may not be. */
 const synced = new WeakSet<Workspace>();
 export const isSynced = (ws: Workspace): boolean => synced.has(ws);
+
+const keptBeside: { delete(ws: Workspace): boolean }[] = [];
+/**
+ * A place to keep what is worked out from a version, for as long as the version is of use: not all the time that it stays in the undo
+ * history, where up to `Project.HISTORY` of them wait and nobody asks for more than the model itself. Asked for again, it is made again.
+ */
+export function besideVersions<T>(): WeakMap<Workspace, T> {
+  const kept = new WeakMap<Workspace, T>();
+  keptBeside.push(kept);
+  return kept;
+}
+
+/** Put a version on a stack of the history. What was worked out from the one below it goes: only the last one is still compared with. */
+function putOn(stack: Step[], was: Step): void {
+  const below = stack.at(-1);
+  if (below) for (const kept of keptBeside) kept.delete(below[0]);
+  stack.push(was);
+}
 
 /**
  * Run `fn` on copies of a model and make the result one that can be saved: views and flows in step, layout of what is gone dropped, and
@@ -239,6 +263,8 @@ export class Project implements ModelSource {
   lostApply: (Omit<LostApply, "copy"> & { copy(): string | null }) | null = null;
   /** Called at the end of every write a person makes (an edit that is an undo step, an undo, a redo, an update from main, a partial apply). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
   onWrite?: () => void;
+  /** Set: nothing is written here, and this says why (`dp mcp` sets it for the main model). Every change is refused with it (ModelError) before anything is done: an edit, an undo, a redo, the apply of a draft. The drafts are projects of their own, without it. */
+  writesOff?: string;
   revision = "";
   private stamp: Stamp = "";
 
@@ -298,6 +324,16 @@ export class Project implements ModelSource {
   }
 
   /**
+   * Run `work`, which looks at this model and then changes it, while no other dp process saves anything of the project (`withModelLock`, of
+   * the project's folder, for a draft too). It must be synchronous, and look at the files again (`reloadIfChanged`). Every change goes
+   * through here; one inside another runs in the lock of that one.
+   */
+  saving<T>(work: () => T): T {
+    if (this.writesOff !== undefined) throw new ModelError(this.writesOff);
+    return withModelLock(this.root, work);
+  }
+
+  /**
    * Run `fn` on copies of the model as `edit` does (sync, prune, the same validation, the same ModelError), but write
    * nothing and record nothing: the changed copies and `fn`'s result. The BMO evaluation applies an import this way.
    */
@@ -308,20 +344,27 @@ export class Project implements ModelSource {
 
   /** Run `fn` on copies of the model; keep the result only if it adds no validation error. `effect`: what the step does beside the model (the apply of a draft), all or nothing with it. */
   edit<T>(fn: EditFn<T>, record = true, effect?: StepEffect): T {
-    const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
-    if (effect) this.take([ws, sc, decs, effect], effect);
-    else this.put({ workspace: ws, sidecar: sc, decisions: decs }, record);
-    return result;
+    return this.saving(() => {
+      const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
+      this.put({ workspace: ws, sidecar: sc, decisions: decs }, record, effect);
+      return result;
+    });
   }
 
-  /** Make `model` the current one as the result of an edit, as one step of the history, or as none without `record`. It is synced and checked already: by `edit`, or by the edit of a person who does not see all of it (visibleEdit.ts). */
-  put({ workspace: ws, sidecar: sc, decisions: decs }: ModelParts, record = true): void {
-    const was = this.now();
-    synced.add(ws);
-    // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
-    // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
-    this.write(ws, sc, decs, record);
-    if (record) this.record(was);
+  /**
+   * Make `model` the current one as the result of an edit, as one step of the history, or as none without `record`. It is synced and checked already: by `edit`, or
+   * by an edit that was tried first (visibleEdit.ts), in the same `saving` as this call. `effect`: as in `edit`; such a step is always one of the history.
+   */
+  put({ workspace: ws, sidecar: sc, decisions: decs }: ModelParts, record = true, effect?: StepEffect): void {
+    this.saving(() => {
+      synced.add(ws);
+      if (effect) return this.take([ws, sc, decs, effect], effect);
+      const was = this.now();
+      // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
+      // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
+      this.write(ws, sc, decs, record);
+      if (record) this.record(was);
+    });
   }
 
   /**
@@ -329,8 +372,10 @@ export class Project implements ModelSource {
    * as it is: the caller has synced and checked it (a merge brings what main has, a problem of main's included).
    */
   commit(model: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] }, effect: StepEffect): void {
-    this.reloadIfChanged();
-    this.take([model.workspace, model.sidecar, model.decisions, effect], effect);
+    this.saving(() => {
+      this.reloadIfChanged();
+      this.take([model.workspace, model.sidecar, model.decisions, effect], effect);
+    });
   }
 
   /** Take a new step with an effect. */
@@ -349,7 +394,7 @@ export class Project implements ModelSource {
 
   /** A new step was taken; `was`: the model before it. */
   private record(was: Step): void {
-    this.undoStack.push(was);
+    putOn(this.undoStack, was);
     this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));
     this.redoStack = [];
   }
@@ -363,19 +408,21 @@ export class Project implements ModelSource {
 
   /** Take the last step back, or again, with its effect. Null when there is none. It is all or nothing (`StepEffect`). */
   step(way: StepWay): StepOutcome | null {
-    this.reloadIfChanged();
-    const [from, to] = way === "undo" ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack];
-    const next = from.at(-1);
-    if (!next) return null;
-    const effect = next[3];
-    effect?.check?.(way);
-    const was = this.now(effect);
-    this.run(way, next);
-    from.pop();
-    to.push(was);
-    this.onWrite?.();
-    effect?.done?.(way);
-    return { effect: effect ?? null, report: effect?.report?.(way) };
+    return this.saving(() => {
+      this.reloadIfChanged();
+      const [from, to] = way === "undo" ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack];
+      const next = from.at(-1);
+      if (!next) return null;
+      const effect = next[3];
+      effect?.check?.(way);
+      const was = this.now(effect);
+      this.run(way, next);
+      from.pop();
+      putOn(to, was);
+      this.onWrite?.();
+      effect?.done?.(way);
+      return { effect: effect ?? null, report: effect?.report?.(way) };
+    });
   }
 
   undo(): boolean {
@@ -388,6 +435,7 @@ export class Project implements ModelSource {
 
   /** Write the model of a step, with the work of its effect before and after it. */
   private run(way: StepWay, [ws, sc, decs, effect]: Step): void {
+    if (effect) renewLock(this.root); // its `before` writes too
     this.allOrNothing(
       (journal) => {
         effect?.before?.(way);
@@ -398,13 +446,17 @@ export class Project implements ModelSource {
     );
   }
 
-  /** Write the model; decision files are written only where they changed. `decs` defaults to the current ones. `noted`: tell `onWrite`. */
+  /** Write the model, whatever the files hold; decision files are written only where they changed. `decs` defaults to the current ones. `noted`: tell `onWrite`. */
   write(ws: Workspace, sc: Sidecar, decs: Decision[] = this.decisions, noted = true): void {
-    this.allOrNothing((journal) => this.writeFiles(ws, sc, decs, journal));
-    if (noted) this.onWrite?.();
+    this.saving(() => {
+      if (!fs.existsSync(this.wsPath)) this.load(); // says that it is gone: another process took the draft away, and a write would make its folder again
+      this.allOrNothing((journal) => this.writeFiles(ws, sc, decs, journal));
+      if (noted) this.onWrite?.();
+    });
   }
 
   private writeFiles(ws: Workspace, sc: Sidecar, decs: Decision[], journal: FileJournal): void {
+    renewLock(this.root); // before anything is kept: when this refuses, no model file is touched
     for (const f of [this.wsPath, this.scPath]) journal.keep(f);
     atomicWrite(this.wsPath, dumpWorkspace(ws));
     atomicWrite(this.scPath, stableJson(sidecarData(sc)));
@@ -428,7 +480,7 @@ export class Project implements ModelSource {
       const whole = journal.restore();
       Object.assign(this, { workspace, sidecar, decisions, loadErrors, revision, stamp });
       // The files hold the same bytes under a new time: they are the ones this project has read, so its history stays.
-      if (whole && current) this.stamp = this.fileStamp();
+      if (whole && current && !journal.empty) this.stamp = this.fileStamp();
       const left = rollback?.(whole);
       if (!left) throw e;
       if (e instanceof ModelError) throw new ModelError(`${e.message} ${left}`);
@@ -469,6 +521,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
   forgetOnApply(root); // what was switched on for an earlier project in this folder
+  forgetMcp(root); // and what a coding agent was allowed to ask it for
   let wsText: string;
   let scText: string;
   if (demo) {

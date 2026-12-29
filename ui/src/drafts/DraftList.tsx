@@ -13,6 +13,7 @@ import { recentLabel, type RecentVersion } from "../preferences";
 import { needsText } from "../pages/importPermissions";
 import type { AppState, DraftInfo } from "../types";
 import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
+import { markText, markTitle } from "./agentChangesText";
 
 const OTHER_REF = "__other";
 
@@ -170,6 +171,11 @@ function DraftRow({
         {(by || hint) && d.behind > 0 && " "}
         <BehindBadge n={d.behind} />
       </div>
+      {d.agent && (
+        <div className="draft-sub muted small" title={markTitle(d.agent)} data-testid={`draft-agent-${d.id}`}>
+          {markText(d.agent)}
+        </div>
+      )}
     </li>
   );
 }
@@ -332,6 +338,8 @@ export function VersionStrip({
   onCompareWith,
   onExit,
   onUpdate,
+  onAgent,
+  agentOpen = false,
 }: {
   state: AppState;
   isDraft: boolean;
@@ -346,6 +354,9 @@ export function VersionStrip({
   onExit(): void;
   /** Update the draft shown from main; absent when the person may not. */
   onUpdate?(): void;
+  /** Open or close what an agent changed in the draft shown; absent where it cannot be read. */
+  onAgent?(): void;
+  agentOpen?: boolean;
 }) {
   const s = state.compare?.summary;
   // A draft is compared with its start or with main now (a toggle below); anything else (a git version) shows "compared with" and "Stop comparing".
@@ -415,6 +426,18 @@ export function VersionStrip({
           </button>
         )}
       </div>
+      {draft?.agent && (
+        <div className="strip-agent">
+          <span className="small" title={markTitle(draft.agent)} data-testid="strip-agent">
+            {markText(draft.agent)}
+          </span>
+          {onAgent && (
+            <button className="small" onClick={onAgent} aria-expanded={agentOpen} title="Go through the agent's changes, take some out, or put the draft back" data-testid="strip-agent-open">
+              What the agent changed
+            </button>
+          )}
+        </div>
+      )}
       <div className="strip-actions">
         {isDraft && (
           <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
