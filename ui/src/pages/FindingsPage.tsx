@@ -8,7 +8,7 @@ import { FindingsList } from "../common/Findings";
 import { emptyFields, findingsSummary } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { VisibleOnly } from "../common/Visibility";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import type { FindingsApi } from "../hooks/useFindings";
 import type { ContractsApi } from "../hooks/useContracts";
 import { isContractRule } from "../common/contractsText";
@@ -47,7 +47,7 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
 
   const root = useRef<HTMLDivElement>(null);
 
-  // What a Reload found is said: the page may look the same as before, or change far from the button.
+  // What another look found is said: the page may look the same as before, or change far from the button.
   const [asked, setAsked] = useState(false);
   const [checked, setChecked] = useState("");
   useEffect(() => {
@@ -56,21 +56,8 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
     if (data && !error) setChecked(`Checked again: ${findingsSummary(data)}.`);
   }, [asked, loading, data, error]);
 
-  // Escape closes the page. Taken on the way down: the app's own Escape (it clears the selection) marks the key as used, and
-  // which of the two would hear it first changes with each redraw. Only for the page's own focus, so that what lies over the
-  // page (a dialog, the chat) keeps its key, as the reason form does.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      const here = t === document.body || !!root.current?.contains(t) || !!t?.closest('[data-testid="findings-btn"]');
-      if (!here || t?.closest(".finding-form")) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  // Not from the reason form, which takes the key itself.
+  usePageEscape(root, onClose, { button: '[data-testid="findings-btn"]', not: ".finding-form" });
 
   const targets = useFindingTargets(state, onReveal, onOpenDiagram);
   const notes = useReferenceNotes();
@@ -111,10 +98,10 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
                 contracts.reload();
               }}
               aria-busy={loading}
-              title="Check again: a change of the code does not show by itself"
+              title="A change of the code does not show by itself"
               data-testid="findings-reload"
             >
-              Reload
+              Look again
             </button>
           )}
         </div>

@@ -10,6 +10,7 @@ import { connectChoice, llmConnected, routeLine, setConnectChoice, switchTo } fr
 import { errorMessage, notify } from "../common/notify";
 import { settingsNeed } from "../common/visibilityText";
 import type { BmoNotSecretEntry, BmoNotSecretList, BmoRouteTest, BmoStatus, CredentialTestResult } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 const RESULT_WORD: Record<CredentialTestResult, string> = { works: "Works", refused: "Refused", unreachable: "Can't reach", locked: "Locked" };
 
@@ -154,7 +155,7 @@ function NotSecretList({ canAdmin, partial, project }: { canAdmin: boolean; part
               The file could not be read, so it is not applied: {list.problem}
             </p>
           )}
-          {rows.length === 0 && <p className="empty-note small">No entries: every value that looks secret is hidden.</p>}
+          {rows.length === 0 && <EmptyNote>No entries: every value that looks secret is hidden.</EmptyNote>}
           <ul className="bmo-not-secret-rows">
             {rows.map((r, i) => (
               <li key={i} className="row wrap" data-testid="bmo-not-secret-row">

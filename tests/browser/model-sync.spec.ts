@@ -78,7 +78,7 @@ test("a version in the URL that cannot be opened falls back to the main model wi
   await expect(page.getByTestId("retry-load")).toHaveCount(0);
 });
 
-test("a main model that cannot load is shown full-screen, and Retry loads it once fixed", async ({ page, server }) => {
+test("a main model that cannot load is shown full-screen, and Try again loads it once fixed", async ({ page, server }) => {
   const file = path.join(server.root, "architecture", "workspace.json");
   const good = fs.readFileSync(file, "utf-8");
   fs.writeFileSync(file, "{ not json");
@@ -123,7 +123,7 @@ test("an older answer arriving late does not move a box back", async ({ page, se
   await page.unroute(/\/api\/diagrams\/landscape$/);
 });
 
-test("an edit whose reload fails still counts as saved, and Retry shows it", async ({ page }) => {
+test("an edit whose reload fails still counts as saved, and Try again shows it", async ({ page }) => {
   await openDiagram(page, "landscape");
   await node(page, "atm").click();
   await expect(page.getByTestId("object-panel")).toBeVisible();

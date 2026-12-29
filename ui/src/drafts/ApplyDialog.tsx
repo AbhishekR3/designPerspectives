@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError, isStale } from "../api";
 import { useCodeOff } from "../common/codeOff";
+import { permissionWords } from "../common/permissionText";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
 import { plural } from "../common/plural";
@@ -16,6 +17,7 @@ import { ConsumersToTellList } from "./ConsumersToTell";
 import { SummaryChips } from "./DraftList";
 import { aboutCodeFile, updateHelps } from "./mergeEditorText";
 import { undoBefore, undoModelOnly } from "./undoText";
+import { EmptyNote } from "../common/Empty";
 
 /** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
 const partOf = (draftId: string): Promise<string | null> =>
@@ -92,6 +94,8 @@ export function ApplyDialog({
   // An import draft with items that are not accepted: how many are accepted (read from its review).
   const [review, setReview] = useState<ReviewState | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // Held here: what it stands in goes while the draft is looked at again.
+  const [undoOpen, setUndoOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [busy, setBusy] = useState(false);
@@ -207,6 +211,7 @@ export function ApplyDialog({
   const cs = preview?.changes;
   const empty = cs && cs.summary.added + cs.summary.changed + cs.summary.removed + cs.summary.layout + cs.summary.code === 0;
   const writesCode = withCode && !!preview && preview.code.length > 0;
+  const before = undoBefore(!!held, writesCode);
   const threads = preview?.threads ?? [];
   const others = threads.filter((t) => !t.mayDelete).length;
   // The update is offered for what it can help with; a changed code file is left to the person either way.
@@ -257,7 +262,7 @@ export function ApplyDialog({
                 ))}
             </div>
           )}
-          {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason)}</p>}
+          {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason, result.r.kept)}</p>}
           {result.r.notes?.length > 0 && (
             <ul data-testid="apply-notes">
               {result.r.notes.map((n) => (
@@ -323,7 +328,8 @@ export function ApplyDialog({
         )}
         {!withCode && preview && preview.code.length > 0 && (
           <p className="muted small" data-testid="apply-code-dropped">
-            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It is" : "They are"} removed with the draft when it is applied.
+            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It" : "They"}{" "}
+            {held ? (preview.code.length === 1 ? "stays in the draft." : "stay in the draft.") : `${preview.code.length === 1 ? "is" : "are"} removed with the draft when it is applied.`}
           </p>
         )}
         {branch && preview && preview.code.length > 0 && (
@@ -385,7 +391,8 @@ export function ApplyDialog({
             )}
             {others > 0 && (
               <p className="muted small">
-                {others} {others === 1 ? "was" : "were"} written by others; deleting {others === 1 ? "it needs" : "them needs"} the comment.moderate permission. They stay under Not in this version.
+                {others} {others === 1 ? "was" : "were"} written by others and {others === 1 ? "stays" : "stay"} under Not in this version. Deleting {others === 1 ? "it" : "them"} needs the permission{" "}
+                {permissionWords("comment.moderate")}.
               </p>
             )}
             <details data-testid="apply-threads-list">
@@ -431,7 +438,13 @@ export function ApplyDialog({
         )}
         {cs && conflicts.length === 0 && (
           <>
-            <p>The main model will get these changes; changes made to it since the draft was made are kept. {undoBefore(!!held, writesCode)}</p>
+            <div className="apply-before">
+              <p>The main model will get these changes; changes made to it since the draft was made are kept. {before.draft}</p>
+              <details open={undoOpen} onToggle={(e) => setUndoOpen(e.currentTarget.open)} data-testid="apply-undo">
+                <summary>What Undo brings back</summary>
+                <p>{before.back}</p>
+              </details>
+            </div>
             <SummaryChips s={cs.summary} />
             <ConsumersToTellList who={preview} partial={partial} onShowLine={onShowLine} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
@@ -614,7 +627,7 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
           Checked against {plan.checkedAgainst}: <strong>{plan.summary.done} done</strong> · {plan.summary.open} open · {plan.summary.manual} to check by hand
         </p>
       )}
-      {plan && !work.length && <p className="empty-note">No code work: the draft changes only the model's documentation.</p>}
+      {plan && !work.length && <EmptyNote>No code work: the draft changes only the model's documentation.</EmptyNote>}
       {plan && !showMd && (
         <div className="plan-list" data-testid="plan-list">
           {sections.map((s) => (

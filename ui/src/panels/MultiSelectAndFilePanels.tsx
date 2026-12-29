@@ -309,7 +309,7 @@ export function MultiPanel({
           )}
         </>
       )}
-      <p className="muted small">Drag one of them to move them all, or use the arrow keys. Click empty canvas to clear the selection.</p>
+      <p className="muted small">{canEdit && "Drag one of them to move them all, or use the arrow keys. "}Click empty canvas to clear the selection.</p>
       {canDelete && (
         <div className="panel-actions">
           <button className="danger" onClick={onDelete} data-testid="multi-delete">
@@ -387,11 +387,12 @@ export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onR
     <div className="panel-body" data-testid="code-panel">
       <div className="panel-kind">Code</div>
       <h2 className="panel-title">{diagram.code.ownerName}</h2>
-      <p className="muted small">Files appear as boxes; lines between them are imports found by scanning the code. Double-click a file to open it.</p>
+      {!noCode && <p className="muted small">Files appear as boxes; lines between them are imports found by scanning the code. Double-click a file to open it.</p>}
       {!isRel && (
         <p className="muted small" data-testid="code-outside-help">
           Faded boxes are other parts of the model that connect to this one. Each line goes to the file where the call leaves, or arrives. A solid line is a file you set on the relationship, a dashed
-          one is guessed from imports, a dotted one ends at this element's own box because no file is known. Click a line and choose "Leaves from file" or "Arrives at file" to set it.
+          one is guessed from imports, a dotted one ends at this element's own box because no file is known.
+          {!state.readOnly && " Click a line and choose “Leaves from file” or “Arrives at file” to set it."}
         </p>
       )}
       <p className="muted small" data-testid="code-coverage">

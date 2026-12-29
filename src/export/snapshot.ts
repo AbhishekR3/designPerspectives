@@ -167,6 +167,7 @@ const STATE: Clean<AppState> = {
   canUndo: () => false,
   canRedo: () => false,
   lostApply: () => undefined,
+  stepNeedsApply: () => undefined,
   readOnly: () => true,
   readOnlyServer: () => true,
   me: () => null,

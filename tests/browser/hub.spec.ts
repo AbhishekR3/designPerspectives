@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
-import { ROLE_USERS, sizeTo, testPassword } from "./fixtures.js";
+import { plain as base, ROLE_USERS, sizeTo, testPassword } from "./fixtures.js";
 
 const test = base.extend<{ hub: { url: string; root: string } }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixtures take their dependencies as an object pattern
@@ -121,7 +121,7 @@ test("data access on a line, and credentials that never show their value", async
   await page.getByTestId("credential-value").fill("tracker-secret-value-0000wxyz");
   await page.getByTestId("credential-save").click();
   await expect(page.getByTestId("credential-tracker")).toBeVisible();
-  await expect(page.getByTestId("credentials-sealed")).toContainText("Values are sealed");
+  await expect(page.getByTestId("credentials-sealed")).toContainText("They are sealed: only the account that runs dp can read them, with the key from DP_SECRET_KEY.");
   await expect(page.locator("body")).not.toContainText("tracker-secret-value");
   await expect(page.locator("body")).not.toContainText("wxyz");
 });

@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { askBlocked, askDecisionsLabel, askProblemsLabel, NOT_ASKED, ONLY_BMO_SCOPE, selectionLabel, type BmoPick, type ReviewPreset } from "../common/bmoReviewText";
-import { SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
+import { SEVERITY_WORD } from "../common/findingsText";
+import { useColours } from "../hooks/useTheme";
 import { errorMessage } from "../common/notify";
 import { plural } from "../common/plural";
 import { firstPicks, reviewRequest, rowsOf, ruleChoiceNote, ruleGroups, scopeGroups, scopeTarget, type Picked, type PickedPart } from "../common/reviewText";
@@ -51,6 +52,7 @@ interface Props {
 }
 
 export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, canStart, bmo, preset }: Props) {
+  const colours = useColours();
   const groups = useMemo(() => scopeGroups(state.elements), [state.elements]);
   // A component is no scope of a review on the checklist: only BMO can be asked about it.
   const component = bmo ? state.elements.find((e) => e.id === scope && e.kind === "component") : undefined;
@@ -207,7 +209,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
             }}
             data-testid="review-choices-retry"
           >
-            Retry
+            Try again
           </button>
         </p>
       )}
@@ -271,8 +273,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                       n.slug,
                       <>
                         {n.title}
-                        {n.check && <span className="muted small"> Pre-selected for review.</span>}
-                        {n.summary && <span className="muted small"> {n.summary}</span>}
+                        {(n.check || n.summary) && <span className="muted small dreview-about">{[n.check && "Pre-selected for review.", n.summary].filter(Boolean).join(" ")}</span>}
                       </>,
                     ),
                   )}
@@ -306,8 +307,8 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                       d.id,
                       <>
                         {d.title}
-                        {elsewhere.includes(d) && <span className="muted small"> For BMO only: it names nothing in this part.</span>}
-                        {d.rules.length > 0 && <span className="muted small"> dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
+                        {elsewhere.includes(d) && <span className="muted small dreview-about">For BMO only: it names nothing in this part.</span>}
+                        {d.rules.length > 0 && <span className="muted small dreview-about">dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
                       </>,
                     ),
                   )}
@@ -343,7 +344,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                           f.id,
                           <>
                             <span className="finding-severity">
-                              <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
+                              <span className="dot" style={{ background: colours.severity[f.severity] }} />
                               {SEVERITY_WORD[f.severity]}
                             </span>{" "}
                             {f.title}
@@ -387,7 +388,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                             <>
                               {r.title}
                               {note && <span className="muted small"> ({note})</span>}
-                              {r.text !== r.title && <span className="muted small dreview-says"> {r.text}</span>}
+                              {r.text !== r.title && <span className="muted small dreview-about">{r.text}</span>}
                             </>,
                           );
                         })}

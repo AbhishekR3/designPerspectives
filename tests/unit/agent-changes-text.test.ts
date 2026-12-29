@@ -76,9 +76,23 @@ describe("the runs", () => {
   });
 
   it("the picker says which is the last one, and which cannot be used", () => {
-    expect(runOption(usable(), 0)).toBe(`${at(AT)}, for Ann (the last)`);
-    expect(runOption(usable(), 1)).toBe(`${at(AT)}, for Ann`);
-    expect(runOption({ run: 3, usable: false, problem: "Damaged." }, 0)).toBe("Cannot be used (number 3)");
+    const broken: AgentRun = { run: 3, usable: false, problem: "Damaged." };
+    const all = [usable(), broken];
+    expect(runOption(usable(), 0, all)).toBe(`${at(AT)}, for Ann (the last)`);
+    expect(runOption(usable(), 1, all)).toBe(`${at(AT)}, for Ann`);
+    expect(runOption(broken, 0, all)).toBe("Cannot be used (number 3)");
+  });
+
+  it("two runs that began in one minute say the seconds, so that they are not the same line twice", () => {
+    const first = usable({ run: 1, began: "2026-12-29T12:00:05.000Z" });
+    const second = usable({ run: 2, began: "2026-12-29T12:00:41.000Z" });
+    const other = usable({ run: 3, began: "2026-12-29T12:07:00.000Z" });
+    const all = [other, second, first];
+    const lines = all.map((r, i) => runOption(r, i, all));
+    expect(new Set(lines).size).toBe(3);
+    expect(lines[1]).toContain(":41");
+    expect(lines[2]).toContain(":05");
+    expect(lines[0]).toBe(`${at(other.began)}, for Ann (the last)`);
   });
 
   it("with no run it says that nothing is kept here, with a damaged one what is wrong", () => {

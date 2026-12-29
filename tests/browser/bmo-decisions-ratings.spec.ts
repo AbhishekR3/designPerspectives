@@ -232,7 +232,7 @@ test.describe("who may not edit", () => {
     await signIn(page, "viewer");
     await go(page, `characteristics/${APP}`);
     await askRatings(page);
-    await expect(page.getByTestId("bmo-rating-locked")).toHaveText("You cannot change ratings here, so nothing can be accepted.");
+    await expect(page.getByTestId("bmo-rating-locked")).toHaveText("Your role cannot change the main model, so ratings can only be read. That needs the permission “Change the main model”.");
     await expect(page.getByTestId("bmo-rating-accept")).toHaveCount(0);
   });
 });

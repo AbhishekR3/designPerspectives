@@ -14,6 +14,7 @@ import { paletteItems, type PaletteItem } from "./canvas/Palette";
 import { edgeCommentTarget } from "./common/comments";
 import { selectedNodeIds, type AppState, type CommentTarget, type Diagram, type DiagramEdge, type DiagramNode, type EdgeLayout, type Pt, type Selection, type Style } from "./types";
 import type { Clipboard } from "./hooks/useClipboard";
+import { stepRefusal } from "./drafts/undoText";
 
 /** Choices in the line menus; labels match the panel. */
 const LINE_SHAPES: ["auto" | NonNullable<EdgeLayout["routing"]>, string][] = [
@@ -112,6 +113,8 @@ export interface MenuContext {
   open(k: string): void;
   select(s: Selection): void;
   setFocusName: (on: boolean) => void;
+  /** Open the details panel for now: "Show details" is a request for it. */
+  showDetails(): void;
   setRenameId: Dispatch<SetStateAction<string | null>>;
   setOpenFile: (path: string) => void;
   clip: Clipboard;
@@ -208,7 +211,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     return tidy([
       n.drillKey && { label: "Open", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(n.drillKey!) },
       n.filePath && { label: "Open file", icon: "file", shortcut: "Double-click", testId: "ctx-open-file", onSelect: () => setOpenFile(n.filePath!) },
-      { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), setFocusName(canEditEl)) },
+      { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), c.showDetails(), setFocusName(canEditEl)) },
       el && !n.ghost && c.canSticky && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: n.id, x: (n.size?.w ?? 225) + 8, y: 0 }) },
       el && !n.ghost && c.canComment && { label: "Comment…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "element", id: n.id }, { type: "node", id: n.id }) },
       el &&
@@ -315,7 +318,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         label: relId && canEdit ? "Edit label…" : "Show details",
         icon: relId && canEdit ? "edit" : "panel",
         testId: "ctx-details",
-        onSelect: () => (select({ type: "edge", id: e.id }), setFocusName(!!relId && canEdit)),
+        onSelect: () => (select({ type: "edge", id: e.id }), c.showDetails(), setFocusName(!!relId && canEdit)),
       },
       commentTarget && c.canComment && { label: "Comment…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment(commentTarget, { type: "edge", id: e.id }) },
       commentTarget && c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!(commentTarget, { type: "edge", id: e.id }) },
@@ -405,8 +408,15 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         onSelect: () => clip && void pasteFrom(clip.id, clipHere ? canvasRef.current?.spotAt(at, defaultSize(clip.kind)) : undefined),
       },
       { sep: true },
-      canEdit && { label: "Undo", icon: "undo", shortcut: keys("Mod+Z"), testId: "ctx-undo", disabled: !state.canUndo, onSelect: () => void doHistory("undo") },
-      canEdit && { label: "Redo", icon: "redo", shortcut: keys("Mod+Shift+Z"), testId: "ctx-redo", disabled: !state.canRedo, onSelect: () => void doHistory("redo") },
+      canEdit && { label: "Undo", icon: "undo", shortcut: keys("Mod+Z"), testId: "ctx-undo", disabled: !state.canUndo || stepRefusal(state, "undo") !== null, onSelect: () => void doHistory("undo") },
+      canEdit && {
+        label: "Redo",
+        icon: "redo",
+        shortcut: keys("Mod+Shift+Z"),
+        testId: "ctx-redo",
+        disabled: !state.canRedo || stepRefusal(state, "redo") !== null,
+        onSelect: () => void doHistory("redo"),
+      },
       { sep: true },
       canEdit && diagram.nodes.length > 0 && { label: "Auto-layout", icon: "layout", testId: "ctx-auto-layout", onSelect: () => void canvasRef.current?.relayout() },
       canSpread(state, diagram) && { label: spreadLabels(selection).room, icon: "room", testId: "ctx-make-room", onSelect: () => void canvasRef.current?.spread("room") },

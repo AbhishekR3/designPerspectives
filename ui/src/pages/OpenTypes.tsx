@@ -70,7 +70,7 @@ export function OpenTypesSection() {
         <strong>Built in:</strong> {info.builtIn.map((e) => `.${e}`).join(" ")}
       </p>
       <p className="small">
-        <strong>Added here:</strong> {added.length === 0 && <span className="muted">none</span>}
+        <strong>Added here:</strong> {added.length === 0 && <span className="muted">nothing yet</span>}
         {added.map((e) => (
           <span key={e} className="chip" data-testid={`open-type-${e}`}>
             .{e}
@@ -103,7 +103,7 @@ export function OpenTypesSection() {
           </button>
         </div>
       ) : (
-        <p className="muted small">Changing these types needs people.manage in this project.</p>
+        <p className="muted small">Someone who manages people in this project can change these types.</p>
       )}
       {error && (
         <p className="error small" role="alert">

@@ -16,6 +16,7 @@ import { Icon } from "../common/icons";
 import { introText, outOfDateText } from "../common/digestsText";
 import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
+import { usePageEscape } from "../common/usePageEscape";
 import type { ChipHandlers } from "../common/BmoAnswer";
 import { TALK_INTRO } from "../common/talkText";
 import { useBmoStatus } from "../hooks/useBmo";
@@ -24,21 +25,21 @@ import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { DESCRIBE_LINE, pickedNotIn, pickedSum } from "../common/talkText";
-import type { DescribeDraft } from "./describeDraft";
+import { descriptionRoom, type DescribeDraft } from "./describeDraft";
 import { ImportDigests } from "./ImportDigests";
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";
-import { canFinalizeImport, needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
+import { canFinalizeImport } from "./importPermissions";
 import { importPagePath, interviewPath, opensAtLevel, talkPath, type ImportLevelId, type ImportRoute } from "./importRoute";
 import { mayAskBmo } from "./interviewBmoText";
 import { TalkPage } from "./TalkPage";
 import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText, waitingText } from "./interviewText";
+import { EmptyNote } from "../common/Empty";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
-const MAX_DESCRIPTION = 60 * 1024;
-const bytesOf = (s: string) => new TextEncoder().encode(s).length;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Whether the manual steps were open when this browser last left them. */
@@ -240,6 +241,10 @@ function ImportHome({
     </Section>
   );
 
+  // Escape closes the page, as the other pages over the diagram. A field keeps the key: there it is the way out of the field.
+  const root = useRef<HTMLDivElement>(null);
+  usePageEscape(root, onClose, { button: '[data-testid="open-import"]', notFromFields: true });
+
   // Back from the guided import or a talk, the button that was pressed is gone: the focus goes to this page's heading.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -259,7 +264,7 @@ function ImportHome({
   }, [loaded, route.describe]);
 
   return (
-    <div className="page import-page" data-testid="import-page">
+    <div ref={root} className="page import-page" data-testid="import-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="import-close">
           <Icon name="back" size={14} /> Diagram
@@ -280,7 +285,8 @@ function ImportHome({
         {!overview && loadError && talkCard}
         {!canImport && overview && (
           <p className="muted small" data-testid="import-readonly">
-            Your role cannot scan or import here. You can read what is on this page.
+            {state.readOnlyServer ? "This server is read-only: nothing can be scanned or imported." : `Your role cannot scan or import here.${needsText(state, "import")}`} You can read what is on this
+            page.
           </p>
         )}
         {overview && (
@@ -307,9 +313,7 @@ function ImportHome({
 
             <Section id="drafts" title="Import drafts" badge={NO_LLM_BADGE}>
               {overview.importDrafts.length === 0 ? (
-                <p className="empty-note" data-testid="import-drafts-empty">
-                  No import drafts yet.
-                </p>
+                <EmptyNote testId="import-drafts-empty">No import drafts yet. What is brought in goes into one first, for a person to review.</EmptyNote>
               ) : (
                 <ul className="import-drafts" data-testid="import-drafts">
                   {overview.importDrafts.map((d) => (
@@ -432,7 +436,7 @@ function ImportHome({
                 </div>
 
                 <div ref={describeAt}>
-                  <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
+                  <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words and get a draft to review.">
                     <Describe box={describeBox} state={state} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
                   </Section>
                 </div>
@@ -721,7 +725,7 @@ function Candidates({
       <details className="import-details" open={ignore.length > 0} data-testid="ignore-list">
         <summary>Ignore list ({ignore.length})</summary>
         <p className="muted small">Paths, patterns or candidate names the scan and BMO leave out.</p>
-        {ignore.length === 0 && <p className="empty-note">Nothing is ignored.</p>}
+        {ignore.length === 0 && <EmptyNote>Nothing is ignored.</EmptyNote>}
         <ul className="import-list">
           {ignore.map((p) => (
             <li key={p}>
@@ -986,10 +990,9 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
   };
   const [sheet, setSheet] = useState(false);
   const [own, setOwn] = useState(false);
-  const size = bytesOf(text);
-  const tooBig = size > MAX_DESCRIPTION;
+  const { says: room, tooLong: tooBig } = descriptionRoom(text);
   return (
-    <div data-testid="describe">
+    <div className="describe" data-testid="describe">
       {box.fromTalk && (
         <div className="small" id="describe-from-talk" data-testid="describe-from-talk">
           <p>{DESCRIBE_LINE}</p>
@@ -999,7 +1002,7 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
       <label className="field">
         <span>Describe the system</span>
         <textarea
-          aria-describedby={box.fromTalk ? "describe-from-talk" : undefined}
+          aria-describedby={box.fromTalk ? "describe-from-talk describe-room" : "describe-room"}
           rows={6}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1007,10 +1010,10 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
           aria-invalid={tooBig ? true : undefined}
           data-testid="describe-text"
         />
-        <span className={tooBig ? "field-error" : "muted small"} data-testid="describe-size">
-          {(size / 1024).toFixed(1)} KB of 60 KB{tooBig ? ": too long" : ""}
-        </span>
       </label>
+      <span id="describe-room" className={tooBig ? "field-error" : "muted small"} data-testid="describe-size">
+        {room}
+      </span>
       <div className="row wrap">
         <button className="primary" onClick={() => setSheet(true)} disabled={!text.trim() || tooBig} data-testid="describe-bmo">
           Ask BMO

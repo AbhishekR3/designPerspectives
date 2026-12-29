@@ -23,7 +23,8 @@ import {
 import { api, ApiError } from "../api";
 import { FindingsList } from "../common/Findings";
 import { isContractRule } from "../common/contractsText";
-import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
+import { SEVERITIES, SEVERITY_WORD } from "../common/findingsText";
+import { useColours } from "../hooks/useTheme";
 import { Icon } from "../common/icons";
 import { forgetTyped, useSavedHere } from "../common/leaveField";
 import { notify } from "../common/notify";
@@ -68,7 +69,8 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets, type FindingTargets } from "../hooks/useFindingTargets";
 import { useReferenceNotes, type ReferenceNotes } from "../hooks/useReferenceNotes";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
+import { onlyRead } from "../common/permissionText";
 import type { AppState, FindingSeverity } from "../types";
 
 interface Props {
@@ -113,17 +115,12 @@ interface Ctx {
   change(rule: RuleId, change: RuleChange | null, said: string, count?: boolean): Promise<void>;
   /** A limit of a rule: null when saved, else why it was refused, for the field. */
   limit(rule: RuleId, p: RuleParam, value: RuleParamValue): Promise<string | null>;
+  /** A limit was refused: its field, which says why, is brought back into sight when it was folded away meanwhile. */
+  unfold(rule: RuleId): void;
   onOpenNote(slug: string): void;
   onOpenFile: Props["onOpenFile"];
   mark: Props["mark"];
   noAcknowledge?(rule: string): boolean;
-}
-
-/** Why nothing can be changed here, for a page that shows everything as text. */
-function readOnlyText(state: AppState): string {
-  if (state.model.ref.startsWith("ref:")) return "This is an earlier version from git, so the rules can only be read.";
-  if (state.readOnlyServer) return "This server is read-only, so the rules can only be read.";
-  return "You can read the rules here, not change them.";
 }
 
 export function RulesPage({ state, findings, mark, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile, onAskBmo }: Props) {
@@ -151,19 +148,8 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
   const counts = useMemo(() => (data ? countByRule(data) : null), [data]);
   const others = data ? otherNotChecked(data) : [];
 
-  // Escape closes the page, as on the Findings page: only for the page's own focus, so that what lies over it keeps its key,
-  // and not while a reason or a limit is being typed, which take it themselves.
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, [data-typing]")) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  // Not while a reason or a limit is being typed, which take the key themselves.
+  usePageEscape(root, onClose, { not: ".finding-form, [data-typing]" });
 
   /** The address this page wrote itself when a rule was opened or closed on it: nothing is to move then. */
   const written = useRef<string | null>(null);
@@ -173,12 +159,18 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
     onPage(next);
   };
   const [going, setGoing] = useState<{ rule: RuleId } | null>(null);
-  const goTo = useCallback((rule: RuleId) => {
+  const unfold = useCallback((rule: RuleId) => {
     setOpened((o) => new Set(o).add(rule));
     const preset = PRESET_RULES.find((p) => p.rules.some((r) => r.id === rule && !r.under))?.id;
     if (preset) setFolds((f) => ({ ...f, [preset]: true }));
-    setGoing({ rule });
   }, []);
+  const goTo = useCallback(
+    (rule: RuleId) => {
+      unfold(rule);
+      setGoing({ rule });
+    },
+    [unfold],
+  );
   // Once its preset is open: what is folded away takes no focus.
   useEffect(() => {
     if (!going) return;
@@ -231,7 +223,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
     if ("rule" in awaited) setCounted(`${ruleTitle(awaited.rule)}: ${countText(counts.get(awaited.rule) ?? NO_COUNT)}.`);
     else setCounted(`${presetDef(awaited.preset).title}: ${presetFoundText(counts, settings, awaited.preset)}.`);
   }, [awaited, counts, error, findings.askedWith, settings]);
-  // Retry goes with its message when it worked, so the focus goes to the head of the page.
+  // Try again goes with its message when it worked, so the focus goes to the head of the page.
   useEffect(() => {
     if (!retried || findings.loading) return;
     setRetried(false);
@@ -252,6 +244,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
     opened,
     toggle: (rule) => {
       const open = !opened.has(rule);
+      if (!open && atRefused(root.current?.querySelector(`[data-rule-heading="${CSS.escape(rule)}"]`)?.closest(".rule"))) return;
       setOpened((o) => {
         const next = new Set(o);
         if (open) next.add(rule);
@@ -285,6 +278,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
       if (ruleState(settings, rule).on) setAwaited({ rule });
       return null;
     },
+    unfold,
     onOpenNote,
     onOpenFile,
   };
@@ -326,7 +320,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
         <p className="muted">A rule never stops a save: what it finds is listed as a finding, here, on the Findings page and in dp check.</p>
         {!can && (
           <p className="muted" data-testid="rules-read-only">
-            {readOnlyText(state)}
+            {onlyRead(state, "the rules")}
           </p>
         )}
         {asked !== null && !isRuleId(asked) && (
@@ -346,7 +340,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
                 findings.reload();
               }}
             >
-              Retry
+              Try again
             </button>
           </p>
         )}
@@ -384,7 +378,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
                       className="ghost fold"
                       aria-expanded={open}
                       aria-controls={open ? `preset-rules-${id}` : undefined}
-                      onClick={() => setFolds((f) => ({ ...f, [id]: !open }))}
+                      onClick={(e) => !(open && atRefused(e.currentTarget.closest(".preset"))) && setFolds((f) => ({ ...f, [id]: !open }))}
                       data-testid={`preset-fold-${id}`}
                     >
                       <Icon name="chevron" size={12} className="fold-mark" /> {def.title}
@@ -444,6 +438,13 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
       </div>
     </div>
   );
+}
+
+/** What is to be folded away holds a limit that was refused, whose field says why: the focus goes there, and it stays open. */
+function atRefused(box: Element | null | undefined): boolean {
+  const field = box?.querySelector<HTMLElement>('.rule-limit [aria-invalid="true"]');
+  field?.focus();
+  return !!field;
 }
 
 /** Switched on, or given another limit, and the findings on screen are from before that. */
@@ -542,9 +543,10 @@ function Rule({ id, level, preset, ctx }: { id: RuleId; level: 3 | 4; preset?: P
 }
 
 function Severity({ severity }: { severity: FindingSeverity }) {
+  const colours = useColours();
   return (
     <span className="finding-severity">
-      <span className="dot" style={{ background: SEVERITY_COLOR[severity] }} />
+      <span className="dot" style={{ background: colours.severity[severity] }} />
       {SEVERITY_WORD[severity]}
     </span>
   );
@@ -622,7 +624,16 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         </dd>
       </dl>
       {(def.params ?? []).map((p) => (
-        <Limit key={p.id} p={p} value={st.params[p.id]!} can={ctx.can} tagGroups={ctx.tagGroups} testId={`rule-limit-${id}-${p.id}`} onSave={(v) => ctx.limit(id, p, v)} />
+        <Limit
+          key={p.id}
+          p={p}
+          value={st.params[p.id]!}
+          can={ctx.can}
+          tagGroups={ctx.tagGroups}
+          testId={`rule-limit-${id}-${p.id}`}
+          onSave={(v) => ctx.limit(id, p, v)}
+          onRefused={() => ctx.unfold(id)}
+        />
       ))}
       <div className="finding-actions">
         {st.on && (anything || listed) && (
@@ -720,6 +731,7 @@ function Limit({
   tagGroups,
   testId,
   onSave,
+  onRefused,
 }: {
   p: RuleParam;
   value: RuleParamValue;
@@ -727,6 +739,8 @@ function Limit({
   tagGroups: readonly string[];
   testId: string;
   onSave(value: RuleParamValue): Promise<string | null>;
+  /** What was typed was not saved, and the field says why. */
+  onRefused(): void;
 }) {
   const id = useId();
   const shown = limitText(value);
@@ -785,7 +799,10 @@ function Limit({
         if (!live.current) return void (refused && notify.error(refused));
         setSaving(null);
         setProblem(refused);
-        if (refused !== null) setSavedHere(false);
+        if (refused !== null) {
+          setSavedHere(false);
+          onRefused();
+        }
       }
       // What was typed on while it was being saved stays, until the field is left.
       if (refused === null) setText((t) => (t === sent ? null : t));

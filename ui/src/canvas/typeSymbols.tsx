@@ -1,4 +1,5 @@
 /** Symbols for the architecture types. Drawn as SVG behind a box's text; `inset` is the text padding each needs. */
+import { useColours } from "../hooks/useTheme";
 export interface ShapeStyle {
   fill: string;
   stroke: string;
@@ -162,9 +163,10 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
 
 /** Small icon of a type, for pickers. */
 export function ShapeIcon({ type }: { type: string }) {
+  const colours = useColours();
   return (
     <svg width="28" height="20" viewBox="0 0 28 20" style={{ verticalAlign: "middle" }}>
-      <Shape type={type} w={28} h={20} s={{ fill: "#24282e", stroke: "#9aa3ad", strokeWidth: 1.2 }} />
+      <Shape type={type} w={28} h={20} s={{ fill: colours.symbolFill, stroke: colours.symbolStroke, strokeWidth: 1.2 }} />
     </svg>
   );
 }

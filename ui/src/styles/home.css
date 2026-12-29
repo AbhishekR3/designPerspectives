@@ -40,7 +40,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 6px var(--space-2);
+  padding: var(--space-2) var(--space-2);
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
@@ -50,7 +50,7 @@
   background: var(--raise);
 }
 .rail-link.on {
-  background: #142a31;
+  background: var(--accent-bg);
   color: var(--accent);
 }
 .rail-heading {
@@ -64,6 +64,18 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+/* A button among links: the same look. */
+button.rail-link {
+  border: none;
+  background: none;
+  min-height: 0;
+  font: inherit;
+  text-align: left;
+  justify-content: flex-start;
+}
+button.rail-link:hover {
+  background: var(--raise);
 }
 .rail-user {
   position: relative;
@@ -112,13 +124,13 @@
   bottom: 16px;
 }
 .page-pad {
-  padding: 32px;
+  padding: var(--space-6);
 }
 
 .home {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 28px clamp(16px, 3vw, 40px) 64px;
+  padding: var(--space-6) var(--page-pad) var(--page-end);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -131,7 +143,7 @@
 }
 .home-head h1 {
   font-size: 22px;
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-1);
 }
 .home-head p {
   margin: 0;
@@ -140,7 +152,7 @@
 .home-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
-  gap: 24px;
+  gap: var(--space-6);
   align-items: start;
 }
 .home-toolbar {
@@ -160,7 +172,7 @@
   margin: 0;
 }
 .home-h2 {
-  margin: 28px 0 var(--space-3);
+  margin: var(--space-6) 0 var(--space-3);
 }
 .seg {
   display: inline-flex;
@@ -185,7 +197,7 @@
 }
 .p-card:hover,
 .p-card:focus-visible {
-  border-color: #1e5670;
+  border-color: var(--accent-line);
 }
 .p-card.catalog {
   border-style: dashed;
@@ -204,27 +216,27 @@
   font-size: 12px;
 }
 .thumb-line {
-  stroke: #3d4651;
+  stroke: var(--thumb-line);
   stroke-width: 0.8;
 }
 .thumb-box {
-  fill: #1e3a4a;
-  stroke: #2f6a86;
+  fill: var(--thumb-fill);
+  stroke: var(--thumb-stroke);
   stroke-width: 0.8;
 }
 .thumb-box.k-person {
-  fill: #23324a;
-  stroke: #4a6ea8;
+  fill: var(--thumb-person);
+  stroke: var(--thumb-person-stroke);
 }
 .thumb-box.ext {
-  fill: #2a2e35;
-  stroke: #4a515b;
+  fill: var(--thumb-ext);
+  stroke: var(--thumb-ext-stroke);
 }
 .p-card-body {
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .p-card-body p {
@@ -247,23 +259,23 @@
 }
 .badges {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: wrap;
   margin-left: auto;
 }
 .pill-badge {
   font-size: 10.5px;
   line-height: 16px;
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   color: var(--muted);
   white-space: nowrap;
-  margin-left: 4px;
+  margin-left: var(--space-1);
 }
 .pill-badge.err {
   color: var(--danger);
-  border-color: #6b2c2c;
+  border-color: var(--danger-line);
 }
 .pill-badge.warn {
   color: var(--amber);
@@ -273,7 +285,7 @@
 }
 .pill-badge.shared {
   color: var(--accent);
-  border-color: #1e5670;
+  border-color: var(--accent-line);
 }
 .home-table {
   width: 100%;
@@ -284,16 +296,16 @@
   font-weight: 500;
   color: var(--muted);
   font-size: 12px;
-  padding: 6px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line-strong);
 }
 .home-table td {
-  padding: 8px var(--space-3);
+  padding: var(--space-3) var(--space-3);
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 .home-table tr.focus td {
-  background: #142a31;
+  background: var(--accent-bg);
 }
 .home-table tr[data-entry]:focus {
   outline: 2px solid var(--link);
@@ -381,10 +393,10 @@
 .button-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--control-pad);
   color: var(--text);
   text-decoration: none;
   background: var(--raise);
@@ -393,9 +405,13 @@
   background: var(--warn-bg);
   color: var(--amber);
 }
+/* Beside the projects that use it already, or after "No project yet". */
+.home-table .add-to {
+  margin-left: var(--space-3);
+}
 a.chip.link-chip {
   text-decoration: none;
-  margin: 0 4px 4px 0;
+  margin: 0 var(--space-1) var(--space-1) 0;
 }
 .who {
   display: block;
@@ -404,9 +420,9 @@ a.chip.link-chip {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  color: #86efac;
-  background: #13261b;
-  border: 1px solid #23573a;
+  color: var(--good);
+  background: var(--good-bg);
+  border: 1px solid var(--good-line);
   border-radius: var(--radius);
   padding: var(--space-3);
   margin: 0;
@@ -419,7 +435,7 @@ a.chip.link-chip {
 a.home-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--muted);
   text-decoration: none;
 }
@@ -439,9 +455,9 @@ a.home-link:hover {
 .data-row {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto auto;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
-  padding-bottom: 6px;
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 .data-row > :nth-child(1) {
@@ -551,7 +567,7 @@ a.home-link:hover {
 }
 .hist-sum {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--space-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
@@ -567,7 +583,7 @@ a.home-link:hover {
 }
 .hist-body ul {
   list-style: none;
-  margin: 4px 0 6px;
+  margin: var(--space-1) 0 var(--space-2);
   padding: 0;
 }
 .hist-body .dot {

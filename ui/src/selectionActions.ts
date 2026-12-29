@@ -90,7 +90,8 @@ export function useElementActions(p: {
       state?.readOnly
         ? null
         : {
-            rename: (id, name) => void renameElement(id, name),
+            // Refused: the field on the box is gone, so what was typed can be copied from the message, as from a field of the panel.
+            rename: (id, name) => void renameElement(id, name).then((ok) => ok || notify.offerTyped(name)),
             keepId: (id) => void fresh.current.delete(id),
             setArchType: (id, archType) => void mutate(() => api.updateElement(id, { archType })),
             duplicate: (id) => void pasteFrom(id),

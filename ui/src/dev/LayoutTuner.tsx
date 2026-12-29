@@ -88,7 +88,6 @@ function Row({ k, value, onChange }: { k: LimitKey; value: number; onChange: (k:
       </label>
       <div id={descId} style={{ color: "var(--muted)" }}>
         {info.meaning}
-        {info.onReload ? " (applies on reload)" : ""}
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 2 }}>
         <input

@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { UnreadableFiles } from "./comments";
+import { needsText } from "./permissionText";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { plural } from "./plural";
@@ -244,7 +245,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
           <Reviews
             reviews={data.reviews}
             rows={reviewRows}
-            canStart={!reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can })}
+            canStart={!reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can, me: state.me })}
             targetName={(t) => targetName(state, t)}
             onOpen={onOpenReview}
           />
@@ -271,7 +272,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
         )}
         {data && items.length > 0 && shownItems.length === 0 && (
           <p className="muted small bmo-chat-hint" data-testid="checklist-none">
-            {active === "open" ? "Nothing is open." : active === "selection" ? "Nothing on the checklist is about this." : "Nothing here."}
+            {active === "open" ? "Nothing is open." : active === "selection" ? "Nothing on the checklist is about this." : "Nothing is on the checklist."}
             {active === "open" && (
               <>
                 {" "}
@@ -361,12 +362,12 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
               {starters
                 .filter((s) => s.added < s.total)
                 .map((s) => (
-                  <button key={s.id} className="ghost small" onClick={() => void api.addStarter(s.id)} data-testid={`checklist-add-starter-${s.id}`}>
+                  <button key={s.id} className="small" onClick={() => void api.addStarter(s.id)} data-testid={`checklist-add-starter-${s.id}`}>
                     Add the “{s.title}” list
                   </button>
                 ))}
               {doneCount > 0 && (
-                <button className="ghost small" onClick={() => void clearDone()} data-testid="checklist-clear-done">
+                <button className="small" onClick={() => void clearDone()} data-testid="checklist-clear-done">
                   Clear done ({doneCount})
                 </button>
               )}
@@ -380,7 +381,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
               ? "This is a read-only snapshot, so the checklist can only be read."
               : state.readOnlyServer
                 ? "This server is read-only, so the checklist can only be read."
-                : "Your role cannot change the checklist. You can read it."}
+                : `Your role cannot change the checklist.${needsText(state, "checklist")}`}
           </p>
         )
       )}
@@ -613,7 +614,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
                 <button
                   className="cl-chip target"
                   onClick={() => onOpenTarget(item.target!)}
-                  title={item.target.type === "diagram" ? "Open the diagram" : "Show it on the diagram"}
+                  title={item.target.type === "diagram" ? "Open the diagram" : "Show on the diagram"}
                   data-testid={`checklist-target-${item.id}`}
                 >
                   <Icon name={item.target.type === "diagram" ? "layers" : "pin"} size={10} /> <span className="truncate">{targetName(state, item.target)}</span>
@@ -741,7 +742,7 @@ function ItemMenu({
     <span className="cl-menu-wrap" ref={ref}>
       <button
         ref={button}
-        className="ghost tiny cl-menu-btn"
+        className="ghost icon cl-menu-btn"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Actions for: ${item.text}`}
@@ -764,7 +765,7 @@ function ItemMenu({
         }}
         data-testid={`checklist-menu-${item.id}`}
       >
-        <Icon name="dots" size={14} />
+        ⋯
       </button>
       {open && (
         <div className="pop-menu wide cl-menu" style={place!} role="menu" aria-label="Item actions" data-testid="checklist-menu">

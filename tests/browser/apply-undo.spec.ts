@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { acceptedPath, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
+import { api, callAs, clickEmptyCanvas, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 async function call(server: Server, method: string, p: string, body?: unknown, draft?: string): Promise<any> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -223,3 +224,36 @@ for (const [kind, key] of [
     await expect(page.getByTestId(`draft-${id}`)).toBeVisible();
   });
 }
+
+test.describe("for a person who may change main and not apply drafts", () => {
+  test.use({ users: { list: ROLE_USERS } });
+  test("Undo of an apply is not offered, and says why; their own next change is theirs to undo", async ({ page, server }) => {
+    const roles = serializeRoles(presetRoles().map((r) => (r.id === "engineer" ? { ...r, permissions: [...r.permissions.filter((p) => p !== "draft.apply" && p !== "edit"), "edit" as const] } : r)));
+    for (const f of [rolesPath(server.root), acceptedPath(server.root)]) {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, roles);
+    }
+    const { id } = (await callAs(server, "architect", "POST", "/drafts", { body: { title: "Plan" } })).json as { id: string };
+    await callAs(server, "architect", "PATCH", "/elements/atm", { body: { description: "Draft words" }, draft: id });
+    expect((await callAs(server, "architect", "POST", `/drafts/${id}/apply`)).status).toBe(200);
+    await signIn(page, "engineer");
+    await openDiagram(page, "landscape");
+    const undo = page.getByTestId("undo");
+    const why = "The last change on main is the apply of a draft. That needs the permission “Apply a draft to main”.";
+    await expect(undo).toHaveAttribute("aria-disabled", "true");
+    await expect(undo).toHaveAttribute("title", why);
+    await undo.press("Enter");
+    await expect(page.getByTestId("toast-info")).toContainText(why);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    await clickEmptyCanvas(page);
+    await page.locator(".react-flow__pane").click({ button: "right", position: { x: 700, y: 500 } });
+    await expect(page.getByTestId("ctx-undo")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    // Their own change is the last one now.
+    await callAs(server, "engineer", "PATCH", "/elements/atm", { body: { description: "Own words" } });
+    await page.reload();
+    await expect(undo).toHaveAttribute("title", "Undo (Ctrl/Cmd+Z)");
+    await undo.click();
+    await expect.poll(async () => (await callAs(server, "engineer", "GET", "/state")).json.elements.find((e: { id: string }) => e.id === "atm").description).toBe("Draft words");
+  });
+});

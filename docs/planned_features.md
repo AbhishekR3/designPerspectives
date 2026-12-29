@@ -35,7 +35,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42, A44        |
-| CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
+| CAN - Canvas, editing and layout        | Colour and overlays                | A23 (built, Wave 32b)          |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6, A43   |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
 | REC - Collaboration and records         | Comments                           | A12, A13                       |
@@ -433,15 +433,12 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A23 - 01
 
-- Status: Proposed
+- Status: Built (Wave 32b, MOD-14). Nothing is left here.
 - Feature Information: A light colour scheme next to the dark one, with exports in the chosen scheme.
 - Feature Value to this tool: Readers who work in bright rooms or print diagrams get a readable scheme; the static export looks the same as the page.
-- Current Implementation: None. The UI is dark only (MOD-14; `color-scheme: dark` in `ui/src/styles/tokens.css`); exports have a dark background. The colours are variables in `tokens.css`; some are set by hand (`RATING_COLORS` in `ui/src/colourOverlays.ts`).
-- Proposal: [interpretation] Move every colour to the tokens, add a light set, switch by a user setting and `prefers-color-scheme`, and give exports a scheme choice. Validate with the accessibility audit of Wave 28b in both schemes.
 - Technical Notes:
-  - Size: M.
-  - Hand-set colours and the overlay palettes need contrast checks on both backgrounds.
-- Non-Technical Notes: Not part of 1.0.0.
+  - Links: MOD-14, PRO-18, PRO-25.
+- Non-Technical Notes: A downloaded picture takes the theme on screen. An export follows its reader's computer. The choice is under Settings, in both.
 
 ---
 

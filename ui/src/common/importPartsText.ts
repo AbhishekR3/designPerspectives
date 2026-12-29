@@ -4,6 +4,7 @@
  */
 
 import type { AppState, BmoConversationSummary, BmoConversationTurn, BmoPreview, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
+import { needsText } from "./permissionText.js";
 import { problemWords } from "./bmoTurnsText.js";
 
 /** What the page shows parts of: a level (at C3 one container), or the relationship labels. */
@@ -20,7 +21,7 @@ export const sendsParts = (bmo: Pick<BmoStatus, "canRun" | "backend" | "fake">):
  * guided import, in words; null: nothing. `into`: the parts are asked for the cards, so no right to make a draft is needed.
  */
 export function partsRefusal(
-  state: Pick<AppState, "readOnlyServer" | "permissions">,
+  state: Pick<AppState, "me" | "readOnlyServer" | "permissions">,
   bmo: Pick<BmoStatus, "enabled"> | null,
   what: "send" | "draft" | "cards",
   route: "direct" | "handoff",
@@ -29,10 +30,11 @@ export function partsRefusal(
   if (state.readOnlyServer) return "This server is read-only: parts cannot be sent and no draft can be made.";
   const has = (p: AppState["permissions"][number]) => state.permissions.includes(p);
   const needed = what === "cards" || (what === "send" && into) ? "import" : "draft.create";
-  if (!has("bmo.run") || !has(needed)) return `Your role cannot do this here: it needs the bmo.run and ${needed} permissions.`;
+  const missing = (["bmo.run", needed] as const).find((p) => !has(p));
+  if (missing) return `Your role cannot do this here.${needsText(state, missing)}`;
   if (what !== "send") return null;
   if (bmo && !bmo.enabled) return "LLM use is off in the BMO settings: no part can be sent.";
-  if (route === "handoff" && !has("import")) return "Your role cannot hand an import to your own agent: it needs the import permission.";
+  if (route === "handoff" && !has("import")) return `Your role cannot hand an import to your own agent.${needsText(state, "import")}`;
   return null;
 }
 

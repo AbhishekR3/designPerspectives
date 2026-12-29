@@ -43,7 +43,7 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
               Connect one
             </a>
           ) : (
-            <span className="muted small">Someone with the bmo.settings permission can connect one in the BMO settings.</span>
+            <span className="muted small">Someone who may change BMO&apos;s settings can connect one there.</span>
           )}
         </li>
         <li data-testid="bmo-connect-local">
@@ -72,7 +72,7 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
               Set it up in the BMO settings
             </a>
           ) : (
-            <span className="muted small">Someone with the bmo.settings permission can set one up in the BMO settings.</span>
+            <span className="muted small">Someone who may change BMO&apos;s settings can set one up there.</span>
           )}
         </li>
       </ul>

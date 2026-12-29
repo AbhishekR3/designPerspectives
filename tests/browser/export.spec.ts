@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
 import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/dataAccess.js";
@@ -14,7 +14,7 @@ import { readAnswers } from "../../src/export/exportReport.js";
 import { lazyFile } from "../../src/export/snapshot.js";
 import type { AppState, Diagram } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
-import { sizeTo } from "./fixtures.js";
+import { plain as base, sizeTo } from "./fixtures.js";
 import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 /** The two forms of an export, by the name a test gives them. */
@@ -494,7 +494,7 @@ test.describe("an exported page", () => {
     expect(w.errors).toEqual([]);
   });
 
-  test("has no Reload on Findings, and a help card that speaks only of what the page holds", async ({ page, site }) => {
+  test("has no Look again on Findings, and a help card that speaks only of what the page holds", async ({ page, site }) => {
     await open(page, site);
     await page.getByTestId("findings-btn").click();
     await expect(page.getByTestId("findings")).toBeVisible();
@@ -540,6 +540,22 @@ test("the window attribute data-narrow follows the width: on at 900px, off at 90
   await sizeTo(page, 901, 800);
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(false);
 });
+
+for (const form of FORMS)
+  test(`${form}: the theme is the one of the reader's computer, and Settings changes it, without a style the page policy would stop`, async ({ page, site }) => {
+    const stopped = await watchPolicy(page);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(form === "one file" ? site.oneFile : site.url);
+    await expect(page.getByTestId("snapshot-banner")).toBeVisible();
+    const theme = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    expect(await theme()).toEqual(["light", "rgb(243, 244, 246)"]);
+    await page.getByTestId("settings-btn").click();
+    await page.getByTestId("theme-dark").check();
+    await expect.poll(theme).toEqual(["dark", "rgb(18, 20, 23)"]);
+    await page.getByTestId("theme-system").check();
+    await expect.poll(theme).toEqual(["light", "rgb(243, 244, 246)"]);
+    expect(await stopped()).toEqual([]);
+  });
 
 test.describe("an export as one file", () => {
   /** Requests for something that is not already in the page: its pictures have data: and blob: addresses. */

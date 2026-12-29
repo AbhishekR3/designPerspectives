@@ -423,7 +423,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Built (Wave 19): the lenses DevOps, Security and Business. New: a project's own lens with the ID or the name of one of the three takes its place, and the Security lens starts on the characteristic Security where the project has one. |
 | 2026-12-27 | Changed (Wave 13): the section `contracts` in Engineer, Architect, DevOps and Security (MOD-21). Lenses that a project saved are not changed. |
 
-## MOD-14 - Dark theme only, with overlays for characteristics and cost
+## MOD-14 - A dark and a light theme, with overlays for characteristics and cost
 
 | Date       | Change                                                                                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -435,6 +435,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Built (Wave 9): needed stars beside current ones, with a container showing its system's; who set the stars of a row and the day, stored by the server; the table and its comparison computed by the server; expected impacts of decisions (REC-04); hints, vitality figures and the gap overlay `@gap:`; Extensibility in the list of a new project. Still not built: BMO's proposed ratings (Wave 11). Corrected: the entry said an older dp reads a quarter rating as invalid; only 0.6.0 differs, and it cuts the rating to a whole number. |
 | 2026-12-24 | Added (Wave 9, after its review): who set the stars stays through a rename of the characteristic; the list takes at most 200 entries and a name is one line of at most 80 characters; a rename onto a name that a decision uses for another, removed characteristic is refused; the dock switches between current stars and the gap. |
 | 2026-12-24 | Built (Wave 11): BMO's proposed stars (COD-18), the last part of this entry that was not built. The owner's answer Q11.3 (word for word in the wave's review file): they are accepted row by row. Accepting records the person and the day, and that BMO proposed the stars is not stored. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed (Wave 32b): a light theme beside the dark one, which follows the computer; a choice under **Settings** is kept in the browser; "1.0.0 is dark only" no longer holds. Colours that people chose are stored unchanged and drawn darker on the light theme where needed. The texts of the dark theme that were hard to read are a little lighter or stand on darker ground (the owner's mark in the walk-through). On the characteristics page stars are set by pointing and clicking in quarters, with no number field, and the gap is in the details of a row instead of a column (the owner's mark too). |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -445,6 +446,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept; history removed from Why.                                                                                            |
 | 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): a key of everything a diagram draws, and a title and that key on downloaded pictures, with a switch and the day of the download; marks of the app stay out of them. |
 | 2026-12-28 | Built (Wave 37): the legend "Colour" is the **Key**, on every diagram, with rows for the boxes, symbols, overlay values, lines, flow, changes and marks that the diagram draws; the switch is named "Colour by kind". What a downloaded picture shows is an entry of its own, PRO-25. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed (Wave 32b): the colours of boxes, lines and the key are one set for each theme (MOD-14). |
 
 ## CAN-01 - In-app dialogs replace browser prompt and confirm
 
@@ -491,6 +493,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Built in Wave 32a: the limits in one file (`ui/src/layoutLimits.ts`) with the window-size rules as attributes on `<html>` and CSS variables, clamped default panel widths, and a tuning panel under `npm run dev`; nothing on screen changed. |
 | 2026-12-23 | Changed: Alt+Left and Alt+Right (back and forward) also go first to the app while the tuning panel has the focus. |
 | 2026-12-26 | Changed (release walk of 0.12.0): the diagram is also fitted when another lens is chosen, because a lens can open the dock over the lowest boxes; a person who moved or zoomed the view keeps it. Fitting stops at 125%. |
+| 2026-12-29 | Changed (Wave 32b): `data-compact` applies below 1100 px, no longer at 1100; window rules that never applied are removed or work by the width of the canvas or the height of the window; Rules and the guided import go by the width of the canvas area too, as Decisions and Talk it through already did; a flow is fitted beside its card when that draws it larger. The Add list and the details panel start folded at every window size, until a person opens them with their own buttons, which is remembered (the owner's mark in the walk-through); before, both started open in a wide window. |
 
 ## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
 
@@ -551,6 +554,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 6): "Now" also counts the warnings nobody acknowledged and opens the Findings page. A notice kind for new findings in "Since you looked" is not built. |
 | 2026-12-24 | Changed (Wave 8a): the number of findings leaves out the empty fields (the owner's answer, MOD-16) and takes in the findings of a rule the project made a problem (MOD-20). |
 | 2026-12-27 | Changed (Wave 13): a notice kind for contracts that changed (MOD-21), for the owner of the part that uses the contract, or for everybody where it has none. |
+| 2026-12-29 | Changed (Wave 32b): Escape works on the Import page, the guided import and Talk it through too, and not while a character is being composed; the New decision form is guarded; what a refused save of a table row or a name on the diagram had is offered to copy; the log of the bell is emptied at a sign-out. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -567,6 +571,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 19): for a person whose role has a "Cannot see" list, apply, update, undo and redo work on what they see and are refused when they would touch a hidden part; for everybody, a step that loses a tag which a role's list names is refused. |
 | 2026-12-27 | Changed (Wave 13): what was checked of a contract is a merge unit of its own (MOD-21); when both sides checked, the draft's stays. |
 | 2026-12-29 | Changed (Wave 36): every save takes the project's lock, so two dp processes lose nothing of each other. An apply is refused when main or the draft is not what its preview showed. The view that dp stores when somebody first opens a diagram is no conflict any more. |
+| 2026-12-29 | Changed (Wave 32b): Undo and Redo of an apply are not offered to a person without `draft.apply`, and say why. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -1264,6 +1269,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Added as a new entry (not built, Wave 8): adding an object needs only its structure; fields missing for its C4 level are warnings in `dp check` and checklist rules, never refusals, and "TBD" counts as present. |
 | 2026-12-24 | Built (Wave 8a) as the preset "C4 basics", on by default (MOD-20). The owner's answers of this day: an empty field is a warning in `dp check` and on the Findings page, so `--strict` fails on it after the upgrade, but it is not in the number of findings to look at; a line between two components of the same container needs no technology (the entry said "between containers or components"); "Uses 2", "Uses 3" and so on count as no label, as "Uses" does, also on the checklist. |
 | 2026-12-28 | Changed (Wave 37): a box with no line is a warning of "C4 basics" too (`c4/unconnected`, MOD-20). It is not an empty field, so it is in the number of findings to look at. |
+| 2026-12-29 | Built (Wave 32b): the panel of an element or a line says below an empty description, technology or label what to write there. |
 
 ## CAN-12 - Every edit is saved at once
 
@@ -1382,6 +1388,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 13): five rules of dp's own about contracts (MOD-21), so 66 rules, 35 of them on in a new project. |
 | 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): the rule `c4/unconnected` in "C4 basics", on by default. A step of a pipeline counts as a line; a catalog and a model without lines are left alone. |
 | 2026-12-28 | Built (Wave 37): `c4/unconnected`, the sixth rule of C4 basics. The table has 67 rules, 36 of them on in a new project. An existing project can get new warnings from it. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed (Wave 32b): a refused limit is not folded away. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
@@ -1420,6 +1427,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-28 | Added as a new entry and built (Wave 37); no entry held the picture downloads before. The owner's answers of 2026-12-27 (word for word in the wave's review file): the title and the key can be left off, with a switch that is on by default; the title has the day of the download; marks of the app (comment counts, "N inside" and "open", the frame of a selected box, System Testing) stay out of the picture. Until then a picture was the bare diagram, with those marks in it. |
+| 2026-12-29 | Changed (Wave 32b): a picture takes the theme on screen. |
 
 ## Answered questions and where they went
 

@@ -48,7 +48,14 @@ export function installSaveShortcut(): void {
       e.preventDefault();
       const entry = focusedEntry();
       // A TextField marks unsaved text with data-unsaved: its own check and the server's answer say what became of it.
-      const action = saveShortcutAction({ fieldUnsaved: entry?.dataset.unsaved === "true", dirtyMessages: unsavedMessages(), fix: unsavedFix(), isExport: isExport() });
+      // Stars show a value that only a click or Enter sets (StarsPick): the key sets nothing there, and says so.
+      const stars = !entry && !!document.activeElement?.matches('[role="slider"][data-unsaved="true"]');
+      const action = saveShortcutAction({
+        fieldUnsaved: entry?.dataset.unsaved === "true",
+        dirtyMessages: stars ? ["These stars are not set yet.", ...unsavedMessages()] : unsavedMessages(),
+        fix: stars ? "Press Enter to set them." : unsavedFix(),
+        isExport: isExport(),
+      });
       if (entry) saveByLeaving(entry);
       if (action.kind === "save-field") return;
       if (action.kind === "info") notify.info(action.message);

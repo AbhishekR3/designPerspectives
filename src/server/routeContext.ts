@@ -201,6 +201,8 @@ export function state(
   const real = realOf(src);
   const editable = real instanceof Project ? real : null;
   const steps = (way: StepWay, stack: readonly unknown[] | undefined): boolean => !!editable && !!stack?.length && (sight === null || canStep(sight, project, editable, disk, way));
+  const canStepNow = { undo: steps("undo", editable?.undoStack), redo: steps("redo", editable?.redoStack) };
+  const needsApply = (["undo", "redo"] as const).filter((way) => can.editThis && !can.applyDraft && canStepNow[way] && editable?.[`${way}Stack`].at(-1)?.[3]?.kind === "apply");
   const idx = buildIndex(ws);
   const lenses = lensesOf(sc);
   // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.
@@ -235,8 +237,9 @@ export function state(
     enums: ops.ENUMS,
     technologies: ops.technologyCatalog(idx),
     styles: Object.fromEntries(Object.entries(sc.styles).map(([k, v]) => [k, styleData(v) as Style])),
-    canUndo: steps("undo", editable?.undoStack),
-    canRedo: steps("redo", editable?.redoStack),
+    canUndo: canStepNow.undo,
+    canRedo: canStepNow.redo,
+    ...(needsApply.length ? { stepNeedsApply: needsApply } : {}),
     // Not for a person with a rule: it can have been about a part they cannot see.
     ...(!sight && src === project && can.applyDraft && project.lostApply ? { lostApply: { ...project.lostApply, copy: project.lostApply.copy() } } : {}),
     ...shownCodeRoot(project, access),

@@ -650,18 +650,18 @@ describe("the problems of a refused reply", () => {
 });
 
 describe("what parts need", () => {
-  const may = (...permissions: string[]) => ({ readOnlyServer: false, permissions }) as unknown as Parameters<typeof refusal>[0];
+  const may = (...permissions: string[]) => ({ me: { name: "eli" }, readOnlyServer: false, permissions }) as unknown as Parameters<typeof refusal>[0];
   const on = { enabled: true };
   it("for the cards the right to import, for a draft the right to make one", () => {
     const helper = may("bmo.run", "import");
     expect(refusal(helper, on, "send", "direct", true)).toBe(null);
     expect(refusal(helper, on, "cards", "direct")).toBe(null);
-    expect(refusal(helper, on, "send", "direct")).toContain("draft.create");
-    expect(refusal(helper, on, "draft", "direct")).toContain("draft.create");
+    expect(refusal(helper, on, "send", "direct")).toBe("Your role cannot do this here. That needs the permission “Start a draft”.");
+    expect(refusal(helper, on, "draft", "direct")).toBe("Your role cannot do this here. That needs the permission “Start a draft”.");
     const drafter = may("bmo.run", "draft.create");
     expect(refusal(drafter, on, "send", "direct")).toBe(null);
-    expect(refusal(drafter, on, "send", "direct", true)).toContain("bmo.run and import");
-    expect(refusal(drafter, on, "cards", "direct")).toContain("bmo.run and import");
+    expect(refusal(drafter, on, "send", "direct", true)).toBe("Your role cannot do this here. That needs the permission “Scan code, fill the intake, check an import file, make an import draft”.");
+    expect(refusal(drafter, on, "cards", "direct")).toBe("Your role cannot do this here. That needs the permission “Scan code, fill the intake, check an import file, make an import draft”.");
     expect(refusal(may("import", "draft.create"), on, "cards", "direct")).not.toBe(null);
     expect(refusal({ ...helper, readOnlyServer: true }, on, "cards", "direct")).toContain("read-only");
     expect(refusal(helper, { enabled: false }, "send", "direct", true)).toContain("LLM use is off");

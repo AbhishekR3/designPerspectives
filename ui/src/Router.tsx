@@ -112,7 +112,7 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
       <div className="loading">
         Could not load: {error}{" "}
         <button onClick={() => void load()} data-testid="retry-load">
-          Retry
+          Try again
         </button>
       </div>
     );

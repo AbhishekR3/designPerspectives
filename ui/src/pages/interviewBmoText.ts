@@ -33,8 +33,7 @@ export const FILLED_TEXT = "Filled in. Not saved yet.";
 /** The two ways to say that dp stands behind none of it. */
 export const POINTS_TITLE = "What BMO points to";
 export const NOT_CHECKED = "dp did not check what is written there.";
-export const ALSO_HOW = "To link them, use the element panel after you apply the draft.";
-export const NEEDS_CHECKLIST = "Answering these needs the checklist permission.";
+export const ALSO_HOW = "To link them, open Details of the element after you apply the draft.";
 export const SHOWN_TO_ALL = "Everyone who can open this project sees them.";
 /** How many files are in view; the others are folded below them. */
 export const PATHS_SHOWN = 8;

@@ -72,14 +72,15 @@ function newPanels(vw: number, leftPref: boolean, rightPref: boolean, storedLeft
 }
 
 describe("layout limits: helpers match the old code", () => {
-  test("windowRules gives the exact query strings of the old @media rules", () => {
+  test("windowRules gives the query strings of the old @media rules, but that data-compact ends below its limit", () => {
     expect(windowRules(L)).toEqual([
-      ["data-compact", "(max-width: 1100px)"],
+      ["data-compact", "(max-width: 1099px)"],
       ["data-narrow", "(max-width: 900px)"],
       ["data-tiny", "(max-width: 759px)"],
       ["data-short", "(max-height: 720px)"],
     ]);
-    const oldQueries = [...stripCss(OLD_LAYOUT_CSS_MEDIA).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]);
+    // The limit is the first width that is not compact any more, so the rules for a compact window end one pixel below it (Wave 32b).
+    const oldQueries = [...stripCss(OLD_LAYOUT_CSS_MEDIA).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]!.replace("1100px", "1099px"));
     expect([...oldQueries].sort()).toEqual(
       windowRules(L)
         .map((r) => r[1])
@@ -222,7 +223,6 @@ describe("layout limits: helpers match the old code", () => {
       expect(i.label.trim(), k).not.toBe("");
       expect(i.meaning.trim(), k).not.toBe("");
     }
-    expect(keys.filter((k) => LIMIT_INFO[k as LimitKey].onReload).sort()).toEqual(["compactWindow"]);
   });
 });
 
@@ -241,7 +241,7 @@ describe("layout limits: the CSS", () => {
     expect(allSource).not.toContain("@container");
   });
 
-  test("window attributes appear only as :where(:root[data-X]) <selector> or exactly :root:where([data-short])", () => {
+  test("window attributes appear only as :where(:root[data-X]) <selector> or exactly :root:where([data-short]), and data-theme only on the two blocks of tokens", () => {
     const attrs = windowRules(L).map((r) => r[0]);
     const attrRe = "data-(?:compact|narrow|tiny|short)";
     let used = "";
@@ -250,7 +250,8 @@ describe("layout limits: the CSS", () => {
         .replace(new RegExp(`:where\\(:root\\[(${attrRe})\\]\\)(?=\\s+[^\\s{,])`, "g"), (_m, a: string) => ((used += ` ${a}`), ""))
         .replace(/:root:where\(\[data-short\]\)/g, () => ((used += " data-short"), ""));
       expect(rest, file).not.toMatch(new RegExp(attrRe));
-      expect(rest, file).not.toMatch(/:root\[data-/);
+      // The two themes are the only other ones (MOD-14, theme.test.ts): a block of tokens each.
+      expect(file === "tokens.css" ? rest.replace(/^:root\[data-theme="(?:dark|light)"\] \{/gm, "") : rest, file).not.toMatch(/:root\[data-/);
       expect(rest, file).not.toMatch(/:root:where/);
     }
     for (const a of attrs) expect(used, a).toContain(a);

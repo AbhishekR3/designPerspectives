@@ -12,10 +12,11 @@ function NumberSetting({ label, stored, min, max, save, testId }: { label: strin
     if (field.current) field.current.value = String(stored);
   }, [stored, refusals]);
   const commit = (input: HTMLInputElement) => {
+    // The field shows what is stored: after a refusal the old number, and after a save the one dp made of it (12.5 seconds are 13).
     const back = () => setRefusals((times) => times + 1);
     const n = Number(input.value);
     if (input.value.trim() === "" || !Number.isFinite(n)) return back();
-    if (n !== stored) void save(n).then((ok) => !ok && back());
+    if (n !== stored) void save(n).then(back);
   };
   return (
     <label className="field inline small">
@@ -52,7 +53,7 @@ export function TestingSettings({ testing, actions }: { testing: TestingState; a
   return (
     <div className="testing-settings" data-testid="testing-settings">
       <h3>Settings</h3>
-      <NumberSetting label="A paused call goes on by itself after (seconds)" stored={holdSeconds} min={10} max={600} save={(n) => save({ holdSeconds: n })} testId="hold-seconds" />
+      <NumberSetting label="A paused call goes on by itself after (whole seconds)" stored={holdSeconds} min={10} max={600} save={(n) => save({ holdSeconds: n })} testId="hold-seconds" />
       <NumberSetting label="Calls paused at once, at most" stored={maxHeld} min={1} max={200} save={(n) => save({ maxHeld: n })} testId="max-held" />
       <label className="check small">
         <input

@@ -3,11 +3,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse, ScanMetricsResponse } from "../../src/shared/types.js";
-import { api, expect, node, openDiagram, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, plain, test } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 const figures = (server: Parameters<typeof api>[0]): Promise<MetricsResponse> => api(server, "/metrics");
@@ -142,8 +142,9 @@ test("the panel of a system shows its coupling and leads to the page; a person's
   await openDiagram(page, "landscape");
   await node(page, "internet-banking-system").click();
   const row = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
-  await expect(page.getByTestId("coupling-ca")).toContainText(`${row.ca} depend`);
-  await expect(page.getByTestId("coupling-ce")).toContainText(`It depends on ${row.ce} (Ce)`);
+  await expect(page.getByTestId("coupling-ca")).toHaveText(`${row.ca}`);
+  await expect(page.getByTestId("coupling-ce")).toHaveText(`${row.ce}`);
+  await expect(page.getByTestId("coupling").locator("dt")).toHaveText(["Depend on it (Ca)", "It depends on (Ce)", "Instability", "Cycle"]);
   // A member of the cycle pressed in the panel: the focus goes to that element's figures, not nowhere.
   const other = page.getByTestId("coupling-member-mainframe-banking-system");
   await other.focus();
@@ -268,7 +269,7 @@ test("in a draft with a changed line, the page and the panel show the old figure
   await page.reload();
 
   await node(page, "internet-banking-system").click();
-  await expect(page.getByTestId("coupling-ce")).toHaveText(`It depends on ${bank.ce - 1} (Ce), was ${bank.ce}`);
+  await expect(page.getByTestId("coupling-ce")).toHaveText(`${bank.ce - 1}, was ${bank.ce}`);
   await page.getByTestId("metrics-btn").click();
   await expect(page.getByTestId("metrics-compared")).toBeVisible();
   await expect(page.getByTestId("metrics-row-internet-banking-system").getByRole("cell", { name: `${bank.ce - 1}, was ${bank.ce}` })).toBeVisible();

@@ -7,7 +7,8 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { isRuleId, ruleDef } from "../../../src/shared/rules";
-import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, leftText, withKept, type Listed, type RuleBlock } from "./findingsText";
+import { useColours } from "../hooks/useTheme";
+import { SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, leftText, withKept, type Listed, type RuleBlock } from "./findingsText";
 import { ruleTitle } from "./rulesText";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
@@ -77,7 +78,7 @@ function Target({ target, p }: { target: ObjectTarget; p: FindingsListProps }) {
         <button
           className="chip link-chip"
           onClick={go}
-          title={target.type === "diagram" ? "Open the diagram" : "Show on its diagram"}
+          title={target.type === "diagram" ? "Open the diagram" : "Show on the diagram"}
           data-testid={`finding-target-${target.type === "project" ? "project" : target.id}`}
         >
           {name}
@@ -126,7 +127,7 @@ function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
               ))}
             {e.element !== undefined &&
               (go ? (
-                <button className="chip link-chip" onClick={go} title="Show on its diagram">
+                <button className="chip link-chip" onClick={go} title="Show on the diagram">
                   {element ?? e.element}
                 </button>
               ) : (
@@ -275,6 +276,7 @@ function More({ n, rule }: { n: number; rule: string }) {
 
 export function FindingsList(p: FindingsListProps) {
   const { stale, notChecked, can, oneRule = false } = p;
+  const colours = useColours();
   const level = p.level ?? 2;
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -373,7 +375,7 @@ export function FindingsList(p: FindingsListProps) {
       <li key={f.id} className="finding" data-row data-rule={f.rule} data-testid={`finding-${f.id}`} tabIndex={-1}>
         <div className="finding-head">
           <span className="finding-severity">
-            <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
+            <span className="dot" style={{ background: colours.severity[f.severity] }} />
             {SEVERITY_WORD[f.severity]}
           </span>
           <Title className="finding-title">{f.title}</Title>

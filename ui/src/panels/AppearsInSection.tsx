@@ -4,6 +4,7 @@ import { inLens } from "../hooks/useLens";
 import { LEVEL_LABEL, type Selection } from "../types";
 import { Section } from "./formParts";
 import type { Common } from "./panelProps";
+import { EmptyNote } from "../common/Empty";
 
 /** Entries shown before "Show all N". */
 const SHOWN = 10;
@@ -51,7 +52,7 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
       testId="appears-in"
       footer={
         <>
-          {entries.length === 0 && <div className="empty-note">No diagram shows it</div>}
+          {entries.length === 0 && <EmptyNote>No diagram shows it.</EmptyNote>}
           {list.length > 0 && (
             <ul className="rel-list">
               {list.map((e) => (
@@ -69,11 +70,9 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
                     data-testid={`appears-in-${e.key}`}
                   >
                     {e.title}
-                  </button>{" "}
-                  <span className="muted small">
-                    {LEVEL_LABEL[e.level]}
                     {e.key === diagram.key && " (open)"}
-                  </span>
+                  </button>{" "}
+                  <span className="muted small">{LEVEL_LABEL[e.level]}</span>
                 </li>
               ))}
             </ul>

@@ -25,6 +25,9 @@ import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { removedLabel } from "../drafts/ghostText";
+import { useColours } from "../hooks/useTheme";
+import { shownColour } from "../colours";
+import { EmptyNote } from "../common/Empty";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -90,6 +93,7 @@ export function Dock({
   /** The metric overlays: their figures. Absent: no tab. */
   metrics?: { marks: MetricMarks; data: MetricsResponse | null; error: string | null; onOpen(): void; onTab(open: boolean): void };
 }) {
+  const colours = useColours();
   const [tab, setTab] = useState<Tab | null>(tabOf(overlay));
   // The Focus / Hide menu of a value chip. It is fixed to the window (placed from the chip), so the dock panel's own scrolling does not clip it.
   const [menu, setMenu] = useState<{ key: string; label: string; style: React.CSSProperties } | null>(null);
@@ -137,7 +141,7 @@ export function Dock({
     };
   }, [menu]);
 
-  const techs = techColors(diagram);
+  const techs = techColors(diagram, colours);
   const els = overlayable(diagram);
 
   const subTabs: { spec: OverlaySpec; label: string; count: number; title?: string; description?: string }[] =
@@ -157,7 +161,7 @@ export function Dock({
               label: c.name,
               title: c.description,
               count: els.filter((n) =>
-                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
+                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs, colours).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
               ).length,
             }))
           : tab === "cost"
@@ -177,7 +181,7 @@ export function Dock({
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
   const c = active ? counts(active, diagram, state, techs, findings?.marks, metrics?.marks) : null;
-  const legend = active ? legendItems(active, state, diagram) : [];
+  const legend = active ? legendItems(active, state, diagram, colours) : [];
   const items = active?.kind === "changes" ? legend.map((it) => (it.key === "removed" ? { ...it, label: removedLabel(diagram.nodes, state) } : it)) : legend;
   const spec = active ? encodeSpec(active) : "";
   // The cost of what the diagram is about, with costly boxes around it (other systems) in their own figure.
@@ -204,7 +208,7 @@ export function Dock({
           title={title ?? "Focus on or hide the objects with this value"}
           data-testid={`chip-${key}`}
         >
-          {color ? <span className="dot" style={{ background: color }} /> : <span className="dot none" />}
+          {color ? <span className="dot" style={{ background: shownColour(color, colours, colours.externalCard, 3.1) }} /> : <span className="dot none" />}
           {label}
           <span className="n">{n}</span>
           {f && <Icon name={f.mode === "focus" ? "focus" : "eyeOff"} size={11} />}
@@ -285,11 +289,11 @@ export function Dock({
                 {s.label} <span className="n">{s.count}</span>
               </button>
             ))}
-            {tab === "tags" && subTabs.length === 0 && <span className="empty-note">No tag groups yet.</span>}
-            {tab === "findings" && !findings?.marks && <span className="empty-note">The findings are not known yet.</span>}
+            {tab === "tags" && subTabs.length === 0 && <EmptyNote as="span">No tag groups yet.{!state.readOnly && " Add one in the sidebar."}</EmptyNote>}
+            {tab === "findings" && !findings?.marks && <EmptyNote as="span">The findings are not known yet.</EmptyNote>}
             {tab === "coupling" && !metrics?.marks && (
-              <span className="empty-note" role="status">
-                {metrics?.error ? `Could not load the figures: ${metrics.error}` : "The figures are not known yet."}
+              <span role="status">
+                <EmptyNote as="span">{metrics?.error ? `Could not load the figures: ${metrics.error}` : "The figures are not known yet."}</EmptyNote>
               </span>
             )}
             <span className="spacer" />

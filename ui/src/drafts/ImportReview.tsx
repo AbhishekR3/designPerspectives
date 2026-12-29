@@ -11,6 +11,7 @@ import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
 import { acceptedText, acceptedUnchecked, answeredText, goneItems, goneText, NOTE_KEPT } from "./importReviewText";
+import { EmptyNote } from "../common/Empty";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
 
@@ -260,9 +261,11 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           </button>
         </div>
       )}
-      {skipped !== null && (
+      {skipped !== null && (skipped === 0 || low.length > 0) && (
         <p className="small" role="status" data-testid="review-skipped">
-          {skipped === 0 ? "No unverified items were left out." : `${skipped} unverified item${skipped === 1 ? " was" : "s were"} not accepted. They need one decision each, below.`}
+          {skipped === 0
+            ? "No unverified items were left out."
+            : `${low.length} unverified item${low.length === 1 ? " was" : "s were"} not accepted. ${low.length === 1 ? "It needs" : "They need"} one decision${low.length === 1 ? "" : " each"}, below.`}
         </p>
       )}
 
@@ -272,15 +275,11 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           ({low.length})
         </span>
       </h4>
-      {low.length === 0 && (
-        <p className="empty-note" data-testid="review-low-empty">
-          No unverified item is waiting for a decision.
-        </p>
-      )}
+      {low.length === 0 && <EmptyNote testId="review-low-empty">No unverified item is waiting for a decision.</EmptyNote>}
       {key && item && (
         <div className="review-item" data-testid="review-item" data-key={key}>
           <div className="row between">
-            <button className="link review-item-name" onClick={() => onPick(key, item)} title="Show it on the diagram" data-testid="review-item-pick">
+            <button className="link review-item-name" onClick={() => onPick(key, item)} title="Show on the diagram" data-testid="review-item-pick">
               {item.name}
             </button>
             <span className="muted small">
@@ -346,7 +345,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           <ul className="review-all">
             {unchecked.map(([k, it]) => (
               <li key={k}>
-                <button className="link" onClick={() => onPick(k, it)} title="Show it on the diagram">
+                <button className="link" onClick={() => onPick(k, it)} title="Show on the diagram">
                   {it.name}
                 </button>
                 <AcceptedLine item={it} me={me} />
@@ -374,7 +373,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
         <ul className="review-all" data-testid="review-all">
           {Object.entries(review.items).map(([k, it]) => (
             <li key={k} data-testid={`review-row-${k}`} data-decision={it.decision}>
-              <button className="link" onClick={() => onPick(k, it)} title="Show it on the diagram">
+              <button className="link" onClick={() => onPick(k, it)} title="Show on the diagram">
                 {it.name}
               </button>
               <span className="muted small">

@@ -381,6 +381,25 @@ test("the keyboard alone: open, go through, take one out, put the draft back", a
   expect((await part(server, SERVICE, id)).description).not.toBe(WORDS);
 });
 
+test("the question of Take out can be answered the moment it is there", async ({ page, server }) => {
+  const id = await newDraft(server);
+  agent(server, id, WORK);
+  await showDraft(page, id);
+  await page.getByTestId("strip-agent-open").click();
+  await expect(row(page, "el:limits-service").getByTestId("agent-take")).toBeVisible();
+  // Pressed as soon as the button is in the page, before anything else runs there.
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      const agree = document.querySelector<HTMLElement>('[data-testid="agent-agree"]');
+      if (!agree) return;
+      watch.disconnect();
+      agree.click();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await row(page, "el:limits-service").getByTestId("agent-take").click();
+  await expect(row(page, "el:limits-service").getByTestId("agent-state")).toHaveText("Taken out.");
+});
+
 test("an unsaved note stays when the agent removes the part it is about, and the page follows once it is given up", async ({ page, server }) => {
   const id = await newDraft(server);
   await showDraft(page, id);
@@ -661,31 +680,36 @@ test("a draft whose copies are not on this computer says why nothing can be take
   await expect(panel(page).getByTestId("agent-row")).toHaveCount(0);
 });
 
-test("at a small window the mark adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
-  const id = await newDraft(server);
-  agent(server, id, WORK);
-  await sizeTo(page, 900, 600);
-  await showDraft(page, id);
-  // The details panel is closed at this size: the button stands beside the others, and the words of the mark are for a screen reader only.
-  const strip = page.getByTestId("draft-banner");
-  const [top, height] = [async (testId: string) => (await page.getByTestId(testId).boundingBox())!.y, async () => (await strip.boundingBox())!.height];
-  await expect.poll(async () => (await top("strip-agent-open")) - (await top("draft-apply"))).toBe(0);
-  await expect(page.getByTestId("strip-agent")).toHaveText("Changed by an agent, just now");
-  const show = (display: string) => strip.locator(".strip-agent").evaluate((el, d) => void ((el as HTMLElement).style.display = d), display);
-  await expect(async () => {
-    const withIt = await height();
-    await show("none");
-    const without = await height();
-    await show("");
-    expect(withIt).toBe(without);
-  }).toPass();
+test.describe("with the details panel folded, as it starts", () => {
+  test.use({ newPerson: true });
+  test("at a small window the mark stands beside the counts and adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
+    const id = await newDraft(server);
+    agent(server, id, WORK);
+    await sizeTo(page, 840, 600);
+    await showDraft(page, id);
+    // The details panel is folded: the button stands beside the counts, and the words of the mark are for a screen reader only.
+    const strip = page.getByTestId("draft-banner");
+    const middle = (testId: string) => strip.getByTestId(testId).evaluate((el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2);
+    const height = async () => (await strip.boundingBox())!.height;
+    await expect.poll(async () => Math.abs((await middle("strip-agent-open")) - (await middle("change-summary")))).toBeLessThan(2);
+    await expect(page.getByTestId("strip-agent")).toHaveText("Changed by an agent, just now");
+    const show = (display: string) => strip.locator(".strip-agent").evaluate((el, d) => void ((el as HTMLElement).style.display = d), display);
+    await expect(async () => {
+      const withIt = await height();
+      await show("none");
+      const without = await height();
+      await show("");
+      // A button is higher than the counts by a few pixels; a row more would be about 30.
+      expect(withIt - without).toBeLessThan(12);
+    }).toPass();
 
-  // Opening the changes opens the panel, which takes room from the strip.
-  await page.getByTestId("strip-agent-open").click();
-  await expect(panel(page).getByTestId("agent-title")).toBeFocused();
-  await expect(page.getByTestId("strip-agent-open")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("draft-exit")).toBeInViewport({ ratio: 1 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // Opening the changes opens the panel, which takes room from the strip.
+    await page.getByTestId("strip-agent-open").click();
+    await expect(panel(page).getByTestId("agent-title")).toBeFocused();
+    await expect(page.getByTestId("strip-agent-open")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("draft-exit")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
 });
 
 test.describe("on a read-only server", () => {

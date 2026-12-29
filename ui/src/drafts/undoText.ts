@@ -1,7 +1,8 @@
 /** What the app says about undoing the apply of a draft (DRF-01): before, in the Apply dialog, and after an undo or a redo. */
-import type { LostApply, UndoneApply } from "../../../src/shared/types.js";
+import type { AppState, LostApply, UndoneApply } from "../../../src/shared/types.js";
 import { afterUndoCommit } from "../common/commitText.js";
 import { plural } from "../common/plural.js";
+import { needsText } from "../common/permissionText.js";
 
 /** How many of the files that were left as they are the notice names. */
 const LEFT_NAMED = 3;
@@ -53,21 +54,36 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
   return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed, offersDraft };
 }
 
+/** Why this person cannot take the next step back (or again): it is the apply of a draft. Null: they can, or there is none. */
+export const stepRefusal = (state: Pick<AppState, "stepNeedsApply" | "me">, way: "undo" | "redo"): string | null =>
+  state.stepNeedsApply?.includes(way) ? `The ${way === "undo" ? "last change on main" : "change to do again"} is the apply of a draft.${needsText(state, "draft.apply")}` : null;
+
 /** Said once when files changed outside dp ended the undo history with an apply in it. */
 export const lostApplyText = ({ what, before, copy }: LostApply): string =>
   `Files of the model were changed outside dp, so ${what}${before ? ` and ${plural(before, "apply", "applies")} before it` : ""} cannot be undone here any more.${copy ? `\nA copy of what it took away is in ${copy}. The file apply.json there says how to bring it back by hand.` : ""}`;
 
-/** How long a draft that goes can come back: `APPLIES_KEPT` of core/recovery.ts. */
-const WHILE = "as long as dp keeps running, no file of the model is changed outside dp, and this is one of the last 5 applies.";
+/** How long a draft that goes, and the code files, can come back: `APPLIES_KEPT` of core/recovery.ts. */
+const LAST = "this is one of the last 5 applies.";
+const WHILE = `as long as dp keeps running, no file of the model is changed outside dp, and ${LAST}`;
 
-/** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */
-export function undoBefore(held: boolean, writesCode: boolean): string {
+/**
+ * Said before an apply: what becomes of the draft, in a sentence, and behind "What Undo brings back" the rest.
+ * `held`: the draft stays, with what is not accepted.
+ */
+export function undoBefore(held: boolean, writesCode: boolean): { draft: string; back: string } {
   if (held)
-    return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.";
+    return {
+      draft: `${writesCode ? "The code edits are written to the code folder. " : ""}The draft is not deleted.`,
+      back: `Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.${writesCode ? ` The code files that nobody changed since come back too, while ${LAST}` : ""}`,
+    };
   if (writesCode)
-    return `The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`;
-  return `The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, ${WHILE}`;
+    return {
+      draft: "The code edits are written to the code folder and the draft is deleted. Undo can bring back the draft, and the code files that nobody changed since.",
+      back: `Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`,
+    };
+  return { draft: "The draft is then deleted. Undo can bring it back.", back: `Undo brings back the model, the draft and the comments deleted with it, ${WHILE}` };
 }
 
-/** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */
-export const undoModelOnly = (reason: string | undefined): string => `Undo will bring back the model and the comments, not the draft or the code files${reason ? `: ${reason}` : ""}.`;
+/** Said after an apply that keeps no copy of what it took away. `kept`: the draft stayed, with what is not accepted. `reason` ends a sentence, without its full stop. */
+export const undoModelOnly = (reason: string | undefined, kept = false): string =>
+  `Undo will bring back ${kept ? "the model, the draft as it was and the comments, not the code files" : "the model and the comments, not the draft or the code files"}${reason ? `: ${reason}` : ""}.`;

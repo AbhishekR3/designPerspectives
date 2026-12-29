@@ -4,7 +4,8 @@ import { diagramKey, drawnParts, keyDots, linesDrawn, localDay, pictureHeading, 
 import { KEY_GROUPS, type KeyRow } from "../../ui/src/common/keyTypes.js";
 import { CUSTOM_HEADS } from "../../ui/src/canvas/looks.js";
 import { legendItems, overlayOf, type OverlaySpec } from "../../ui/src/colourOverlays.js";
-import { CONNECTION_LOOK, KIND_HUE, pipelineColor, relationshipKinds } from "../../ui/src/lineColours.js";
+import { COLOURS } from "../../ui/src/colours.js";
+import { CONNECTION_LOOK, pipelineColor, relationshipKinds } from "../../ui/src/lineColours.js";
 import { ENUMS, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
@@ -62,6 +63,7 @@ const state = (over: Partial<AppState> = {}) =>
     ...over,
   }) as unknown as AppState;
 
+const { dark } = COLOURS;
 const PLAIN: BoxDecor = { hidden: false, outOfFocus: false, costLabel: null, overlay: null };
 type More = Partial<Omit<KeyInput, "diagram" | "drawn">> & { decorate?: (n: DiagramNode) => Partial<BoxDecor>; lineFilter?: Parameters<typeof drawnParts>[2] };
 function key(d: Diagram, { decorate = () => ({}), lineFilter = "all", ...more }: More = {}): KeyRow[] {
@@ -69,6 +71,7 @@ function key(d: Diagram, { decorate = () => ({}), lineFilter = "all", ...more }:
   return diagramKey({
     diagram: d,
     drawn,
+    colours: dark,
     colourful: true,
     relKinds: new Map(),
     lens: { visibleSections: ["sensitive", "cost", "characteristics", "notes"] },
@@ -104,10 +107,10 @@ describe("what is drawn", () => {
 describe("boxes", () => {
   test("a kind has its tint, and the plain card with the colours off or covered", () => {
     const tinted = row(key(diagram(two)), "kind-container")!.sample;
-    expect(tinted).toMatchObject({ type: "box", icon: "container", iconColor: KIND_HUE.container });
+    expect(tinted).toMatchObject({ type: "box", icon: "container", iconColor: dark.kindHue.container });
     const covered = diagram([box("a", { style: { fill: "#123456" } })]);
     const plain = { fill: "#1c1f24", stroke: "#3a3f47" };
-    expect(row(key(covered), "kind-container")!.sample).toMatchObject({ ...plain, iconColor: KIND_HUE.container });
+    expect(row(key(covered), "kind-container")!.sample).toMatchObject({ ...plain, iconColor: dark.kindHue.container });
     expect(row(key(diagram(two), { colourful: false }), "kind-container")!.sample).toMatchObject(plain);
     expect(tinted).not.toMatchObject(plain);
   });
@@ -132,9 +135,9 @@ describe("lines", () => {
       ["line-plain", 1],
       ["line-arrow", undefined],
     ]);
-    expect(row(rows, "line-stream")!.sample).toMatchObject({ colors: [CONNECTION_LOOK.stream!.color], dash: CONNECTION_LOOK.stream!.dash });
-    expect(row(rows, "line-pipeline")!.sample).toMatchObject({ colors: [pipelineColor("3")], width: 2.2 });
-    expect(keyDots(rows)).toEqual([CONNECTION_LOOK["sync-api"]!.color, CONNECTION_LOOK.stream!.color, pipelineColor("3")]);
+    expect(row(rows, "line-stream")!.sample).toMatchObject({ colors: [dark.connection.stream], dash: CONNECTION_LOOK.stream!.dash });
+    expect(row(rows, "line-pipeline")!.sample).toMatchObject({ colors: [pipelineColor("3", dark)], width: 2.2 });
+    expect(keyDots(rows, dark)).toEqual([dark.connection["sync-api"], dark.connection.stream, pipelineColor("3", dark)]);
   });
   test("a line that stands for others: the colour of their kind with its own pattern", () => {
     const relKinds = new Map([["r", "async-message"]]);
@@ -196,12 +199,12 @@ test("a colour that is none: the key follows the drawing, where it counts as not
     costSettings: { currency: "EUR", bands: [{ name: "Any", max: null, color: url }] },
   });
   const el = (tag: string) => ({ ...box("a"), tags: { Tier: tag }, cost: [{}], costRollup: 5 }) as unknown as Parameters<typeof overlayOf>[1];
-  const shown = (overlay: OverlaySpec, tag = "Core") => overlayOf(overlay, el(tag), s, new Map());
+  const shown = (overlay: OverlaySpec, tag = "Core") => overlayOf(overlay, el(tag), s, new Map(), dark);
   expect(shown({ kind: "tag", name: "Tier" })).toEqual({ key: "Core", chip: "Core", color: null });
   expect(shown({ kind: "tag", name: "Tier" }, "Edge").color).toBe("red");
   expect(shown({ kind: "cost" })).toMatchObject({ key: "Any", color: null });
-  expect(legendItems({ kind: "tag", name: "Tier" }, s, plain).map((i) => i.color)).toEqual(["", "red"]);
-  expect(legendItems({ kind: "cost" }, s, plain).map((i) => i.color)).toEqual([""]);
+  expect(legendItems({ kind: "tag", name: "Tier" }, s, plain, dark).map((i) => i.color)).toEqual(["", "red"]);
+  expect(legendItems({ kind: "cost" }, s, plain, dark).map((i) => i.color)).toEqual([""]);
 });
 
 test("a focus: a row for the boxes that are faded, also with no overlay on, in the colours group", () => {
@@ -470,7 +473,7 @@ describe("each row that a key can have, by its words, and not without what it ex
   });
   test("a kind of box, a symbol, a kind of line, an end and a level of sensitive data all have a case", () => {
     const has = (prefix: string) => CASES.flatMap(([id]) => (id.startsWith(prefix) ? [id.slice(prefix.length)] : []));
-    expect(has("kind-").sort()).toEqual(Object.keys(KIND_HUE).sort());
+    expect(has("kind-").sort()).toEqual(Object.keys(dark.kindHue).sort());
     expect(has("symbol-").length).toBeGreaterThan(8);
     expect(has("line-")).toEqual(expect.arrayContaining(Object.keys(CONNECTION_LOOK)));
     expect(has("head-")).toEqual([...CUSTOM_HEADS]);
@@ -545,7 +548,7 @@ test("a role that cannot see a part gets no row and no word from it (SEC-04)", a
     const drawn = drawnParts(
       d,
       (n) => {
-        const { key: value, color } = overlayOf(access, n, seen, new Map());
+        const { key: value, color } = overlayOf(access, n, seen, new Map(), dark);
         return { ...PLAIN, overlay: { value, color } };
       },
       "all",
@@ -553,6 +556,7 @@ test("a role that cannot see a part gets no row and no word from it (SEC-04)", a
     const rows = diagramKey({
       diagram: d,
       drawn,
+      colours: dark,
       colourful: true,
       relKinds: relationshipKinds(seen.relationships),
       lens: { visibleSections: ["sensitive", "cost", "characteristics", "notes"] },

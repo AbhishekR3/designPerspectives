@@ -10,7 +10,7 @@ import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/c
 import { pageDoes, seenInPart } from "../common/historyText";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
-import { CHANGE_COLORS } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
 import { VISIBLE_ONLY } from "../../../src/shared/hidingWords";
 import { VisibleOnly } from "../common/Visibility";
@@ -21,10 +21,12 @@ import { ago } from "./HomePage";
 import { PushLine } from "./PushLine";
 import { PushPanel } from "./PushPanel";
 import { RemoteDialog } from "./RemoteDialog";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 /** `partial`: the commit touches parts this person cannot see, so nothing to show is not the same as no change to the model. */
 function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }) {
-  const parts: [number, string, string][] = [
+  const colours = useColours();
+  const parts: [number, "added" | "changed" | "removed", string][] = [
     [s.added, "added", `+${s.added}`],
     [s.changed, "changed", `~${s.changed}`],
     [s.removed, "removed", `−${s.removed}`],
@@ -33,7 +35,7 @@ function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }
   return (
     <span className="hist-sum">
       {shown.map(([, kind, text]) => (
-        <span key={kind} style={{ color: CHANGE_COLORS[kind as keyof typeof CHANGE_COLORS] }}>
+        <span key={kind} style={{ color: colours.change[kind] }}>
           {text}
         </span>
       ))}
@@ -46,6 +48,7 @@ function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }
 const leftOut = (ch: HistoryChange): number => Math.max(0, ch.summary.added + ch.summary.changed + ch.summary.removed - ch.items.length);
 
 export function HistoryPage({ hub }: { hub: HubInfo }) {
+  const colours = useColours();
   const [only, setOnly] = useState<string | null>(null);
   const [data, setData] = useState<HistoryList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +100,8 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
     if (document.activeElement === document.body) heading.current?.focus();
   }, [dialog, data, states]);
 
+  const noGit = (data?.projects ?? []).filter((p) => !p.git).map((p) => name.get(p.project) ?? p.project);
+
   return (
     <div className="home" data-testid="history-page">
       <header className="home-head">
@@ -125,15 +130,16 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
       {!data && !error && <p className="muted">Reading git…</p>}
       {data && (
         <>
-          {data.projects.some((p) => !p.git) && (
-            <p className="warn-note">
-              {data.projects
-                .filter((p) => !p.git)
-                .map((p) => name.get(p.project) ?? p.project)
-                .join(", ")}{" "}
-              {data.projects.filter((p) => !p.git).length === 1 ? "is" : "are"} not in a git repository: there is no history to show. Run <code>git init</code> and commit to start one.
-            </p>
-          )}
+          {noGit.length > 0 &&
+            (noGit.length === data.projects.length ? (
+              <EmptyPage title="No history yet" testId="history-no-git">
+                <NoGit names={noGit} />
+              </EmptyPage>
+            ) : (
+              <EmptyNote testId="history-no-git">
+                <NoGit names={noGit} />
+              </EmptyNote>
+            ))}
           {data.projects.map((p) => {
             const changed = modelChanged(p);
             const mayCommit = p.git && p.mayCommit;
@@ -205,7 +211,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
               {MAY_WAIT}
             </p>
           )}
-          {data.commits.length === 0 && data.projects.some((p) => p.git) && <p className="muted">No commits have changed the model yet.</p>}
+          {data.commits.length === 0 && data.projects.some((p) => p.git) && <EmptyNote>No commit has changed the model yet.</EmptyNote>}
           <ol className="hist" data-testid="history-list">
             {data.commits.map((c) => (
               <li key={c.sha} className="hist-item" data-testid={`commit-${c.sha.slice(0, 7)}`}>
@@ -232,7 +238,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                           <ul>
                             {ch.items.map((it, i) => (
                               <li key={i}>
-                                <span className="dot" style={{ background: CHANGE_COLORS[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
+                                <span className="dot" style={{ background: colours.change[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
                               </li>
                             ))}
                             {leftOut(ch) > 0 && (
@@ -273,3 +279,10 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
     </div>
   );
 }
+
+/** Projects with no git repository: no history, and how to start one. Nothing is wrong with them, so it is no warning. */
+const NoGit = ({ names }: { names: string[] }) => (
+  <>
+    {names.join(", ")} {names.length === 1 ? "is" : "are"} not in a git repository: there is no history to show. Run <code>git init</code> and commit to start one.
+  </>
+);

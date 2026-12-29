@@ -6,11 +6,11 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { createHubApp, initHub, readHubFile } from "../../src/server/hub.js";
-import { openAdvanced } from "./fixtures.js";
+import { openAdvanced, plain as base } from "./fixtures.js";
 
 interface Hub {
   url: string;

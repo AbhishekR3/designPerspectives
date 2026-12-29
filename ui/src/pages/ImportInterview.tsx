@@ -11,15 +11,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../common/icons";
+import { usePageEscape } from "../common/usePageEscape";
 import { useBmoStatus } from "../hooks/useBmo";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useInterview } from "../hooks/useInterview";
 import { dialogOpen } from "../panels/formParts";
 import type { AppState, InterviewSection } from "../types";
-import { needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
 import { interviewPath, type ImportRoute } from "./importRoute";
 import { useAsks } from "./InterviewBmo";
-import { hintsByCard, NEEDS_CHECKLIST } from "./interviewBmoText";
+import { hintsByCard } from "./interviewBmoText";
 import { CardView } from "./InterviewCard";
 import type { OpenFile } from "./InterviewFields";
 import { keepFocus, targetOf, useHeadFocus, type KeyMap, type View } from "./InterviewParts";
@@ -90,6 +91,9 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
     },
     [go, hush, clearFailed, moves],
   );
+
+  // One step back, as the button "Import page". A field keeps the key.
+  usePageEscape(root, () => void walk("import"), { notFromFields: true });
 
   const save: View["save"] = (s) => {
     if (!section) return;
@@ -193,7 +197,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
           {state.readOnlyServer
             ? "This server is read-only: answers and drafts are refused."
             : checks
-              ? NEEDS_CHECKLIST
+              ? `Your role cannot answer these.${needsText(state, "checklist")}`
               : `Your role cannot ${data.sections === null ? "scan or " : ""}answer here.${needsText(state, "import")}${data.sections === null ? "" : " You can read the answers so far."}`}
         </p>
       )}

@@ -50,12 +50,11 @@ export const cycleSizes = (level: LevelMetrics): Map<string, number> => new Map(
 export interface Band {
   key: string;
   label: string;
-  color: string;
+  /** Its colour: the place in `metric` of colours.ts, from less to more. */
+  step: 0 | 1 | 2 | 3 | 4;
 }
 
-/** One hue in even steps of lightness, from less to more; each at least 3:1 against the canvas and a box. No step is a warning. */
-const BLUES = ["#4f7ec4", "#6a98d8", "#89b1e8", "#b0ccf2", "#d9e8fc"] as const;
-const band = (key: string, label: string, i: number): Band => ({ key, label, color: BLUES[i]! });
+const band = (key: string, label: string, step: Band["step"]): Band => ({ key, label, step });
 
 const COUNT_BANDS: readonly Band[] = [band("0", "0", 0), band("1-2", "1 to 2", 1), band("3-5", "3 to 5", 2), band("6-9", "6 to 9", 3), band("10+", "10 or more", 4)];
 const INSTABILITY_BANDS: readonly Band[] = [

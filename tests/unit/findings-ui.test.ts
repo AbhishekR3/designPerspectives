@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { AppState, Diagram, ElementSummary, Finding, FindingSeverity, ObjectTarget } from "../../src/shared/types.js";
-import { emptyFields, findingMarks, findingsSummary, groupFindings, leftText, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
+import { emptyFields, fieldHints, findingMarks, findingsSummary, groupFindings, leftText, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, specExists, specLabel, type Filter } from "../../ui/src/colourOverlays.js";
 
 let n = 0;
@@ -163,10 +164,10 @@ describe("the findings overlay", () => {
     expect(specLabel(spec)).toBe("Findings");
     expect(specExists(spec, state, [])).toBe(true);
     expect(specExists(spec, state, [], false)).toBe(false);
-    expect(legendItems(spec, state, {} as Diagram).map((i) => i.label)).toEqual(["Problem", "Warning", "Suggestion"]);
-    expect(overlayOf(spec, elements[2]!, state, none, marks).chip).toBe("Warning");
-    expect(overlayOf(spec, elements[1]!, state, none, marks).chip).toBe("Warning inside");
-    expect(overlayOf(spec, elements[3]!, state, none, marks)).toEqual({ key: null, chip: "No finding", color: null });
+    expect(legendItems(spec, state, {} as Diagram, COLOURS.dark).map((i) => i.label)).toEqual(["Problem", "Warning", "Suggestion"]);
+    expect(overlayOf(spec, elements[2]!, state, none, COLOURS.dark, marks).chip).toBe("Warning");
+    expect(overlayOf(spec, elements[1]!, state, none, COLOURS.dark, marks).chip).toBe("Warning inside");
+    expect(overlayOf(spec, elements[3]!, state, none, COLOURS.dark, marks)).toEqual({ key: null, chip: "No finding", color: null });
     const c = counts(spec, { nodes: elements } as unknown as Diagram, state, none, marks);
     expect([c.byKey.get("warning"), c.none]).toEqual([3, 1]);
   });
@@ -176,5 +177,32 @@ describe("the findings overlay", () => {
     expect(matchesFilter(filter, elements[3]!, state, none, marks)).toBe(true);
     expect(matchesFilter(filter, elements[2]!, state, none, marks)).toBe(false);
     expect(matchesFilter(filter, elements[3]!, state, none, null)).toBe(false);
+  });
+});
+
+describe("what to write in an empty field (MOD-16)", () => {
+  const empty = (rule: string, target: ObjectTarget, detail: string, acknowledged = false): Finding => ({ ...finding("warning", target, acknowledged, rule), detail });
+  const line = (id: string): ObjectTarget => ({ type: "relationship", id });
+
+  it("is what the open finding about it says; an acknowledged one, another rule and another part say nothing", () => {
+    const hint = fieldHints({
+      findings: [
+        empty("descriptions", el("con"), 'Say what it does. "TBD" counts as filled in.'),
+        empty("technology", el("con"), "Say what it is built with.", true),
+        empty("c4/line-technology", line("r1"), "Say how they talk."),
+        empty("c4/unconnected", el("cmp"), "Draw the line."),
+      ],
+    });
+    expect(hint("descriptions", "con")).toBe("Say what it does.");
+    expect(hint("technology", "con")).toBeUndefined();
+    expect(hint("descriptions", "cmp")).toBeUndefined();
+    expect(hint("c4/line-technology", "r1")).toBe("Say how they talk.");
+    expect(hint("labels", "r1")).toBeUndefined();
+    expect(fieldHints(null)("descriptions", "con")).toBeUndefined();
+  });
+
+  it("is what the rule says for a finding past the first hundred, of which the answer names only the target", () => {
+    const hint = fieldHints({ findings: [], more: [{ rule: "descriptions", severity: "warning", targets: [el("con")] }] });
+    expect(hint("descriptions", "con")).toBe("A name alone leaves a reader guessing what a box does. One sentence is enough.");
   });
 });

@@ -9,8 +9,9 @@ import { api } from "../api";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { errorMessage } from "../common/notify";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import type { AppState, NoteObject, NoteObjectLevel, NoteSticky, NotesResponse } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 const GROUPS: { level: NoteObjectLevel; title: string }[] = [
   { level: "landscape", title: "Landscape and context" },
@@ -56,19 +57,8 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
     };
   }, [state.version]);
 
-  // Escape closes the page. Taken on the way down, as on the Findings page: the app's own Escape would mark the key as used.
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="notes-btn"]')) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  usePageEscape(root, onClose, { button: '[data-testid="notes-btn"]' });
 
   const q = query.trim().toLowerCase();
   const objects = useMemo(() => (notes?.objects ?? []).filter((o: NoteObject) => !q || o.name.toLowerCase().includes(q) || o.text.toLowerCase().includes(q)), [notes, q]);
@@ -104,12 +94,11 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
         {loadError && <p className="error">{loadError}</p>}
         {!notes && !loadError && <p className="muted">Loading notes…</p>}
         {notes && total === 0 && (
-          <div className="empty-start" data-testid="notes-empty">
-            <h2>No notes yet</h2>
-            <p>Add a note in the panel of a box or line, or put a sticky note on a diagram. They are all listed here.</p>
-          </div>
+          <EmptyPage title="No notes yet" testId="notes-empty">
+            Click a box or a line on a diagram and write its note under Details, or put a sticky note on a diagram. They are all listed here.
+          </EmptyPage>
         )}
-        {notes && total > 0 && shown === 0 && <p className="muted">No note matches “{query}”.</p>}
+        {notes && total > 0 && shown === 0 && <EmptyNote>No note matches “{query}”.</EmptyNote>}
         {GROUPS.map((g) => {
           const list = objects.filter((o) => o.level === g.level);
           if (!list.length) return null;

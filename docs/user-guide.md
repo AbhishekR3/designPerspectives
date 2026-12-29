@@ -157,7 +157,7 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
 
 From [System Testing](#system-testing-mode) you can also send one observed call to BMO, masked by field name.
 
-BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
+BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text (about 10,000 words),
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
 summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
 file is meant when an import matches several. It can also [review a part of the design](#ask-bmo-to-review-a-part): look for known
@@ -924,7 +924,7 @@ else has access to it until you give them a role, people added later included.
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused. A role that cannot see everything does not count for this.
-Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
+Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`; without it **Undo** or **Redo** is greyed out for that step and says why.
 Committing to git needs `commit`, and pushing needs `push`; only the Architect preset holds them. A project that
 accepted its own roles before they existed has to add them to a role and accept the change. Accepting the address of
 a remote needs `credentials` or `hub.admin`.
@@ -1124,8 +1124,11 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - Moves: a container can move to another software system, and a component to another container. A
   move is refused when the name is already taken there.
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
-- Object panel: name, description, technology, owner, links, tags, details tables, incoming and outgoing
-  connections, decisions about the object.
+- **Details**, the panel at the right: name, description, technology, owner, links, tags, details tables, incoming
+  and outgoing connections, and decisions about the object. A diagram opens with this panel folded, so that it has the
+  room. Click a box or a line, then press **Details** at the right edge of the window; a dot there says that something is
+  selected, or that a draft's changes or the review of an import are in it. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
+  selected it is about the diagram.
 - **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
   to it. It is shown only, never stored.
 - **Appears in**: the element and relationship panels list the diagrams that show the object; each entry
@@ -1142,8 +1145,8 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - **Data access page** (the **Data access** button in the toolbar, `p=access`): a grid of the people of
   your model, or of the containers, against the data. Each cell shows the letters on the row's own
   lines and, greyed, the letters it **can reach** through the containers it uses. A cell's detail shows
-  the path behind each letter and **Show on diagram**. Filters: **Sensitive data only** and **Held by**.
-  **CSV** downloads what the filters show; arrow keys move between cells.
+  the path behind each letter and **Show on the diagram**. Filters: **Sensitive data only** and **Held by**.
+  **Download CSV** has what the filters show; arrow keys move between cells.
   - The people are the roles of the model, not dp's own sign-in roles (those are on the People and
     permissions page). "Can reach" says what a path allows, not what a role may do, and it stops at a
     software system: draw the line to a container to see further.
@@ -1156,7 +1159,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 
 - Start empty. A new landscape asks "How do you want to start?" and has buttons to add a person or a software
   system. `dp serve --demo` loads the sample.
-- Add palette (left of the canvas): Container, Service / API, Web app, Mobile app, Database, Cache,
+- The Add list: press **Add** at the left of the canvas to open it, and again to fold it. It has Container, Service / API, Web app, Mobile app, Database, Cache,
   Queue / stream, Pipeline / job, File storage, Cloud service, Document, and, where they fit, Component,
   Software system, External system, Person, Stage. Drag one onto the diagram, or click it to add it in
   the nearest free spot. Its name is ready to type.
@@ -1406,6 +1409,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
   dp says so.
+- The picture has the colours of the theme on screen, light or dark.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#static-export) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
@@ -1456,7 +1460,7 @@ off it shows no names.
 
 **Settings** are in the dialog **Intercept points**:
 
-- A paused call goes on unchanged after 120 seconds (10 to 600).
+- A paused call goes on unchanged after 120 seconds (10 to 600, whole seconds).
 - At most 50 calls are paused at once (1 to 200), and only while their bodies together stay under 32 MB.
 - **Write a log file**, off by default. It adds one line for each finished call to `.dp/testing-log.jsonl`:
   time, method, path without the query, status, relationship and duration. It never holds a body or a header.
@@ -1553,7 +1557,8 @@ project has its own session; the shared catalog has none. Not against a draft.
   the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
   On the command line: `dp plan <draft>`.
 - **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
-  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself.
+  project, and lists them under **Recent**, at the top of **Drafts** in the side bar. It never opens one by itself. Drafts with the same
+  title show their ID there.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
@@ -1625,6 +1630,8 @@ project has its own session; the shared catalog has none. Not against a draft.
     component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
     container to another. A line inside one container needs none. It also warns about a flow that shows a box and something
     inside that box side by side. "TBD" counts as filled in.
+    While such a description, technology or label is empty, the panel says below it what to write there. It never stops
+    a save.
     - **Every box has a line** warns about a person, system, container or component with no line to anything else. A line of
       something inside the box counts, and so does a step of a pipeline that the box does. A line between two parts of the
       box does not. dp does not check this while the model has no line at all, nor in the shared catalog of a hub, nor when
@@ -1688,16 +1695,21 @@ project has its own session; the shared catalog has none. Not against a draft.
     are in a group at the end, **Qualities**.
   - The whole model lists what is rated, needed or expected, also for components, biggest gap first. Sort it by a column header, **Search** it,
     or tick **Only gaps** for the rows that are short, or needed and not rated. It shows 200 rows at first, with **Show all**.
-  - **Needed** and **Current** are stars from 1 to 5. Click a star, or type a number in the field under it for quarter steps. The arrow keys,
-    Home and End move the stars, and Delete or a second click on the chosen star clears them. A number that is not a step of 0.25 from 1 to 5
-    is refused, never rounded. Ctrl/Cmd+Z after Enter takes the save back.
+  - **Needed** and **Current** are stars from 1 to 5, in steps of a quarter. Point at the stars: they show the value under the pointer, and
+    the number beside them reads it, in grey and slanted. Nothing is saved until you click. The last third of a star is the whole star, the
+    part before it the quarters. When the pointer leaves, the stars go back to what is saved. On a touch screen a tap sets the value. The
+    **×** beside the number takes the stars away.
+  - With the keyboard: the arrow keys change the value by a quarter, Page Up and Page Down by a whole star, Home and End go to 1 and 5. Enter
+    or Space saves it. Escape, or leaving the stars, takes it back. Delete takes the stars away. Ctrl/Cmd+Z undoes the last save.
   - A characteristic that is no longer in the list says so. Its row can only be cleared.
-  - A container with no needed stars of its own shows its system's, marked **from the system**. Current stars are never inherited.
-  - **Gap** says it in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the needed stars
-    minus the current stars.
+  - A container with no needed stars of its own shows its system's, marked **from the system**. A click on them, also on the same value, makes
+    them its own. Current stars are never inherited.
   - **Why** is a short note. **Driving** marks a characteristic the part must be good at. The same stars, note and **Driving** are also in the
-    element's panel, and saving one row changes only that row.
-  - **Details** says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
+    element's panel, and saving one row changes only that row. In the panel a click sets a whole star, and the field under the stars takes a
+    number for quarter steps. A number that is not a step of 0.25 from 1 to 5 is refused, never rounded.
+  - **Details** says the gap in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the
+    needed stars minus the current stars. It is also in **Download CSV**, in **Copy as Markdown** and in the element's panel.
+  - **Details** also says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
     only when the current or the needed stars change, not for a note or **Driving**. The name is the signed-in name, else your git name, else
     "Anonymous". It shows nowhere else. It is in the model file, so it is in your git diffs, and it goes with a static export. A copy of
     an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings, with the needed stars a container takes from its system, and without the name and day.
@@ -1923,7 +1935,8 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 
 `dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
-picture downloads work. A banner says that it is a snapshot, and no control writes.
+picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
+set, and has the same **Settings** with the **Theme**.
 
 ```bash
 dp export html . --out ../site                              # the report only: nothing is written
@@ -1995,7 +2008,10 @@ private: read the notes at the top of the file.
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
-  the field you are in, or says that everything is already saved.
+  the field you are in, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
+- **Light and dark**: **Settings**, at the foot of the sidebar (on a hub's pages, in the list at the left), has the **Theme**.
+  **Computer**, the start, follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the
+  light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes

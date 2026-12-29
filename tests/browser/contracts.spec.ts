@@ -4,14 +4,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { CONTRACT_KEY } from "../../src/core/contractData.js";
 import { buildIndex, createElement, createRelationship, ENDPOINTS_KEY, setProp } from "../../src/core/modelEdits.js";
 import { exportAssetsDir, initProject, Project } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { ContractsResponse, FindingsResponse } from "../../src/shared/types.js";
 import { openSite, watch } from "./exportSite.js";
-import { api, callAs, expect, openDiagram, outsideWindow, sizeTo, test, type Server } from "./fixtures.js";
+import { api, callAs, expect, openDiagram, outsideWindow, plain, type Server, sizeTo, test } from "./fixtures.js";
 import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
 
 test.use({ project: "empty" });

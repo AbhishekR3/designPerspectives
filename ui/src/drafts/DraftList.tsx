@@ -8,9 +8,10 @@ import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
-import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { CHANGE_LABEL } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import { recentLabel, type RecentVersion } from "../preferences";
-import { needsText } from "../pages/importPermissions";
+import { needsText } from "../common/permissionText";
 import type { AppState, DraftInfo } from "../types";
 import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
 import { markText, markTitle } from "./agentChangesText";
@@ -217,6 +218,11 @@ export function DraftList({
     if (gitRef !== OTHER_REF) return gitRef;
     return promptDialog({ title: "Branch, tag or commit", placeholder: "e.g. main, v1.0, HEAD~3, a1b2c3d", confirmLabel: "Use" });
   };
+  const draftIds = (r: RecentVersion) =>
+    [r.m, r.c]
+      .filter((v) => v?.startsWith("draft:"))
+      .map((v) => v!.slice("draft:".length))
+      .join(", ");
   const draftName = (id: string) => state.drafts.find((d) => d.id === id)?.title ?? null;
   const recentShown = onOpenVersion
     ? recent
@@ -224,6 +230,8 @@ export function DraftList({
         .map((r) => ({ r, label: recentLabel(r, draftName) }))
         .filter((x): x is { r: RecentVersion; label: string } => x.label !== null)
         .slice(0, 5)
+        // Two drafts can have one title: then each says its ID too.
+        .map((x, _, all) => (all.some((y) => y !== x && y.label === x.label) ? { ...x, label: `${x.label} (${draftIds(x.r)})` } : x))
     : [];
   // Refs typed under "Other…" before: offered again in the list.
   const recentRefs = gitRefs(state, recent).filter((r) => !state.git?.refs.includes(r));
@@ -373,6 +381,48 @@ export function VersionStrip({
       <strong className="strip-title" title={state.model.title} data-testid="strip-title">
         {state.model.title}
       </strong>
+      <div className="strip-actions">
+        {isDraft && (
+          <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
+            Coding plan…
+          </button>
+        )}
+        {note && (
+          <span className="muted small strip-note" data-testid="draft-apply-which">
+            {note}
+          </span>
+        )}
+        {inPart && (state.can.applyDraft || state.can.discardDraft) && (
+          <span className="muted small strip-note" data-testid="draft-in-part">
+            {PARTS_HIDDEN}
+          </span>
+        )}
+        {isDraft && !inPart && state.can.applyDraft && (
+          <button className="primary small" onClick={onApply} data-testid="draft-apply">
+            Apply…
+          </button>
+        )}
+        {isDraft && !state.can.applyDraft && state.can.createDraft && (
+          <span className="muted small" data-testid="draft-apply-note">
+            Your role cannot apply a draft.{needsText(state, "draft.apply")}
+          </span>
+        )}
+        {isDraft && !inPart && state.can.discardDraft && (
+          <button className="small" onClick={onDiscard} data-testid="draft-discard">
+            Discard
+          </button>
+        )}
+        {comparingOther && (
+          <button className="ghost small" onClick={onStopCompare} data-testid="stop-compare">
+            Stop comparing
+          </button>
+        )}
+        {state.model.ref !== "main" && (
+          <button className="ghost small" onClick={onExit} data-testid="draft-exit">
+            Back to main
+          </button>
+        )}
+      </div>
       <div className="strip-meta">
         {state.model.ref.startsWith("ref:") && <span className="muted small">read-only</span>}
         {comparingOther && (
@@ -425,59 +475,17 @@ export function VersionStrip({
             Update from main…
           </button>
         )}
-      </div>
-      {draft?.agent && (
-        <div className="strip-agent">
-          <span className="small" title={markTitle(draft.agent)} data-testid="strip-agent">
-            {markText(draft.agent)}
-          </span>
-          {onAgent && (
-            <button className="small" onClick={onAgent} aria-expanded={agentOpen} title="Go through the agent's changes, take some out, or put the draft back" data-testid="strip-agent-open">
-              What the agent changed
-            </button>
-          )}
-        </div>
-      )}
-      <div className="strip-actions">
-        {isDraft && (
-          <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
-            Coding plan…
-          </button>
-        )}
-        {note && (
-          <span className="muted small strip-note" data-testid="draft-apply-which">
-            {note}
-          </span>
-        )}
-        {inPart && (state.can.applyDraft || state.can.discardDraft) && (
-          <span className="muted small strip-note" data-testid="draft-in-part">
-            {PARTS_HIDDEN}
-          </span>
-        )}
-        {isDraft && !inPart && state.can.applyDraft && (
-          <button className="primary small" onClick={onApply} data-testid="draft-apply">
-            Apply…
-          </button>
-        )}
-        {isDraft && !state.can.applyDraft && state.can.createDraft && (
-          <span className="muted small" data-testid="draft-apply-note">
-            Your role cannot apply a draft.{needsText(state, "draft.apply")}
-          </span>
-        )}
-        {isDraft && !inPart && state.can.discardDraft && (
-          <button className="small" onClick={onDiscard} data-testid="draft-discard">
-            Discard
-          </button>
-        )}
-        {comparingOther && (
-          <button className="ghost small" onClick={onStopCompare} data-testid="stop-compare">
-            Stop comparing
-          </button>
-        )}
-        {state.model.ref !== "main" && (
-          <button className="ghost small" onClick={onExit} data-testid="draft-exit">
-            Back to main
-          </button>
+        {draft?.agent && (
+          <div className="strip-agent">
+            <span className="small" title={markTitle(draft.agent)} data-testid="strip-agent">
+              {markText(draft.agent)}
+            </span>
+            {onAgent && (
+              <button className="small" onClick={onAgent} aria-expanded={agentOpen} title="Go through the agent's changes, take some out, or put the draft back" data-testid="strip-agent-open">
+                What the agent changed
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -488,11 +496,12 @@ const SIGN: Record<string, string> = { added: "+", changed: "~", removed: "−" 
 
 /** Counts of added / changed / removed objects; `compact` (the banner) shows "+1 ~0 −5". */
 export function SummaryChips({ s, compact = false }: { s: { added: number; changed: number; removed: number; layout: number; code?: number }; compact?: boolean }) {
+  const colours = useColours();
   return (
     <span className="change-summary small" data-testid="change-summary">
       {(["added", "changed", "removed"] as const).map((k) => (
         <span key={k} className="change-count" title={`${s[k]} ${CHANGE_LABEL[k].toLowerCase()}`} data-count={k}>
-          <span className="dot" style={{ background: CHANGE_COLORS[k] }} />
+          <span className="dot" style={{ background: colours.change[k] }} />
           {compact ? `${SIGN[k]}${s[k]}` : `${s[k]} ${CHANGE_LABEL[k].toLowerCase()}`}
         </span>
       ))}

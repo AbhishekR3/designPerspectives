@@ -29,8 +29,9 @@ import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import { useScanMetrics, type MetricsApi } from "../hooks/useMetrics";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import { CODE_COVERAGE, METRIC_LEVELS, type AppState, type MetricBefore, type MetricLevel, type MetricsResponse, type ScanContainerMetrics, type ScanCoupling } from "../types";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 const LEVEL_WORD: Record<MetricLevel, string> = { system: "Systems", container: "Containers", component: "Components" };
 const LEVEL_NAME: Record<MetricLevel, string> = { system: "systems", container: "containers", component: "components" };
@@ -85,18 +86,7 @@ export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, o
   const tabs = useRef<HTMLDivElement>(null);
   const [level, setLevel] = useState<MetricLevel>("system");
 
-  // Escape closes the page, as on the Findings page: only for the page's own focus, so that what lies over it keeps its key.
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t) || !!t?.closest('[data-testid="metrics-btn"]'))) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  usePageEscape(root, onClose, { button: '[data-testid="metrics-btn"]' });
 
   const all = scanShown ? (["model", "scan"] as const) : (["model"] as const);
   const pick = (t: "model" | "scan") => onPage(t === "scan" ? "metrics/scan" : "metrics");
@@ -191,7 +181,7 @@ function ModelTab({ state, metrics, level, setLevel, figure, onReveal, onOpenDia
       <p className="error" role="alert">
         Could not load the figures: {error}{" "}
         <button className="small" onClick={reload}>
-          Retry
+          Try again
         </button>
       </p>
     ) : (
@@ -210,10 +200,9 @@ function ModelTab({ state, metrics, level, setLevel, figure, onReveal, onOpenDia
       )}
       {empty ? (
         !data.problem && (
-          <div className="empty-start" data-testid="metrics-empty">
-            <h2>Nothing to measure yet</h2>
-            <p>Add software systems and the lines between them. The figures are computed from those.</p>
-          </div>
+          <EmptyPage title="Nothing to measure yet" testId="metrics-empty">
+            Add software systems and the lines between them. The figures are computed from those.
+          </EmptyPage>
         )
       ) : (
         <>
@@ -348,7 +337,7 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
           </tbody>
         </table>
       </div>
-      {found.length === 0 && <p className="muted">No name matches.</p>}
+      {found.length === 0 && <EmptyNote>No name matches “{query.trim()}”.</EmptyNote>}
       {found.length > shown.length && (
         <button onClick={() => setAll(true)} data-testid="metrics-all">
           Show all {found.length}
@@ -507,7 +496,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
       <p className="error" role="alert">
         Could not load the scan's figures: {error}{" "}
         <button className="small" onClick={reload}>
-          Retry
+          Try again
         </button>
       </p>
     ) : (
@@ -526,17 +515,21 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
       )}
       {!data.scan ? (
         !data.problem && (
-          <div className="empty-start" data-testid="metrics-no-scan">
-            <h2>No code scan yet</h2>
-            <p>{state.codeOff ?? "Scan the code on the Import code page, and its imports give figures here."}</p>
-            {state.codeOff && !isExport() ? null : onOpenImport ? (
-              <button onClick={onOpenImport} data-testid="metrics-to-import">
-                Import code
-              </button>
-            ) : (
-              <p className="muted">Someone who may import code can scan it.</p>
-            )}
-          </div>
+          <EmptyPage
+            title="No code scan yet"
+            testId="metrics-no-scan"
+            actions={
+              (!state.codeOff || isExport()) &&
+              onOpenImport && (
+                <button onClick={onOpenImport} data-testid="metrics-to-import">
+                  Import code
+                </button>
+              )
+            }
+          >
+            {state.codeOff ?? "Scan the code on the Import code page, and its imports give figures here."}
+            {(!state.codeOff || isExport()) && !onOpenImport && " Someone who may import code can scan it."}
+          </EmptyPage>
         )
       ) : (
         <>

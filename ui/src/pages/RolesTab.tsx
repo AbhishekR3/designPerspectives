@@ -136,7 +136,7 @@ function RolesEditor({
       <p className="error-text" role="alert">
         Could not load the roles: {error}{" "}
         <button onClick={() => void load()} data-testid="roles-retry">
-          Retry
+          Try again
         </button>
       </p>
     );
@@ -172,7 +172,7 @@ function RolesEditor({
       )}
       {!editable && (
         <p className="muted" data-testid="roles-readonly">
-          {hub.readOnly ? "This server is read-only: the roles can be read, not changed." : "You can read these roles. Changing them needs people.manage in this project."}
+          {hub.readOnly ? "This server is read-only: the roles can be read, not changed." : "You can read these roles. Someone who manages people in this project can change them."}
         </p>
       )}
       {!draft.some((r) => r.permissions.includes("attach" as ProjectPermission)) && (
@@ -306,7 +306,7 @@ function RolesEditor({
       <p className="muted small" data-testid="roles-comments-note">
         Comments are visible to everyone who can open the project; no role hides them. One about something a role cannot see says so without naming it.
       </p>
-      <p className="muted small">Every project keeps at least one person who can manage it, so a save that would leave nobody with people.manage is refused.</p>
+      <p className="muted small">Every project keeps at least one person who can manage it, so a save that would leave nobody who can is refused.</p>
       {adding && (
         <NewRoleDialog
           info={info}

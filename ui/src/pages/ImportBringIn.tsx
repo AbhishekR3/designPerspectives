@@ -255,8 +255,8 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
             <code className="handoff-line" data-testid={t("handoff-instruction")}>
               {offer.instruction}
             </code>
-            <CopyButton text={offer.instruction} label="Copy line" testId={t("handoff-copy-line")} />
-            <CopyButton text={offer.prompt} label="Copy prompt" testId={t("handoff-copy-prompt")} />
+            <CopyButton text={offer.instruction} label="Copy the line" testId={t("handoff-copy-line")} />
+            <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("handoff-copy-prompt")} />
           </div>
           <p className="small muted">
             The files are in <code data-testid={t("handoff-folder")}>{offer.folder}</code>

@@ -58,8 +58,7 @@ export function PeoplePage({ hub }: { hub: HubInfo }) {
     tabs.current[to]?.focus();
   };
 
-  if (!hub.canManagePeople)
-    return <p className="page-pad muted">You do not have permission to see this page. It is for people who can manage people in a project (people.manage) or hold the hub permission hub.admin.</p>;
+  if (!hub.canManagePeople) return <p className="page-pad muted">You cannot see this page. It is for people who manage people in a project, or who run the hub.</p>;
 
   return (
     <div className="home people-page" data-testid="people-page">
@@ -97,7 +96,7 @@ export function PeoplePage({ hub }: { hub: HubInfo }) {
         <p className="error-text" role="alert">
           Could not load: {error}{" "}
           <button onClick={() => void load()} data-testid="people-retry">
-            Retry
+            Try again
           </button>
         </p>
       )}

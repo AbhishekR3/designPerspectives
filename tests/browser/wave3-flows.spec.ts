@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
-import { api, openDiagram, ROLE_USERS, signIn, test as singleTest, testPassword, waitUntil } from "./fixtures.js";
+import { api, openDiagram, plain as base, ROLE_USERS, signIn, test as singleTest, testPassword, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 

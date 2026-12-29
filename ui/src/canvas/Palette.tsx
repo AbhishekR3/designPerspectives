@@ -67,7 +67,7 @@ export function paletteItems(d: Diagram): PaletteItem[] {
 }
 
 /**
- * Left-hand palette: drag an item onto the canvas to place it there, or click it to add it in the
+ * The Add list, at the left of the canvas. It starts folded to its button, so that the diagram has the room (CAN-05). Drag an item onto the canvas to place it there, or click it to add it in the
  * nearest free spot. Lines dragged from a box's dot onto empty canvas create a connected box.
  */
 export function Palette({ diagram, open, onToggle, onAdd }: { diagram: Diagram; open: boolean; onToggle(): void; onAdd(item: PaletteItem): void }) {
@@ -79,8 +79,8 @@ export function Palette({ diagram, open, onToggle, onAdd }: { diagram: Diagram; 
         className="palette-head ghost"
         onClick={onToggle}
         aria-expanded={open}
-        aria-label={open ? "Collapse the Add palette" : "Open the Add palette"}
-        title={open ? "Collapse the Add palette" : "Add objects to the diagram"}
+        aria-label={open ? "Fold the Add list" : "Open the Add list"}
+        title={open ? "Fold the Add list" : "Add objects to the diagram"}
         data-testid="palette-toggle"
       >
         <Icon name="plus" size={14} /> <span>Add</span>

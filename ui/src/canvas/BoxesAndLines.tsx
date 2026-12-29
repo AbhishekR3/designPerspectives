@@ -15,7 +15,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { canvasInsets } from "./coveredEdges";
 import { estimateLabelSize } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
@@ -40,6 +40,8 @@ import {
 import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
+import { shownColour } from "../colours";
+import { useColours } from "../hooks/useTheme";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
@@ -253,6 +255,7 @@ const LATE_DOUBLE = 1500;
 
 export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4NodeType>) {
   const { el, overlay, w, h } = data;
+  const colours = useColours();
   const resizeFrom = useRef<Rect4>({ x: 0, y: 0, width: w, height: h });
   const [renaming, setRenaming] = useState(false);
   const renameTimer = useRef<number | undefined>(undefined);
@@ -275,7 +278,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.renameNow]);
-  const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color });
+  const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color }, colours);
   const { type, outline, stroke } = look;
   const inset = outline ? shapeInset(type, w, h) : { top: 10, bottom: 10, left: 12, right: 12 };
   const fs = el.style?.fontSize ?? 14;
@@ -319,11 +322,13 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     el.external ? "external" : "",
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
+    look.byHand ? "on-own-fill" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const style = { color: look.text, width: w, height: h, ...(look.quiet && { "--on-fill": look.quiet }) } as CSSProperties;
   return (
-    <div className={cls} style={{ color: look.text, width: w, height: h }} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
+    <div className={cls} style={style} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
         <Shape type={type} w={w} h={h} s={look} />
       ) : (
@@ -470,7 +475,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
             </span>
           )}
           {has("notes") && el.notes && (
-            <span className="badge subtle" data-tip="Has notes: select the box to read them" data-testid={`notes-${el.id}`}>
+            <span className="badge subtle" data-tip="Has notes: select the box and open Details to read them" data-testid={`notes-${el.id}`}>
               Notes
             </span>
           )}
@@ -482,7 +487,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {data.contract && (
             <span
               className={`badge contract-badge ${data.contract}`}
-              data-tip={`${badgeWords(data.contract)}: select the box, then the relationship`}
+              data-tip={`${badgeWords(data.contract)}: select the box, open Details, then the relationship`}
               aria-label={badgeWords(data.contract)}
               role="img"
               data-testid={`contract-node-${el.id}`}
@@ -806,6 +811,7 @@ function nearestPiece(pts: Poly, q: Pt): number {
 }
 
 export function C4Edge({ id, source, target, data, selected, markerEnd, markerStart }: EdgeProps & { data?: C4EdgeData }) {
+  const colours = useColours();
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const rf = useReactFlow();
@@ -1072,6 +1078,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     if (JSON.stringify(next) !== JSON.stringify(data.layout)) data.onGeom(id, next);
   };
   const editing = !!selected && data.editable && !data.highlight;
+  const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
   const handleStyle = (p: Pt): React.CSSProperties => ({ transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)` });
@@ -1089,7 +1096,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 
   return (
     <>
-      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, colours, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1124,7 +1131,11 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
       <EdgeLabelRenderer>
         <div
           className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
-          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined, color: colourOf(data.style.text) }}
+          style={{
+            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
+            fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined,
+            color: ownText && shownColour(ownText, colours, colours.card, 4.5),
+          }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
           ref={measureLabel}
@@ -1177,7 +1188,11 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}
               {data.hasNotes && <span className="badge subtle">Notes</span>}
               {data.comments && data.comments.open > 0 && (
-                <span className={`badge comments ck-${pinKind(data.comments)}`} title={`${pinSummary(data.comments)}. Click the line to read.`} data-testid={`comments-edge-${data.testId}`}>
+                <span
+                  className={`badge comments ck-${pinKind(data.comments)}`}
+                  title={`${pinSummary(data.comments)}. Click the line and open Details to read.`}
+                  data-testid={`comments-edge-${data.testId}`}
+                >
                   <Icon name="comment" size={10} /> {data.comments.open}
                 </span>
               )}
@@ -1268,7 +1283,7 @@ export function MarkerDefs() {
           <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "context-stroke", stroke: "context-stroke" }} />
         </marker>
         <marker id="dp-head-diamond-open" refX="19" refY="10" {...common}>
-          <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "#121417", stroke: "context-stroke", strokeWidth: 1.5 }} />
+          <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "var(--bg)", stroke: "context-stroke", strokeWidth: 1.5 }} />
         </marker>
         <marker id="dp-head-circle" refX="17" refY="10" {...common}>
           <circle cx="10" cy="10" r="6" style={{ fill: "context-stroke", stroke: "context-stroke" }} />

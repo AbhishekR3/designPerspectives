@@ -5,12 +5,14 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
 import { dialogOpen, isTyping } from "../panels/formParts";
-import { move } from "../common/unsavedRegistry";
+import { confirmScope, move } from "../common/unsavedRegistry";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { objectName } from "../common/objectName";
 import { impactWords } from "../common/impactText";
@@ -38,6 +40,7 @@ import {
   type DecisionSummary,
   type ChecklistItem,
 } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** What a decision asks of the reader now (shared rules with the server's home summary). */
 export const decisionFlags = (d: Parameters<typeof sharedFlags>[0], now: string) => sharedFlags(d, now);
@@ -182,6 +185,15 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
     return ok;
   };
 
+  /** A record that is picked is shown, in place of the New decision form, which asks first when a title is typed (as its Cancel does). */
+  const pick = async (id: string) => {
+    if (creating) {
+      if (!(await confirmScope("page:decisions"))) return;
+      flushSync(() => setCreating(false));
+    }
+    if (id !== selected) void onSelect(id);
+  };
+
   return (
     <div ref={root} className="page" data-testid="decisions-page">
       <header className="page-head">
@@ -261,20 +273,14 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             )}
           </div>
           {shown.length === 0 ? (
-            <p className="empty-note">{summaries.length ? "No decision matches." : "No decisions recorded yet."}</p>
+            <EmptyNote pad testId="decisions-empty">
+              {summaries.length ? "No decision matches." : "No decisions recorded yet."}
+            </EmptyNote>
           ) : (
             <ul className="dec-items">
               {shown.map((d) => (
                 <li key={d.file}>
-                  <button
-                    className={`dec-item${d.id === selected ? " on" : ""}`}
-                    onClick={() => {
-                      // A record that is picked is shown, in place of the New decision form (as its Cancel).
-                      setCreating(false);
-                      if (d.id !== selected) void onSelect(d.id);
-                    }}
-                    data-testid={`decision-${d.id}`}
-                  >
+                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => void pick(d.id)} data-testid={`decision-${d.id}`}>
                     <span className="dec-item-top">
                       <span className="dec-num">{d.id}</span>
                       <StatusBadge status={d.status} />
@@ -314,14 +320,14 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                   id = (await api.createDecision(canEdit ? { title, kind: k } : { title, kind: k, status: "proposed" })).id;
                 });
                 if (ok && id) {
-                  setCreating(false);
+                  flushSync(() => setCreating(false)); // The form is saved: it is gone before the move, which would ask about it.
                   if (await onSelect(id)) setEditingId(id);
                 }
               }}
             />
           )}
           {!creating && !selected && <DecisionsIntro state={state} onSelect={onSelect} />}
-          {!creating && selected && !currentSummary && <p className="empty-note">There is no decision {selected} in this version of the model.</p>}
+          {!creating && selected && !currentSummary && <EmptyNote>There is no decision {selected} in this version of the model.</EmptyNote>}
           {!creating && currentSummary?.error && (
             <div className="dec-record">
               <h2>{currentSummary.file}</h2>
@@ -392,6 +398,12 @@ function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; on
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<DecisionKind>("choice");
   const [busy, setBusy] = useState(false);
+  const leave = useUnsavedGuard(title.trim() !== "", {
+    scope: "page:decisions",
+    message: "The new decision is not made yet.",
+    fix: `Press “${proposing ? "Propose" : "Create"}”.`,
+    onDiscard: onCancel,
+  });
   return (
     <form
       className="dec-new"
@@ -421,7 +433,7 @@ function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; on
         </div>
       </div>
       <div className="row end">
-        <button type="button" className="ghost" onClick={onCancel}>
+        <button type="button" className="ghost" onClick={() => void leave().then((ok) => ok && onCancel())} data-testid="decision-new-cancel">
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!title.trim() || busy} data-testid="decision-new-create">
@@ -607,7 +619,7 @@ function DecisionRecord({
         <span className="muted">{DECISION_KIND_INFO[d.kind].label}</span>
         <span className="grow" />
         {canEdit && (
-          <>
+          <div className="dec-record-actions">
             {d.status === "proposed" && (
               <>
                 <button className="small" onClick={() => onStatus("accepted")} data-testid="decision-accept">
@@ -629,7 +641,7 @@ function DecisionRecord({
             <button className="small ghost icon" onClick={onDelete} title="Delete this decision" aria-label="Delete this decision" data-testid="decision-delete">
               <Icon name="trash" size={14} />
             </button>
-          </>
+          </div>
         )}
         {mine && (
           <>
@@ -737,7 +749,7 @@ function DecisionRecord({
           {d.affects.map((id) => {
             const name = objectName(state, id);
             return name ? (
-              <button key={id} className="chip link-chip" onClick={() => onReveal(id)} title="Show on its diagram" data-testid={`decision-about-${id}`}>
+              <button key={id} className="chip link-chip" onClick={() => onReveal(id)} title="Show on the diagram" data-testid={`decision-about-${id}`}>
                 {name}
               </button>
             ) : (
@@ -754,9 +766,9 @@ function DecisionRecord({
           <Prose key={i} text={s.body} />
         ))}
       <h3>Context</h3>
-      {d.context ? <Prose text={d.context} /> : <p className="empty-note">Not written yet.</p>}
+      {d.context ? <Prose text={d.context} /> : <EmptyNote>Not written yet.</EmptyNote>}
       <h3>{d.kind === "deferred" ? "Where it stands" : "Decision"}</h3>
-      {d.decision ? <Prose text={d.decision} /> : <p className="empty-note">Not written yet.</p>}
+      {d.decision ? <Prose text={d.decision} /> : <EmptyNote>Not written yet.</EmptyNote>}
       {d.alternatives.length > 0 && (
         <>
           <h3>{conditional ? "What we would choose instead, and when" : "Alternatives considered"}</h3>

@@ -187,8 +187,10 @@ test("Escape closes the Decisions page, but not from a field or a form; a change
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("decision-new-title")).toHaveValue("Half typed");
 
-  // A record picked in the list takes the place of the form.
+  // A record picked in the list takes the place of the form, once the typed title is discarded.
   await page.getByTestId("decision-0002").click();
+  await expect(page.getByTestId("dialog")).toContainText("The new decision is not made yet.");
+  await page.getByTestId("dialog-confirm").click();
   await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
   await expect(page.getByTestId("decision-record")).toBeVisible();
 

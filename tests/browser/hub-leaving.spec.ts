@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Page, type Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { usersPath } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { ROLE_USERS, test as singleTest, testPassword, writeTestUsers } from "./fixtures.js";
+import { plain as base, ROLE_USERS, test as singleTest, testPassword, writeTestUsers } from "./fixtures.js";
 
 const test = base.extend<{ signedIn: boolean; hub: { url: string; root: string } }>({
   signedIn: [false, { option: true }],
@@ -155,7 +155,7 @@ test("a change that was not saved is still told on the home page", async ({ page
   await expect(page.getByTestId("error")).toContainText("Refused for the test.");
 });
 
-test("a reload that fails while the project is open is still told, with Retry", async ({ page, hub }) => {
+test("a reload that fails while the project is open is still told, with Try again", async ({ page, hub }) => {
   await typeDescription(page, hub.url, "Saved, not shown.");
   let once = false;
   await page.route("**/api/state", (route) => {

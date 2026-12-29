@@ -1,7 +1,8 @@
 /** "What the agent changed" (Wave 36, DRF-03): a person goes through what their coding agent did in a draft, tweaks it, takes single changes out, or puts the draft back to before all of them. */
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { CHANGE_LABEL } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { useAgentChanges } from "../hooks/useAgentChanges";
@@ -151,6 +152,7 @@ export function AgentChanges({
     flushSync(() => {
       setAsk(null);
       setBack(null);
+      setBusy(null);
       setSaid({ version: now?.version, lines: [STALE_WORDS] });
     });
     status.current?.focus();
@@ -171,7 +173,11 @@ export function AgentChanges({
       if (!row || !answer.take) return;
       if (!(agreed && sameTake(agreed, answer.take)) && takeEffects(row, answer.take).any) {
         const plan = { key, take: answer.take };
-        flushSync(() => setAsk(plan));
+        // No longer busy in the same step: a press on the question that has just appeared counts.
+        flushSync(() => {
+          setAsk(plan);
+          setBusy(null);
+        });
         return find(key, ".agent-ask")?.focus();
       }
       if (!(await beforeGone(idsGone(answer.take)))) return;
@@ -242,7 +248,7 @@ export function AgentChanges({
               {data.run === null && <option value="">None can be used</option>}
               {data.runs.map((r, i) => (
                 <option key={r.run} value={r.run} disabled={!r.usable}>
-                  {runOption(r, i)}
+                  {runOption(r, i, data.runs)}
                 </option>
               ))}
             </select>
@@ -377,14 +383,15 @@ function Row({
   onAgree(): void;
   onCancel(): void;
 }) {
+  const colours = useColours();
   const { change } = row;
   const words = stateWords(row, there);
   const editable = EDITABLE.includes(change.type) && row.state !== "out" && there !== false && !(change.change === "removed" && there === null);
   const takeable = canTake(row, there);
   return (
     <li className="agent-row" data-key={row.key} data-state={row.state} data-testid="agent-row">
-      <button type="button" className="link change-item" onClick={onPick} aria-current={current || undefined} title="Show it on its diagram" data-focus-home data-testid="agent-name">
-        <span className="dot" style={{ background: CHANGE_COLORS[change.change] }} />
+      <button type="button" className="link change-item" onClick={onPick} aria-current={current || undefined} title="Show on the diagram" data-focus-home data-testid="agent-name">
+        <span className="dot" style={{ background: colours.change[change.change] }} />
         <span className="change-name">{change.name}</span>
         <span className="muted small">
           {kindLabel(change)} · {CHANGE_LABEL[change.change].toLowerCase()}

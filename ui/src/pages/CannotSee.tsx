@@ -69,7 +69,7 @@ function CannotSeeCell({
     say(`${entry} added.${unmatched(entry) ? " It matches nothing now." : ""}`);
     onChange(inOrder([...list, entry]));
   };
-  if (!editable && !list.length) return <span className="muted">—</span>;
+  if (!editable && !list.length) return <span className="muted">Nothing</span>;
   return (
     <div className="cannot-see" ref={cell} data-testid={`cannot-see-${role.id}`}>
       {seen && <Visibility seen={seen} focusable testId={`cannot-see-by-${role.id}`} />}

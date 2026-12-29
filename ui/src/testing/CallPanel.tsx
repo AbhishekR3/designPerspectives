@@ -3,8 +3,9 @@ import { api } from "../api";
 import type { TestingActions } from "../hooks/useTesting";
 import { SamplePayload } from "../inspect/SamplePayload";
 import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
-import { actLines, CALL_STATE_LABEL, isPaused } from "./callText";
+import { actLines, CALL_STATE_LABEL, isPaused, noBodyText } from "./callText";
 import { changes, formOf, type MessageForm } from "./messageEdit";
+import { EmptyNote } from "../common/Empty";
 import { notify } from "../common/notify";
 import { sampleProblem } from "../../../src/shared/samples";
 
@@ -20,7 +21,7 @@ function useCountdown(until: number | undefined): number | null {
 }
 
 /** One request or reply as read-only text. */
-function MessageView({ title, message, previous, testId }: { title: string; message: CallMessage; previous?: string; testId: string }) {
+function MessageView({ title, message, note, previous, testId }: { title: "Request" | "Reply"; message: CallMessage; note: string | undefined; previous?: string; testId: string }) {
   return (
     <div className="msg-view" data-testid={testId}>
       <div className="step-io-title">{title}</div>
@@ -35,13 +36,13 @@ function MessageView({ title, message, previous, testId }: { title: string; mess
           <pre className="example">{message.headers.map(([k, v]) => `${k}: ${v}`).join("\n")}</pre>
         </details>
       )}
-      <Body message={message} previous={previous} />
+      <Body message={message} none={noBodyText(title === "Request" ? "request" : "reply", note)} previous={previous} />
     </div>
   );
 }
 
-function Body({ message, previous }: { message: CallMessage; previous?: string }) {
-  if (message.bodyKind === "none") return <div className="muted small">No body.</div>;
+function Body({ message, none, previous }: { message: CallMessage; none: string; previous?: string }) {
+  if (message.bodyKind === "none") return <EmptyNote>{none}</EmptyNote>;
   if (message.bodyKind === "binary") return <div className="muted small">A binary body, {message.bytes} bytes.</div>;
   if (message.bodyKind === "dropped" || message.body === null) return <div className="muted small">The body is not kept any more.</div>;
   return <SamplePayload text={message.body} previous={previous} />;
@@ -252,7 +253,7 @@ export function CallPanel({
 
       {detail && held && atReply && (
         <>
-          <MessageView title="Request" message={detail.request} previous={rel?.example || undefined} testId="call-request" />
+          <MessageView title="Request" message={detail.request} note={call.note} previous={rel?.example || undefined} testId="call-request" />
           {resForm && detail.response && (
             <>
               <h4>Reply, paused</h4>
@@ -303,9 +304,9 @@ export function CallPanel({
               </div>
             </>
           ) : (
-            <MessageView title="Request" message={detail.request} previous={rel?.example || undefined} testId="call-request" />
+            <MessageView title="Request" message={detail.request} note={call.note} previous={rel?.example || undefined} testId="call-request" />
           )}
-          {detail.response && <MessageView title="Reply" message={detail.response} testId="call-response" />}
+          {detail.response && <MessageView title="Reply" message={detail.response} note={call.note} testId="call-response" />}
           {!again && (
             <div className="call-actions">
               <button onClick={() => setAgain(true)} autoFocus={cancelled} data-testid="call-resend">

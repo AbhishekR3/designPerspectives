@@ -172,9 +172,12 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("review-item-feedback-save")).toBeDisabled();
     await page.getByTestId("review-reject").click();
     await expect(page.getByTestId("review-low-count")).toHaveText("(2)");
+    // The sentence counts what still waits.
+    await expect(page.getByTestId("review-skipped")).toHaveText("2 unverified items were not accepted. They need one decision each, below.");
     await expect(item).toContainText("Ledger Events");
     await page.getByTestId("review-accept").click();
     await expect(page.getByTestId("review-low-count")).toHaveText("(1)");
+    await expect(page.getByTestId("review-skipped")).toHaveText("1 unverified item was not accepted. It needs one decision, below.");
     await expect(page.getByTestId("review-count-accepted")).toHaveText("4 accepted");
     await expect(page.getByTestId("review-count-rejected")).toContainText("1 rejected");
     await expect(item).toContainText("Publishes ledger events to");

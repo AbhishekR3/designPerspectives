@@ -66,6 +66,7 @@ export function singleFileHtml(files: ReadonlyMap<string, Buffer>, title: string
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${[index, app, layout].map(hash).join(" ")}; style-src ${hash(style)}; img-src ${imagesFrom(opts.files)}; base-uri 'none'; form-action 'none'" />
     ${SINGLE_FILE_META}
     <title>${escapeHtml(title)}</title>

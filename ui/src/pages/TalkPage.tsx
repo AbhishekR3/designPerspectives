@@ -29,8 +29,9 @@ import {
   talkOver,
   USE_OFF_SERVER,
 } from "../common/talkText";
+import { usePageEscape } from "../common/usePageEscape";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
 import type { DescribeDraft } from "./describeDraft";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useTalk } from "../hooks/useTalk";
@@ -38,6 +39,7 @@ import type { AppState, BmoTalk, BmoTalkQuestion, Decision } from "../types";
 import { importPagePath, talkPath } from "./importRoute";
 import { TalkRound } from "./TalkRound";
 import type { TalkUses, Used } from "./TalkUse";
+import { EmptyPage } from "../common/Empty";
 
 export interface TalkPageProps {
   state: AppState;
@@ -212,15 +214,19 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
     }
   };
 
+  const back = () => (state.can.import ? void go(importPagePath({ view: "page", level: null, container: null })) : onClose());
+  // As its Back button. A field keeps the key.
+  usePageEscape(page, back, { notFromFields: true });
+
   return (
     <div ref={page} className="page import-page talk-page" data-testid="talk-page">
       <header className="page-head">
         {state.can.import ? (
-          <button className="ghost" onClick={() => void go(importPagePath({ view: "page", level: null, container: null }))} title="Back to the Import page" data-testid="talk-close">
+          <button className="ghost" onClick={back} title="Back to the Import page" data-testid="talk-close">
             <Icon name="back" size={14} /> Import code
           </button>
         ) : (
-          <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="talk-close">
+          <button className="ghost" onClick={back} title="Back to the diagram" data-testid="talk-close">
             <Icon name="back" size={14} /> Diagram
           </button>
         )}
@@ -362,7 +368,9 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
                 )}
               </div>
             ) : (
-              <p data-testid="talk-empty">There is nothing to talk about yet. Add a system to the model first, for example with the Import page.</p>
+              <EmptyPage title="Nothing to talk about yet" testId="talk-empty">
+                Add a system to the model first, for example with the Import page.
+              </EmptyPage>
             )}
           </section>
         </div>

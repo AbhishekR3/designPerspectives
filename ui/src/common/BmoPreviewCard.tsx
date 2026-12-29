@@ -253,7 +253,16 @@ export function PreviewCard({
           {preview.user}
         </pre>
       </details>
-      <div className="row wrap">
+      {hint?.level === "offered" && (
+        <p className="small" data-testid="bmo-turns-offered">
+          {reason}.{" "}
+          <button type="button" className="small" onClick={split!.onPlan} data-testid="bmo-turns-split">
+            Split into turns
+          </button>
+        </p>
+      )}
+      {/* With an own agent the steps follow, and this row holds no way on. */}
+      <div className={`row wrap${handoff ? "" : " bmo-chat-actions"}`}>
         <button onClick={onDiscard} data-testid="bmo-chat-discard">
           Discard
         </button>
@@ -275,14 +284,6 @@ export function PreviewCard({
           </button>
         )}
       </div>
-      {hint?.level === "offered" && (
-        <p className="small" data-testid="bmo-turns-offered">
-          {reason}.{" "}
-          <button type="button" className="small" onClick={split!.onPlan} data-testid="bmo-turns-split">
-            Split into turns
-          </button>
-        </p>
-      )}
       {handoff && !(needed && over) && (
         <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} kept={handoff.kept} />
       )}

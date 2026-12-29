@@ -5,7 +5,7 @@ import { DONT_KNOW_LABEL as SERVER_DONT_KNOW } from "../../src/import/interviewF
 import { INTERVIEW_LIMITS } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import { DONT_KNOW, type FilledCard, type FilledField, type InterviewAnswer, type InterviewDropped, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
-import { canBuildDraft } from "../../ui/src/pages/importPermissions.js";
+import { buildRefusal, canBuildDraft } from "../../ui/src/pages/importPermissions.js";
 import {
   addBackAnswer,
   afterBmo,
@@ -270,6 +270,22 @@ describe("where an address leads", () => {
     expect(may({})).toBe(false);
     expect(may({ import: false }, "draft.edit")).toBe(false);
     expect(may({ createDraft: false }, "draft.edit")).toBe(false);
+  });
+
+  it("who may not build a draft is told which permission is missing, in the words of the People page", () => {
+    const why = (permissions: Parameters<typeof canBuildDraft>[0]["permissions"], over: { readOnlyServer?: boolean; me?: null } = {}) =>
+      buildRefusal({
+        can: { import: permissions.includes("import"), createDraft: permissions.includes("draft.create") } as Parameters<typeof canBuildDraft>[0]["can"],
+        permissions,
+        me: { name: "Kim" } as Parameters<typeof buildRefusal>[0]["me"],
+        readOnlyServer: false,
+        ...over,
+      });
+    expect(why(["import", "draft.create", "draft.edit"])).toBeNull();
+    expect(why(["import", "draft.create", "draft.edit.any"])).toBeNull();
+    expect(why(["import"])).toBe("Your role cannot make a draft here. That needs the permission “Start a draft”.");
+    expect(why(["import", "draft.create"])).toBe("Your role cannot make a draft here. That needs the permission “Change one's own drafts (model, title, description)”.");
+    expect(why([], { readOnlyServer: true })).toBe("This server is read-only: no draft can be made.");
   });
 
   it("goOnText names the level or the container", () => {

@@ -56,11 +56,14 @@ export function TextField({
   tools,
   onPasteFiles,
   check,
+  hint,
 }: {
   label: string;
   /** The label is for a screen reader only (a column header names the field to the eye). */
   hideLabel?: boolean;
   value: string;
+  /** What to write here, shown below the field while it is empty. It never stops a save. */
+  hint?: string;
   /** Shown below the field, with a function that puts text at the cursor and focuses the field again (the attach button of a note). */
   tools?(insert: (text: string) => void): React.ReactNode;
   /** Files pasted into the field (images): return true when they are taken, and the paste is then not made as text. */
@@ -86,6 +89,7 @@ export function TextField({
   const [draft, setDraft] = useState(value);
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
+  const hintId = useId();
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -152,7 +156,7 @@ export function TextField({
     // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts): the text differs from the saved value.
     "data-unsaved": draft !== value ? "true" : undefined,
     "aria-invalid": problem ? true : undefined,
-    "aria-describedby": problem ? problemId : undefined,
+    "aria-describedby": problem ? problemId : hint ? hintId : undefined,
     onChange: (e: { target: { value: string } }) => {
       setDraft(e.target.value);
       // The message stays until the text passes the check.
@@ -185,6 +189,7 @@ export function TextField({
           {problem}
         </div>
       )}
+      {hint && !problem && <FieldHint id={hintId} text={hint} />}
     </>
   );
   if (!tools) return field;
@@ -342,6 +347,12 @@ export function Modal({
   );
 }
 
+const FieldHint = ({ id, text }: { id: string; text: string }) => (
+  <p className="gap-hint muted small" id={id} data-testid="field-hint">
+    {text}
+  </p>
+);
+
 /** Technology as tags: pick from known technologies (type to filter) or add a new one. */
 export function TagInput({
   label,
@@ -350,6 +361,7 @@ export function TagInput({
   onChange,
   testId,
   placeholder = "Add a technology…",
+  hint,
 }: {
   label: string;
   value: string[];
@@ -357,8 +369,11 @@ export function TagInput({
   onChange(v: string[]): void;
   testId?: string;
   placeholder?: string;
+  /** What to add here, shown below the field while there is nothing in it. */
+  hint?: string;
 }) {
   const [text, setText] = useState("");
+  const hintId = useId();
   const listId = useRef(`tags-${Math.random().toString(36).slice(2)}`).current;
   const add = (t: string) => {
     const v = t.trim();
@@ -396,6 +411,8 @@ export function TagInput({
             } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
           }}
           onBlur={() => add(text)}
+          aria-label={label}
+          aria-describedby={hint ? hintId : undefined}
           data-testid={testId ? `${testId}-input` : undefined}
         />
         <datalist id={listId}>
@@ -406,6 +423,7 @@ export function TagInput({
             ))}
         </datalist>
       </div>
+      {hint && <FieldHint id={hintId} text={hint} />}
     </div>
   );
 }

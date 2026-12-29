@@ -4,13 +4,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { Finding, FindingsResponse } from "../../src/shared/types.js";
-import { api, confirmDialog, expect, node, openDiagram, outsideWindow, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, node, openDiagram, outsideWindow, plain, ROLE_USERS, type Server, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 // The demo as it ships: without its checklist a decision cites an assumption that is gone, which would be a warning of its own.
@@ -393,8 +393,8 @@ test.describe("the overlay", () => {
   });
 });
 
-test.describe("Reload and the targets", () => {
-  test("Reload looks at the disk again: the warning about a missing folder goes when the folder is made", async ({ page, server }) => {
+test.describe("Look again and the targets", () => {
+  test("Look again looks at the disk: the warning about a missing folder goes when the folder is made", async ({ page, server }) => {
     addMissingPath(server.root);
     const f = await findingOf(server, "code/path-missing");
     await page.reload();

@@ -62,24 +62,32 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
           {data && !data.problem && !mark && <p className="muted small">Not in this version.</p>}
           {mark && level && (
             <>
-              <ul className="coupling-figures">
-                <li data-testid="coupling-ca">
-                  {mark.row.ca} {mark.row.ca === 1 ? "depends" : "depend"} on it (Ca){was("ca")}
-                </li>
-                <li data-testid="coupling-ce">
-                  It depends on {mark.row.ce} (Ce){was("ce")}
-                </li>
-                <li data-testid="coupling-instability">
-                  {mark.row.instability === null ? "No instability: it has no lines" : `${FIGURES.instability.name} ${instabilityText(mark.row.instability)}`}
+              <dl className="facts">
+                <dt>Depend on it (Ca)</dt>
+                <dd data-testid="coupling-ca">
+                  {mark.row.ca}
+                  {was("ca")}
+                </dd>
+                <dt>It depends on (Ce)</dt>
+                <dd data-testid="coupling-ce">
+                  {mark.row.ce}
+                  {was("ce")}
+                </dd>
+                <dt>{FIGURES.instability.name}</dt>
+                <dd data-testid="coupling-instability">
+                  {mark.row.instability === null ? "None: it has no lines" : instabilityText(mark.row.instability)}
                   {was("instability")}
-                </li>
+                </dd>
                 {(cycle || was("cycle")) && (
-                  <li data-testid="coupling-cycle">
-                    {cycle ? cycleText(size) : "In no cycle"}
-                    {was("cycle")}
-                  </li>
+                  <>
+                    <dt>Cycle</dt>
+                    <dd data-testid="coupling-cycle">
+                      {cycle ? cycleText(size) : "In none"}
+                      {was("cycle")}
+                    </dd>
+                  </>
                 )}
-              </ul>
+              </dl>
               {changed && !changed.was && <p className="small">New: not in {data!.before!.title}.</p>}
               {changed?.was && <p className="muted small">Compared with {data!.before!.title}.</p>}
               {cycle && <MetricMembers key={cycle.id} ids={cycle.members} label="Members of the cycle" name={name} testId={(id) => `coupling-member-${id}`} onOpen={reveal} />}

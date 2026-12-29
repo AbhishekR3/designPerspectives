@@ -4,7 +4,7 @@ import { useCodeOff } from "../common/codeOff";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { confirmDialog, promptDialog } from "../common/dialogs";
-import { run } from "../common/notify";
+import { errorMessage, run } from "../common/notify";
 import { useLocalFiles } from "../common/LocalFiles";
 import { extOf, neverReason, SOURCE_TEXT } from "../../../src/shared/openLists";
 
@@ -20,7 +20,7 @@ export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onP
         setEntries(r.entries);
         setError(null);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => setError(errorMessage(e)));
   }, [path]);
   // The button that opened a folder is not in the next list: the focus goes to the first one there.
   const list = useRef<HTMLUListElement>(null);
@@ -58,7 +58,7 @@ export function CodePicker({ onPick, onClose, filesOnly = false, accept }: { onP
             )}
           </li>
         ))}
-        {listed.length === 0 && !error && <li className="muted">{entries.length ? "No file of this kind here" : "Empty folder"}</li>}
+        {listed.length === 0 && !error && <li className="muted">{entries.length ? "No file of this kind here." : "This folder is empty."}</li>}
       </ul>
     </Modal>
   );
@@ -273,7 +273,7 @@ export function FileEditor({
         setMasked(!!f.masked);
         setOriginalFile(f.original);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => setError(errorMessage(e)));
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -286,7 +286,7 @@ export function FileEditor({
       if (close) onClose();
       else await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     }
   };
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -324,7 +324,7 @@ export function FileEditor({
           await load();
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     });
   // With no code folder there is only what the draft holds, and the reason in place of the file.

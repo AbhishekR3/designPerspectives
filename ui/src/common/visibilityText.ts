@@ -57,7 +57,7 @@ export function listSeen(roles: readonly Pick<RoleDef, "name" | "permissions" | 
 }
 
 /** Why a person cannot change `what` ("the BMO settings") with `BmoStatus.canAdmin` false. `partial`, from the same answer: the permission would not help them, as the server says too. */
-export const settingsNeed = (what: string, partial: boolean): string => (partial ? NEEDS_WHOLE : `Changing ${what} needs the bmo.settings permission.`);
+export const settingsNeed = (what: string, partial: boolean): string => (partial ? NEEDS_WHOLE : `You cannot change ${what}: someone who may change BMO's settings can.`);
 
 /**
  * What the Shared catalog page says where it lists nothing: the projects that use an element, the shared elements, the data (null: the page's

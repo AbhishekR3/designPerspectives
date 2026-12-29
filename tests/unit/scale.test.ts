@@ -65,6 +65,7 @@ import { planTalk, talkFacts } from "../../src/assistant/talkPlan.js";
 import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { diagramKey, drawnParts, pictureHeading } from "../../ui/src/common/diagramKey.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { overlayOf, techColors, type OverlaySpec } from "../../ui/src/colourOverlays.js";
 import { relationshipKinds } from "../../ui/src/lineColours.js";
 import { createApp } from "../../src/server/app.js";
@@ -681,13 +682,13 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const lens = { visibleSections: state.lenses[0]!.visibleSections };
     // As the page does it after each change of what is shown, here with an overlay on.
     const keyOf = (d: Diagram, overlay: OverlaySpec) => {
-      const techs = techColors(d);
+      const techs = techColors(d, COLOURS.dark);
       const decorate = (n: DiagramNode) => {
-        const { key: value, color } = overlayOf(overlay, n, state, techs);
+        const { key: value, color } = overlayOf(overlay, n, state, techs, COLOURS.dark);
         return { hidden: false, outOfFocus: false, costLabel: null, overlay: { value, color } };
       };
       const drawn = drawnParts(d, decorate, "all");
-      const rows = diagramKey({ diagram: d, drawn, colourful: true, relKinds, lens, overlay, state, flowStep: null, onlyHereSteps: null, contracts: null });
+      const rows = diagramKey({ diagram: d, drawn, colours: COLOURS.dark, colourful: true, relKinds, lens, overlay, state, flowStep: null, onlyHereSteps: null, contracts: null });
       const heading = pictureHeading({ diagram: d, drawn, state, filters: [], lineFilter: "all", flowStep: null, day: "2026-12-28", snapshot: null });
       return { drawn, ids: rows.map((r) => r.id), heading };
     };

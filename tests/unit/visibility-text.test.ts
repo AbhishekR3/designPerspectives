@@ -60,8 +60,8 @@ describe("the question before a delete", () => {
 
 describe("a page for a person who sees a part only", () => {
   it("names the permission that is missing, and never one that would not help them", () => {
-    expect(settingsNeed("the BMO settings", false)).toBe("Changing the BMO settings needs the bmo.settings permission.");
-    expect(settingsNeed("this list", false)).toBe("Changing this list needs the bmo.settings permission.");
+    expect(settingsNeed("the BMO settings", false)).toBe("You cannot change the BMO settings: someone who may change BMO's settings can.");
+    expect(settingsNeed("this list", false)).toBe("You cannot change this list: someone who may change BMO's settings can.");
     for (const what of ["the BMO settings", "this list"]) expect(settingsNeed(what, true)).toBe(NEEDS_WHOLE);
   });
 

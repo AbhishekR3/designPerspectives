@@ -54,6 +54,7 @@ export function pageHtml(title: string, { files }: { files: boolean }): string {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${imagesFrom(files)}; font-src 'self'" />
     ${GENERATOR_META}
     <title>${escapeHtml(title)}</title>

@@ -12,6 +12,7 @@ import { CodeEndPicker, CodePaths, OpenCodeDiagram } from "./CodePickers";
 import { Fields, Section, TagInput, TextField } from "./formParts";
 import { StylePanel } from "./StylePanel";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../../../src/shared/conditions";
+import { saysNothing } from "../../../src/shared/text";
 import { automaticLabel } from "../canvas/lineShapes";
 import { type EdgeLayout, type Relationship } from "../types";
 import type { Common } from "./panelProps";
@@ -193,9 +194,23 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         </p>
       )}
       <Fields loose>
-        <TextField label="Description" value={r.description} onCommit={(v) => save({ description: v })} testId="field-rel-description" autoFocus={!state.readOnly && p.focusName} />
+        <TextField
+          label="Description"
+          value={r.description}
+          onCommit={(v) => save({ description: v })}
+          testId="field-rel-description"
+          autoFocus={!state.readOnly && p.focusName}
+          hint={!state.readOnly && saysNothing(r.description) ? p.hint("labels", r.id) : undefined}
+        />
         {has("technology") && (
-          <TagInput label="Technology / protocol" value={r.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} testId="field-rel-technology" />
+          <TagInput
+            label="Technology / protocol"
+            value={r.technologies}
+            suggestions={state.technologies}
+            onChange={(v) => save({ technology: v })}
+            testId="field-rel-technology"
+            hint={!state.readOnly && !r.technologies.length ? p.hint("c4/line-technology", r.id) : undefined}
+          />
         )}
         <label className="field">
           <span>Kind</span>
@@ -214,9 +229,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       <DecisionSection id={r.id} name={r.description || "this relationship"} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "relationship", id: r.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={r.id} />
-      <button className="primary" onClick={() => p.onOpen(detailKey)} data-testid="open-connector">
-        Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
-      </button>
+      <div className="row">
+        <button onClick={() => p.onOpen(detailKey)} data-testid="open-connector">
+          Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
+        </button>
+      </div>
       <h4>{r.stages.length ? "Data through this connector" : "Example data"}</h4>
       <PipelineData rel={r} state={state} onBacktrack={r.stages.length && p.onBacktrack ? (stage) => p.onBacktrack!({ connector: r.id, stage }) : undefined} />
       {!state.readOnly && (

@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { useStore, useStoreApi } from "@xyflow/react";
-import { lineAnchorEdges, type AnchorBox, type AnchorSpace } from "./anchors";
+import { BOX_H, BOX_W, lineAnchorEdges, type AnchorBox, type AnchorSpace } from "./anchors";
 import type { Diagram, ShownThread } from "../types";
 
 /** A new sticky note being written. `x`, `y` are canvas units, an offset from `on` when it is set; null: the centre of the view. */
@@ -82,7 +82,15 @@ export function useAnchorSpace(diagram: Diagram): { space: AnchorSpace; spaceNow
     for (const [id, n] of s.nodeLookup) out += `${id}|${n.internals.positionAbsolute.x}|${n.internals.positionAbsolute.y}|${n.measured?.width ?? ""}|${n.measured?.height ?? ""};`;
     return out;
   });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the node positions that `build` reads
-  const space = useMemo(build, [sig, lines, skip]);
+  const space = useMemo(() => {
+    const drawn = build();
+    // A box that a filter hides is not drawn: a note on it, or on a line at it, stays where it was. Nothing can be dropped on it, so `spaceNow` has it not.
+    for (const n of diagram.nodes) {
+      if (!n.position || skip.has(n.id) || drawn.boxes.has(n.id)) continue;
+      drawn.boxes.set(n.id, { id: n.id, x: n.position.x, y: n.position.y, w: n.size?.w ?? BOX_W, h: n.size?.h ?? BOX_H });
+    }
+    return drawn;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for the node positions that `build` reads
+  }, [sig, lines, skip, diagram]);
   return { space, spaceNow: build };
 }

@@ -36,6 +36,33 @@ export function canvasInsets(root: HTMLElement | null): Insets {
   return { top: cap(out.top, box.height), bottom: cap(out.bottom, box.height), left: cap(out.left, box.width), right: cap(out.right, box.width) };
 }
 
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** The zoom at which a diagram of this size just fits into what the insets leave free, with `pad` around it. */
+const zoomLeft = (canvas: Size, i: Insets, diagram: Size, pad: number): number =>
+  Math.min((canvas.width - i.left - i.right - 2 * pad) / Math.max(1, diagram.width), (canvas.height - i.top - i.bottom - 2 * pad) / Math.max(1, diagram.height));
+
+/**
+ * The insets to fit a diagram into. A tall card in the corner (`data-corner`, the flow card) counts as part of the bars at the top, and a
+ * diagram under it gets half the height at most. It counts as covering the left instead when the diagram is larger that way: beside the
+ * card, below the other bars.
+ */
+export function fitInsets(root: HTMLElement | null, diagram: Size, pad: number): Insets {
+  const under = canvasInsets(root);
+  const card = root?.querySelector<HTMLElement>("[data-corner]");
+  const bars = card?.closest<HTMLElement>("[data-occludes]");
+  if (!root || !card || !bars) return under;
+  const box = root.getBoundingClientRect();
+  const left = card.getBoundingClientRect().right - box.left + GAP;
+  const others = [...bars.querySelectorAll<HTMLElement>(".float")].filter((el) => !card.contains(el) && !el.contains(card));
+  const top = Math.max(0, ...others.map((el) => el.getBoundingClientRect().bottom - box.top + GAP));
+  const beside = { ...under, top: Math.round(top), left: Math.max(under.left, Math.round(left)) };
+  return zoomLeft(box, beside, diagram, pad) > zoomLeft(box, under, diagram, pad) ? beside : under;
+}
+
 /** The size of an element, kept up to date (null until it is mounted). Pass the element itself (from a callback ref held in state). */
 export function useElementSize(el: HTMLElement | null): { w: number; h: number } | null {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);

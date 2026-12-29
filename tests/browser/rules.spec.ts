@@ -247,7 +247,7 @@ test.describe("what is read out", () => {
     await expect(said(page)).toHaveText("Bottleneck candidates: Others with a line to it, from 4.");
   });
 
-  test("a button that goes leaves the focus on the page: Back to the default after an undo, and Retry once it worked", async ({ page }) => {
+  test("a button that goes leaves the focus on the page: Back to the default after an undo, and Try again once it worked", async ({ page }) => {
     await openRules(page, BOTTLENECK);
     // Scrolled to by its address, with room for its focus ring under the page's bar.
     const top = await page.getByTestId(`rule-fold-${BOTTLENECK}`).evaluate((e) => e.getBoundingClientRect().top - document.querySelector(".page-head")!.getBoundingClientRect().bottom);
@@ -263,7 +263,7 @@ test.describe("what is read out", () => {
 
     await page.route("**/api/findings", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "It broke." }) }));
     await page.reload();
-    const retry = page.getByTestId("rules-page").getByRole("button", { name: "Retry" });
+    const retry = page.getByTestId("rules-page").getByRole("button", { name: "Try again" });
     await retry.press("Enter");
     await expect(said(page)).toHaveText("Could not load the findings: It broke.");
     await expect(retry).toBeFocused();
@@ -312,7 +312,7 @@ test.describe("while the findings are on their way", () => {
     await expect(first).toHaveText("1 open");
   });
 
-  test("when they cannot be loaded that is said, and nothing reads as being checked; Retry asks again", async ({ page }) => {
+  test("when they cannot be loaded that is said, and nothing reads as being checked; Try again asks once more", async ({ page }) => {
     await page.route("**/api/findings", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "It broke." }) }));
     await page.reload();
     await openRules(page);
@@ -321,7 +321,7 @@ test.describe("while the findings are on their way", () => {
     await expect(page.getByTestId("rules-page")).not.toContainText("Checking…");
     await expect(page.getByTestId("preset-count-c4-basics")).toHaveText("");
     await page.unroute("**/api/findings");
-    await alert.getByRole("button", { name: "Retry" }).click();
+    await alert.getByRole("button", { name: "Try again" }).click();
     await expect(alert).toHaveCount(0);
     await expect(page.getByTestId("preset-count-c4-basics")).toHaveText("0 open findings");
   });
@@ -390,6 +390,45 @@ test.describe("how serious, and the limits", () => {
     await expect(said(page)).toHaveText("Saved: Others with a line to it, from 4.");
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText("1 acknowledged");
     expect(stored(server)).toEqual(SHIPPED);
+  });
+
+  test("a refused limit is never folded away: its preset opens again when the refusal comes later, and does not close over it", async ({ page }) => {
+    // A rule of a preset: dp's own checks fold one by one only.
+    const rule = "structure/many-dependents";
+    await openRules(page, rule);
+    const limit = page.getByTestId(`rule-limit-${rule}-from`);
+    const fold = page.getByTestId("preset-fold-structure");
+    // The first answer waits until the test lets it go, each later one comes at once.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let sent = 0;
+    await page.route("**/api/rules-settings", async (r) => {
+      sent++;
+      await answered;
+      await r.fulfill({ status: 422, json: { detail: "Not this number." } });
+    });
+    await limit.fill("7");
+    await fold.click(); // leaves the field, which saves it, and folds the preset
+    await expect.poll(() => sent).toBe(1);
+    await expect(limit).toBeHidden();
+    answer();
+    await expect(limit).toBeVisible();
+    await expect(limit).toHaveValue("7");
+    await expect(page.getByText("Not this number.")).toBeVisible();
+    // It stays open: the focus goes to the field instead.
+    await fold.click();
+    await expect(limit).toBeFocused();
+    // The rule in it too: leaving the field sends the limit again, and it is refused again.
+    await page.getByTestId(`rule-fold-${rule}`).click();
+    await expect.poll(() => sent).toBe(2);
+    await expect(page.getByText("Not this number.")).toBeVisible();
+    await expect(limit).toBeVisible();
+    await page.getByTestId(`rule-fold-${rule}`).click();
+    await expect(limit).toBeFocused();
+    // Taken back, both fold as before.
+    await limit.press("Escape");
+    await fold.click();
+    await expect(limit).toBeHidden();
   });
 
   test("what the server refuses of a limit is said at the field too, and not as a message elsewhere", async ({ page }) => {
@@ -894,7 +933,7 @@ test.describe("a person without the permission edit", () => {
   test("reads the rules and cannot change them, here or by a request", async ({ page, server }) => {
     await signIn(page, "viewer");
     await openRules(page, BOTTLENECK);
-    await expectNoChange(page, /^You can read the rules here/);
+    await expectNoChange(page, /^Your role cannot change the main model, so the rules can only be read\. That needs the permission “Change the main model”\.$/);
     expect((await callAs(server, "viewer", "PATCH", "/rules-settings", { body: { presets: { "c4-basics": false } } })).status).toBe(403);
     expect(stored(server)).toEqual(SHIPPED);
   });

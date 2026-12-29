@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import type { Colours } from "../colours";
 import type { C4EdgeData } from "./BoxesAndLines";
 import { CUSTOM_HEADS, lineLook } from "./looks";
 import { cleanDeep, pictureHeadId, type PictureHead } from "./picture";
@@ -18,7 +19,7 @@ export const pictureNodes = (nodes: readonly Node[]): Node[] =>
   });
 
 /** The same for the lines, without the count of comments and the marks of the testing mode; and the arrowheads of dp's own that they need. */
-export function pictureLines(edges: readonly Edge[]): { edges: Edge[]; heads: PictureHead[] } {
+export function pictureLines(edges: readonly Edge[], colours: Colours): { edges: Edge[]; heads: PictureHead[] } {
   const heads: PictureHead[] = [];
   const lines = edges.map((drawn): Edge => {
     const e = (drawn.data as C4EdgeData).untested ?? drawn;
@@ -26,7 +27,7 @@ export function pictureLines(edges: readonly Edge[]): { edges: Edge[]; heads: Pi
     const { obstacles, route, ports, ...rest } = e.data as C4EdgeData;
     const data: C4EdgeData = { ...cleanDeep(rest), obstacles, route, ports, comments: null, hasDetail: false, editable: false };
     const head = CUSTOM_HEADS.find((h) => h === data.style.arrowHead);
-    const color = lineLook(data).stroke;
+    const color = lineLook(data, colours).stroke;
     const marker = (m: Edge["markerEnd"]): Edge["markerEnd"] => {
       if (!m || !head) return m;
       heads.push({ head, color });

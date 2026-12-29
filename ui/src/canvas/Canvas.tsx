@@ -15,7 +15,7 @@ import {
   type NodeSelectionChange,
 } from "@xyflow/react";
 import type { DiagramContractMarks } from "../common/contractsText";
-import { canvasInsets } from "./coveredEdges";
+import { canvasInsets, fitInsets } from "./coveredEdges";
 import { viewToShow } from "./viewToShow";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
@@ -24,13 +24,14 @@ import { flushSync } from "react-dom";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
-import { CUSTOM_HEADS, FLOW_CURRENT, edgeColor } from "./looks";
+import { useColours } from "../hooks/useTheme";
+import { CUSTOM_HEADS, edgeColor } from "./looks";
 import { MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
 import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
-import { CHANGE_COLORS } from "../colourOverlays";
+import { changeColour } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
 import { estimateLabelSize } from "./labelSize";
@@ -158,11 +159,12 @@ const FIT_PAD = 20;
 const FIT_MAX_ZOOM = 1.25;
 const motion = (ms: number) => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
 /**
- * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add palette,
- * the dock and the zoom buttons do not cover (measured now, so it follows the palette being open or collapsed).
+ * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add list,
+ * the dock and the zoom buttons do not cover (measured now, so it follows the palette being open or collapsed). `diagram`: its size, for what
+ * can be cleared in two ways (the card of a flow).
  */
-function fitOptions(canvas: HTMLElement | null, duration: number) {
-  const i = canvasInsets(canvas?.closest<HTMLElement>(".canvas-wrap") ?? canvas);
+function fitOptions(canvas: HTMLElement | null, duration: number, diagram: { width: number; height: number }) {
+  const i = fitInsets(canvas?.closest<HTMLElement>(".canvas-wrap") ?? canvas, diagram, FIT_PAD);
   const px = (v: number): `${number}px` => `${Math.max(FIT_PAD, v + FIT_PAD)}px`;
   return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, maxZoom: FIT_MAX_ZOOM, duration: motion(duration) };
 }
@@ -244,6 +246,7 @@ export function Canvas({
   const [positions, setPositions] = useState<P>({});
   const [sizeOverride, setSizeOverride] = useState<Record<string, Size>>({});
   const wrapper = useRef<HTMLDivElement>(null);
+  const fitView = useCallback((ms: number) => void rf.fitView(fitOptions(wrapper.current, ms, rf.getNodesBounds(rf.getNodes().filter((n) => !n.hidden)))), [rf]);
   const fitFor = useRef<string | null>(null);
   // Selecting several boxes: the current selection (also right after a change, before the next render),
   // whether a selection box is being drawn, and whether an add-to-selection key was down when the pointer went down.
@@ -270,6 +273,9 @@ export function Canvas({
     },
     [onSelect],
   );
+
+  /** The colours of the theme that is on. */
+  const colours = useColours();
 
   const baseSizes = useMemo(() => {
     const m: Record<string, Size> = {};
@@ -380,7 +386,7 @@ export function Canvas({
       last = now;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!touched.current && fitFor.current === diagram.key) rf.fitView(fitOptions(el, 0));
+        if (!touched.current && fitFor.current === diagram.key) fitView(0);
       });
     });
     ro.observe(el);
@@ -388,23 +394,23 @@ export function Canvas({
       cancelAnimationFrame(frame);
       ro.disconnect();
     };
-  }, [rf, diagram.key]);
+  }, [fitView, diagram.key]);
 
   // Fit the view once per diagram, after positions exist.
   useEffect(() => {
     if (fitFor.current !== diagram.key && Object.keys(positions).length >= diagram.nodes.length) {
       fitFor.current = diagram.key;
-      requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 0)));
+      requestAnimationFrame(() => fitView(0));
     }
-  }, [positions, diagram, rf]);
+  }, [positions, diagram, fitView]);
 
   // Choosing a lens can open or close the dock with its colours: fit into what is free now, unless the person moved the view.
   const fitLens = useRef(lens.id);
   useEffect(() => {
     if (fitLens.current === lens.id) return;
     fitLens.current = lens.id;
-    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 200)));
-  }, [lens.id, diagram.key, rf]);
+    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => fitView(200));
+  }, [lens.id, diagram.key, fitView]);
 
   // A box that a person just added is named on the canvas: bring it into view when it is not (a free spot can be beside the view).
   const broughtIn = useRef<string | null>(null);
@@ -477,7 +483,7 @@ export function Canvas({
       const data: C4NodeData = {
         el: n,
         colourful,
-        accent: colourful && stageAt >= 0 ? stageAccent(diagram.connector!.relationshipId, stageAt, stageNodes.length) : null,
+        accent: colourful && stageAt >= 0 ? stageAccent(diagram.connector!.relationshipId, stageAt, stageNodes.length, colours) : null,
         w: sz.w,
         h: sz.h,
         overlay: dec.overlay,
@@ -521,6 +527,7 @@ export function Canvas({
   }, [
     diagram,
     colourful,
+    colours,
     positions,
     decorate,
     actions,
@@ -737,8 +744,8 @@ export function Canvas({
       const offset = offsetOf(e);
       const current = stepRel === e.id || !!mark?.paused;
       const label = labelOf(e);
-      const auto = colourful ? autoLine(e, diagram, relKinds) : null;
-      const color = current ? FLOW_CURRENT : edgeColor({ ...e, auto });
+      const auto = colourful ? autoLine(e, diagram, colours, relKinds) : null;
+      const color = current ? colours.flowCurrent : edgeColor({ ...e, auto }, colours);
       const head = e.style.arrowHead ?? "filled";
       const arrow: Edge["markerEnd"] = (CUSTOM_HEADS as readonly string[]).includes(head)
         ? `dp-head-${head}`
@@ -776,7 +783,7 @@ export function Canvas({
         hasDetail: !!e.detailKey || e.drillTargets.length === 1,
         editable: editable && !flow && !e.ghost,
         ghost: !!e.ghost,
-        changeColor: showChanges && e.change ? CHANGE_COLORS[e.change] : null,
+        changeColor: showChanges ? changeColour(e.change ?? undefined, colours) : null,
         auto,
         onGeom: (id, layout) => onLayout({ edges: { [id]: layout } }),
         onSelect: (id) => onSelect({ type: "edge", id }),
@@ -813,6 +820,7 @@ export function Canvas({
   }, [
     diagram,
     colourful,
+    colours,
     relKinds,
     diagramEdges,
     nodes,
@@ -841,10 +849,10 @@ export function Canvas({
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
   const [capturing, setCapturing] = useState(false);
-  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges) } : null), [capturing, nodes, edges]);
+  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges, colours) } : null), [capturing, nodes, edges, colours]);
   /** What is drawn now, for a picture that waited until it was. */
-  const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame });
-  drawnNow.current = { diagram, version, nodes, pictured, pictureFrame };
+  const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame, colours });
+  drawnNow.current = { diagram, version, nodes, pictured, pictureFrame, colours };
   /** The last picture asked for: the next one waits for it. */
   const lastPicture = useRef<Promise<void>>(Promise.resolve());
 
@@ -909,7 +917,7 @@ export function Canvas({
           // Corners set by hand do not fit a new arrangement: those lines go back to automatic.
           carryPoints(() => []);
         }
-        requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 300)));
+        requestAnimationFrame(() => fitView(300));
       },
       nudge(ids, dx, dy) {
         if (!editable) return;
@@ -969,10 +977,10 @@ export function Canvas({
             return movePoints(boxes, keep, pts, [e.source, e.target]);
           });
         }
-        requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 300)));
+        requestAnimationFrame(() => fitView(300));
       },
       fit() {
-        rf.fitView(fitOptions(wrapper.current, 200));
+        fitView(200);
       },
       zoom(dir) {
         touched.current = true;
@@ -1026,6 +1034,7 @@ export function Canvas({
               rows: frame?.rows ?? [],
               heads: now.pictured.heads,
               fallbackTitle: now.diagram.title,
+              colours: now.colours,
               keep: inPicture,
             });
           } finally {
@@ -1044,7 +1053,7 @@ export function Canvas({
         return taken;
       },
     }),
-    [rf, store, diagram, version, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
+    [rf, fitView, store, diagram, version, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
   );
 
   return (
@@ -1192,18 +1201,18 @@ export function Canvas({
         <MarkerDefs />
         {pictured && (
           <svg className="marker-defs" aria-hidden="true">
-            <PictureHeads heads={pictured.heads} />
+            <PictureHeads colours={colours} heads={pictured.heads} />
           </svg>
         )}
         <ZoomVar />
-        <Background gap={22} size={1.2} color="#262a30" />
+        <Background gap={22} size={1.2} color="var(--dots)" />
         <Controls
           showInteractive={false}
           position="bottom-right"
           // The buttons zoom without an event for `onMove`.
           onZoomIn={() => void (touched.current = true)}
           onZoomOut={() => void (touched.current = true)}
-          onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))}
+          onFitView={() => fitView(200)}
         />
         {children}
       </ReactFlow>

@@ -66,7 +66,14 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       {state.partial?.elements.includes(element.id) && <HiddenNote words={HIDDEN_LINKS} testId="element-hidden-links" />}
       <Fields loose>
         <TextField label="Name" value={element.name} onCommit={(v) => p.onRename(element.id, v)} testId="field-name" autoFocus={!state.readOnly && p.focusName} />
-        <TextField label="Description" value={element.description} multiline onCommit={(v) => save({ description: v })} testId="field-description" />
+        <TextField
+          label="Description"
+          value={element.description}
+          multiline
+          onCommit={(v) => save({ description: v })}
+          testId="field-description"
+          hint={editable && !element.description.trim() ? p.hint("descriptions", element.id) : undefined}
+        />
         {element.kind !== "person" && (
           <label className="field">
             <span>Symbol</span>
@@ -83,7 +90,14 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
           </label>
         )}
         {hasTech && has("technology") && (
-          <TagInput label="Technology" value={element.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} testId="field-technology" />
+          <TagInput
+            label="Technology"
+            value={element.technologies}
+            suggestions={state.technologies}
+            onChange={(v) => save({ technology: v })}
+            testId="field-technology"
+            hint={editable && !element.technologies.length ? p.hint("technology", element.id) : undefined}
+          />
         )}
         <TextField
           label="Owner"

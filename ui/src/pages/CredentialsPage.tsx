@@ -4,6 +4,7 @@
  */
 
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
+import { permissionWords } from "../common/permissionText";
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { GIT_TOKENS, isGitTokenProvider, lacksHost, NO_TOKEN_HOST, type GitTokenProvider } from "../../../src/shared/gitTokens";
 import { api, ApiError } from "../api";
@@ -24,6 +25,7 @@ import {
 } from "../types";
 import { ago } from "./HomePage";
 import { BmoSettings } from "./BmoSettings";
+import { EmptyPage } from "../common/Empty";
 
 const LABEL: Record<string, string> = {
   github: "GitHub",
@@ -63,14 +65,14 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
   }, [hub.credentials]);
   useEffect(() => load(), [load]);
 
-  if (!hub.credentials) return <p className="page-pad muted">You do not have permission to see credentials.</p>;
+  if (!hub.credentials) return <p className="page-pad muted">You cannot see credentials. That needs the permission {permissionWords("credentials")}.</p>;
   const manage = hub.credentials === "manage";
   if (error && !list)
     return (
       <p className="page-pad error-text">
         Could not load: {error}{" "}
         <button onClick={() => load()} data-testid="credentials-retry">
-          Retry
+          Try again
         </button>
       </p>
     );
@@ -108,8 +110,9 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       <header className="home-head">
         <div>
           <h1>Credentials</h1>
-          <p className="muted">
-            Tokens designPerspectives uses to reach other services: a git host, an issue tracker, an observability backend, an LLM. They are never part of the model and never go into git.
+          <p className="muted" data-testid="credentials-sealed">
+            Tokens that dp uses to reach other services, such as a git host or an LLM. They are sealed: only the account that runs dp can read them
+            {list.key.source === "environment" ? ", with the key from DP_SECRET_KEY" : ""}. They are never part of the model and never go into git.
           </p>
         </div>
         <span className="grow" />
@@ -128,9 +131,6 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
         )}
       </header>
 
-      <p className="muted small" data-testid="credentials-sealed">
-        Values are sealed. Only the account that runs dp can read them.{list.key.source === "environment" ? " (key from DP_SECRET_KEY)" : ""}
-      </p>
       {list.key.problem && (
         <p className="warn-note" data-testid="credentials-key-problem">
           <Icon name="warning" size={14} />
@@ -151,7 +151,9 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
-        <p className="muted">No credentials yet. BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.</p>
+        <EmptyPage title="No credentials yet" testId="credentials-empty">
+          BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.
+        </EmptyPage>
       ) : (
         <div className="table-wrap">
           <table className="home-table" data-testid="credentials-table">

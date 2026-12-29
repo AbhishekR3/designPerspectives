@@ -46,7 +46,8 @@ import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from
 import { ChecklistCard } from "./common/Checklist";
 import { useChecklist } from "./hooks/useChecklist";
 import { useFindings } from "./hooks/useFindings";
-import { findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
+import { stepRefusal } from "./drafts/undoText";
+import { fieldHints, findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
 import { FindingsPage } from "./pages/FindingsPage";
 import { useContracts } from "./hooks/useContracts";
 import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
@@ -60,7 +61,7 @@ import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { newReviewPage, reviewOfPage, reviewPage } from "./common/reviewText";
 import { ReviewPage } from "./pages/ReviewPage";
 import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
-import type { Decision } from "./types";
+import type { AppState, Decision, Diagram } from "./types";
 import { followScope } from "./common/followText";
 import { useBmoReviews, type BmoReviewStore } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
@@ -79,6 +80,8 @@ import { FlowPanel } from "./panels/FlowPanel";
 import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { lineToShow } from "./common/lineToShow";
+import { objectName } from "./common/objectName";
+import { needsText } from "./common/permissionText";
 import { UserChip } from "./common/UserChip";
 import { VisibleOnly } from "./common/Visibility";
 import { peopleLink } from "./pages/PeoplePage";
@@ -119,6 +122,7 @@ import { useLayoutLimits } from "./hooks/useLayoutLimits";
 import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
+import { useColours } from "./hooks/useTheme";
 import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
 import { TALK_INTRO } from "./common/talkText";
@@ -164,6 +168,22 @@ interface BmoOpen {
   review?: string;
 }
 
+/** Why there is a dot on the rail of a folded details panel: what is only in it. */
+const RAIL_SAYS = {
+  selected: "Something is selected: open the details panel to see it",
+  review: "This draft is an import to review: open the details panel to see it",
+  changes: "The list of changes is in the details panel: open it to see them",
+};
+/** The same for a screen reader, when something is selected and no panel opens. */
+const selectionSays = (state: AppState, diagram: Diagram | null, s: Selection): string => {
+  if (!s) return "";
+  if (s.type === "nodes") return `${s.ids.length} boxes are selected.`;
+  // What is only on the diagram: a line that sums up others, a file, a removed box.
+  const box = (id: string) => diagram?.nodes.find((n) => n.id === id)?.name;
+  const line = s.type === "edge" ? diagram?.edges.find((e) => e.id === s.id) : undefined;
+  const drawn = line ? `${box(line.source) ?? line.source} → ${box(line.target) ?? line.target}${line.description ? `: ${line.description}` : ""}` : box(s.id);
+  return `${objectName(state, s.id) ?? drawn ?? (s.type === "node" ? "A box" : "A line")} is selected. The details panel is folded.`;
+};
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
 
@@ -287,6 +307,7 @@ export default function App({
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
   const findings = useFindings(state, mutate, findingsOpen || rulesOpen || characteristicsOpen || overlay?.kind === "findings");
   const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data, state.elements) : null), [findings.data, state]);
+  const hint = useMemo(() => fieldHints(findings.data), [findings.data]);
   // Metrics (COD-12): one instance, asked only while the page, a metric overlay or filter, or an element's panel needs the figures.
   const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
   const [couplingTab, setCouplingTab] = useState(false);
@@ -415,24 +436,24 @@ export default function App({
   );
   const player = useFlowPlayer();
   const { flowStep, setFlowStep, playing, setPlaying } = player;
-  const { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels } = usePanels();
+  const { leftOpen, rightOpen, toggleLeft, toggleRight, showRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels } = usePanels();
   const canvasRef = useRef<CanvasHandle>(null);
-  // F2 on a line asks the panel to focus its name field: show the panel if it is collapsed.
-  useEffect(() => {
-    if (focusName && !rightOpen) toggleRight();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request for the name field matters
-  }, [focusName]);
-  // The canvas area: its width decides how the controls on it lay out (data-cw) and whether the Add palette starts open.
+  // F2 on a line, or a line just drawn, asks the panel to focus its name field. While rendering, not in an effect: the field takes the
+  // focus as soon as it is drawn, and a field in a folded panel cannot have it.
+  const [nameAsked, setNameAsked] = useState(focusName);
+  if (nameAsked !== focusName) {
+    setNameAsked(focusName);
+    if (focusName) showRight();
+  }
+  // The canvas area: its width decides how the controls on it lay out (data-cw).
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
   const wrapSize = useElementSize(wrapEl);
   const limits = useLayoutLimits();
   useInsetVars(wrapEl);
-  const [palettePref, setPalettePref] = useState(() => storage.get(PALETTE_KEY));
-  const paletteOpen = palettePref === null ? !wrapSize || wrapSize.w >= limits.paletteOpenFrom : palettePref === "1";
+  const [paletteOpen, setPaletteOpen] = useState(() => storage.get(PALETTE_KEY) === "1");
   const togglePalette = () => {
-    const next = paletteOpen ? "0" : "1";
-    storage.set(PALETTE_KEY, next);
-    setPalettePref(next);
+    storage.set(PALETTE_KEY, paletteOpen ? "0" : "1");
+    setPaletteOpen(!paletteOpen);
   };
   const [colourful, setColourfulState] = useState(() => storage.get(COLOUR_KEY) !== "off");
   const setColourful = (v: boolean) => {
@@ -562,7 +583,8 @@ export default function App({
     if (was && panelElement.current && !isElement(was)) return; // the first rename gave the same box another ID
     const sameDiagram = !selection && panelDiagram.current === key;
     panelDiagram.current = selection ? null : key;
-    if (sameDiagram && panelRef.current?.contains(document.activeElement)) return; // another step of the flow, chosen in the panel or while the person writes in it
+    const at = document.activeElement;
+    if (sameDiagram && panelRef.current?.contains(at) && !at?.closest(".panel-head")) return; // another step of the flow, chosen in the panel or while the person writes in it
     panelRef.current?.scrollTo(0, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
   }, [panelSubject]);
@@ -572,6 +594,8 @@ export default function App({
   useFocusKept(panelRef, testingOn);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
+  /** Above 0: a trace was just asked for, and it is brought into sight below what else the panel holds. */
+  const [traceAsked, setTraceAsked] = useState(0);
   const recentTraces = useRecentTraces(testingOn);
   const [pointsOpen, setPointsOpen] = useState(false);
   useEffect(() => {
@@ -604,7 +628,7 @@ export default function App({
     if (revealed.current || !initialReveal || !state || !diagram) return;
     revealed.current = true;
     revealApp(initialReveal, { home: true });
-    if (!rightOpen) toggleRight();
+    showRight();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as the state and a diagram are loaded
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
@@ -799,7 +823,7 @@ export default function App({
     if (leaves(from, placeOf(window.location.href)).length > 0) return;
     await move(to, () => {
       setPage(null, { replace: true });
-      if (!rightOpen) toggleRight();
+      showRight();
       setReviewFocus(id);
       void switchVersion(`draft:${id}`, "base", { key });
     });
@@ -829,9 +853,11 @@ export default function App({
   // Left out on purpose: in System Testing a paused call and the lines of a trace have colours of their own, which the key does not explain. Those marks belong to the app, and are not in a downloaded picture either.
   const drawn = useMemo(() => (diagram ? drawnParts(diagram, decorate, lineFilter) : null), [diagram, decorate, lineFilter]);
   const shownContracts = testingOn ? null : contractMarks;
+  const colours = useColours();
   const keyRows = useMemo(
-    () => (diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : []),
-    [diagram, drawn, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
+    () =>
+      diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colours, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : [],
+    [diagram, drawn, colours, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
   );
   /** What stands around a downloaded picture. Worked out at the download: it says the day. */
   const pictureFrame = () =>
@@ -874,11 +900,11 @@ export default function App({
       if (!relationshipId) return;
       void select({ type: "edge", id: edgeId }).then((ok) => {
         if (!ok) return;
-        if (!rightOpen) toggleRight();
+        showRight();
         setContractFocus({ relationshipId, seq: ++focusSeq.current });
       });
     },
-    [select, rightOpen, toggleRight],
+    [select, showRight],
   );
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
@@ -916,7 +942,7 @@ export default function App({
     void select(selectAs).then((ok) => {
       if (!ok) return;
       setFocusName(false);
-      if (!rightOpen) toggleRight();
+      showRight();
       if (compose) comments.askFor(target);
     });
   /** A note being written on a diagram (right-click, "Add note here…"); it belongs to that diagram only. */
@@ -928,7 +954,7 @@ export default function App({
   const openNote = (threadId: string) => {
     setFocusName(false);
     select(null);
-    if (!rightOpen) toggleRight();
+    showRight();
     window.setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-testid="thread-${threadId}"]`);
       el?.scrollIntoView({ block: "nearest" });
@@ -1050,7 +1076,7 @@ export default function App({
           <>
             Could not load: {loadError}{" "}
             <button onClick={() => void retryLoad()} data-testid="retry-load">
-              Retry
+              Try again
             </button>
           </>
         ) : (
@@ -1152,8 +1178,10 @@ export default function App({
       : state.model.ref === "main"
         ? state.can.createDraft
           ? "Code files are not changed on main. Open a draft to plan the change: it is written to the code folder when the draft is applied."
-          : "Code files are read-only here."
-        : "Your role cannot change code files here: read-only.";
+          : `Code files are changed in a draft, not on main.${needsText(state, "draft.create")}`
+        : state.permissions.includes("code")
+          ? "This draft is somebody else's: its code files can only be read."
+          : `Your role cannot change code files here.${needsText(state, "code")}`;
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
   /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
@@ -1239,8 +1267,24 @@ export default function App({
       if (!rel) return sayGone();
       void reveal(rel.sourceId);
     }
-    if (!rightOpen) toggleRight();
+    showRight();
   };
+
+  /** What a trace holds, and that it is not there, is said in the panel only, and there only with nothing selected. A call that is open stays: something can be typed in it. */
+  const showTrace = (id: string) =>
+    void select(null).then((ok) => {
+      if (!ok) return;
+      setTraceId(id);
+      setTraceAsked((n) => n + 1);
+      showRight();
+    });
+
+  /** The same for a page that sends a person to what is only in the details panel: a note, the data letters of a line. */
+  const revealDetails = (id: string): Promise<boolean> =>
+    revealFromPage(id).then((ok) => {
+      if (ok) showRight();
+      return ok;
+    });
 
   /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
   const revealFromPage = (id: string): Promise<boolean> => {
@@ -1265,7 +1309,7 @@ export default function App({
     if (t.target.type === "hidden") {
       // About a part this person's role does not show: only the list holds it.
       if (!(await (key ? open(key) : true))) return;
-      if (!rightOpen) toggleRight();
+      showRight();
       return comments.show(id, true, focus);
     }
     const { type, id: about } = t.target;
@@ -1273,7 +1317,7 @@ export default function App({
     const inList = !!t.missing || (type === "relationship" && !line);
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
     if (!(await went)) return;
-    if (!rightOpen) toggleRight();
+    showRight();
     comments.show(id, inList, focus);
   };
 
@@ -1320,6 +1364,7 @@ export default function App({
         open,
         select,
         setFocusName,
+        showDetails: showRight,
         setRenameId,
         setOpenFile: openFilePlain,
         clip,
@@ -1372,7 +1417,7 @@ export default function App({
   const showConsumer = (relationshipId: string) =>
     void revealFromPage(relationshipId).then((ok) => {
       if (!ok) return;
-      if (!rightOpen) toggleRight();
+      showRight();
       setContractFocus({ relationshipId, seq: ++focusSeq.current });
     });
   const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: showConsumer, focus: contractFocus };
@@ -1394,6 +1439,7 @@ export default function App({
     onOpenTable: characteristicsShown ? openCharacteristics : undefined,
     coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
     contracts: contractsPanel,
+    hint,
     onExplain: exportView
       ? undefined
       : (t: { element?: string; relationship?: string }, name: string) =>
@@ -1441,9 +1487,18 @@ export default function App({
     if (agentOpen) return closeAgent();
     if (noPanels) return notify.info("The window is too narrow for the details panel, which shows what the agent changed. Make it wider, or zoom out, then press again.");
     setAgentShown(draftId);
-    if (!rightOpen) toggleRight();
+    showRight();
     // Also where it was open already, in a panel that was closed.
     window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>('[data-testid="agent-title"]')?.focus(), 0);
+  };
+  /**
+   * The button of the details panel: it shows the panel, or folds it to the rail, and that choice is remembered. The button goes with what
+   * it was on, so the keyboard goes on at the other one.
+   */
+  const pressPanelButton = () => {
+    if (noPanels) return notify.info("The window is too narrow for the details panel. Make it wider, or zoom out, then press again.");
+    flushSync(toggleRight);
+    document.querySelector<HTMLElement>(`[data-testid="${rightOpen ? "panel-open" : "panel-close"}"]`)?.focus();
   };
   const closeAgent = () => {
     flushSync(() => setAgentShown(null));
@@ -1490,6 +1545,9 @@ export default function App({
         }
       />
     ) : null;
+  /** The list of changes is there whenever two versions are compared, also when nothing changed, or only where the boxes stand. An import draft has its review above it. */
+  const hasChanges = !!changes && changes.summary.added + changes.summary.changed + changes.summary.removed + changes.summary.code > 0;
+  const railSays = selection || callSel ? RAIL_SAYS.selected : reviewBlock ? RAIL_SAYS.review : hasChanges && reviewInDefault ? RAIL_SAYS.changes : null;
   const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   const findingsToLook = findings.data ? toLookAt(findings.data) : 0;
@@ -1524,7 +1582,7 @@ export default function App({
             text: `${plural(comments.unreadable.length, "comment file")} could not be read.`,
             onOpen: () => {
               select(null);
-              if (!rightOpen) toggleRight();
+              showRight();
             },
           },
         ]
@@ -1547,12 +1605,25 @@ export default function App({
       )}
       {canEditHere && (
         <>
-          <button className="ghost icon" onClick={() => doHistory("undo")} disabled={!state.canUndo} title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" data-testid="undo">
-            <Icon name="undo" />
-          </button>
-          <button className="ghost icon" onClick={() => doHistory("redo")} disabled={!state.canRedo} title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" data-testid="redo">
-            <Icon name="redo" />
-          </button>
+          {(["undo", "redo"] as const).map((way) => {
+            const [name, key, may] = way === "undo" ? ["Undo", "Ctrl/Cmd+Z", state.canUndo] : ["Redo", "Ctrl/Cmd+Shift+Z", state.canRedo];
+            const why = may ? stepRefusal(state, way) : null;
+            return (
+              // With a reason it keeps the focus and says it when pressed: a disabled button would say nothing.
+              <button
+                key={way}
+                className="ghost icon"
+                onClick={() => (why ? notify.info(why) : void doHistory(way))}
+                disabled={!may}
+                aria-disabled={why ? true : undefined}
+                title={why ?? `${name} (${key})`}
+                aria-label={why ? `${name}: ${why}` : name}
+                data-testid={way}
+              >
+                <Icon name={way} />
+              </button>
+            );
+          })}
           <button className="ghost icon" onClick={() => canvasRef.current?.relayout()} title="Auto-layout: lay the diagram out again" aria-label="Auto-layout" data-testid="auto-layout">
             <Icon name="layout" />
           </button>
@@ -1585,7 +1656,7 @@ export default function App({
           className={`ghost icon comments-btn${!selection && rightOpen ? " on" : ""}`}
           onClick={() => {
             select(null);
-            if (!rightOpen) toggleRight();
+            showRight();
           }}
           title={`Comments, ideas and questions (${comments.openTotal} open). Shows the discussion of this diagram.`}
           aria-label={`Comments: ${comments.openTotal} open`}
@@ -1776,7 +1847,7 @@ export default function App({
               }
               onRenameWorkspace={() => {
                 void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
-                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name }));
+                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
                 });
               }}
             />
@@ -1834,7 +1905,10 @@ export default function App({
                 actions={tx.actions}
                 traces={recentTraces.list}
                 traceId={traceId}
-                onPickTrace={setTraceId}
+                onPickTrace={(id) => {
+                  if (id) showTrace(id);
+                  else setTraceId(null);
+                }}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
                 onExit={() => {
@@ -1944,7 +2018,7 @@ export default function App({
                         data-page="decisions"
                         data-testid="open-decisions"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
+                        <Icon name="decision" size={14} /> <span className="diagrams-label">Decisions</span>
                         {decisionsToLook > 0 && <span className="comments-count">{decisionsToLook}</span>}
                       </button>
                       <button
@@ -1956,7 +2030,7 @@ export default function App({
                         data-page="notes"
                         data-testid="notes-btn"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
+                        <Icon name="note" size={14} /> <span className="diagrams-label">Notes</span>
                       </button>
                       <button
                         className={`ghost diagrams-btn decisions-btn${accessOpen ? " on" : ""}`}
@@ -1967,7 +2041,7 @@ export default function App({
                         data-page="access"
                         data-testid="access-btn"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
+                        <Icon name="table" size={14} /> <span className="diagrams-label">Data access</span>
                       </button>
                       {findings.shown && (
                         <button
@@ -2200,7 +2274,7 @@ export default function App({
                 <Toasts>
                   {serverReadOnly && !exportView && (
                     <div className="float toast info" data-testid="readonly-banner">
-                      Viewer role: this server is read-only. Changes are refused.
+                      This server is read-only: changes are refused.
                     </div>
                   )}
                 </Toasts>
@@ -2233,7 +2307,7 @@ export default function App({
               {referenceOpen && (
                 <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} at={noteOpen ?? null} onAt={goToNote} onOpenRule={rulesShown ? openRule : undefined} />
               )}
-              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
+              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealDetails} />}
               {findingsOpen && (
                 <FindingsPage
                   state={panelState}
@@ -2321,7 +2395,7 @@ export default function App({
                   onClose={closePage}
                   onReveal={(id) => {
                     void reveal(id, { home: true });
-                    if (!rightOpen) toggleRight();
+                    showRight();
                   }}
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
@@ -2341,7 +2415,7 @@ export default function App({
                     onClose={closePage}
                     onReveal={(id) => {
                       void reveal(id, { home: true });
-                      if (!rightOpen) toggleRight();
+                      showRight();
                     }}
                     onOpenDecision={(id) => followTo(`decisions/${id}`)}
                     versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
@@ -2356,7 +2430,7 @@ export default function App({
                   />
                 </SettledContext.Provider>
               )}
-              {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
+              {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealDetails} onOpenSticky={openSticky} />}
               {decisionsOpen && (
                 <DecisionsPage
                   state={panelState}
@@ -2413,17 +2487,30 @@ export default function App({
             <div />
           )}
           {!rightOpen && (
-            <aside className="panel rail" data-testid="panel-rail">
-              <button className="ghost icon" onClick={toggleRight} aria-label="Show the details panel" title="Show the details panel" aria-expanded={false} data-testid="panel-open">
+            <aside className="panel rail" aria-label="Details" data-testid="panel-rail">
+              <button
+                className="ghost rail-open"
+                onClick={pressPanelButton}
+                aria-label="Show the details panel"
+                aria-describedby={railSays ? "rail-selected" : undefined}
+                title="Show the details panel"
+                aria-expanded={false}
+                data-testid="panel-open"
+              >
                 <Icon name="panel" className="flip" />
+                <span className="rail-word">Details</span>
+                {railSays && <span id="rail-selected" className="rail-dot" role="img" aria-label={railSays} title={railSays} data-testid="panel-selected" />}
               </button>
-              {selection && <span className="rail-dot" title="Something is selected: open the details panel to see it" data-testid="panel-selected" />}
             </aside>
           )}
-          <aside className="panel" hidden={!rightOpen} ref={panelRef} data-testid="panel">
+          {/* Always here, so that a screen reader hears what the dot on the rail shows: a selection that opens nothing. */}
+          <div className="visually-hidden" role="status" data-testid="selection-said">
+            {!rightOpen && !page ? selectionSays(state, diagram, selection) : ""}
+          </div>
+          <aside className="panel" aria-label="Details" hidden={!rightOpen} ref={panelRef} data-testid="panel">
             <div className="panel-head">
               <span className="muted small">Details</span>
-              <button className="ghost icon" onClick={toggleRight} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
+              <button className="ghost icon" onClick={pressPanelButton} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
                 <Icon name="panel" className="flip" />
               </button>
             </div>
@@ -2463,7 +2550,7 @@ export default function App({
                     actions={tx.actions}
                     mutate={mutate}
                     onReveal={revealRef}
-                    onShowTrace={setTraceId}
+                    onShowTrace={showTrace}
                     onClose={() => {
                       // Its line was selected with it, and the run log shows only when nothing is.
                       callLeft.current = callSel.id;
@@ -2496,12 +2583,12 @@ export default function App({
                         <Watches testing={tx.state} actions={tx.actions} />
                       </>
                     )}
-                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />}
+                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} setAsked={setTraceAsked} />}
                   </div>
                 )}
                 {testingOn && !testingUsable && !selection && traceId && (
                   <div className="panel-body">
-                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} />
+                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} setAsked={setTraceAsked} />
                   </div>
                 )}
                 {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} state={state} against={againstLabel} />}
@@ -2623,10 +2710,14 @@ export default function App({
                       </label>
                     )}
                     {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (
-                      <>
-                        <AttachmentsSection target={{ type: "diagram", id: diagram.key }} items={diagram.attachments} canEdit={canSticky} canAttach={!!state.can.attach} mutate={mutate} />
-                        <ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />
-                      </>
+                      <AttachmentsSection
+                        target={{ type: "diagram", id: diagram.key }}
+                        items={diagram.attachments}
+                        canEdit={canSticky}
+                        canAttach={!!state.can.attach}
+                        mutate={mutate}
+                        footer={<ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />}
+                      />
                     )}
                     <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
                     {reviewBlock}

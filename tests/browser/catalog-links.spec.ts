@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir, exportAssetsDir } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { test as serverTest, openDiagram } from "./fixtures.js";
+import { openDiagram, plain as base, test as serverTest } from "./fixtures.js";
 import { watch } from "./exportSite.js";
 
 const test = base.extend<{ hub: { url: string; root: string } }>({

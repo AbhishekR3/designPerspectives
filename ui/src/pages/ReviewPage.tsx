@@ -22,11 +22,12 @@ import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoReviewsApi } from "../hooks/useBmoReviews";
 import { returnSpot } from "../hooks/useNavigation";
 import { useReview, type ReviewApi } from "../hooks/useReview";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import type { AppState, DesignReviewRequest, DesignReviewResponse, DesignReviewRow, DesignReviewSummary } from "../types";
 import { ReviewAskPanel } from "./ReviewBmo";
 import { ReviewRow, type RowCtx } from "./ReviewRow";
 import { ReviewStart, type FormBmo } from "./ReviewStart";
+import { EmptyPage } from "../common/Empty";
 
 interface Props {
   state: AppState;
@@ -76,7 +77,7 @@ export function ReviewPage(p: Props) {
   const [said, setSaid] = useState("");
   const id = at.view === "one" ? at.id : null;
   const review = useReview(state, checklist, id, () => void p.comments.reload());
-  const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can });
+  const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can, me: state.me });
   const reviews = checklist.data?.reviews ?? null;
   // Deleted by somebody else while something typed in it is not saved: the rows stay, so that the text can be copied.
   const typed = useSyncExternalStore(watchUnsaved, () => unsavedIn("page:review"));
@@ -84,19 +85,8 @@ export function ReviewPage(p: Props) {
   const data = review.gone && !kept ? null : review.data;
   const summary = data?.review ?? reviews?.find((r) => r.id === id) ?? null;
 
-  // Escape closes the page, as on the Findings page: only for the page's own focus, not while something is being typed that takes
-  // the key itself, and not from inside the form that starts a review, whose ticks would go.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]")) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  // Not while something is being typed that takes the key itself, and not from inside the form that starts a review, whose ticks would go.
+  usePageEscape(root, onClose, { not: ".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]" });
 
   // From one address of the page to another, what had the focus is gone. When the page opens, the app sees to it.
   const place = at.view === "one" ? at.id : at.view;
@@ -205,7 +195,7 @@ export function ReviewPage(p: Props) {
               }}
               data-testid="review-retry"
             >
-              Retry
+              Try again
             </button>
           </p>
         )}
@@ -231,9 +221,9 @@ function Reviews({ reviews, onOpen }: { reviews: DesignReviewSummary[] | null; o
     );
   if (!reviews.length)
     return (
-      <p className="muted" data-testid="review-none">
-        No design was reviewed here yet. A review goes through a list of problems to look for, one row at a time, with what dp itself finds beside each. It needs no LLM.
-      </p>
+      <EmptyPage title="No design reviewed yet" testId="review-none">
+        A review goes through a list of problems to look for, one row at a time, with what dp itself finds beside each. It needs no LLM.
+      </EmptyPage>
     );
   return (
     <ul className="dreview-list" role="list">

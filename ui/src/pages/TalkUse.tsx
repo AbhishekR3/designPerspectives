@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { noteOf } from "../../../src/shared/talkWords";
 import { api } from "../api";
 import { errorMessage, notify } from "../common/notify";
-import { needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
 import { findOutText, holdsAnswer, USE_OFF_REF, USE_OFF_SERVER, USE_OFF_TESTING } from "../common/talkText";
 import { useDismiss } from "../common/useDismiss";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
@@ -181,7 +181,7 @@ function UseAnswer({ q, reply, round, at, qid, uses }: Props & { reply: BmoTalkR
         Use this answer
       </button>
       {menu && (
-        <span className="talk-use-list" role="group" aria-label="Use this answer">
+        <span className="talk-use-list" role="group" aria-label="Use this answer" data-menu>
           {item("note", "Save as a note…", noteOff)}
           {item("decision", "Propose a decision…", decisionOff)}
         </span>

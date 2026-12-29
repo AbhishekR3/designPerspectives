@@ -8,6 +8,7 @@ import { compareWithLabel, variantGroups } from "../../../src/shared/variants";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
 import { HiddenNote } from "../common/Visibility";
+import { EmptyNote } from "../common/Empty";
 
 /** Flows menu and, while a flow is open, the step card: Introduction, the steps, Conclusion. */
 export function FlowCard({
@@ -148,7 +149,7 @@ export function FlowCard({
         )}
         {open && (
           <div className="pop-menu wide" role="menu" data-testid="flow-list">
-            {state.flows.length === 0 && <div className="empty-note pad">No flows yet.</div>}
+            {state.flows.length === 0 && <EmptyNote pad>No flows yet.</EmptyNote>}
             {menuGroups.groups.map((g) => (
               <div key={g.name} role="group" aria-label={g.name} data-testid={`flow-group-${g.name}`}>
                 <div className="menu-heading muted small" title={g.name}>
@@ -174,7 +175,7 @@ export function FlowCard({
         )}
       </div>
       {flow && (
-        <div className="flow-card float" data-testid="player">
+        <div className="flow-card float" data-corner="left" data-testid="player">
           <div className="flow-card-head">
             <span className="muted small">
               <Icon name="eye" size={13} /> View

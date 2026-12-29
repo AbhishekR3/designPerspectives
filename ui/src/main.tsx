@@ -16,12 +16,15 @@ import { ErrorBoundary } from "./common/ErrorBoundary";
 import { Tooltip } from "./common/Tooltip";
 import { installNavigationGate } from "./common/unsavedRegistry";
 import { installSaveShortcut } from "./common/saveShortcut";
+import { installTheme } from "./common/theme";
 import { installWindowClasses } from "./common/windowClasses";
 
 // Before the app renders, so its popstate listener runs before the Router's and the hooks' (CAN-11).
 installNavigationGate();
 // Ctrl/Cmd+S on every page, including those outside App (CAN-12).
 installSaveShortcut();
+// Dark or light, set before the first render so that nothing flashes in the other one (MOD-14).
+installTheme();
 // The window-size attributes on <html> that the CSS rules use, set before the first render (CAN-05).
 installWindowClasses();
 
@@ -35,9 +38,9 @@ const render = () =>
     </StrictMode>,
   );
 
-// development only: the layout tuning panel, mounted before the first render so that its saved values apply from the start
-// (compactWindow is read once, at load); production builds drop this branch and the file, and render at once. If the panel
-// fails to load or mount, the app still renders and the console says that only the panel failed.
+// development only: the layout tuning panel, mounted before the first render so that the page is laid out once, with its saved
+// values; production builds drop this branch and the file, and render at once. If the panel fails to load or mount, the app
+// still renders and the console says that only the panel failed.
 if (import.meta.env.DEV)
   void import("./dev/LayoutTuner")
     .then((m) => m.mountLayoutTuner())

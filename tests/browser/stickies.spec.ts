@@ -152,8 +152,9 @@ test("a sticky's Markdown links: javascript: is plain text, https is a safe link
 test("a sticky dropped inside a boundary but on no box stays free: the boundary is not something to stick to", async ({ page, server }) => {
   const id = await addViaApi(server, {
     text: "Inside the boundary",
-    x: -600,
-    y: -400,
+    // Clear of the bars and the palette, which lie over the diagram: a note under them cannot be taken hold of.
+    x: -100,
+    y: -300,
   });
   const diagram = await (await fetch(`${server.url}api/diagrams/${KEY}`)).json();
   await openDiagram(page, KEY);
@@ -204,7 +205,7 @@ test("a sticky dropped inside a boundary but on no box stays free: the boundary 
   await page.mouse.up();
   const moved = await waitUntil(async () => {
     const s = (await stickiesOf(server)).find((x) => x.id === id);
-    return s && s.x !== -600 ? s : null;
+    return s && s.x !== -100 ? s : null;
   });
   expect(moved.on).toBeUndefined();
   await expect(card).toHaveAttribute("data-on", "");

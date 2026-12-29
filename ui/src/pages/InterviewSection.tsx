@@ -7,7 +7,7 @@ import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewBuildResult, InterviewDropped, InterviewFileRef } from "../types";
 import { ResultNotice } from "./ImportBringIn";
-import { canBuildDraft } from "./importPermissions";
+import { buildRefusal, canBuildDraft } from "./importPermissions";
 import { interviewPath } from "./importRoute";
 import { AskBmo } from "./InterviewBmo";
 import { askable, CHECK_END, notesOf } from "./interviewBmoText";
@@ -334,7 +334,7 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
     );
   }
   if (v.locked && !section.draft && !built) return null;
-  const why = section.blocked ?? (section.ready === 0 ? (section.idle ?? "There is no answer to make a draft of yet.") : null);
+  const why = buildRefusal(v.state) ?? section.blocked ?? (section.ready === 0 ? (section.idle ?? "There is no answer to make a draft of yet.") : null);
   const run = async () => {
     if (busy || why) return;
     v.hush();

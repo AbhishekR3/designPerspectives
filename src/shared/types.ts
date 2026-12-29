@@ -1542,6 +1542,8 @@ export interface AppState {
   sections: Section[];
   canUndo: boolean;
   canRedo: boolean;
+  /** Which of the two would take a step that is the apply of a draft, for a person who may not apply drafts: the server refuses it (DRF-01). */
+  stepNeedsApply?: ("undo" | "redo")[];
   /** On main, for a person who may apply drafts and sees the whole project: an apply that cannot be undone any more. It stays until dp is stopped, so the page says it once. */
   lostApply?: LostApply;
   /** `!can.editThis`: true for git versions, a --read-only server, and versions the user's role cannot change. */
@@ -3831,7 +3833,7 @@ export interface HandoffManifest {
   files: string[];
 }
 
-/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
+/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy the prompt", where the files are and the line for the coding agent. */
 export interface HandoffOffer extends HandoffManifest {
   prompt: string;
   /** The folder, relative to the project folder. */

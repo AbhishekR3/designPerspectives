@@ -85,6 +85,10 @@ export function AuthGate() {
     onSessionEnded(() => setPhase((p) => (p.kind === "app" ? { kind: "signin", note: SESSION_ENDED } : p)));
     return () => onSessionEnded(null);
   }, []);
+  const signedOut = phase.kind === "signin";
+  useEffect(() => {
+    if (signedOut) notify.forget();
+  }, [signedOut]);
 
   if (phase.kind === "loading") return <div className="loading">Loading…</div>;
   if (phase.kind === "failed") {
@@ -92,7 +96,7 @@ export function AuthGate() {
       <div className="loading">
         Could not load: {phase.message}{" "}
         <button onClick={check} data-testid="retry-load">
-          Retry
+          Try again
         </button>
       </div>
     );
@@ -102,6 +106,8 @@ export function AuthGate() {
       <SignIn
         note={phase.note}
         onSignedIn={() => {
+          // Also what came in since: the answer to a push or a save of the person before.
+          notify.forget();
           notify.suspend(false);
           setRound((r) => r + 1);
           setPhase({ kind: "app" });
@@ -114,10 +120,7 @@ export function AuthGate() {
     void api
       .logout()
       .catch(() => undefined)
-      .finally(() => {
-        notify.clearError();
-        setPhase({ kind: "signin" });
-      });
+      .finally(() => setPhase({ kind: "signin" }));
   };
   return <Root key={round} onSignOut={signOut} />;
 }

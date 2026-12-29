@@ -482,8 +482,11 @@ describe("a person's access in words", () => {
   });
 
   it("hub permissions gained and lost", () => {
-    expect(hubChangeLines("Sam", [], ["credentials", "hub.admin"])).toEqual(["Sam gains the hub permissions `hub.admin`, `credentials`."]);
-    expect(hubChangeLines("Sam", ["hub.admin", "bmo.settings"], ["bmo.settings", "credentials"])).toEqual(["Sam gains the hub permission `credentials`.", "Sam loses the hub permission `hub.admin`."]);
+    expect(hubChangeLines("Sam", [], ["credentials", "hub.admin"])).toEqual(["Sam gains the hub permissions Runs the hub (`hub.admin`), Credentials (`credentials`)."]);
+    expect(hubChangeLines("Sam", ["hub.admin", "bmo.settings"], ["bmo.settings", "credentials"])).toEqual([
+      "Sam gains the hub permission Credentials (`credentials`).",
+      "Sam loses the hub permission Runs the hub (`hub.admin`).",
+    ]);
     expect(hubChangeLines("Sam", ["hub.admin"], ["hub.admin"])).toEqual([]);
   });
 });

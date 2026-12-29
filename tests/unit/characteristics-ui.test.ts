@@ -2,7 +2,8 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppState, CharacteristicRow, CharacteristicsResponse, Diagram, DiagramNode, ElementSummary, Finding, FindingsResponse, NodeKind, ObjectTarget, Rating } from "../../src/shared/types.js";
-import type { VitalityInput } from "../../src/shared/characteristics.js";
+import { byGap, type VitalityInput } from "../../src/shared/characteristics.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, sameSpec, specExists, specLabel } from "../../ui/src/colourOverlays.js";
 
 /*
@@ -15,7 +16,7 @@ interface PageRow extends CharacteristicRow {
   key: string;
   kind: NodeKind;
 }
-type SortColumn = "part" | "name" | "target" | "rating" | "gap";
+type SortColumn = "part" | "name" | "target" | "rating";
 type Sort = { column: SortColumn; descending: boolean } | null;
 interface Sources {
   elements: readonly ElementSummary[];
@@ -57,6 +58,10 @@ let rowsKey: (version: { model: string; compare: string | null }, defs: readonly
 let clickedStars: (own: number | undefined, star: number) => number | null;
 let arrowStar: (shown: number | undefined, up: boolean) => number;
 let noNumber: (field: { value: string; badInput: boolean }, inputType: string | undefined) => boolean;
+let starsAt: (place: number) => number;
+let stepStars: (shown: number | undefined, steps: number) => number;
+let filledPart: (value: number | undefined) => number;
+let starsText: (kind: "current" | "needed", shown: number | undefined, how: { pending: boolean; fromSystem: boolean }) => string;
 let ratingsSent: () => Promise<boolean>;
 let rateOne: (mutate: (fn: () => Promise<unknown>) => Promise<boolean>, shown: string, id: string, patch: Record<string, unknown>) => Promise<boolean>;
 let pageApi: {
@@ -78,6 +83,7 @@ beforeAll(async () => {
   const api = "../../ui/src/api.js";
   const menus = "../../ui/src/contextMenus.js";
   ({ modelRows, partRows, nextSort, sortRows, hasGap, matches, inOrder, listKey, rowsKey, insideOf, vitalityInput, clickedStars, arrowStar, noNumber } = await import(text));
+  ({ starsAt, stepStars, filledPart, starsText } = await import(text));
   ({ impactWords, impactRows, newImpactRow, impactItems, impactProblem } = await import(impact));
   ({ rateOne, ratingsSent } = await import(rate));
   pageApi = await import(api);
@@ -136,6 +142,58 @@ describe("what a click and an arrow key do to stars", () => {
   });
 });
 
+describe("the stars that are set by pointing (the page)", () => {
+  /** A place in a star, counted from the left end of the first one: 2.5 is the middle of the third. */
+  const at = (stars: number) => starsAt(stars / 5);
+
+  it("a place means the quarter it lies in, and the last third of a star the whole star", () => {
+    expect([2.01, 2.2].map(at)).toEqual([2.25, 2.25]);
+    expect([2.24, 2.44].map(at)).toEqual([2.5, 2.5]);
+    expect([2.46, 2.66].map(at)).toEqual([2.75, 2.75]);
+    expect([2.67, 2.85, 2.99].map(at)).toEqual([3, 3, 3]);
+  });
+
+  it("is never below 1 and never above 5, also at the ends and past them", () => {
+    expect([-1, 0, 0.1, 0.5, 0.99].map(at)).toEqual([1, 1, 1, 1, 1]);
+    expect([4.7, 5, 9].map(at)).toEqual([5, 5, 5]);
+    // The left end of a star is its first quarter, not the star before it.
+    expect([1, 4].map(at)).toEqual([1.25, 4.25]);
+  });
+
+  it("gives every step of a quarter, rising from left to right", () => {
+    const seen = [...new Set(Array.from({ length: 1001 }, (_, i) => starsAt(i / 1000)))];
+    expect(seen).toEqual(Array.from({ length: 17 }, (_, i) => 1 + i / 4));
+  });
+
+  it("a key goes up or down by quarters and stays between 1 and 5", () => {
+    expect([1, -1, 4, -4].map((steps) => stepStars(3, steps))).toEqual([3.25, 2.75, 4, 2]);
+    expect([stepStars(4.75, 4), stepStars(5, 1), stepStars(1.25, -4), stepStars(1, -1)]).toEqual([5, 5, 1, 1]);
+  });
+
+  it("the first key on unrated stars goes to 1, and from a value between two steps to the next step", () => {
+    expect([1, -1, 4].map((steps) => stepStars(undefined, steps))).toEqual([1, 1, 1]);
+    expect([stepStars(3.3, 1), stepStars(3.3, -1)]).toEqual([3.5, 3.25]);
+    // Off the scale on disk.
+    expect([stepStars(9, 1), stepStars(9, -1), stepStars(0, 1)]).toEqual([5, 5, 1]);
+  });
+
+  it("the filled part ends between two stars for a whole value, and grows with every quarter", () => {
+    expect([undefined, 0, 1, 3, 5, 9].map(filledPart)).toEqual([0, 0, 0.2, 0.6, 1, 1]);
+    const all = Array.from({ length: 17 }, (_, i) => filledPart(1 + i / 4));
+    expect(all).toEqual([...new Set(all)].sort((a, b) => a - b));
+    // Half of the star, not half of the space it stands in.
+    expect(filledPart(2.5)).toBeCloseTo((2 * 21 + 10.5) / 105);
+  });
+
+  it("the value in words says when it is not set yet, and when it is the system's", () => {
+    const set = { pending: false, fromSystem: false };
+    expect(starsText("current", 3.25, set)).toBe("3.25 of 5");
+    expect(starsText("current", 4, { ...set, pending: true })).toBe("4 of 5, not set yet: Enter sets it");
+    expect(starsText("needed", 4.5, { ...set, fromSystem: true })).toBe("4.5 of 5, from the system");
+    expect([starsText("current", undefined, set), starsText("needed", undefined, set)]).toEqual(["not rated", "none"]);
+  });
+});
+
 describe("the rows", () => {
   it("of the whole model keep the order of the answer, with each part's name and kind", () => {
     expect(all().map(label)).toEqual(["Shop/Scalability", "Shop/Security", "Bank/Security", "Bank/Simplicity", "API/Scalability"]);
@@ -162,7 +220,7 @@ describe("the rows", () => {
 
 describe("sorting", () => {
   it("starts names from A and numbers from the highest, then turns, then goes back to the order as opened", () => {
-    for (const column of ["part", "name", "target", "rating", "gap"] as const) {
+    for (const column of ["part", "name", "target", "rating"] as const) {
       const first = column !== "part" && column !== "name";
       const one = nextSort(null, column);
       const two = nextSort(one, column);
@@ -173,7 +231,7 @@ describe("sorting", () => {
   });
 
   it("starts afresh when another header is pressed", () => {
-    expect(nextSort({ column: "gap", descending: false }, "name")).toEqual({ column: "name", descending: false });
+    expect(nextSort({ column: "target", descending: false }, "name")).toEqual({ column: "name", descending: false });
     expect(nextSort({ column: "name", descending: true }, "rating")).toEqual({ column: "rating", descending: true });
   });
 
@@ -186,8 +244,6 @@ describe("sorting", () => {
 
   it("sorts numbers both ways with the rows that have none last either way", () => {
     const by = (column: SortColumn, descending: boolean) => sortRows(all(), { column, descending }).map((r) => (r as unknown as Record<string, unknown>)[column] ?? null);
-    expect(by("gap", true)).toEqual([3, 0, -1, null, null]);
-    expect(by("gap", false)).toEqual([-1, 0, 3, null, null]);
     expect(by("rating", true)).toEqual([5, 4, 3, 2, null]);
     expect(by("rating", false)).toEqual([2, 3, 4, 5, null]);
     expect(by("target", true)).toEqual([5, 4, 3, 3, null]);
@@ -197,7 +253,7 @@ describe("sorting", () => {
   it("leaves the rows as given with no sort, and never changes the list it was given", () => {
     const rows = all();
     expect(sortRows(rows, null)).toEqual(rows);
-    sortRows(rows, { column: "gap", descending: false });
+    sortRows(rows, { column: "rating", descending: false });
     expect(rows).toEqual(all());
   });
 });
@@ -228,7 +284,7 @@ describe("search and Only gaps", () => {
 });
 
 describe("the order after a save", () => {
-  const keys = () => sortRows(all(), { column: "gap", descending: true }).map((r) => r.key);
+  const keys = () => byGap(all()).map((r) => r.key);
   const elements = byId(ELEMENTS);
 
   it("does not move the row that was edited, and shows its new numbers", () => {
@@ -259,8 +315,8 @@ describe("the order after a save", () => {
       listKey(rowsKey(main, [{ ...DEFS[0]!, name: "Safety" }, ...DEFS.slice(1)]), null, "", false),
       listKey(rowsKey({ model: "draft:a", compare: null }, DEFS), null, "", false),
       listKey(rowsKey({ model: "main", compare: "draft:a" }, DEFS), null, "", false),
-      listKey(rows, { column: "gap", descending: true }, "", false),
-      listKey(rows, { column: "gap", descending: false }, "", false),
+      listKey(rows, { column: "target", descending: true }, "", false),
+      listKey(rows, { column: "target", descending: false }, "", false),
       listKey(rows, null, "shop", false),
       listKey(rows, null, "", true),
     ];
@@ -506,7 +562,7 @@ const own = node("c2", "container", "sys", [{ name: "Security", rating: 4, targe
 const component = node("k", "component", "c2", [{ name: "Security", rating: 4 }]);
 const bare = node("c3", "container", "sys", []);
 const overlayState = { elements: [system, inherits, own, component, bare], characteristics: DEFS, compare: null } as unknown as AppState;
-const gapOfBox = (el: ElementSummary, name = "Security") => overlayOf({ kind: "gap", name }, el, overlayState, new Map());
+const gapOfBox = (el: ElementSummary, name = "Security") => overlayOf({ kind: "gap", name }, el, overlayState, new Map(), COLOURS.dark);
 
 describe("the gap overlay", () => {
   it("is written and read as @gap:<name>, also for a name with a colon, and is not the rating overlay", () => {
@@ -524,7 +580,7 @@ describe("the gap overlay", () => {
   });
 
   it("has four bands in the legend, each with a colour of its own that is not one of another", () => {
-    const items = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram);
+    const items = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram, COLOURS.dark);
     expect(items.map((i) => i.key)).toEqual(["met", "short-1", "short-2", "short-more"]);
     expect(new Set(items.map((i) => i.color)).size).toBe(4);
   });
@@ -542,7 +598,7 @@ describe("the gap overlay", () => {
   });
 
   it("colours a box as its band in the legend, and says the gap in words", () => {
-    const [short] = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram).filter((i) => i.key === "short-more");
+    const [short] = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram, COLOURS.dark).filter((i) => i.key === "short-more");
     expect(gapOfBox(system)).toEqual({ key: "short-more", chip: "3 short", color: short!.color, title: "3 short", spoken: "Security gap: 3 short" });
   });
 

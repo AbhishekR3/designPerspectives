@@ -1,6 +1,6 @@
 /** System Testing's page words and rules (Wave 29): who did what, which rows the run log draws, and what the BMO sheet says of a call. */
 import { describe, expect, test } from "vitest";
-import { actLines, callNews, lastActText, testButtonTitle, type FollowedCalls } from "../../ui/src/testing/callText.js";
+import { actLines, callNews, lastActText, noBodyText, testButtonTitle, type FollowedCalls } from "../../ui/src/testing/callText.js";
 import { newerState } from "../../ui/src/testing/newerState.js";
 import { runRows } from "../../ui/src/testing/runRows.js";
 import { answerHeading, answersAtRisk, callOffers, folderWarning, isCallRefusal, loseAnswers, partKey } from "../../ui/src/common/bmoCallText.js";
@@ -35,6 +35,25 @@ describe("who did what with a call", () => {
 
   test("the row of the run log takes the last act with a name", () => {
     expect(lastActText({ acts: [act("paused", { by: "Anna" }), act("released", { by: "Ben" })] })).toBe("Released by Ben");
+  });
+});
+
+describe("a message with no body to show", () => {
+  const PASSED = "The body was passed through, so dp does not have it.";
+
+  test("says which of the two was passed through, by the notes of the server (testSession.ts)", () => {
+    for (const [note, request, reply] of [
+      [undefined, "No body.", "No body."],
+      ["request body over 1 MB: passed through without pausing", PASSED, "No body."],
+      ["not paused: a compressed request body is passed through", PASSED, "No body."],
+      ["reply body over 1 MB: passed through without pausing", "No body.", PASSED],
+      ["the reply was not paused: an event stream is passed through", "No body.", PASSED],
+      ["not paused: a browser's preflight request is passed through", "No body.", "No body."],
+      ["not paused: paused-call limit reached (1)", "No body.", "No body."],
+    ] as const) {
+      expect(noBodyText("request", note)).toBe(request);
+      expect(noBodyText("reply", note)).toBe(reply);
+    }
   });
 });
 
@@ -110,7 +129,9 @@ describe("the rows of the run log", () => {
 
 describe("what is said of System Testing and of a call sent to BMO", () => {
   test("the Test button says what a person without the permission gets", () => {
-    expect(testButtonTitle({ available: true, canPause: false, readOnly: false })).toBe("System testing: show a trace on the diagram. Pausing calls needs the permission testing.");
+    expect(testButtonTitle({ available: true, canPause: false, readOnly: false })).toBe(
+      "System testing: show a trace on the diagram. Your role cannot pause calls. That needs the permission “Open intercept points; pause, change, answer or resend calls”.",
+    );
     expect(testButtonTitle({ available: true, canPause: false, readOnly: true })).toContain("read-only server");
   });
 

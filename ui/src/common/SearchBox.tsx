@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useModalBehavior } from "../panels/formParts";
 import { Icon, iconFor } from "./icons";
 import { KIND_LABEL, LEVEL_LABEL, type AppState } from "../types";
+import { EmptyNote } from "./Empty";
 
 /** Ctrl/Cmd+K: find an object or a diagram by name, description or technology. A modal dialog: focus stays inside and returns on close (useModalBehavior). */
 /** Pages of the app that a search finds by name or keyword (picking one opens it). */
@@ -134,7 +135,11 @@ export function SearchBox({
               </button>
             </li>
           ))}
-          {items.length === 0 && <li className="empty-note pad">Nothing found.</li>}
+          {items.length === 0 && (
+            <EmptyNote as="li" pad testId="search-empty">
+              {t ? `Nothing matches “${q.trim()}”.` : "This model is empty."}
+            </EmptyNote>
+          )}
         </ul>
       </div>
     </div>

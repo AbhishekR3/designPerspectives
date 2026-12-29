@@ -13,6 +13,7 @@ import { catalogNone } from "../common/visibilityText";
 import { KIND_LABEL, type AssetUse, type HubInfo, type SharedUsage } from "../types";
 import { accessLetters, accessWords } from "../../../src/shared/dataAccess";
 import { projectLink } from "../hooks/useNavigation";
+import { EmptyNote, EmptyPage } from "../common/Empty";
 
 type Filter = "all" | "several" | "writers" | "sensitive";
 
@@ -65,7 +66,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
       <p className="page-pad error-text">
         Could not load: {error}{" "}
         <button onClick={() => load()} data-testid="catalog-retry">
-          Retry
+          Try again
         </button>
       </p>
     );
@@ -150,7 +151,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
         <section>
           <h2 className="home-h2">Shared elements</h2>
           {u.elements.length === 0 ? (
-            <p className="muted">{none.elements}</p>
+            <EmptyNote>{none.elements}</EmptyNote>
           ) : (
             <div className="table-wrap">
               <table className="home-table" data-testid="catalog-elements">
@@ -158,7 +159,6 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                   <tr>
                     <th>Element</th>
                     <th>Used by</th>
-                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -195,13 +195,12 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                               );
                             })
                           )}
-                        </td>
-                        <td>
                           {free.length > 0 && hub.canAdmin && (
                             <select
                               value=""
                               onChange={(ev) => ev.target.value && void addTo(ev.target.value, e.catalogId)}
                               aria-label={`Add ${e.name} to a project`}
+                              className="add-to"
                               data-testid={`add-to-${e.catalogId}`}
                             >
                               <option value="">Add to…</option>
@@ -242,14 +241,14 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
             ))}
           </div>
         </div>
-        {u.assets.length === 0 ? (
-          <p className="muted">
-            {none.data ?? (
-              <>
-                No data listed yet. Select a database, broker or store and add its tables or topics under <strong>Data</strong> in its panel; then say on each line which ones it reads or writes.
-              </>
-            )}
-          </p>
+        {u.assets.length === 0 && none.data ? (
+          <EmptyNote>{none.data}</EmptyNote>
+        ) : u.assets.length === 0 ? (
+          <EmptyPage title="No data listed yet" testId="catalog-no-data">
+            Select a database, broker or store, open <strong>Details</strong> and add its tables or topics under <strong>Data</strong>; then say on each line which ones it reads or writes.
+          </EmptyPage>
+        ) : assets.length === 0 ? (
+          <EmptyNote testId="catalog-no-match">No data matches this filter. Choose All to see the rest.</EmptyNote>
         ) : (
           <div className="table-wrap">
             <table className="home-table" data-testid="catalog-assets">

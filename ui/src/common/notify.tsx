@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { errorMessage } from "./errorText";
 
 /**
  * One way to report results. An error stays until it is dismissed or replaced (there is one error slot);
@@ -7,7 +8,7 @@ import { Icon } from "./icons";
  * there is a single visible mechanism: <Toasts /> (rendered once in App).
  */
 
-/** A button offered with an error, such as "Retry". */
+/** A button offered with an error, such as "Try again". */
 export interface ErrorAction {
   label: string;
   run(): void;
@@ -109,6 +110,8 @@ export const notify = {
   /** The log was opened: nothing in it is new any more. */
   markRead: () => snap.unread && set({ unread: 0 }),
   clearLog: () => set({ log: [], unread: 0 }),
+  /** Somebody signed out, or the session ended: whoever signs in next in this tab reads nothing of it, a text that was not saved least of all. */
+  forget: () => set({ error: null, errorAction: null, report: null, successes: [], log: [], unread: 0 }),
 };
 
 /** The notification log and how many of its lines are new (for the bell). */
@@ -124,7 +127,7 @@ function toast(message: string, kind: "success" | "info") {
   window.setTimeout(() => set({ successes: snap.successes.filter((s) => s.id !== id) }), SUCCESS_MS);
 }
 
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export { errorMessage };
 
 /** Await an action; on failure show the error and return undefined. */
 export async function run<T>(action: () => Promise<T>, opts?: { success?: string }): Promise<T | undefined> {

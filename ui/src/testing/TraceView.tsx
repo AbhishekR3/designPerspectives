@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { AppState, ObservedSpan, ObservedTrace, TraceList } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** Re-asks for a trace while its spans arrive: exporters write a little after the response. */
 const RETRY_MS = [400, 800, 1500, 3000, 6000];
@@ -70,13 +71,42 @@ export function useRecentTraces(on: boolean) {
  * (each marked with the relationship it uses, or as not in the model), services no element
  * matches, and the spans themselves. With `data` the trace is already loaded; without it the view asks for it itself.
  */
-export function TraceView({ traceId, data, state, onReveal }: { traceId: string; data?: TraceData; state: AppState; onReveal(id: string): void }) {
+export function TraceView({
+  traceId,
+  data,
+  state,
+  onReveal,
+  asked = 0,
+  setAsked,
+}: {
+  traceId: string;
+  data?: TraceData;
+  state: AppState;
+  onReveal(id: string): void;
+  /** How often a person asked for this trace and has not seen it yet: it is brought into sight, and then this is set back to 0. */
+  asked?: number;
+  setAsked?: (asked: number) => void;
+}) {
   const own = useObservedTrace(data ? null : traceId);
   const { trace, missing } = data ?? own;
+  const root = useRef<HTMLDivElement>(null);
+  const answered = !!trace || missing;
+  const waited = useRef(false);
+  useEffect(() => {
+    if (!asked) return;
+    // The answer can take many seconds: that dp is looking shows at once, and somebody who writes in the panel by then is left there.
+    const at = document.activeElement;
+    const writing = waited.current && !!at?.matches("input, textarea, select") && !!root.current?.closest("aside")?.contains(at);
+    if (!writing) root.current?.scrollIntoView({ block: "nearest" });
+    waited.current = !answered;
+    if (answered) setAsked?.(0);
+  }, [asked, setAsked, answered, traceId]);
+  // Whoever goes on to something else has not asked for it when they come back.
+  useEffect(() => () => setAsked?.(0), [setAsked]);
   const name = (id: string | null) => (id ? (state.elements.find((e) => e.id === id)?.name ?? id) : "?");
   if (!trace)
     return (
-      <div className="muted small" data-testid="trace-pending">
+      <div className="muted small" ref={root} data-testid="trace-pending">
         {missing
           ? `No trace ${traceId.slice(0, 8)}… in the trace files. The backend may not record traces, or writes them elsewhere (dp serve --traces <folder>).`
           : "Looking for this call in the trace files…"}
@@ -86,7 +116,7 @@ export function TraceView({ traceId, data, state, onReveal }: { traceId: string;
   for (const s of trace.spans) depth.set(s.spanId, s.parentId ? (depth.get(s.parentId) ?? 0) + 1 : 0);
   const notInModel = trace.hops.filter((h) => !h.relationshipId);
   return (
-    <div className="observed" data-testid="observed-trace">
+    <div className="observed" ref={root} data-testid="observed-trace">
       <div className="small">
         <strong>Observed in traces</strong>{" "}
         <span className="muted">
@@ -160,6 +190,7 @@ export function RecentTraces({ state, onReveal }: { state: AppState; onReveal(id
     <details className="trace-list" data-testid="recent-traces" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="muted small">Recent traces{list ? ` (${list.traces.length})` : ""}</summary>
       {list && !list.exists && <div className="muted small">No trace folder at {list.dir}. Point dp at one with dp serve --traces &lt;folder&gt;.</div>}
+      {list?.exists && list.traces.length === 0 && <EmptyNote testId="traces-empty">No trace files in {list.dir} yet. Save one there, then press Refresh.</EmptyNote>}
       <button className="small" onClick={refresh}>
         Refresh
       </button>

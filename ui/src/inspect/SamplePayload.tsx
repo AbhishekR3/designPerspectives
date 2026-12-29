@@ -1,4 +1,5 @@
 import type { AppState, Relationship } from "../types";
+import { EmptyNote } from "../common/Empty";
 
 /** A JSON object to compare field by field: the value itself, or the first object of an array. */
 export function asRecord(text: string): Record<string, unknown> | null {
@@ -103,7 +104,7 @@ export function PipelineData({ rel, state, onSelectStage, onBacktrack }: { rel: 
   const hasOwn = Boolean(rel.example) || rel.stages.some((s) => s.example);
   if (!hasOwn) {
     const fromFlows = state.flows.flatMap((f) => f.steps.filter((s) => s.relationshipId === rel.id && s.example).map((s) => ({ flow: f, step: s })));
-    if (!fromFlows.length) return <div className="empty-note">No example data yet.{!state.readOnly && " Add a sample below so readers can see what this carries."}</div>;
+    if (!fromFlows.length) return <EmptyNote>No example data yet.{!state.readOnly && " Add a sample below so readers can see what this carries."}</EmptyNote>;
     return (
       <div className="pipeline-data" data-testid="pipeline-data">
         {fromFlows.map(({ flow, step }, i) => (
@@ -129,7 +130,7 @@ export function PipelineData({ rel, state, onSelectStage, onBacktrack }: { rel: 
         <span className="muted small">{rel.stages.length ? "sends" : "sends to " + name(rel.destinationId)}</span>
         {formatLabel(rel.format, rel.example) && <span className="pd-format">{formatLabel(rel.format, rel.example)}</span>}
       </div>
-      {rel.example ? <SamplePayload text={rel.example} testId="pd-in" /> : <div className="empty-note small">No sample of what enters.</div>}
+      {rel.example ? <SamplePayload text={rel.example} testId="pd-in" /> : <EmptyNote>No sample of what enters.</EmptyNote>}
     </div>,
   );
   if (rel.example) previous = rel.example;
@@ -153,7 +154,7 @@ export function PipelineData({ rel, state, onSelectStage, onBacktrack }: { rel: 
           )}
         </div>
         {st.description && <div className="muted small">{st.description}</div>}
-        {st.example ? <SamplePayload text={st.example} previous={previous} /> : <div className="empty-note small">No sample of what this stage produces.</div>}
+        {st.example ? <SamplePayload text={st.example} previous={previous} /> : <EmptyNote>No sample of what this stage produces.</EmptyNote>}
       </div>,
     );
     if (st.example) previous = st.example;

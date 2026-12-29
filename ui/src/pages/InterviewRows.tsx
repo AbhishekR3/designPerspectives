@@ -231,7 +231,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
         )}
         {!locked && rest.length > 0 && (
           <button type="button" onClick={dontKnowTheRest} aria-disabled={busy || undefined} data-testid="iv-dont-know-rest">
-            {DONT_KNOW_LABEL} the rest ({rest.length})
+            Set the rest to “{DONT_KNOW_LABEL}” ({rest.length})
           </button>
         )}
         {!locked && rest.length > 0 && cards[0] !== rest[0] && !drafts[cards[0]!.id] && (

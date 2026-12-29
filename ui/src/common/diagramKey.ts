@@ -3,8 +3,9 @@
  * the diagram draws the thing, with the look the canvas gives it (canvas/looks.ts). Everything comes from what the server sent to this person
  * and from what is drawn of it, so a part that a role does not see adds no row (SEC-04).
  */
-import { boxLook, colourOf, CUSTOM_HEADS, dashFor, edgeColor, FADED, FLOW_CURRENT, FLOW_PAST, lineLook, MARK_LOOK, OUTLINE_SHAPES, type MarkLook } from "../canvas/looks.js";
-import { bandRange, CHANGE_COLORS, CHANGE_LABEL, legendItems, NONE, noValueLabel, specLabel, type Filter, type OverlaySpec } from "../colourOverlays.js";
+import { boxLook, colourOf, CUSTOM_HEADS, dashFor, edgeColor, FADED, lineLook, OUTLINE_SHAPES, type MarkLook } from "../canvas/looks.js";
+import type { Colours } from "../colours.js";
+import { bandRange, changeColour, CHANGE_LABEL, legendItems, NONE, noValueLabel, specLabel, type Filter, type OverlaySpec } from "../colourOverlays.js";
 import { lineOffDiagram, onlyOffDiagram, REMOVED_OR_OFF } from "../drafts/ghostText.js";
 import { autoLine, CONNECTION_LOOK, stageAccent, type AutoLine } from "../lineColours.js";
 import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions.js";
@@ -91,6 +92,8 @@ export interface KeyInput {
   /** Steps (from 1) that the variant compared with does not have. */
   onlyHereSteps: readonly number[] | null;
   contracts: DiagramContractMarks | null;
+  /** The colours of the theme the diagram is drawn in. */
+  colours: Colours;
 }
 
 /** The relationships of the steps of a flow before the one shown; all of them once the last step is over (`flowStep` is then the number of steps). */
@@ -121,10 +124,10 @@ function factsOf(p: KeyInput): Facts {
   const playing = step && diagram.edges.find((e) => e.id === step.relationshipId);
   const lines = drawn.lines.map((edge): LineFacts => {
     const highlight = step?.relationshipId === edge.id ? "current" : past.has(edge.id) ? "past" : null;
-    const changeColor = p.overlay?.kind === "changes" && edge.change ? (CHANGE_COLORS[edge.change] ?? null) : null;
+    const changeColor = p.overlay?.kind === "changes" && edge.change ? changeColour(edge.change, p.colours) : null;
     return {
       edge,
-      auto: p.colourful ? autoLine(edge, diagram, p.relKinds) : null,
+      auto: p.colourful ? autoLine(edge, diagram, p.colours, p.relKinds) : null,
       highlight,
       changeColor,
       ownColour: !colourOf(edge.style.stroke) && !highlight && !changeColor,
@@ -157,38 +160,44 @@ const boxSample = (look: ReturnType<typeof boxLook>, more: Partial<BoxSample> = 
 /** Whether a box shows the colours of its kind: no overlay and no style set by hand covers them. */
 const showsKind = (b: DrawnBox) => !b.decor.overlay?.color && !colourOf(b.node.style?.fill) && !colourOf(b.node.style?.stroke);
 /** A box as it is drawn, without what was set on it by hand; `overlayColor`: in the colour of an overlay instead of its kind's. */
-const cardOf = (b: DrawnBox, colourful: boolean, overlayColor: string | null = null) =>
-  boxLook({ kind: b.node.kind, archType: "", external: b.node.external }, { colourful: colourful && showsKind(b), overlayColor });
+const cardOf = (b: DrawnBox, { colourful, colours }: Facts, overlayColor: string | null = null) =>
+  boxLook({ kind: b.node.kind, archType: "", external: b.node.external }, { colourful: colourful && showsKind(b), overlayColor }, colours);
 /** How much of a faded box its sample keeps. The box itself keeps less (`FADED.dimmed`), which nothing of a drawing this small would survive. */
 const FADED_SAMPLE = 0.4;
 
-function boxRows({ diagram, drawn: { boxes }, colourful }: Facts): KeyRow[] {
+function boxRows(p: Facts): KeyRow[] {
+  const {
+    diagram,
+    drawn: { boxes },
+    colourful,
+    colours,
+  } = p;
   const rows: KeyRow[] = [];
   for (const [kind, label] of KINDS) {
     const mine = boxes.filter((b) => b.node.kind === kind);
     if (!mine.length) continue;
     const el = { kind, archType: "", external: false };
-    const accent = kind === "stage" && diagram.connector ? stageAccent(diagram.connector.relationshipId, 0, 1) : null;
+    const accent = kind === "stage" && diagram.connector ? stageAccent(diagram.connector.relationshipId, 0, 1, colours) : null;
     const shape = KIND_SHAPE[kind];
     rows.push({
       id: `kind-${kind}`,
       group: "boxes",
       label,
-      sample: boxSample(boxLook(el, { colourful: colourful && mine.some(showsKind), accent }), {
+      sample: boxSample(boxLook(el, { colourful: colourful && mine.some(showsKind), accent }, colours), {
         icon: kind,
-        // The icon keeps the colour of its kind, also where an overlay or a style set by hand colours the card.
-        iconColor: boxLook(el, { colourful }).icon,
+        // The colour of the kind. On the diagram the icon has it too, but for a card on whose fill (an overlay's, or one set by hand) it would not show.
+        iconColor: boxLook(el, { colourful }, colours).icon,
         ...(shape && mine.some((b) => b.node.archType === shape) ? { outline: shape } : {}),
       }),
     });
   }
   const external = boxes.filter((b) => b.node.external && !colourOf(b.node.style?.stroke) && !dashFor(b.node.style?.strokeStyle));
   if (external.length) {
-    rows.push({ id: "external", group: "boxes", label: "External: outside our organisation", sample: boxSample(cardOf(external.find(showsKind) ?? external[0]!, colourful)) });
+    rows.push({ id: "external", group: "boxes", label: "External: outside our organisation", sample: boxSample(cardOf(external.find(showsKind) ?? external[0]!, p)) });
   }
   const outside = boxes.filter((b) => b.node.outside);
   if (outside.length) {
-    const sample = boxSample(cardOf(outside.find(showsKind) ?? outside[0]!, colourful), { dash: "6 4", opacity: FADED.outside });
+    const sample = boxSample(cardOf(outside.find(showsKind) ?? outside[0]!, p), { dash: "6 4", opacity: FADED.outside });
     rows.push({ id: "outside", group: "boxes", label: "Outside the code shown here", sample });
   }
   return rows;
@@ -213,19 +222,19 @@ const overlayWords = (s: OverlaySpec): string => {
 };
 
 /** A box that is faded because of what the row says. */
-const fadedSample = (b: DrawnBox, colourful: boolean): BoxSample => {
-  const look = cardOf(b, colourful);
+const fadedSample = (b: DrawnBox, p: Facts): BoxSample => {
+  const look = cardOf(b, p);
   return boxSample(look, { icon: b.node.kind, iconColor: look.icon, opacity: FADED_SAMPLE });
 };
 
 /** The colours of the overlay, and the boxes that a focus fades, with an overlay or without one. */
 function colourRows(p: Facts): KeyRow[] {
   const faded = p.drawn.boxes.find((b) => b.decor.outOfFocus);
-  return [...overlayRows(p), ...(faded ? [{ id: "out-of-focus", group: "colours" as const, label: "Faded: not in focus", sample: fadedSample(faded, p.colourful) }] : [])];
+  return [...overlayRows(p), ...(faded ? [{ id: "out-of-focus", group: "colours" as const, label: "Faded: not in focus", sample: fadedSample(faded, p) }] : [])];
 }
 
 /** One row for each value of the overlay that colours a box, and one for the boxes without a value. The changes have rows of their own (`changeRows`). */
-function overlayRows({ overlay, drawn: { boxes }, state, diagram }: Facts): KeyRow[] {
+function overlayRows({ overlay, drawn: { boxes }, state, diagram, colours }: Facts): KeyRow[] {
   if (!overlay || overlay.kind === "changes") return [];
   const byValue = new Map<string, number>();
   let none = 0;
@@ -235,7 +244,7 @@ function overlayRows({ overlay, drawn: { boxes }, state, diagram }: Facts): KeyR
     else none++;
   }
   const what = overlayWords(overlay);
-  const rows = legendItems(overlay, state, diagram).flatMap((it, i): KeyRow[] => {
+  const rows = legendItems(overlay, state, diagram, colours).flatMap((it, i): KeyRow[] => {
     const n = byValue.get(it.key);
     if (!n) return [];
     const range = overlay.kind === "cost" ? `, ${bandRange(i, state.costSettings)}` : "";
@@ -246,8 +255,7 @@ function overlayRows({ overlay, drawn: { boxes }, state, diagram }: Facts): KeyR
 }
 
 type LineSample = Extract<KeySampleData, { type: "line" }>;
-const PLAIN_LINE = edgeColor({ derived: false, style: {} });
-const line = (more: Partial<LineSample> = {}): LineSample => ({ type: "line", colors: [PLAIN_LINE], width: 1.6, ...more });
+const line = (c: Colours, more: Partial<LineSample> = {}): LineSample => ({ type: "line", colors: [c.line], width: 1.6, ...more });
 const HEAD_WORDS: Record<(typeof CUSTOM_HEADS)[number], string> = { diamond: "Diamond end", "diamond-open": "Open diamond end", circle: "Circle end", bar: "Bar end" };
 
 /** A line of a code diagram that stands for no relationship: a file imports another one. */
@@ -264,7 +272,7 @@ function groupWords(group: string, hues: number, { diagram, colourful, drawn }: 
 
 /** The lines as they are drawn: their colours, the dash patterns that mean something, and what is at their ends. */
 function lineRows(p: Facts): KeyRow[] {
-  const { diagram, lines } = p;
+  const { diagram, lines, colours: c } = p;
   const rows: KeyRow[] = [];
   const groups = new Map<string, { n: number; colors: Set<string>; own: LineFacts | null }>();
   for (const l of lines) {
@@ -274,7 +282,7 @@ function lineRows(p: Facts): KeyRow[] {
     if (group === null) continue;
     const g = groups.get(group) ?? { n: 0, colors: new Set<string>(), own: null };
     g.n++;
-    g.colors.add(edgeColor({ derived: l.edge.derived, style: {}, auto: l.auto }));
+    g.colors.add(edgeColor({ derived: l.edge.derived, style: {}, auto: l.auto }, c));
     // The pattern of the kind itself comes before that of a line that sums up others.
     if (l.ownDash && (!g.own || (g.own.edge.derived && !l.edge.derived))) g.own = l;
     groups.set(group, g);
@@ -282,12 +290,12 @@ function lineRows(p: Facts): KeyRow[] {
   for (const id of [...Object.keys(CONNECTION_LOOK), "pipeline", "import", "plain"]) {
     const g = groups.get(id);
     if (!g) continue;
-    const look = lineLook({ derived: g.own?.edge.derived ?? false, style: {}, auto: g.own?.auto });
+    const look = lineLook({ derived: g.own?.edge.derived ?? false, style: {}, auto: g.own?.auto }, c);
     rows.push({
       id: `line-${id}`,
       group: "lines",
       label: groupWords(id, g.colors.size, p),
-      sample: line({ colors: [...g.colors], width: id === "pipeline" ? 2.2 : look.strokeWidth, ...(look.strokeDasharray ? { dash: look.strokeDasharray } : {}) }),
+      sample: line(c, { colors: [...g.colors], width: id === "pipeline" ? 2.2 : look.strokeWidth, ...(look.strokeDasharray ? { dash: look.strokeDasharray } : {}) }),
       n: g.n,
     });
   }
@@ -295,16 +303,16 @@ function lineRows(p: Facts): KeyRow[] {
     const n = lines.filter(is).length;
     if (n) rows.push({ id, group: "lines", label, sample, n });
   };
-  const summary = lineLook({ derived: true, style: {} });
-  pattern("line-derived", "Stands for relationships of parts inside the boxes", (l) => l.edge.derived && l.ownDash, line({ colors: [summary.stroke], dash: summary.strokeDasharray }));
+  const summary = lineLook({ derived: true, style: {} }, c);
+  pattern("line-derived", "Stands for relationships of parts inside the boxes", (l) => l.edge.derived && l.ownDash, line(c, { colors: [summary.stroke], dash: summary.strokeDasharray }));
   // The server draws these two with a dash of their own unless one was set by hand (`decorate` in src/core/diagrams.ts).
   pattern(
     "line-guessed",
     "The file at its end is guessed from the imports",
     (l) => l.edge.codeEnd === "guessed" && l.edge.style.strokeStyle === "dashed" && !l.edge.ghost,
-    line({ dash: dashFor("dashed") }),
+    line(c, { dash: dashFor("dashed") }),
   );
-  pattern("line-unknown", "The file at its end is not known", (l) => l.edge.codeEnd === "unknown" && l.edge.style.strokeStyle === "dotted" && !l.edge.ghost, line({ dash: dashFor("dotted") }));
+  pattern("line-unknown", "The file at its end is not known", (l) => l.edge.codeEnd === "unknown" && l.edge.style.strokeStyle === "dotted" && !l.edge.ghost, line(c, { dash: dashFor("dotted") }));
   // Ends. A line whose arrow was turned round, taken away or doubled by hand has no row: dp does not know what was meant by it.
   const heads = new Set<KeyHead>();
   let ordinary: KeyHead | null = null;
@@ -317,39 +325,54 @@ function lineRows(p: Facts): KeyRow[] {
     heads.add(head);
     if ((mode === "end" || mode === "both") && !reply && (head === "filled" || (head === "open" && !ordinary))) ordinary = head;
   }
-  if (ordinary) rows.push({ id: "line-arrow", group: "lines", label: "The label reads in the direction of the arrow", sample: line({ head: ordinary }) });
-  for (const head of CUSTOM_HEADS) if (heads.has(head)) rows.push({ id: `head-${head}`, group: "lines", label: HEAD_WORDS[head], sample: line({ head }) });
+  if (ordinary) rows.push({ id: "line-arrow", group: "lines", label: "The label reads in the direction of the arrow", sample: line(c, { head: ordinary }) });
+  for (const head of CUSTOM_HEADS) if (heads.has(head)) rows.push({ id: `head-${head}`, group: "lines", label: HEAD_WORDS[head], sample: line(c, { head }) });
   return rows;
 }
 
 const mark = (look: MarkLook, more: { icon?: string; text?: string }): KeySampleData => ({ type: "mark", ...look, ...more });
 
-function flowRows({ lines, step, drawn: { boxes }, colourful, onlyHereSteps }: Facts): KeyRow[] {
+function flowRows(p: Facts): KeyRow[] {
+  const {
+    lines,
+    step,
+    drawn: { boxes },
+    onlyHereSteps,
+    colours: c,
+  } = p;
   const rows: KeyRow[] = [];
   const add = (id: string, label: string, sample: KeySampleData) => rows.push({ id, group: "flow", label, sample });
   if (step) {
     const current = lines.find((l) => l.highlight === "current")?.edge.style;
     if (current) {
       const { arrow, arrowHead: head = "filled" } = current;
-      const look: Partial<LineSample> = { colors: [FLOW_CURRENT], width: lineLook({ derived: false, style: {}, highlight: "current" }).strokeWidth };
-      add("flow-current", "The step shown", line({ ...look, ...(arrow === "none" && !step.response ? {} : { head }) }));
-      if (step.response) add("flow-reply", "A reply: it runs back along the line", line({ ...look, head, backwards: true }));
+      const look: Partial<LineSample> = { colors: [c.flowCurrent], width: lineLook({ derived: false, style: {}, highlight: "current" }, c).strokeWidth };
+      add("flow-current", "The step shown", line(c, { ...look, ...(arrow === "none" && !step.response ? {} : { head }) }));
+      if (step.response) add("flow-reply", "A reply: it runs back along the line", line(c, { ...look, head, backwards: true }));
     }
   }
-  if (lines.some((l) => l.highlight === "past")) add("flow-past", "Steps already played", line({ colors: [FLOW_PAST], width: lineLook({ derived: false, style: {}, highlight: "past" }).strokeWidth }));
+  if (lines.some((l) => l.highlight === "past"))
+    add("flow-past", "Steps already played", line(c, { colors: [c.flowPast], width: lineLook({ derived: false, style: {}, highlight: "past" }, c).strokeWidth }));
   if (step && boxes.length) {
     const faded = boxes.find((b) => !step.ends.has(b.node.id));
-    if (faded || lines.some((l) => !l.highlight)) add("flow-faded", "Faded: not in this step", fadedSample(faded ?? boxes[0]!, colourful));
+    if (faded || lines.some((l) => !l.highlight)) add("flow-faded", "Faded: not in this step", fadedSample(faded ?? boxes[0]!, p));
   }
   if (onlyHereSteps && lines.some((l) => l.edge.steps?.some((n) => onlyHereSteps.includes(n)))) {
-    add("flow-variant-only", "A step that only this variant has", mark(MARK_LOOK["variant-only"], { text: "1. ..." }));
+    add("flow-variant-only", "A step that only this variant has", mark(c.marks["variant-only"], { text: "1. ..." }));
   }
   return rows;
 }
 
 const CHANGES = ["added", "changed", "inner", "removed"] as const;
 
-function changeRows({ overlay, lines, drawn: { boxes }, colourful, state }: Facts): KeyRow[] {
+function changeRows(p: Facts): KeyRow[] {
+  const {
+    overlay,
+    lines,
+    drawn: { boxes },
+    state,
+    colours: c,
+  } = p;
   const rows: KeyRow[] = [];
   const coloured = overlay?.kind === "changes";
   for (const change of CHANGES) {
@@ -361,23 +384,23 @@ function changeRows({ overlay, lines, drawn: { boxes }, colourful, state }: Fact
     const inLines = coloured ? lines.filter((l) => l.changeColor && l.edge.change === change) : lines.filter((l) => l.edge.ghost);
     const n = inBoxes.length + inLines.length;
     if (!n) continue;
-    const color = coloured ? CHANGE_COLORS[change]! : null;
+    const color = coloured ? c.change[change] : null;
     // A box or a line can have left this diagram while the model shown still has it.
     const off = gone && (inBoxes.some((b) => onlyOffDiagram(b.node, state)) || inLines.some((l) => lineOffDiagram(l.edge, state)));
-    const look = lineLook({ derived: false, style: {}, changeColor: color, ghost: gone });
+    const look = lineLook({ derived: false, style: {}, changeColor: color, ghost: gone }, c);
     rows.push({
       id: `change-${change}`,
       group: "changes",
       label: off ? REMOVED_OR_OFF : CHANGE_LABEL[change]!,
       sample: inBoxes.length
-        ? boxSample(cardOf(inBoxes[0]!, colourful, inBoxes[0]!.decor.overlay?.color ? color : null), gone ? { dash: "6 4", opacity: FADED.ghost, struck: true } : {})
-        : line({ colors: [look.stroke], width: look.strokeWidth, ...(gone ? { dash: look.strokeDasharray, opacity: look.opacity } : {}) }),
+        ? boxSample(cardOf(inBoxes[0]!, p, inBoxes[0]!.decor.overlay?.color ? color : null), gone ? { dash: "6 4", opacity: FADED.ghost, struck: true } : {})
+        : line(c, { colors: [look.stroke], width: look.strokeWidth, ...(gone ? { dash: look.strokeDasharray, opacity: look.opacity } : {}) }),
       n,
     });
   }
   const same = coloured ? boxes.filter((b) => b.decor.overlay && !b.decor.overlay.color) : [];
   if (same.length) {
-    const sample = boxSample(cardOf(same[0]!, colourful), { opacity: FADED.noValue });
+    const sample = boxSample(cardOf(same[0]!, p), { opacity: FADED.noValue });
     rows.push({ id: "change-none", group: "changes", label: `${noValueLabel({ kind: "changes" })} (faded)`, sample, n: same.length });
   }
   return rows;
@@ -386,7 +409,7 @@ function changeRows({ overlay, lines, drawn: { boxes }, colourful, state }: Fact
 const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The marks that say something of the design, each under the condition the box or the line draws it (`C4Node` and `C4Edge` in canvas/BoxesAndLines.tsx). */
-function markRows({ drawn: { boxes }, lines, lens, contracts, state }: Facts): KeyRow[] {
+function markRows({ drawn: { boxes }, lines, lens, contracts, state, colours: { marks } }: Facts): KeyRow[] {
   const rows: KeyRow[] = [];
   const add = (on: boolean, id: string, label: string, sample: KeySampleData) => on && rows.push({ id, group: "marks", label, sample });
   const has = (s: Lens["visibleSections"][number]) => lens.visibleSections.includes(s);
@@ -395,33 +418,33 @@ function markRows({ drawn: { boxes }, lines, lens, contracts, state }: Facts): K
     lines.some((l) => !!conditionChipText(l.edge.conditions)),
     "mark-condition",
     "The condition under which the line is used",
-    mark(MARK_LOOK.condition, { text: "a = b" }),
+    mark(marks.condition, { text: "a = b" }),
   );
   const contractKinds = new Set<ContractMarkKind | undefined>([
     ...boxes.map((b) => (b.node.ghost ? undefined : contracts?.nodes.get(b.node.id))),
     ...lines.map((l) => (l.edge.ghost ? undefined : contracts?.edges.get(l.edge.id)?.kind)),
   ]);
-  for (const kind of ["breaking", "changed"] as const) add(contractKinds.has(kind), `mark-contract-${kind}`, badgeWords(kind), mark(MARK_LOOK[kind], { icon: STATE_ICON[kind] }));
+  for (const kind of ["breaking", "changed"] as const) add(contractKinds.has(kind), `mark-contract-${kind}`, badgeWords(kind), mark(marks[kind], { icon: STATE_ICON[kind] }));
 
   const levels = new Set<string | null>([...(has("sensitive") ? boxes.map((b) => b.node.sensitivityLevel) : []), ...lines.map((l) => l.edge.sensitivityLevel)]);
   for (const level of state.enums.sensitivity) {
     const look = `sens-${level}`;
-    add(levels.has(level), `mark-${look}`, `Sensitive data: ${level}`, mark(look in MARK_LOOK ? MARK_LOOK[look as keyof typeof MARK_LOOK] : MARK_LOOK.subtle, { text: "Data" }));
+    add(levels.has(level), `mark-${look}`, `Sensitive data: ${level}`, mark(look in marks ? marks[look as keyof typeof marks] : marks.subtle, { text: "Data" }));
   }
   add(
     has("cost") && boxes.some((b) => !!b.decor.costLabel && !b.decor.overlay),
     "mark-cost",
     `Monthly cost, with everything inside it${state.partial ? ` (${VISIBLE_ONLY})` : ""}`,
-    mark(MARK_LOOK.cost, { text: "/mo" }),
+    mark(marks.cost, { text: "/mo" }),
   );
-  add(has("characteristics") && boxes.some((b) => b.node.characteristics?.some((c) => c.driving)), "mark-driving", "Characteristics that drive its design", mark(MARK_LOOK.subtle, { text: "★" }));
-  add((has("notes") && boxes.some((b) => !!b.node.notes)) || lines.some((l) => l.edge.hasNotes), "mark-notes", "The model has notes about it", mark(MARK_LOOK.subtle, { text: "Notes" }));
+  add(has("characteristics") && boxes.some((b) => b.node.characteristics?.some((c) => c.driving)), "mark-driving", "Characteristics that drive its design", mark(marks.subtle, { text: "★" }));
+  add((has("notes") && boxes.some((b) => !!b.node.notes)) || lines.some((l) => l.edge.hasNotes), "mark-notes", "The model has notes about it", mark(marks.subtle, { text: "Notes" }));
   const hidden = new Set(state.partial?.elements);
   add(
     boxes.some((b) => !b.node.ghost && hidden.has(b.node.id)),
     "mark-hidden-links",
     upperFirst(HIDDEN_LINKS),
-    mark(MARK_LOOK["hidden-links"], { icon: "eyeOff" }),
+    mark(marks["hidden-links"], { icon: "eyeOff" }),
   );
   return rows;
 }
@@ -433,8 +456,8 @@ export function diagramKey(input: KeyInput): KeyRow[] {
 }
 
 /** The colours that lines are told apart by, for the small dots of the Key button. */
-export const keyDots = (rows: readonly KeyRow[]): string[] => {
-  const grey = [PLAIN_LINE, edgeColor({ derived: true, style: {} })];
+export const keyDots = (rows: readonly KeyRow[], c: Colours): string[] => {
+  const grey = [c.line, c.derivedLine];
   return [...new Set(rows.flatMap((r) => (r.group === "lines" && r.sample.type === "line" ? r.sample.colors : [])))].filter((c) => !grey.includes(c));
 };
 

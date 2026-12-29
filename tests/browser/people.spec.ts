@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { saveRoles, serializeRoles } from "../../src/core/roles.js";
 import { hashPassword, needUsers, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PRESETS } from "../../src/shared/permissions.js";
-import { ROLE_USERS, test as singleTest, testPassword } from "./fixtures.js";
+import { plain as base, ROLE_USERS, test as singleTest, testPassword } from "./fixtures.js";
 
 const TEST_HASH = { N: 1024, r: 8, p: 1 };
 
@@ -94,7 +94,7 @@ test.describe("entry: who sees the page", () => {
     await expect(viewer.page.getByTestId("user-menu")).toBeVisible();
     await expect(viewer.page.getByTestId("people-link")).toHaveCount(0);
     await viewer.page.evaluate(() => (window.location.hash = "#/people"));
-    await expect(viewer.page.locator("body")).toContainText("You do not have permission to see this page");
+    await expect(viewer.page.locator("body")).toContainText("You cannot see this page");
     await expect(viewer.page.getByTestId("people-grid")).toHaveCount(0);
     await viewer.close();
   });
@@ -203,6 +203,8 @@ test.describe("the People tab", () => {
     expect(password.length).toBeGreaterThan(8);
     await expect(page.getByTestId("one-time-password-note")).toContainText("Shown only now");
     await page.getByTestId("one-time-password-close").click();
+    // The button of the form that opened this dialog is gone: the focus goes to the one that opened the form.
+    await expect(page.getByTestId("person-add")).toBeFocused();
     await expect(page.getByTestId("one-time-password-dialog")).toHaveCount(0);
     await expect(page.getByTestId("person-row-dana")).toBeVisible();
     // Not in the page any more: not in the text, not in any input value, not in the address.
@@ -648,7 +650,7 @@ test.describe("a new project with Only people I add", () => {
     const cell = page.getByTestId("cell-engineer-cards");
     await expect(cell).toHaveValue("default");
     await expect(cell.locator("option").first()).toHaveText("Default (no access: only people added)");
-    await expect(page.getByTestId("cell-engineer-payments").locator("option").first()).toContainText("Default (their role everywhere");
+    await expect(page.getByTestId("cell-engineer-payments").locator("option").first()).toHaveText("Default");
     // Giving the engineer a role there, then Default again: the words say they have no access there.
     expect(await chooseCell(page, "engineer", "cards", "Engineer")).toContain("engineer: Engineer in Cards (had no access).");
     await page.getByTestId("people-confirm-apply").click();

@@ -1,6 +1,6 @@
 /** The pure rules of the characteristics page: its rows, how they are sorted and searched, that a save moves none of them, and what a click or a key does to stars. */
 
-import { isStars, tableOrder, type TableRow, type VitalityInput } from "../../../src/shared/characteristics";
+import { FROM_SYSTEM, isStars, STARS_MAX, STARS_MIN, STARS_STEP, tableOrder, type TableRow, type VitalityInput } from "../../../src/shared/characteristics";
 import { decisionNeedsLook } from "../../../src/shared/decisionAlerts";
 import { inTheNumber } from "../../../src/shared/rules";
 import type { CharacteristicDef, CharacteristicRow, CharacteristicsResponse, ElementSummary, FindingsResponse, NodeKind, ObjectTarget, Relationship } from "../types";
@@ -31,7 +31,8 @@ export function partRows(data: CharacteristicsResponse, el: ElementSummary, defs
   return tableOrder([...stored, ...missing], defs).map((row) => pageRow(el, row));
 }
 
-export type SortColumn = "part" | "name" | "target" | "rating" | "gap";
+/** The columns that sort. With no sort the biggest gap is first (`byGap`). */
+export type SortColumn = "part" | "name" | "target" | "rating";
 export type Sort = { column: SortColumn; descending: boolean } | null;
 
 const textColumn = (c: SortColumn): boolean => c === "part" || c === "name";
@@ -167,3 +168,38 @@ export function arrowStar(shown: number | undefined, up: boolean): number {
  * empties the field, which must not read as "clear it".
  */
 export const noNumber = (field: { value: string; badInput: boolean }, inputType: string | undefined): boolean => field.badInput || (field.value === "" && !!inputType?.startsWith("insert"));
+
+const PER_STAR = 1 / STARS_STEP;
+
+/**
+ * The value that a place in the row of five stars means (`StarsPick`); 0 is its left end, 1 its right end. The last third of a star
+ * is the whole star, so that whole ones are easy to hit; the three quarters share the rest.
+ */
+export function starsAt(place: number): number {
+  const at = Math.min(1, Math.max(0, place)) * STARS_MAX;
+  const before = Math.min(STARS_MAX - 1, Math.floor(at));
+  const inStar = at - before;
+  const quarters = inStar >= 2 / 3 ? PER_STAR : 1 + Math.floor(inStar / (2 / 9));
+  return Math.max(STARS_MIN, before + quarters * STARS_STEP);
+}
+
+/** What `steps` quarters up or down lead to. Unrated goes to the lowest value first, and a value between two steps to the next one. */
+export function stepStars(shown: number | undefined, steps: number): number {
+  if (!isStars(shown)) return STARS_MIN;
+  const at = shown * PER_STAR;
+  return Math.min(STARS_MAX, Math.max(STARS_MIN, ((steps > 0 ? Math.floor(at) : Math.ceil(at)) + steps) / PER_STAR));
+}
+
+/** How far the filled stars reach, as a part of the row: a quarter is a quarter of the star itself, which is 18 wide in a field of 21. */
+export function filledPart(value: number | undefined): number {
+  if (!isStars(value)) return 0;
+  const v = Math.min(STARS_MAX, value);
+  const whole = Math.floor(v);
+  return (whole * 21 + (v > whole ? 1.5 + (v - whole) * 18 : 0)) / (STARS_MAX * 21);
+}
+
+/** The value of `StarsPick` in words, for a screen reader. */
+export function starsText(kind: "current" | "needed", shown: number | undefined, { pending, fromSystem }: { pending: boolean; fromSystem: boolean }): string {
+  if (shown === undefined) return kind === "current" ? "not rated" : "none";
+  return `${shown} of ${STARS_MAX}${pending ? ", not set yet: Enter sets it" : fromSystem ? `, ${FROM_SYSTEM}` : ""}`;
+}

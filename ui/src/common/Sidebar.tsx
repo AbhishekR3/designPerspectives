@@ -1,6 +1,7 @@
 import { diagramRows } from "./diagramRows";
 import { plural } from "./plural";
 import { Icon } from "./icons";
+import { SettingsButton } from "./AppSettings";
 import { LEVEL_LABEL, type AppState, type DiagramInfo, type Lens, type Level, type TagGroup } from "../types";
 
 export function Sidebar({
@@ -211,11 +212,14 @@ export function Sidebar({
           </ul>
         </section>
       )}
-      {!snapshot && (
-        <div className="footer muted small" title={state.root}>
-          Files: architecture/ in {state.root.split(/[\\/]/).pop()}
-        </div>
-      )}
+      <div className="footer">
+        <SettingsButton className="ghost sidebar-settings" />
+        {!snapshot && (
+          <div className="footer-files muted small" title={state.root}>
+            Files: architecture/ in {state.root.split(/[\\/]/).pop()}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

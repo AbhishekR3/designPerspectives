@@ -2,7 +2,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
-import { APP, gapCell, gate, newDraft, openTable, quiet, rate, repo, send, storedRow } from "./characteristicsHelpers.js";
+import { APP, gapLine, gate, newDraft, openTable, quiet, rate, repo, send, setStars, storedRow } from "./characteristicsHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -54,7 +54,7 @@ test("the pickers choose the app's own version and comparison, and never offer a
   await expect(page.getByTestId("version-showing")).toHaveValue("main");
   expect(await values(page, "version-compared")).not.toContain("main");
   await page.getByTestId("version-showing").selectOption(`draft:${b}`);
-  await expect(page.getByTestId("rating-value-Scalability")).toHaveValue("2");
+  await expect(page.getByTestId("rating-value-Scalability")).toHaveText("2");
   expect(await values(page, "version-compared")).not.toContain(`draft:${b}`);
   await page.getByTestId("version-compared").selectOption(`draft:${a}`);
   await expect(page.getByTestId("characteristics-compared")).toContainText("Scalability ▼3");
@@ -71,7 +71,7 @@ test("the pickers choose the app's own version and comparison, and never offer a
   await expect(page.getByTestId("compare-toggle").getByTestId("compare-main")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("another comparison keeps the table and what is typed in it, and a save goes to the version shown", async ({ page, server }) => {
+test("another comparison keeps the table and a value that is not set yet, and a save goes to the version shown", async ({ page, server }) => {
   const { a, b } = await options(server);
   await page.reload();
   await openTable(page, APP, `m=draft:${a}&`);
@@ -82,13 +82,14 @@ test("another comparison keeps the table and what is typed in it, and a save goe
     await route.continue();
   });
   await page.getByTestId("version-compared").selectOption(`draft:${b}`);
-  const field = page.getByTestId("rating-value-Elasticity");
-  await field.fill("2.5");
+  const stars = page.getByTestId("rate-Elasticity");
+  await stars.focus();
+  for (const key of ["Home", "PageUp", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
   release();
   await expect(page.getByTestId("characteristics-compared")).toContainText("Option B");
-  await expect(field).toHaveValue("2.5");
-  await expect(field).toBeFocused();
-  await field.press("Enter");
+  await expect(page.getByTestId("rating-value-Elasticity")).toHaveText("2.5");
+  await expect(stars).toBeFocused();
+  await page.keyboard.press("Enter");
   await waitUntil(async () => storedRow(server, APP, "Elasticity", a)?.rating === 2.5);
   expect(storedRow(server, APP, "Elasticity", b)).toBeUndefined();
   expect(storedRow(server, APP, "Elasticity")).toBeUndefined();
@@ -108,11 +109,11 @@ test("while another version is being opened there is no star to click: none goes
   await picker.selectOption("main");
   await picker.focus();
   await expect(page.getByTestId("characteristics-opening")).toHaveText("Opening the other version…");
-  await expect(page.getByTestId("rate-Scalability-1")).toHaveCount(0);
+  await expect(page.getByTestId("rate-Scalability")).toHaveCount(0);
   state.open();
-  await expect(page.getByTestId("rating-value-Scalability")).toHaveValue("3");
+  await expect(page.getByTestId("rating-value-Scalability")).toHaveText("3");
   await expect(picker).toBeFocused();
-  await page.getByTestId("rate-Scalability-1").click();
+  await setStars(page, "rate-Scalability", 1);
   await waitUntil(async () => storedRow(server, APP, "Scalability")?.rating === 1);
   expect(storedRow(server, APP, "Scalability", a)?.rating).toBe(5);
 });
@@ -142,9 +143,9 @@ test("a git version can be shown read-only, compared with, and typed under Other
   await expect(page.getByTestId("characteristics-compared")).toHaveCount(0);
   await page.getByTestId("version-showing").selectOption("ref:main");
   await expect(page.getByTestId("characteristics-table")).toContainText("3");
-  await expect(page.getByTestId("rate-Scalability-3")).toHaveCount(0);
+  await expect(page.getByTestId("rate-Scalability")).toHaveCount(0);
   await page.getByTestId("version-showing").selectOption("main");
-  await expect(page.getByTestId("rating-value-Scalability")).toHaveValue("4");
+  await expect(page.getByTestId("rating-value-Scalability")).toHaveText("4");
   await page.getByTestId("version-compared").selectOption("__other");
   await page.getByTestId("dialog-input").fill("HEAD");
   await page.getByTestId("dialog-confirm").click();
@@ -173,7 +174,7 @@ test.describe("a compared draft that goes", () => {
     );
     await page.getByTestId("dock-char").click();
     await openTable(page, APP, `m=draft:${a}&`);
-    await expect(page.getByTestId("rating-value-Scalability")).toHaveValue("5");
+    await expect(page.getByTestId("rating-value-Scalability")).toHaveText("5");
   }
 
   test("discarded in the app: the comparison ends with a message that names it, and the selection stays", async ({ page, server }) => {
@@ -222,13 +223,13 @@ test.describe("a compared draft that goes", () => {
     await send(server, "DELETE", `/drafts/${b}`);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await waitUntil(async () => asked);
-    await page.getByTestId("rate-Elasticity-4").click();
+    await setStars(page, "rate-Elasticity", 4);
     state.open();
     await expect(page.getByTestId("error")).toContainText('The draft "Option B" is gone');
     save.open();
     await waitUntil(async () => storedRow(server, APP, "Elasticity", a)?.rating === 4);
-    await expect(gapCell(page, "Elasticity")).toHaveText("Nothing needed");
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("4");
+    await expect(await gapLine(page, "Elasticity")).toHaveText("Nothing needed");
+    await expect(page.getByTestId("rating-value-Elasticity")).toHaveText("4");
     await expect(page.getByTestId("error")).toContainText('The draft "Option B" is gone');
   });
 
@@ -263,13 +264,13 @@ test.describe("a compared draft that goes", () => {
     // Else a request that is still on its way finds the draft gone first, and the save takes that older message away.
     await quiet(page);
     await send(server, "DELETE", `/drafts/${b}`);
-    await page.getByTestId("rate-Elasticity-4").click();
+    await setStars(page, "rate-Elasticity", 4);
     await expect(page.getByTestId("error")).toContainText('The draft "Option B" is gone');
     await expect(page.getByTestId("characteristics-compared")).toHaveCount(0);
     await expect(page.getByTestId("version-showing")).toHaveValue(`draft:${a}`);
-    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("4");
+    await expect(page.getByTestId("rating-value-Elasticity")).toHaveText("4");
     await waitUntil(async () => storedRow(server, APP, "Elasticity", a)?.rating === 4);
-    await expect(gapCell(page, "Scalability")).toHaveText("1 over");
+    await expect(await gapLine(page, "Scalability")).toHaveText("1 over");
   });
 });
 

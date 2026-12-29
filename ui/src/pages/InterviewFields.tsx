@@ -17,6 +17,7 @@ import { keyCodeLabel, linePin, sameEntry } from "../panels/keyCodeText";
 import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
 import { PROPOSED } from "./interviewBmoText";
 import { blankRow, FILES_MAX, homePathText, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
+import { EmptyNote } from "../common/Empty";
 
 /** The second click of a double click does nothing: the first one can have moved this button under the pointer. */
 export const firstClick = (run: () => void) => (e: MouseEvent) => {
@@ -401,7 +402,7 @@ function TicksInput({ field: f, value, onChange, pending, of, problems, fresh = 
           </span>
         </div>
       )}
-      {f.options.length === 0 && !f.typed && <p className="empty-note">There is nothing to choose from.</p>}
+      {f.options.length === 0 && !f.typed && <EmptyNote>There is nothing to choose from.</EmptyNote>}
       <div className="iv-tick-list">
         {groupsOf(shown).map((g) =>
           g.title === null ? (

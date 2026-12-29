@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../common/icons";
+import { usePageEscape } from "../common/usePageEscape";
 import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import {
@@ -30,6 +31,8 @@ import {
 } from "../../../src/shared/dataAccess";
 import { DATA_ACCESS_LETTERS, type AppState, type CatalogEntry } from "../types";
 import { peopleLink } from "./PeoplePage";
+import { EmptyPage } from "../common/Empty";
+import { accessEmpty } from "../common/emptyText";
 
 type Tab = "person" | "container";
 const TAB_TITLE: Record<Tab, string> = { person: "People", container: "Containers" };
@@ -97,7 +100,7 @@ function ExampleLine({ letter, own, ex, m, state, onReveal }: { letter: string; 
       {ex.legacy ? `, letters not chosen` : ""}: {own ? "on its own line" : `through ${ex.through.map(name).join(" → ")}, the letters of ${name(ex.actingId)}`} ({lines.map((l) => l.text).join("; ")}){" "}
       {last && (
         <button className="link small" onClick={() => onReveal(last.id)} data-testid={`access-show-${letter}`}>
-          Show on diagram
+          Show on the diagram
         </button>
       )}
     </li>
@@ -126,29 +129,23 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
 
   const nRows = shown.rows.length;
   const nCols = shown.columns.length;
+  const empty = nRows && nCols ? null : accessEmpty(tab, full, !!state.partial);
   const at = { r: Math.min(pos.r, Math.max(nRows - 1, 0)), c: Math.min(pos.c, Math.max(nCols - 1, 0)) };
   cellAt.current = at;
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
-      if (t && t.closest("[role=dialog]")) return;
-      // The cell detail closes first and the focus goes back to its cell; a second Escape closes the page.
-      if (detailOpen.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        setDetail(null);
-        const { r, c } = cellAt.current;
-        window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-pos="${r},${c}"]`)?.focus());
-        return;
-      }
-      onClose();
-    };
-    // Capture phase: the diagram's own Escape (clear the selection) must not take the key before the page does.
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  const root = useRef<HTMLDivElement>(null);
+  // The cell detail closes first and the focus goes back to its cell; a second Escape closes the page.
+  usePageEscape(
+    root,
+    (e) => {
+      if (!detailOpen.current) return onClose();
+      e.stopPropagation();
+      setDetail(null);
+      const { r, c } = cellAt.current;
+      window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-pos="${r},${c}"]`)?.focus());
+    },
+    { button: '[data-testid="access-btn"]' },
+  );
 
   const focusCell = (r: number, c: number) => {
     setPos({ r, c });
@@ -270,7 +267,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const lettersOrder = (l: string) => DATA_ACCESS_LETTERS.indexOf(l);
 
   return (
-    <div className="page" data-testid="access-page">
+    <div ref={root} className="page" data-testid="access-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="access-close">
           <Icon name="back" size={14} /> Diagram
@@ -280,7 +277,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
         <VisibleOnly on={!!state.partial} />
         <span className="grow" />
         <button className="ghost" onClick={csv} disabled={shown.entries.length === 0} title="Save what the filters show as a CSV file" data-testid="access-csv">
-          CSV
+          Download CSV
         </button>
       </header>
       <div className="notes-body-wrap access-wrap">
@@ -344,15 +341,10 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
             </p>
           )}
         </details>
-        {nCols === 0 || nRows === 0 ? (
-          <div className="empty-start" data-testid="access-empty">
-            <h2>{nRows === 0 ? `No ${TAB_TITLE[tab].toLowerCase()} in this model` : "No data access to show"}</h2>
-            <p>
-              {full.columns.length === 0
-                ? "List the data of a database, topic or bucket in its panel, then tick C, R, U or D on the lines that use it."
-                : "No data matches the filters. Clear a filter to see the rest."}
-            </p>
-          </div>
+        {empty ? (
+          <EmptyPage title={empty.title} testId="access-empty">
+            {empty.next}
+          </EmptyPage>
         ) : (
           <div className="table-wrap access-scroll">
             <table
