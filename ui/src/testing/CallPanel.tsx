@@ -180,10 +180,10 @@ export function CallPanel({
             <dd data-testid="call-countdown">in {left} s</dd>
           </>
         )}
-        {call.by && (
+        {call.acts.some((a) => a.do === "released" && a.by) && (
           <>
             <dt>Released by</dt>
-            <dd>{call.by}</dd>
+            <dd>{call.acts.find((a) => a.do === "released" && a.by)?.by}</dd>
           </>
         )}
         {call.edited && (

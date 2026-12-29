@@ -59,7 +59,7 @@ const testing = (over: Partial<TestingState> = {}): TestingState => ({
   calls: [],
   held: [],
   stepping: false,
-  options: { holdSeconds: 60 },
+  options: { holdSeconds: 60, maxHeld: 50, logFile: false },
   watchValues: {},
   ...over,
 });

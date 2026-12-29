@@ -67,7 +67,7 @@ export const MAX_LOG_BYTES = 32_000_000;
 /** With no testing page asking for the state for this long, nothing is paused. */
 export const PRESENCE_MS = 10_000;
 export const MAX_REPLY_DELAY_MS = 30_000;
-const DEFAULT_OPTIONS: TestingOptions = { holdSeconds: 120 };
+const DEFAULT_OPTIONS: TestingOptions = { holdSeconds: 120, maxHeld: 50, logFile: false };
 
 /** The request cannot be done in the state the session is in (HTTP 409), or names something that is not there (404). */
 export class TestingError extends Error {
@@ -221,7 +221,7 @@ export class TestSession {
         /* not a field any more */
       }
     }
-    if (isObj(data.options)) this.options = { holdSeconds: clampHold(data.options.holdSeconds) };
+    if (isObj(data.options)) this.options = { ...DEFAULT_OPTIONS, holdSeconds: clampHold(data.options.holdSeconds) };
   }
 
   private save(): void {
@@ -547,6 +547,7 @@ export class TestSession {
         traceId: trace ? trace[1]!.toLowerCase() : null,
         ...(resentFrom ? { resentFrom } : {}),
         edited: false,
+        acts: [],
       },
       target,
       self: p.listener?.origin ?? `http://127.0.0.1:${p.port ?? 0}`,
@@ -770,7 +771,7 @@ export class TestSession {
   /** Apply how a paused call goes on. True: the call ended here (dropped, answered by a person, or the caller left). */
   private async settle(rec: Rec, client: Client | null, r: Resolution): Promise<boolean> {
     const wasReply = rec.call.state === "held-response";
-    if ("by" in r && r.by) rec.call.by = r.by;
+    if ("by" in r && r.by) rec.call.acts.push({ do: "released", at: this.now(), by: r.by });
     if (r.do === "gone") {
       this.finish(rec, "failed", "the caller gave up while the call was paused");
       return true;
@@ -864,7 +865,7 @@ export class TestSession {
     const { message, edited } = mergeMasked(orig.request, cleanEdit(edit));
     const rec = this.add(p, target, message, orig.call.id);
     rec.call.edited = edited;
-    if (by) rec.call.by = by;
+    rec.call.acts.push({ do: "resent", at: this.now(), ...(by ? { by } : {}) });
     void this.run(rec, null, false);
     return rec.call.id;
   }
