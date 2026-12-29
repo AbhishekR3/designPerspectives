@@ -219,7 +219,12 @@ export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSav
                 <tr key={ri}>
                   {r.map((cell, k) => (
                     <td key={k}>
-                      <input value={cell} onChange={(e) => set(i, { ...t, rows: t.rows.map((x, m) => (m === ri ? x.map((y, n) => (n === k ? e.target.value : y)) : x)) })} onBlur={() => commit()} />
+                      <input
+                        value={cell}
+                        onChange={(e) => set(i, { ...t, rows: t.rows.map((x, m) => (m === ri ? x.map((y, n) => (n === k ? e.target.value : y)) : x)) })}
+                        onBlur={() => commit()}
+                        aria-label={`${t.columns[k] || "Value"}, row ${ri + 1}`}
+                      />
                     </td>
                   ))}
                   <td>

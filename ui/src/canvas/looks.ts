@@ -91,11 +91,17 @@ export interface BoxLook {
   quiet?: string;
 }
 
+/** The text on a fill set by hand. In the light theme the first of these that can be read there (one always can); a fill that is no hex number cannot be measured. */
+function textOnFill(fill: string, c: Colours): string {
+  const read = c.theme === "light" && rgbOf(fill) ? ["#fff", "#111", "#000"].find((text) => contrast(text, fill)! >= 4.5) : undefined;
+  return read ?? textColorFor(fill);
+}
+
 /** The text on a box: what was set by hand, else what can be read on its card. */
 function boxText(set: string | undefined, fill: string, ownFill: boolean, c: Colours): string {
   // A text colour and a fill set by hand belong together; one chosen for dp's own card was chosen for a dark one.
   if (set) return ownFill ? set : shownColour(set, c, fill, 4.5);
-  return ownFill ? textColorFor(fill) : c.boxText;
+  return ownFill ? textOnFill(fill, c) : c.boxText;
 }
 
 /** A box's look. `colourful`: the diagram has its own colours; `overlayColor`: the colour of the box's value in the overlay (null: it has none, or no overlay is on). */
@@ -125,13 +131,16 @@ export function boxLook(
     if (!own.fill) fill = mix(hue, fill, bgShare);
     if (!own.stroke) stroke = mix(hue, c.cardStroke, lineShare);
   }
-  const text = boxText(colourOf(st.text), fill, !!own.fill, c);
+  const ownText = colourOf(st.text);
+  const text = boxText(ownText, fill, !!own.fill, c);
   const look: BoxLook = { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? c.kindHue : c.kindIcon)[el.kind] };
   if (!own.fill || c.theme !== "light") return look;
   // Most fills were chosen on the dark canvas, and dp's quiet text of the light theme is dark too: it follows the box's own text instead.
-  const quiet = mix(text, fill, 0.8);
-  const seen = (color: string | undefined, ratio: number) => !!color && (contrast(color, fill) ?? 21) >= ratio;
-  return { ...look, quiet: seen(quiet, 4.5) ? quiet : text, icon: seen(look.icon, 3) ? look.icon : text };
+  // Where a colour is no hex number, nothing can be worked out: only a text that was chosen for this fill is taken for the quiet ones too.
+  if (!rgbOf(fill)) return ownText ? { ...look, quiet: text } : look;
+  const seen = (color: string | undefined, ratio: number): boolean => !!color && contrast(color, fill)! >= ratio;
+  const quiet = rgbOf(text) && mix(text, fill, 0.8);
+  return { ...look, quiet: quiet && seen(quiet, 4.5) ? quiet : text, icon: seen(look.icon, 3) ? look.icon : text };
 }
 
 export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }, c: Colours): string {

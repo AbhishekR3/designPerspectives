@@ -1638,6 +1638,10 @@ ul.warn-note.stack {
   border-radius: 0 0 var(--radius) var(--radius);
   background: var(--panel);
 }
+/* What the keyboard moves to in the card is brought up above that row, never left behind it. */
+.bmo-chat-compose > .bmo-chat-card:has(> .bmo-chat-actions) {
+  scroll-padding-bottom: 56px;
+}
 /* The card gives way and scrolls by itself, and the objects referred to take two rows at most, so the question box under them,
    which keeps the keyboard, stays in view. The padding leaves room for the focus ring of a chip. */
 .bmo-chat-compose > .bmo-chat-card {

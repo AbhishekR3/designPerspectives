@@ -1,7 +1,7 @@
 /** Text a person typed is not lost without a word (Wave 32b, CAN-11): a new decision's title, an assumption that was not added yet, and what a refused save of a row, a table cell, a name on the diagram or the workspace's name held. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, test, waitUntil } from "./fixtures.js";
+import { api, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const BOX = "web-application";
@@ -100,7 +100,7 @@ test("what a refused save held can be copied from the message: a row of a list, 
   expect(await offered(page)).toBe("Costs one more hop");
 
   await page.getByTestId("detail-0-add-row").click();
-  const cell = page.getByTestId("details").locator("tbody input").first();
+  const cell = page.getByTestId("details").getByRole("textbox", { name: "Name, row 1" });
   await expect(cell).toBeVisible();
   await cell.fill("Port 8443");
   await cell.press("Tab");
@@ -124,4 +124,28 @@ test("what a refused save held can be copied from the message: a name typed on t
   await page.getByTestId("dialog-confirm").click();
   await expect.poll(() => offered(page)).toBe("Bank of tomorrow");
   await waitUntil(async () => (await api(server, "/state")).workspace.name !== "Bank of tomorrow");
+});
+
+test.describe("with sign-in", () => {
+  test.use({ users: { list: ROLE_USERS } });
+
+  test("what one person typed and could not save is gone when the next one signs in to the same tab", async ({ page }) => {
+    await signIn(page, "architect");
+    await openDiagram(page, KEY);
+    await node(page, BOX).click();
+    await refuse(page);
+    await page.keyboard.press("F2");
+    await page.getByTestId("inline-name").fill("Shop front");
+    await page.getByTestId("inline-name").press("Enter");
+    expect(await offered(page)).toBe("Shop front");
+    await page.getByTestId("user-chip").click();
+    await page.getByTestId("sign-out").click();
+    await signIn(page, "engineer");
+    await expect(page.getByTestId("breadcrumb")).toBeVisible();
+    await expect(page.getByTestId("toast-report")).toHaveCount(0);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    await page.getByTestId("notifications").click();
+    await expect(page.getByTestId("notifications-panel")).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("Shop front");
+  });
 });

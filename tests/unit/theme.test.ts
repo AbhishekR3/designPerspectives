@@ -107,6 +107,11 @@ describe.each(THEMES)("in the %s theme", (theme) => {
       for (const colour of list) for (const on of [c.ground, c.card, c.externalCard]) expect(contrast(colour, on)!, `${what}: ${colour} on ${on}`).toBeGreaterThanOrEqual(3);
     for (const quiet of [c.derivedLine, c.flowPast]) expect(contrast(quiet, c.ground)!, quiet).toBeGreaterThanOrEqual(theme === "dark" ? 2.4 : 3);
   });
+  test("the border of a field can be seen on every surface", () => {
+    // In the dark theme it is as it was before there was a light one, and too weak.
+    if (theme === "dark") return void expect(t.get("--field-line")).toBe(t.get("--line-strong"));
+    for (const on of [...SURFACES, "test-bg"]) expect(contrast(t.get("--field-line")!, t.get(`--${on}`)!)!, on).toBeGreaterThanOrEqual(3);
+  });
   test("the values of one overlay do not look the same", () => {
     for (const list of [Object.values(c.change), Object.values(c.severity), Object.values(c.rating), Object.values(c.gap), c.technology, c.metric, c.pipelines, Object.values(c.connection)])
       expect(new Set(list).size).toBe(list.length);

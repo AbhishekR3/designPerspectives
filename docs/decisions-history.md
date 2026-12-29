@@ -554,7 +554,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 6): "Now" also counts the warnings nobody acknowledged and opens the Findings page. A notice kind for new findings in "Since you looked" is not built. |
 | 2026-12-24 | Changed (Wave 8a): the number of findings leaves out the empty fields (the owner's answer, MOD-16) and takes in the findings of a rule the project made a problem (MOD-20). |
 | 2026-12-27 | Changed (Wave 13): a notice kind for contracts that changed (MOD-21), for the owner of the part that uses the contract, or for everybody where it has none. |
-| 2026-12-29 | Changed (Wave 32b): Escape works on the Import page, the guided import and Talk it through too, and not while a character is being composed; the New decision form is guarded; what a refused save of a table row or a name on the diagram had is offered to copy. |
+| 2026-12-29 | Changed (Wave 32b): Escape works on the Import page, the guided import and Talk it through too, and not while a character is being composed; the New decision form is guarded; what a refused save of a table row or a name on the diagram had is offered to copy; the log of the bell is emptied at a sign-out. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 

@@ -85,6 +85,10 @@ export function AuthGate() {
     onSessionEnded(() => setPhase((p) => (p.kind === "app" ? { kind: "signin", note: SESSION_ENDED } : p)));
     return () => onSessionEnded(null);
   }, []);
+  const signedOut = phase.kind === "signin";
+  useEffect(() => {
+    if (signedOut) notify.forget();
+  }, [signedOut]);
 
   if (phase.kind === "loading") return <div className="loading">Loading…</div>;
   if (phase.kind === "failed") {
@@ -114,10 +118,7 @@ export function AuthGate() {
     void api
       .logout()
       .catch(() => undefined)
-      .finally(() => {
-        notify.clearError();
-        setPhase({ kind: "signin" });
-      });
+      .finally(() => setPhase({ kind: "signin" }));
   };
   return <Root key={round} onSignOut={signOut} />;
 }

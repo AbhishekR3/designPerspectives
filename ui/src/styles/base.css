@@ -132,7 +132,7 @@ input,
 select,
 textarea {
   font: inherit;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-3);
   background: var(--raise);

@@ -202,7 +202,7 @@ export function state(
   const editable = real instanceof Project ? real : null;
   const steps = (way: StepWay, stack: readonly unknown[] | undefined): boolean => !!editable && !!stack?.length && (sight === null || canStep(sight, project, editable, disk, way));
   const canStepNow = { undo: steps("undo", editable?.undoStack), redo: steps("redo", editable?.redoStack) };
-  const needsApply = (["undo", "redo"] as const).filter((way) => !can.applyDraft && canStepNow[way] && editable?.[`${way}Stack`].at(-1)?.[3]?.kind === "apply");
+  const needsApply = (["undo", "redo"] as const).filter((way) => can.editThis && !can.applyDraft && canStepNow[way] && editable?.[`${way}Stack`].at(-1)?.[3]?.kind === "apply");
   const idx = buildIndex(ws);
   const lenses = lensesOf(sc);
   // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.

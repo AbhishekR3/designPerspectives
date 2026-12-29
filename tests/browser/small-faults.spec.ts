@@ -82,6 +82,38 @@ test.describe("the chat in a low window", () => {
     await send.click();
     await expect.poll(() => server.bmo!.calls.length).toBe(1);
   });
+
+  test("what has the keyboard in the preview is never behind that row", async ({ page }) => {
+    await sizeTo(page, 1280, 480);
+    await openDiagram(page, KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    await page.getByTestId("bmo-chat-input").fill("What does [Internet Banking System] do, and who uses [Mobile App]?");
+    await page.getByTestId("bmo-chat-input").press("Enter");
+    await expect(page.getByTestId("bmo-chat-send")).toBeVisible();
+    const card = page.getByTestId("bmo-chat-preview");
+    /** How much of the focused thing the row covers, in pixels of its height. A long text that scrolls by itself may run on under the row. */
+    const covered = () =>
+      card.evaluate((el) => {
+        const row = el.querySelector(".bmo-chat-actions")!;
+        const at = document.activeElement!;
+        if (!el.contains(at) || row.contains(at)) return null;
+        const [a, b] = [at.getBoundingClientRect(), row.getBoundingClientRect()];
+        if (a.height > 60) return a.top < b.top - 16 ? 0 : a.height;
+        return Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      });
+    await page.getByTestId("bmo-chat-prompt").locator("summary").click();
+    await card.locator("button, summary").first().focus();
+    let seen = 0;
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      const n = await covered();
+      if (n === null) continue;
+      seen++;
+      expect(n, await page.evaluate(() => document.activeElement!.outerHTML.slice(0, 80))).toBeLessThanOrEqual(1);
+    }
+    expect(seen).toBeGreaterThan(1);
+  });
 });
 
 test.describe("with your own agent, in a low window", () => {

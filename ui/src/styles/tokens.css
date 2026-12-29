@@ -9,6 +9,7 @@
   --raise: #24282e; /* inputs, hovered rows */
   --line: #2e3238;
   --line-strong: #3d424a;
+  --field-line: #3d424a; /* the border of a field */
   --text: #e6e8eb;
   --muted: #8b929b;
   --accent: #5ee1f5; /* flows and focus */
@@ -194,6 +195,7 @@
   --raise: #eceef1;
   --line: #dcdfe4;
   --line-strong: #b4bac3;
+  --field-line: #747c87;
   --text: #1b1f24;
   --muted: #59616b;
   --accent: #0e7490;
@@ -309,4 +311,8 @@
   --thumb-person-stroke: #7d9fd6;
   --thumb-ext: #e4e7eb;
   --thumb-ext-stroke: #a9b1bc;
+  /* The browser's grey is too weak on a light field. A rule of this theme only: in the dark one it stays the browser's own. */
+  ::placeholder {
+    color: var(--muted);
+  }
 }

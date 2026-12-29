@@ -26,6 +26,7 @@ import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { removedLabel } from "../drafts/ghostText";
 import { useColours } from "../hooks/useTheme";
+import { shownColour } from "../colours";
 import { EmptyNote } from "../common/Empty";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
@@ -207,7 +208,7 @@ export function Dock({
           title={title ?? "Focus on or hide the objects with this value"}
           data-testid={`chip-${key}`}
         >
-          {color ? <span className="dot" style={{ background: color }} /> : <span className="dot none" />}
+          {color ? <span className="dot" style={{ background: shownColour(color, colours, colours.externalCard, 3.1) }} /> : <span className="dot none" />}
           {label}
           <span className="n">{n}</span>
           {f && <Icon name={f.mode === "focus" ? "focus" : "eyeOff"} size={11} />}

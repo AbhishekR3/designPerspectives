@@ -4,6 +4,14 @@ import { describe, expect, test } from "vitest";
 import { boxLook as boxLookIn, colourOf, FADED, lineLook as lineLookIn, mix, textColorFor } from "../../ui/src/canvas/looks.js";
 import { COLOURS, contrast, type MarkName } from "../../ui/src/colours.js";
 
+/** The fills that the Style panel offers. */
+const SWATCHES = [
+  ...readFileSync(new URL("../../ui/src/panels/StylePanel.tsx", import.meta.url), "utf8")
+    .split("const SWATCHES = [")[1]!
+    .split("]")[0]!
+    .matchAll(/#[0-9a-f]{6}/gi),
+].map(([c]) => c);
+
 const box = (over: Partial<Parameters<typeof boxLook>[0]> = {}) => ({ kind: "container" as const, archType: "", external: false, style: {}, ...over });
 
 const { dark, light } = COLOURS;
@@ -35,15 +43,23 @@ describe("boxLook", () => {
     expect(boxLook(el, { colourful: true })).toMatchObject({ fill: "#ffffff", stroke: "#ff0000", dash: "2 4", text: "#111" });
     expect(boxLook(el, { colourful: true, overlayColor: "#22c55e" })).toMatchObject({ fill: mix("#22c55e", "#ffffff", 0.2), stroke: "#22c55e", strokeWidth: 1.6, text: "#111" });
   });
-  test("in the light theme, on a fill set by hand: every text and the icon can be read, dark or pale, with an overlay too", () => {
-    for (const fill of ["#08427b", "#1168bd", "#1f2937", "#fef9c3", "#ffffff", "#fff", "#64748b"])
+  test("in the light theme, on a fill set by hand: every text and the icon can be read, dark, pale or between, with an overlay too", () => {
+    const greys = Array.from({ length: 16 }, (_, i) => `#${i.toString(16).repeat(6)}`);
+    expect(SWATCHES).toContain("#ff7f0e");
+    for (const fill of [...SWATCHES, ...greys, "#fff", "#1f2937"])
       for (const kind of ["container", "person", "softwareSystem"] as const)
-        for (const overlayColor of [null, "#22c55e"]) {
+        for (const overlayColor of [null, "#22c55e", "#ef4444"]) {
           const look = boxLook(box({ kind, external: kind === "softwareSystem", style: { fill } }), { colourful: true, overlayColor }, light);
-          const at = `${kind} on ${fill}`;
-          expect(contrast(look.quiet!, look.fill), at).toBeGreaterThanOrEqual(Math.min(4.5, contrast(look.text, look.fill)!));
-          if (look.icon) expect(contrast(look.icon, look.fill), at).toBeGreaterThanOrEqual(3);
+          const at = `${kind} on ${fill}, overlay ${overlayColor}`;
+          expect(contrast(look.text, look.fill), at).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(look.quiet!, look.fill), at).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(look.icon!, look.fill), at).toBeGreaterThanOrEqual(3);
         }
+    // Chosen with the fill, the text counts for the quiet texts too, written in whatever way.
+    expect(boxLook(box({ style: { fill: "navy", text: "white" } }), { colourful: true }, light)).toMatchObject({ text: "white", quiet: "white" });
+    expect(boxLook(box({ style: { fill: "#08427b", text: "white" } }), { colourful: true }, light)).toMatchObject({ text: "white", quiet: "white" });
+    // Nothing can be worked out on a fill that is no hex number: dp's own quiet texts stay.
+    for (const fill of ["white", "rgb(254, 249, 195)", "#fef9c3ff"]) expect(boxLook(box({ style: { fill } }), { colourful: true }, light).quiet, fill).toBeUndefined();
     // dp's own cards, and the dark theme, keep the colours of the stylesheet.
     expect(boxLook(box(), { colourful: true }, light).quiet).toBeUndefined();
     expect(boxLook(box({ style: { fill: "#08427b" } }), { colourful: true }, dark).quiet).toBeUndefined();
@@ -135,6 +151,7 @@ describe("lineLook", () => {
 });
 
 test("text on a fill is dark on a light one and light on a dark one", () => {
+  expect(mix("#22c55e", "#fff", 0.2)).toBe(mix("#22c55e", "#ffffff", 0.2));
   expect(textColorFor("#ffffff")).toBe("#111");
   expect(textColorFor("#101010")).toBe("#fff");
   expect(textColorFor("red")).toBe("#fff");

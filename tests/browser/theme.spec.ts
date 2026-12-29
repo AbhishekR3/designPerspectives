@@ -53,6 +53,48 @@ test("a choice in the switch wins over the computer, is kept in this browser, an
 test.describe("light", () => {
   test.use({ colorScheme: "light" });
 
+  test("a field has a border that shows, and its placeholder can be read", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await node(page, "web-application").click();
+    const seen = await page.getByTestId("field-description").evaluate((e) => {
+      const panel = e.closest(".panel")!;
+      return { border: getComputedStyle(e).borderTopColor, around: getComputedStyle(panel).backgroundColor };
+    });
+    expect(contrast(hex(seen.border), hex(seen.around))!).toBeGreaterThanOrEqual(3);
+    const chips = page.getByTestId("field-technology-input");
+    const empty = await chips.evaluate((e) => ({
+      text: getComputedStyle(e, "::placeholder").color,
+      box: getComputedStyle(e.closest(".chips")!).backgroundColor,
+      border: getComputedStyle(e.closest(".chips")!).borderTopColor,
+    }));
+    expect(contrast(hex(empty.text), hex(empty.box))!).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(hex(empty.border), hex(seen.around))!).toBeGreaterThanOrEqual(3);
+  });
+
+  test("the dot of a value in the overlay dock can be seen on its tinted chip", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("dock-tags").click();
+    await page.getByTestId("overlay-Risk").click();
+    const dots = page.locator(".dock-chip .dot:not(.none)");
+    await expect(dots.first()).toBeVisible();
+    const pairs = await dots.evaluateAll((all) =>
+      all.map((dot) => {
+        // The chip's ground is a mix of two colours: a canvas reads it as red, green and blue.
+        const g = document.createElement("canvas").getContext("2d")!;
+        const hexOf = (c: string) => {
+          g.fillStyle = c;
+          g.fillRect(0, 0, 1, 1);
+          return `#${[...g.getImageData(0, 0, 1, 1).data]
+            .slice(0, 3)
+            .map((n) => n.toString(16).padStart(2, "0"))
+            .join("")}`;
+        };
+        return [hexOf(getComputedStyle(dot).backgroundColor), hexOf(getComputedStyle(dot.closest(".dock-chip")!).backgroundColor)] as const;
+      }),
+    );
+    for (const [dot, chip] of pairs) expect(contrast(dot, chip)!, `${dot} on ${chip}`).toBeGreaterThanOrEqual(3);
+  });
+
   test("a downloaded picture has the light colours that are on the screen", async ({ page }) => {
     await openDiagram(page, KEY);
     const file = await take(page, "svg");

@@ -178,7 +178,7 @@ export function FlowPanel({
         <div className="add-step">
           <h4>Add a step</h4>
           <input placeholder="Filter relationships…" value={filter} onChange={(e) => setFilter(e.target.value)} data-testid="step-filter" />
-          <select value={chosen} onChange={(e) => setPick(e.target.value)} size={6} data-testid="step-select">
+          <select value={chosen} onChange={(e) => setPick(e.target.value)} size={6} aria-label="Relationship of the new step" data-testid="step-select">
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}

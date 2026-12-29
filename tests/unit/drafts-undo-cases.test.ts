@@ -102,6 +102,8 @@ describe("who may", () => {
     // The page is told which step it is, so it does not offer what would be refused.
     expect(await state(mayNot)).toMatchObject({ canUndo: true, canRedo: false, stepNeedsApply: ["undo"] });
     expect(await state(may)).not.toHaveProperty("stepNeedsApply");
+    // Somebody who cannot change main has no such button, and is not told what the last change was.
+    expect(await state(await c.as("viewer"))).not.toHaveProperty("stepNeedsApply");
     expect(project(s.dir)).toEqual(applied);
     await ok(may.post("/api/undo"));
     const undone = project(s.dir);

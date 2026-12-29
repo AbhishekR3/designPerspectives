@@ -189,7 +189,7 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   align-items: center;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: 6px;
   padding: 3px var(--space-1);
   background: var(--raise);

@@ -110,6 +110,8 @@ export const notify = {
   /** The log was opened: nothing in it is new any more. */
   markRead: () => snap.unread && set({ unread: 0 }),
   clearLog: () => set({ log: [], unread: 0 }),
+  /** Somebody signed out, or the session ended: whoever signs in next in this tab reads nothing of it, a text that was not saved least of all. */
+  forget: () => set({ error: null, errorAction: null, report: null, successes: [], log: [], unread: 0 }),
 };
 
 /** The notification log and how many of its lines are new (for the bell). */
