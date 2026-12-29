@@ -410,7 +410,7 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     ...rowsOf(missing, "NOT in the export, this version does not hold it (missing)"),
     ...rowsOf(
       all.filter((hash) => changed.has(hash)),
-      "NOT in the export, it was changed outside dp",
+      "NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
     ),
     ...rowsOf(
       all.filter((hash) => held.has(hash)),
@@ -673,7 +673,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function attachedLine({ attachments, attachedFiles: f }: ExportReport["counts"]): string {
   if (!attachments) return "0";
   if (!f) return `${attachments} (listed by name; the files themselves are not in the export)`;
-  const others = [f.missing && `${f.missing} missing`, f.changed && `${f.changed} changed outside dp`, f.local && `${f.local} on someone's computer`].filter(Boolean);
+  const others = [f.missing && `${f.missing} missing`, f.changed && `${f.changed} changed`, f.local && `${f.local} on someone's computer`].filter(Boolean);
   return `${attachments} (${plural(f.held, "file")} in the export, ${sizeWords(f.bytes)}${others.length ? `; not in it: ${others.join(", ")}` : ""})`;
 }
 

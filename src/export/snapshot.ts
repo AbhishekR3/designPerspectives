@@ -384,7 +384,7 @@ export interface AttachedFiles {
   held: StoredFile[];
   /** The version holds no such file. */
   missing: string[];
-  /** The file is there and is not what its name says: it was changed outside dp. */
+  /** The file is there and is not what its name says: it was changed outside dp, or git keeps or gave it in another form. */
   changed: string[];
 }
 

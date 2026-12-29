@@ -559,6 +559,25 @@ test.describe("an export as one file", () => {
     await writesNothing(page);
   });
 
+  test("where no script runs, the page says so inside the window; where it runs, the sentence is not shown", async ({ page, browser, site }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const still = await context.newPage();
+    await still.goto(site.oneFile);
+    // Read in the page: a locator reads no text from a noscript.
+    const said = await still.evaluate(() => {
+      const n = document.querySelector("noscript")!;
+      const { top, bottom } = n.getBoundingClientRect();
+      return { text: n.textContent, top, bottom, window: innerHeight };
+    });
+    expect(said.text).toContain("This page needs JavaScript");
+    expect(said.bottom).toBeGreaterThan(said.top);
+    expect(said.top).toBeGreaterThanOrEqual(0);
+    expect(said.bottom).toBeLessThan(said.window);
+    await context.close();
+    await page.goto(site.oneFile);
+    await expect(page.locator("noscript")).toBeHidden();
+  });
+
   test("a note, a decision, a picture, the elements as CSV and an address that is loaded again work as in the folder, and there is no control for writing", async ({ page, site }) => {
     const w = watch(page);
     const stopped = await watchPolicy(page);
@@ -719,6 +738,9 @@ test.describe("attached files in an exported page", () => {
 
       await expect(file("gone.txt")).toBeDisabled();
       await expect(file("gone.txt")).toContainText("Not in this snapshot");
+      // The reason must be read: the chip is marked by its edge, not faded.
+      await expect(file("gone.txt")).toHaveCSS("opacity", "1");
+      await expect(file("gone.txt")).toHaveCSS("border-top-style", "dashed");
       expect(tabs).toEqual([]);
       await writesNothing(page);
       expect(w.bad.filter((r) => !/^GET (data|blob):/.test(r))).toEqual([]);
@@ -784,6 +806,22 @@ test.describe("attached files in an exported page", () => {
     await expect(page.getByTestId("attachment-text")).toBeVisible();
     await closeFile(page);
     await expect(file("runbook.md")).toBeFocused();
+  });
+
+  test("a picture whose block is damaged is not said to be left out: its chip says it cannot be read, and pressing it says why", async ({ page, filed }, testInfo) => {
+    const whole = fs.readFileSync(new URL(filed.urls["one file"]), "utf-8");
+    // The data block of the picture: the one that says it is a PNG.
+    const damaged = whole.replace(/(<script type="application\/json" id="[^"]*">)(\{"mime":"image\/png")/, "$1{$2");
+    expect(damaged).not.toBe(whole);
+    const at = testInfo.outputPath("damaged-picture.html");
+    fs.writeFileSync(at, damaged);
+    await openShop(page, pathToFileURL(at).href);
+    await panelOf(page, "web");
+    const chip = page.getByTestId("section-attachments").getByTestId(`attachment-${filed.hashes["board.png"]}`);
+    await expect(chip).toHaveText(/board\.png\s*Cannot be read/);
+    await chip.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("board.png: This copy is damaged or not complete. Ask for a new one.");
+    await expect(chip).toBeFocused();
   });
 
   test("without the files in the export each stays shut, with its name", async ({ page, site }) => {

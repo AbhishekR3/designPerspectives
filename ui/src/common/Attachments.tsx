@@ -293,7 +293,7 @@ function Thumb({ a, onOpen }: { a: StoredAttachment; onOpen(): void }) {
       release?.();
     };
   }, [a.hash, here]);
-  if (failed || !here) return <FileChip a={a} onOpen={onOpen} note={isExport() ? SNAPSHOT : "Missing"} />;
+  if (failed || !here) return <FileChip a={a} onOpen={onOpen} note={!here ? SNAPSHOT : isExport() ? "Cannot be read" : "Missing"} />;
   return (
     <button type="button" className="att-thumb" onClick={onOpen} title={a.name} aria-label={`Open ${a.name}`} data-testid={`attachment-${a.hash}`}>
       {url ? <img src={url} alt={a.name} /> : <span className="muted small">…</span>}

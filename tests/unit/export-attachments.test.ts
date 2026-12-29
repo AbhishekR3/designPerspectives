@@ -318,11 +318,11 @@ describe("the attached files in an export", () => {
           "gone.txt (14 bytes): NOT in the export, this version does not hold it (missing)",
           "link.txt (14 bytes): NOT in the export, this version does not hold it (missing)",
           `${short(files.linked!)} (shown or linked in a text): NOT in the export, this version does not hold it (missing)`,
-          "changed.txt (17 bytes): NOT in the export, it was changed outside dp",
-          "large.txt (15 bytes): NOT in the export, it was changed outside dp",
+          "changed.txt (17 bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
+          "large.txt (15 bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
           "whole.txt (15 bytes): in the export",
         ]);
-        expect(formatReport(r.report)).toContain("Attached files: 6 (1 file in the export, 15 bytes; not in it: 3 missing, 2 changed outside dp)");
+        expect(formatReport(r.report)).toContain("Attached files: 6 (1 file in the export, 15 bytes; not in it: 3 missing, 2 changed)");
         expect(r.report.secrets.refused).toEqual([]);
         expect(allOf(r)).not.toContain(Buffer.from("Somebody wrote here.\n").toString("base64"));
         // The page has no finding of it, and says that nobody looked.
@@ -351,6 +351,40 @@ describe("the attached files in an export", () => {
     for (const [name, bytes] of Object.entries(FILES)) await upload(c, bytes, name);
     expect((await runExport(dir, WITH)).report.counts.attachedFiles).toMatchObject({ held: 4 });
     expect((await runExport(dir, { ...WITH, version: `ref:${later}` })).report.counts.attachedFiles).toMatchObject({ held: 0, missing: 4 });
+  });
+
+  it("of a commit that git keeps in another form come from the disk, where they are the files that were attached, and are named when they are not", async () => {
+    const { dir, c, ids } = await smallProject();
+    // Line endings that git turns into its own, and what Git LFS puts in the place of a file.
+    fs.writeFileSync(path.join(dir, ".gitattributes"), "* text=auto\n");
+    const windows = await upload(c, "One line.\r\nAnd another.\r\n", "windows.txt");
+    const board = await upload(c, FILES["board.png"]!, "board.png");
+    await attach(c, `/api/elements/${ids.web}`, windows, "windows.txt");
+    await attach(c, `/api/elements/${ids.web}`, board, "board.png");
+    const picture = path.join(attachmentsPath(dir), `${board}.png`);
+    const whole = fs.readFileSync(picture);
+    fs.writeFileSync(picture, `version https://git-lfs.github.com/spec/v1\noid sha256:${board}\nsize ${whole.length}\n`);
+    const sha = gitCommit(dir, "In git's form", "2026-11-01T10:00:00Z");
+    fs.writeFileSync(picture, whole);
+
+    const repo: Repo = { cwd: dir, prefix: "architecture/" };
+    const inGit = [...storedBytesAt(repo, sha, storedFilesAt(repo, sha, new Set([windows, board])))];
+    expect(inGit.map(({ name, data }) => sha256(data) === name.split(".")[0])).toEqual([false, false]);
+    for (const [form, r] of await bothForms(dir, { version: `ref:${sha}` })) {
+      expect(
+        [...heldFiles(r)].map(([hash, f]) => sha256(f.bytes) === hash),
+        form,
+      ).toEqual([true, true]);
+      expect(r.report.counts.attachedFiles, form).toMatchObject({ held: 2, changed: 0, missing: 0 });
+    }
+
+    // Neither git nor the disk has the picture now: it is named, and what stands in its place is not in the export.
+    fs.writeFileSync(picture, "not a picture any more");
+    for (const [form, r] of await bothForms(dir, { version: `ref:${sha}` })) {
+      expect([...heldFiles(r).keys()], form).toEqual([windows]);
+      expect(rows(r), form).toContain(`board.png (${whole.length} bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)`);
+      expect(allOf(r), form).not.toContain("git-lfs");
+    }
   });
 });
 

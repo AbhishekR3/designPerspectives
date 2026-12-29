@@ -20,8 +20,10 @@
  *
  * The stored files are copied last and only named ones are looked at (`copyStored`). Their sizes are added up before a byte is read: more than
  * MAX_ATTACHED_BYTES refuses the export. One that is larger than the store takes is not read either: an empty file stands in for it, of which
- * the app says what it says of any file that is not what its name says. One that is not there is left out. snapshot.ts takes the files from the
- * app, which checks the bytes of each against its name, so a wrong copy cannot get into an export.
+ * the app says what it says of any file that is not what its name says. One that is not there is left out. Git may keep a file in another form
+ * than it was attached in (Git LFS, line endings), and dp starts no program of a repository to turn it back: the copy on disk is taken then,
+ * when its bytes are those of its name. snapshot.ts takes the files from the app, which checks the bytes of each against its name, so a wrong
+ * copy cannot get into an export.
  *
  * `main` is read from the project's `architecture/` on disk; `ref:<git ref>` from that commit, through git.ts.
  * The temporary project has no code folder of its own: the snapshot is built with `noCode`, so no code is read.
@@ -33,11 +35,12 @@
  * are not there. A file that a hidden checklist item names can be; no answer for the role names it, so snapshot.ts does not ask for it.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { hashesIn } from "../core/attachmentRefs.js";
-import { ATTACHMENTS_DIR, attachmentsPath, AttachmentStore, MAX_FILE_BYTES } from "../core/attachments.js";
+import { AttachmentError, ATTACHMENTS_DIR, attachmentsPath, AttachmentStore, MAX_FILE_BYTES, storedFileName } from "../core/attachments.js";
 import { CHECKLIST_DIR, takenFromBmo } from "../core/checklist.js";
 import { COMMENTS_DIR } from "../core/comments.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
@@ -284,30 +287,58 @@ function storedNamed(dir: string): Set<string> {
   return hashes;
 }
 
-/** Those of `found` whose bytes are copied into the new folder `to`; each one too large to be a stored file gets its stand-in there. Refused: more than MAX_ATTACHED_BYTES. */
-function toCopy<F extends { name: string; size: number }>(found: readonly F[], to: string): F[] {
-  const files = found.filter((f) => f.size <= MAX_FILE_BYTES);
-  const bytes = files.reduce((n, f) => n + f.size, 0);
+/** Refuse stored files that take more than an export holds. */
+function refuseOver(bytes: number): void {
   if (bytes > MAX_ATTACHED_BYTES)
     throw new ExportRefused(
       `The attached files take ${sizeWords(bytes)} together, and an export holds at most ${sizeWords(MAX_ATTACHED_BYTES)} of them. Leave out --with attachments, or attach less. Nothing was written.`,
     );
+}
+
+/** Those of `found` whose bytes are copied into the new folder `to`; each one too large to be a stored file gets its stand-in there. Refused: more than MAX_ATTACHED_BYTES. */
+function toCopy<F extends { name: string; size: number }>(found: readonly F[], to: string): F[] {
+  const files = found.filter((f) => f.size <= MAX_FILE_BYTES);
+  refuseOver(files.reduce((n, f) => n + f.size, 0));
   fs.mkdirSync(to);
   for (const f of found) if (f.size > MAX_FILE_BYTES) fs.writeFileSync(path.join(to, f.name), "", { flag: "wx" });
   return files;
+}
+
+/** The bytes of a stored file, or null when the store has none whose bytes are those of its name. */
+function readWhole(store: AttachmentStore, hash: string): Buffer | null {
+  try {
+    return store.read(hash)?.bytes ?? null;
+  } catch (e) {
+    if (e instanceof AttachmentError) return null;
+    throw e;
+  }
 }
 
 /** Copy the stored files that `dir` names into its `architecture/attachments/` (see the header): from the commit, or for main from the project on disk. */
 function copyStored(root: string, commit: Commit | null, dir: string): void {
   const hashes = storedNamed(dir);
   const to = path.join(dir, ARCH_DIR, ATTACHMENTS_DIR);
-  if (commit) {
-    const { repo, sha } = commit;
-    for (const { name, data } of storedBytesAt(repo, sha, toCopy(storedFilesAt(repo, sha, hashes), to))) fs.writeFileSync(path.join(to, name), data, { flag: "wx" });
-    return;
-  }
   // The store lists the plain files of a real folder only, by their names and sizes.
   const store = new AttachmentStore(attachmentsPath(root), { readOnly: true });
+  if (commit) {
+    const { repo, sha } = commit;
+    /** Those the commit holds in another form than they were attached in: name → hash. */
+    const otherForm = new Map<string, string>();
+    let bytes = 0;
+    for (const { name, data } of storedBytesAt(repo, sha, toCopy(storedFilesAt(repo, sha, hashes), to))) {
+      fs.writeFileSync(path.join(to, name), data, { flag: "wx" });
+      const { hash } = storedFileName(name)!;
+      if (crypto.createHash("sha256").update(data).digest("hex") === hash) bytes += data.length;
+      else otherForm.set(name, hash);
+    }
+    // Added up again: what stands in for a file in the commit can be much smaller than the file.
+    refuseOver([...otherForm.values()].reduce((n, hash) => n + (store.info(hash)?.size ?? 0), bytes));
+    for (const [name, hash] of otherForm) {
+      const whole = readWhole(store, hash);
+      if (whole) fs.writeFileSync(path.join(to, name), whole);
+    }
+    return;
+  }
   const found = [...hashes].sort().flatMap((hash) => store.info(hash) ?? []);
   for (const { name } of toCopy(
     found.map(({ hash, ext, size }) => ({ name: `${hash}.${ext}`, size })),
