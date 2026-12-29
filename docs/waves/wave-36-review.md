@@ -54,7 +54,7 @@ A person's own coding agent can connect to dp over the Model Context Protocol (M
 19. **The import review** says "Nothing was changed" only when that is true.
 20. **A large model saves faster:** see "Speed and memory".
 21. **A list of changes says the steps of a flow in words,** and only those that differ.
-22. **When somebody else removes the part that you have open,** what you typed there stays until you save or discard it.
+22. **When somebody else removes the part that you have open,** a form with a Save button stays until you save or discard it.
 
 ### Public surface
 
@@ -149,7 +149,7 @@ The lock costs about 0.2 ms a save. `dp mcp` answers its first question 0.3 s af
 
 ### Who sees what
 
-11. **The rule is strict.** An agent cannot remove a hidden part that has code paths, or take back a tag that a list names, even one that it set itself.
+11. **The rule is strict.** An agent cannot remove a hidden part when its code would come into view by that, or take back a tag that a list names, even one that it set itself.
 12. **The Apply dialog also counts what a person showed** in the same draft, because nothing tells the two apart.
 13. **An acknowledgement that another program wrote** with other spaces than dp's own is not looked at.
 14. **People with a "Cannot see" list do not get the list "What the agent changed".** They see the mark.

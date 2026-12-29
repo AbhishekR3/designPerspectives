@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { isPickedFromList } from "./tagText";
+import { notify } from "../common/notify";
 
 /**
  * For a button that starts a request: `busy` is true while it runs (show it with aria-busy, which draws a spinner and
@@ -129,7 +130,10 @@ export function TextField({
       void result.then(
         (ok) => {
           // Refused by the server: the model kept its value, so the field shows it (unless something newer was typed).
-          if (ok === false) setDraft((d) => (d === sent ? valueRef.current : d));
+          // What was typed can be copied from the message, also when the panel is gone with its part.
+          if (ok !== false) return;
+          setDraft((d) => (d === sent ? valueRef.current : d));
+          if (sent.trim()) notify.offerTyped(sent);
         },
         () => undefined,
       );
@@ -209,6 +213,9 @@ export const savedField = (target: EventTarget | null): boolean => target instan
 
 /** True while the focus is in something the user types into: what is shown is then not loaded again when the window gets the focus. */
 export const typingNow = (): boolean => isTyping(document.activeElement) && !plainInput(document.activeElement);
+
+/** True while a new comment or a reply holds text that was not posted: no form with a Save button, so leaving it asks nothing, but it is not taken away either. */
+export const unsentText = (): boolean => document.querySelector('[data-unsent="true"]') !== null;
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';

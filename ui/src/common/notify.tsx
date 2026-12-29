@@ -84,6 +84,16 @@ export const notify = {
   /** `only`: when it is this one. Another report may stand there by now. */
   clearReport: (only?: string) => snap.report && (only === undefined || snap.report.message === only) && set({ report: null }),
   clearError: () => setError(null),
+  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. */
+  offerTyped: (text: string) => {
+    if (snap.error === null || snap.errorAction) return;
+    const run = () =>
+      void navigator.clipboard.writeText(text).then(
+        () => notify.success("Copied what you typed"),
+        () => notify.report(`Copying is not allowed here. What you typed:\n${text}`),
+      );
+    set({ errorAction: { label: "Copy what you typed", run } });
+  },
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */
   info: (message: string) => toast(message, "info"),

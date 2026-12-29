@@ -24,6 +24,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 ### Fixed
 - Security: secret values in a second encoding, in JSON inside a string, in a path, in JSON that does not parse and in names of fields were shown in the run log of System Testing. They are hidden now, and an edit can no longer bring a hidden value into sight (RUN-02).
 - Security: an address stored in place of a colour was loaded by the browser (MOD-15).
+- Privacy: an export held the names of the people who attached files, and its report did not say so. They are left out now (PRO-18).
 - Two dp processes that save in one project at the same time lose no change of each other (DRF-01).
 - When dp was stopped while it made a draft, half a draft could stay (DRF-01).
 - Opening a diagram for the first time made a draft count as changed, or conflict with the main model (DRF-01).
@@ -33,7 +34,8 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Attached files could not be opened in a read-only panel: with `--read-only`, without the permission to edit, and during System Testing (REC-07).
 - With the Download menu open, the arrow keys moved the selected box. A line of a diagram can be selected by keyboard now, and more menus and errors are read out by a screen reader.
 - After an error message was dismissed with the keyboard, the focus was lost. It goes back to where it was.
-- When somebody else removed the part that you had open, what you typed there was lost. It stays until you save or discard it (DRF-03).
+- When somebody else removed the part that you had open, what you typed there was lost. A form or a comment stays until you save, post or discard it, and a text that dp could not save can be copied from the message (DRF-03).
+- What another program changed was not shown while the cursor stood in a field. The page now looks again when you leave the field (DRF-03).
 
 ### Changed
 - **An existing project can get new warnings on upgrade:** "C4 basics" is on by default and warns about boxes with no line. `dp check --strict` and `--fail-on warn` then fail. Switch the rule off, or acknowledge a finding (MOD-20).

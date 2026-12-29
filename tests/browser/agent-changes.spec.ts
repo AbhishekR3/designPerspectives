@@ -410,6 +410,79 @@ test("an unsaved note stays when the agent removes the part it is about, and the
   await expect(page.getByTestId("object-panel")).toHaveCount(0);
 });
 
+test("a new comment that is not posted stays when the agent removes the part it is about, and the page follows once the text is gone", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click({ button: "right" });
+  await page.getByTestId("ctx-comment").click();
+  const text = page.getByTestId("new-comment-text");
+  await text.fill("Is this behind the gateway?");
+  await page.getByTestId("new-comment-submit").focus();
+
+  agent(server, id, [{ op: "remove", id: SERVICE }]);
+  await comeBack(page);
+  await expect(page.getByTestId("error")).toContainText("What you typed is still here: save, post or discard it");
+  await expect(text).toHaveValue("Is this behind the gateway?");
+  await text.fill("");
+  await page.getByTestId("new-comment-text").blur();
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+  await expect(page.getByTestId("object-panel")).toHaveCount(0);
+});
+
+test("a text that was typed into a part which the agent removed can be copied from the message that says so", async ({ page, server }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  const typed = "Takes payments, asks for a risk score, and holds what looks wrong";
+  await page.getByTestId("field-description").fill(typed);
+
+  agent(server, id, [{ op: "remove", id: SERVICE }]);
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("error")).toContainText("The part you had open was removed meanwhile, by an agent or somebody else, so your change was not saved.");
+  await expect(page.getByTestId("object-panel")).toHaveCount(0);
+  await page.getByTestId("error").getByRole("button", { name: "Copy what you typed" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(typed);
+});
+
+test("a text that dp could not save, because another dp was saving, can be copied from the message", async ({ page, server }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  const busy = "Another dp is saving this project at the moment, so this was not saved. Try again.";
+  await page.route("**/api/elements/**", (r) => (r.request().method() === "PATCH" ? r.fulfill({ status: 422, json: { detail: busy } }) : r.fallback()));
+  const field = page.getByTestId("field-description");
+  const was = await field.inputValue();
+  await field.fill("Holds what looks wrong");
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("error")).toContainText(busy);
+  await expect(field).toHaveValue(was);
+  await page.getByTestId("error-action").click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Holds what looks wrong");
+});
+
+test("the agent's change waits while the cursor is in a field, and is shown as soon as the person leaves it", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  await page.getByTestId("field-owner").fill("Payments team");
+  await page.keyboard.press("Tab");
+  await waitUntil(async () => (await part(server, SERVICE, id)).owner === "Payments team");
+  await page.getByTestId("field-description").focus();
+
+  agent(server, id, [{ op: "change", id: "session-cache", set: { owner: "Cache team" } }]);
+  await comeBack(page);
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  await page.getByTestId("field-owner").focus(); // from one field into the next: still at work
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  await page.getByTestId("field-owner").blur();
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+  await expect(page.getByTestId("field-owner")).toHaveValue("Payments team");
+});
+
 test("a draft whose copies are not on this computer says why nothing can be taken out", async ({ page, server }) => {
   const id = await newDraft(server);
   agent(server, id, WORK);

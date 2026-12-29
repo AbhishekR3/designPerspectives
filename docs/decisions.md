@@ -543,7 +543,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Decision: each request is numbered and only the answer to the newest is applied. When the browser window regains focus the UI compares the state `version` with the server's and reloads the model only if it changed.
 - Why: quick edits and drags must not apply out of order (a box jumping back), and a focus check picks up git checkouts, other tabs and CLI edits without a push connection.
 - Technical Notes:
-  - No timer; the check waits while the person types or a dialog is open. A superseded response is dropped silently.
+  - No timer; the check waits while the cursor is in a field or a dialog is open, and is made when that is over. A superseded response is dropped silently.
 - Non-Technical Notes:
   - There is no live push: a change made elsewhere shows only when the window regains focus.
 

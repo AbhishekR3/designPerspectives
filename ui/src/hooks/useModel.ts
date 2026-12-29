@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } from "../api";
 import { ratingsSent } from "../common/rateOne";
-import { dialogOpen, typingNow } from "../panels/formParts";
+import { dialogOpen, typingNow, unsentText } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, lostApplyKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
@@ -325,7 +325,11 @@ export function useModel(p: {
           await fn();
         } catch (e) {
           setError(errorMessage(e));
-          await refresh().catch(() => undefined);
+          const [was, selection, said] = [stateRef.current, selectionRef.current, errorsSoFar()];
+          const now = await refresh().catch(() => null);
+          // The server knows no such ID; the person sees a panel that is gone.
+          if (was && now && selectedIsGone(was, now, selection) && errorsSoFar() === said)
+            setError("The part you had open was removed meanwhile, by an agent or somebody else, so your change was not saved.");
           return false;
         }
         if (left.current) return true;
@@ -477,13 +481,15 @@ export function useModel(p: {
 
   // The model can change on disk (git checkout, another tab, the CLI). When the window comes back,
   // ask for the state once and reload only if it changed. Not while an edit or a version switch is
-  // under way (it then runs when the edit is done), nor while the user types or a dialog is open: then the next focus checks again.
+  // under way (it then runs when the edit is done), nor while the user types or a dialog is open: then it runs when that is over.
   // A compared draft that is gone is dealt with even then, since ending the comparison closes and loses nothing.
   useEffect(() => {
     /** The version shown, or the part whose panel is open, is gone, and a form with unsaved text keeps it on the screen. */
     let heldBack = false;
     /** A look is under way: its own requests must not start another. */
     let looking = false;
+    /** The person was at work when dp wanted to look: it looks when they leave the field or the dialog. */
+    let lookLater = false;
     const look = async () => {
       const cur = stateRef.current;
       if (inFlight.current > 0) {
@@ -491,7 +497,11 @@ export function useModel(p: {
         return;
       }
       const v = versionRef.current;
-      const busy = () => dialogOpen() || typingNow();
+      const busy = () => {
+        const is = dialogOpen() || typingNow();
+        if (is) lookLater = true;
+        return is;
+      };
       if (!cur || restorePoint.current || (busy() && !comparesDraft(v))) return;
       const ep = epoch.current;
       let s: AppState;
@@ -545,9 +555,9 @@ export function useModel(p: {
       }
       if (ep !== epoch.current || busy()) return; // something newer has reloaded already, or the person is at work
       // What is typed about a part that is gone would go with its panel: the page stays as it is until the text is saved or given up.
-      if (selectedIsGone(cur, s, selectionRef.current) && !mayMove({ selection: null })) {
+      if (selectedIsGone(cur, s, selectionRef.current) && (!mayMove({ selection: null }) || unsentText())) {
         if (!heldBack)
-          setError("The part you have open was removed meanwhile, by an agent or somebody else. What you typed is still here: save or discard it, and the page shows the model as it is now.");
+          setError("The part you have open was removed meanwhile, by an agent or somebody else. What you typed is still here: save, post or discard it, and the page shows the model as it is now.");
         heldBack = true;
         return;
       }
@@ -570,9 +580,19 @@ export function useModel(p: {
     };
     recheck.current = () => void check();
     const onFocus = () => void check();
+    // The focus goes to nothing for a moment on its way to the next field. A dialog that closes gives it back to its button.
+    const onMoved = () =>
+      lookLater &&
+      window.setTimeout(() => {
+        if (!lookLater || dialogOpen() || typingNow()) return;
+        lookLater = false;
+        void check();
+      }, 0);
     const onVisible = () => document.visibilityState === "visible" && void check();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("focusout", onMoved);
+    document.addEventListener("focusin", onMoved);
     // Later: the question that was answered with Discard is still closing.
     const unwatch = watchUnsaved(() => heldBack && window.setTimeout(() => recheck.current?.(), 0));
     return () => {
@@ -580,6 +600,8 @@ export function useModel(p: {
       recheck.current = null;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("focusout", onMoved);
+      document.removeEventListener("focusin", onMoved);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setError is stable (a state setter or ref), so it is safe to leave out of the dependencies
   }, [refresh, switchVersion, retryRefresh, endComparison]);

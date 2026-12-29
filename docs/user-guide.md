@@ -363,7 +363,7 @@ The lines look like this:
 
 They name Node.js and dp by the place where they are now. When one of them moves, which an update can do, run `dp mcp accept` again: it prints the new lines. They are for your computer only. Everybody in a team runs `dp mcp accept` on their own. When `XDG_CONFIG_HOME` is set in your terminal, the lines also have an `env` with it, so that the app finds your OK. With a command of the table below, add `--env XDG_CONFIG_HOME=FOLDER` before the `--`.
 
-In the table, COMMAND is the `command` that dp printed, and ARGS are its `args`, one after the other with a space between them.
+In the table, COMMAND is the `command` that dp printed, and ARGS are its `args`, one after the other with a space between them. Put one that has a space in it between quotes.
 
 | AI app | How to add dp |
 | ------ | ------------- |
@@ -415,7 +415,7 @@ An answer has at most 40,000 characters and says what was left out. `get_context
 
 Your OK is for one project, for one role or person, and on this computer. It ends when:
 
-- you run `dp mcp revoke` in the project's folder, which takes back every OK for the project;
+- you run `dp mcp revoke` in the project's folder, which takes back every OK for the project (in a hub: `dp mcp revoke --hub HUB`, with `--project ID` for one project);
 - the role may see or do something else now, or the person has another role;
 - the code folder or the users file is another one;
 - the project's files are deleted from a hub, or a new project is made in the folder.
