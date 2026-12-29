@@ -5,7 +5,7 @@
 | **Wave**      | 32, UI improvement, in two parts: 32a (the layout limits) and 32b (a polish pass and a light theme); MOD-14, CAN-05     |
 | **Release**   | 32a: 0.9.0. 32b: 0.15.0 (with Waves 35, 38 and 28b), the first of its group                                             |
 | **Branches**  | 32a: `feat/w32a-layout-limits`. 32b: `feat/w32b-ui-polish`, in a worktree of its own                                    |
-| **Merges**    | 32a: PR #52, merge commit `2d6b10e`, December 20, 2026. 32b: not merged yet                                             |
+| **Merges**    | 32a: PR #52, merge commit `2d6b10e`, December 20, 2026. 32b: PR #131, merge commit `38f3ead8`, December 29, 2026         |
 | **Size**      | planned S–M (32a) and M (32b); 32b built as M–L, because the owner added the light theme: about 3,550 lines added in `src/` and `ui/src/`, 3,290 in `tests/` |
 | **Real runs** | none: nothing here changes what BMO is sent or how its answers are read                                                 |
 
