@@ -162,6 +162,18 @@ const checked = (g: Give): unknown => {
 const files = (g: Give): unknown => g.some([{ add: [{ hash: g.one("hash"), name: "a.txt" }] }, { remove: [g.one("hash")] }]);
 
 /** A random request of each route that changes something in the project: what a person with every permission of a role can send. */
+/** A list of one to three changes, each about another part of the model. */
+const operations = (g: Give): unknown[] =>
+  Array.from({ length: 1 + g.n(3) }, (_, i) =>
+    g.some([
+      { op: "add_element", ref: `$e${i}`, kind: "container", name: `New ${g.word} ${i}`, parent: g.one("element") },
+      { op: "add_relationship", from: g.one("element"), to: g.one("element"), description: `${g.word} ${i}` },
+      { op: "change", id: g.one("element"), set: { description: g.word } },
+      { op: "change", id: g.one("line"), set: { notes: g.word } },
+      { op: "remove", id: g.some([g.one("element"), g.one("line")]) },
+    ]),
+  );
+
 const WRITES: Record<string, (g: Give) => Ask> = {
   "POST /api/attachments": (g) => ({ method: "UPLOAD", url: `${g.word}.txt`, body: g.some(["ZQXfiletext", "What is open", g.word]) }),
   "DELETE /api/attachments/:hash": (g) => ask("DELETE", `/api/attachments/${g.one("hash")}`),
@@ -252,7 +264,8 @@ const WRITES: Record<string, (g: Give) => Ask> = {
       g.some([{ text: g.word }, { x: 4, y: 4 }, { on: g.one("element") }, { on: null }]),
     ),
   "DELETE /api/diagrams/:key/stickies/:id": (g) => ask("DELETE", `/api/diagrams/${g.some(["containers-shop", "components-zqxvaultid"])}/stickies/${g.one("sticky")}`),
-  "POST /api/drafts": (g) => ask("POST", "/api/drafts", { title: `Draft ${g.word}` }),
+  "POST /api/drafts": (g) => ask("POST", "/api/drafts", { title: `Draft ${g.word}`, ...(g.n(2) ? { operations: operations(g) } : {}) }),
+  "POST /api/edits": (g) => ask("POST", "/api/edits", { operations: operations(g) }),
   "PATCH /api/drafts/:id": (g) => ask("PATCH", `/api/drafts/${g.one("draft")}`, g.some([{ title: g.word }, { description: g.word }, { branch: g.word }])),
   "DELETE /api/drafts/:id": (g) => ask("DELETE", `/api/drafts/${g.one("draft")}`),
   "POST /api/drafts/:id/apply": (g) => ask("POST", `/api/drafts/${g.one("draft")}/apply`, g.n(2) ? { code: true } : {}),
@@ -471,6 +484,8 @@ describe("random requests", () => {
         .replace(/\btalk-[0-9a-z-]+/g, "talk-id")
         // A talk's first `rev` is the time it was made.
         .replace(/"rev":\d+/g, '"rev":0')
+        // The hash of a model, which holds the names and IDs above.
+        .replace(/"version":"[0-9a-f]{16}"/g, '"version":"hash"')
         .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|"mtime":[\d.]+/g, "time");
     const filesOf = (dir: string): [string, string][] =>
       ["architecture", ...fs.readdirSync(path.join(dir, "architecture", "drafts")).map((d) => `architecture/drafts/${d}`)].flatMap((d) =>
