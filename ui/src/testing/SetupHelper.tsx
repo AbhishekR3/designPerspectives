@@ -2,6 +2,7 @@ import { CopyButton } from "../common/CopyButton";
 import type { TestingActions } from "../hooks/useTesting";
 import { Modal } from "../panels/formParts";
 import type { AppState, InterceptPoint, TestingState } from "../types";
+import { TestingSettings } from "./TestingSettings";
 
 const POINT_STATE: Record<InterceptPoint["state"], string> = { open: "open", saved: "saved", error: "error" };
 
@@ -82,30 +83,14 @@ export function SetupHelper({
             </tbody>
           </table>
         )}
-        <div className="row between">
-          {anySaved ? (
+        {anySaved && (
+          <div className="row">
             <button onClick={() => void actions.startSaved()} data-testid="points-start-saved">
               Start saved points
             </button>
-          ) : (
-            <span />
-          )}
-          <label className="field inline small">
-            <span>A paused call goes on by itself after (seconds)</span>
-            <input
-              type="number"
-              min={10}
-              max={600}
-              defaultValue={testing.options.holdSeconds}
-              key={testing.options.holdSeconds}
-              onBlur={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n) && n !== testing.options.holdSeconds) void actions.setHoldSeconds(n);
-              }}
-              data-testid="hold-seconds"
-            />
-          </label>
-        </div>
+          </div>
+        )}
+        <TestingSettings testing={testing} actions={actions} />
       </div>
     </Modal>
   );

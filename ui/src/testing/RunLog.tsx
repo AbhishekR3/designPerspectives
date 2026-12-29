@@ -1,6 +1,10 @@
+import { useEffect, useMemo, useRef } from "react";
 import type { AppState, TestCall, TestingState } from "../types";
 import type { TestingActions } from "../hooks/useTesting";
 import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
+import { lastActText } from "./callText";
+import { RUN_ROWS_STEP, runRows } from "./runRows";
+import { plural } from "../common/plural";
 
 /** The run log: every call that came through an intercept point, paused ones first. */
 export function RunLog({
@@ -9,17 +13,28 @@ export function RunLog({
   selectedCall,
   onSelect,
   actions,
+  shown,
+  onShowMore,
 }: {
   state: AppState;
   testing: TestingState;
   selectedCall: string | null;
   onSelect(call: TestCall): void;
   actions: TestingActions;
+  /** How many calls that are not paused are drawn; held by the caller, so it stays while a call is open. */
+  shown: number;
+  onShowMore(): void;
 }) {
-  const paused = testing.calls.filter(isPaused);
-  const rest = testing.calls.filter((c) => !isPaused(c)).reverse();
-  const rows = [...paused, ...rest];
-  const relName = (id: string) => state.relationships.find((r) => r.id === id)?.description ?? id;
+  const { rows, older } = runRows(testing.calls, shown, selectedCall);
+  const relNames = useMemo(() => new Map(state.relationships.map((r) => [r.id, r.description])), [state.relationships]);
+  // When the button goes with the last older calls, the keyboard goes on to the first of the calls it added.
+  const list = useRef<HTMLUListElement>(null);
+  const added = useRef<number | null>(null);
+  useEffect(() => {
+    const at = added.current;
+    added.current = null;
+    if (at !== null && older === 0) list.current?.querySelectorAll("button")[at]?.focus();
+  }, [shown, older]);
   return (
     <section className="run-log" data-testid="run-log">
       <div className="row between">
@@ -37,15 +52,16 @@ export function RunLog({
             : "No intercept point is open. Click a line, then Open intercept point, and point the calling service at its base URL."}
         </div>
       )}
-      <ul className="run-rows">
+      <ul className="run-rows" ref={list}>
         {rows.map((c) => {
           const unmatched = c.endpoint === null && !!c.suggested;
+          const acted = lastActText(c);
           return (
             <li key={c.id}>
               <button
                 className={`run-row${isPaused(c) ? " paused" : ""}${selectedCall === c.id ? " on" : ""}${c.state === "failed" || (c.status ?? 0) >= 500 ? " failed" : ""}`}
                 onClick={() => onSelect(c)}
-                title={relName(c.relationshipId)}
+                title={relNames.get(c.relationshipId) ?? c.relationshipId}
                 data-testid={`call-row-${c.id}`}
               >
                 <span className="muted run-seq">#{c.seq}</span>
@@ -55,11 +71,39 @@ export function RunLog({
                 <span className="muted run-ms">{c.durationMs !== null ? `${c.durationMs} ms` : ""}</span>
                 <span className={`run-state${isPaused(c) ? " paused" : ""}`}>{CALL_STATE_LABEL[c.state]}</span>
                 {unmatched && <span className="badge subtle run-unmatched">not in the model</span>}
+                {acted && (
+                  <span className="muted run-more" data-testid={`run-act-${c.id}`}>
+                    {acted}
+                  </span>
+                )}
+                {c.note && (
+                  <span className="muted run-more" data-testid={`run-note-${c.id}`}>
+                    {c.note}
+                  </span>
+                )}
               </button>
             </li>
           );
         })}
       </ul>
+      {older > 0 && (
+        <div className="row wrap run-older">
+          <button
+            type="button"
+            className="small"
+            onClick={() => {
+              added.current = rows.length;
+              onShowMore();
+            }}
+            data-testid="run-log-more"
+          >
+            Show {Math.min(older, RUN_ROWS_STEP)} more
+          </button>
+          <span className="muted small" data-testid="run-log-older">
+            {plural(older, "older call")} not shown
+          </span>
+        </div>
+      )}
     </section>
   );
 }
