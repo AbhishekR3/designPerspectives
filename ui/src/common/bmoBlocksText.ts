@@ -20,7 +20,7 @@ export const BLOCK_WORDS: Record<string, string> = {
   "key-code": "Key code",
   imports: "Imports with several matches",
   ends: "The two ends of the line",
-  [OBSERVED_CALL_LABEL]: "The call: observed, masked by field name only",
+  [OBSERVED_CALL_LABEL]: `The call: ${OBSERVED_CALL_LABEL}`,
   objects: "Parts of the model",
   context: "The model around it",
   draft: "The draft",
