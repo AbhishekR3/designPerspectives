@@ -27,6 +27,9 @@
  *                            and for a stored part of one: the answer goes onto the cards of the guided import, and no draft is
  *                            made. A direct run then answers with the output "import-cards"; a part is kept in its conversation
  *                            as before, and its answers go onto the cards with POST /api/bmo/conversations/:id/cards
+ *   preview, run, handoff and handoff/result also take, for the task explain, `call`: the ID of an observed call in the run log of System
+ *                            Testing, and `callPart`: "no-bodies" or one piece of it, {n, of} ("Send this call to BMO", Wave 29). Nothing else
+ *                            says what to explain then. A piece of a call that is cut another way now is stale (409)
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
@@ -85,6 +88,11 @@
  * - A handoff of a conversation is tagged (handoffBackend.ts): an answer whose field `dp` names another prompt is refused (409),
  *   and with sign-in on, where others write in the same folder, so is a result.json without one. Writing the files waits for no
  *   command run (409 while one goes on). Once such an answer was taken, the files are removed: the folder is everyone's.
+ * - An observed call (Wave 29, RUN-02, the `call` selector): only for a person who may see the run log, on the same terms as its own routes
+ *   (`maySeeCalls`: a browser on this machine, the permission `testing`), about main with nothing compared, and never for a role with a "Cannot
+ *   see" list, since a call can name anything. Asked before anything is planned, and again after a wait. Its prompt in the handoff folder is
+ *   tagged as a conversation's is and removed once its answer was taken; a command run removes it itself (commandBackend.ts); the run log
+ *   (`DELETE /api/testing/calls`) and `dp serve` remove one that still waits (waitingCall.ts).
  * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge; since Wave 15b of a level of an import too): read for that one
  *   run only where dp runs on this computer and the request came from it (openLocal.ts), and with sign-in on only for a
  *   holder of the hub permission `bmo.settings` (the file is read with the rights of the account that runs dp); 403
@@ -129,6 +137,7 @@ import {
 import { HANDOFF_TASKS, importPromptBy } from "../../assistant/importTasks.js";
 import { keepSummary } from "../../assistant/digestKeep.js";
 import { checkPaste, pasteExpectedOf, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { CALL_MAIN_ONLY, type CallSeen } from "../../assistant/observedCall.js";
 import { BMO_HANDOFF_FOLDER, PROMPT_VERSION, templateRef } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
@@ -209,13 +218,18 @@ import { chatsOf, registerBmoConversations, turnRef, type Asked, type Planning }
 import { registerBmoTalk } from "./bmoTalk.js";
 import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
+import { TestingError } from "../testSession.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
+import { maySeeCalls } from "./testing.js";
 
 /** A read-only server and the command backend: the run writes the prompt's files in the project before the program starts. */
 const COMMAND_READ_ONLY = `${READ_ONLY_SERVER} BMO's command backend writes the prompt's files in the project folder before it runs the command.`;
 
 /** A person with a rule and an answer in the folder that every agent of the project writes to. */
 const PASTE_ONLY = `${ROLE_HIDES} So dp reads no answer from the project folder for you: paste the reply of your agent or chat app.`;
+
+/** The run log, and what is made of it, stays on the computer that runs dp. */
+const CALLS_NOT_HERE = "A call is sent to BMO only from a browser on the machine that runs dp serve.";
 
 /** Where the plain-language refusals of a draft task point: the handoff, which needs no model call. */
 const handoffHint = (task: string): string => `For your own coding agent, ${importPromptBy(task)}; the result comes back through the import file.`;
@@ -542,6 +556,27 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return null;
   };
 
+  /** Refuses a request about an observed call to whoever may not see the run log, or with another version of the model shown. */
+  const needCalls = (c: Context): void => {
+    const why = decide("testing", actingNow(ctx, c), "main");
+    if (why) throw new HttpError(403, why);
+    if (!maySeeCalls(c, ctx)) throw new HttpError(403, CALLS_NOT_HERE);
+    const { sight, ref, cmp } = sel();
+    if (sight || sightNow(c)() !== null) throw new HttpError(403, NEEDS_WHOLE);
+    if (ref !== "main" || cmp) throw new HttpError(409, CALL_MAIN_ONLY);
+  };
+
+  /** A call of the run log as the browser shows it; null: it is gone. 409 where there is no testing mode (a hub's catalog). */
+  const callOf = (id: string): CallSeen | null => {
+    try {
+      return ctx.testing.detail(id);
+    } catch (e) {
+      if (!(e instanceof TestingError)) throw e;
+      if (e.status === 404) return null;
+      throw new HttpError(e.status, e.message);
+    }
+  };
+
   const env = (c: Context): BmoEnv => {
     const s = sel();
     // Comments come from the project's store; who holds `edit` is asked of the server's sign-in (in a hub the users
@@ -557,7 +592,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       notes: () => mergedList(ctx.reference, ctx.hubReference),
       noLinesExpected: ctx.noLinesExpected,
       // A file on this computer is read for one run only where that is allowed (and only the one the person picked).
-      ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
+      ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored, undefined, project.root) } : {}),
+      ...(maySeeCalls(c, ctx) ? { calls: callOf } : {}),
     };
   };
 
@@ -607,6 +643,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const why = localReadRefusal(c);
       if (why) throw new HttpError(403, why);
     }
+    if (selectors.call !== undefined) needCalls(c);
     const command = !handoff && commandRoute(s);
     if (command) {
       if (ctx.readOnly) throw new HttpError(403, COMMAND_READ_ONLY);
@@ -633,6 +670,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // Read for this request and never kept: the run asks again, and another answer is another hash. It never throws. A handoff
     // goes to the person's own agent and a plugged-in backend (tests) is no Ollama, so neither asks.
     const reported = handoff || ctx.bmoBackend ? null : await reportedWindow(s, { fetch: directFetchOf(ctx.fetch) });
+    if (selectors.call !== undefined) needCalls(c); // that took a while
     // The budget caps the digest and what dp fills up to; a prompt over what the window leaves (without one: over
     // runTokenLimit(budget), settings.ts) is refused as too large.
     // The command backend gets the handoff variant: the program may write result.json in the folder it runs in.
@@ -640,7 +678,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /** What was made with `from` took a while: 403 when the person may not run BMO any more, 409 when they see something else now, or the settings or the dot paths changed. Call it before the wait; what it gives, after. */
-  const rightsAgain = (c: Context, from: BmoEnv): (() => void) => {
+  const rightsAgain = (c: Context, from: BmoEnv, call = false): (() => void) => {
     const saw = shownKey(from.sight ?? null, from);
     const asked = JSON.stringify(settings().s);
     const dotKey = (): string => ctx.dotPaths.rule().key;
@@ -648,6 +686,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return () => {
       const why = decide("bmo.run", actingNow(ctx, c), "main");
       if (why) throw new HttpError(403, why);
+      if (call) needCalls(c);
       const now = sightNow(c)();
       if (now === undefined || shownKey(now, from) !== saw) throw new HttpError(409, new SightChanged("search").message);
       const { s, problem } = settings();
@@ -660,16 +699,16 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   /** The plan of a new prompt, with the code a search finds for it (Wave 14b). Making the index can take seconds. */
   const planSearched = async (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
     const from = env(c);
-    const again = rightsAgain(c, from);
+    const again = rightsAgain(c, from, selectors.call !== undefined);
     const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, again, signal: c.req.raw.signal });
-    if (plan.look) again();
+    if (plan.look || plan.call) again();
     return plan;
   };
 
   /** The plan of the prompt that a reply is read for. */
   const replyPlan = (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
     const from = env(c);
-    return planWritten(from, selectors, options, { again: rightsAgain(c, from), signal: c.req.raw.signal });
+    return planWritten(from, selectors, options, { again: rightsAgain(c, from, selectors.call !== undefined), signal: c.req.raw.signal });
   };
 
   /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
@@ -702,7 +741,8 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const backendFor = (s: BmoSettings, plan: Planned): Backend => {
     if (ctx.bmoBackend) return ctx.bmoBackend;
     // The command backend runs the settings' program on the prompt built for this plan (it refuses any other prompt).
-    if (commandRoute(s)) return commandBackend(s, { projectDir: project.root, settingsRoot: root, task: plan.task, built: preview(plan.task, plan.inputs, plan.context) }, ctx.bmoCommand);
+    if (commandRoute(s))
+      return commandBackend(s, { projectDir: project.root, settingsRoot: root, task: plan.task, built: preview(plan.task, plan.inputs, plan.context), call: !!plan.call }, ctx.bmoCommand);
     // The server's own fetch (tests stub it); the key goes only to the settings' host (providerBackend.ts).
     const doFetch = directFetchOf(ctx.fetch);
     return directBackend(s, ctx.credentials, { fetch: doFetch });
@@ -738,7 +778,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     throw e;
   };
 
-  /** Empty the handoff folder after the answer of a conversation was taken: the person's question and answer are private, the folder is not. */
+  /** Empty the handoff folder after the answer of a conversation, or about an observed call, was taken: the prompt and the answer are private, the folder is not. */
   const clearFolder = (asked: Asked, hash: string, tag?: string): void => {
     if (ctx.readOnly) return; // it changes no file of the project
     try {
@@ -763,7 +803,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     } catch {
       return [null];
     }
-    const whole: BmoEnv = { ...env(c), person: null };
+    // Without the run log: a role with a list gets no call, whoever asks here.
+    const { calls: _mine, ...rest } = env(c);
+    const whole: BmoEnv = { ...rest, person: null };
     // Roles that hide the same get the same.
     const lists = new Map(listsHere(project).map((rule) => [JSON.stringify(rule.cannotSee.map(asTag).sort()), rule]));
     return [...lists.values()].map((rule) => {
@@ -780,10 +822,28 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     });
   };
 
+  /** `prepare`, with what dp itself says of a prompt it cannot plan (a piece of a call that is cut another way now) as the answer it is. */
+  const prepared = async (...asked: Parameters<typeof prepare>): Promise<Awaited<ReturnType<typeof prepare>> | Response> => {
+    try {
+      return await prepare(...asked);
+    } catch (e) {
+      if (e instanceof BmoError) return fail(asked[0], e);
+      throw e;
+    }
+  };
+
+  /** Whose tag a prompt in the handoff folder carries: that of a conversation's owner, or of the person who sends an observed call. Undefined: every other prompt has none. */
+  const tagFor = (c: Context, asked: Asked, plan: Planned, hash: string): string | undefined => {
+    const owner = asked.chat?.owner ?? (plan.call && chats.storeFor(c).owner);
+    return owner === undefined ? undefined : tagOf(hash, owner);
+  };
+
   app.post("/api/bmo/preview", async (c) => {
     const b = await objBody(c);
     const route = routeOf(b);
-    const { asked, s, options, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
+    const made = await prepared(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
+    if (made instanceof Response) return made;
+    const { asked, s, options, plan } = made;
     try {
       return c.json({
         ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options, plan.found)),
@@ -803,7 +863,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       throw new HttpError(422, '"replace" must be true or false: whether to write although that deletes an answer to another prompt that nobody has read.');
     if (b.keep !== undefined && typeof b.keep !== "boolean")
       throw new HttpError(422, '"keep" must be true or false: whether an answer to this same prompt stays although dp cannot tell who wrote it.');
-    const { asked, s, plan } = await prepare(c, b, ["hash", "replace", "keep"], { write: true });
+    const made = await prepared(c, b, ["hash", "replace", "keep"], { write: true });
+    if (made instanceof Response) return made;
+    const { asked, s, plan } = made;
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
       if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
@@ -811,12 +873,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
+      const tag = tagFor(c, asked, plan, built.hash);
       const how = {
         template: built.template,
         builtFor: plan.builtFor,
         found: plan.found,
         digests: plan.digests,
-        ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner), ...(asked.chat.id !== null ? { conversation: asked.chat.id } : {}) } : {}),
+        call: plan.call?.shown,
+        ...(tag === undefined ? {} : { tag }),
+        ...(asked.chat && asked.chat.id !== null ? { conversation: asked.chat.id } : {}),
         // Whoever comes back to a prompt writes the same one again to read the answer that the agent wrote meanwhile.
         keepResult: b.keep === true ? ("unsealed" as const) : true,
       };
@@ -862,7 +927,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) throw new BmoError("off", `No BMO handoff has been written yet: write the files first (${BMO_HANDOFF_FOLDER}/).`);
       const built = preview(plan.task, plan.inputs, plan.context);
-      const tag = asked.chat ? tagOf(built.hash, asked.chat.owner) : undefined;
+      const tag = tagFor(c, asked, plan, built.hash);
       // The same prompt written for another person, or outside a conversation, is not this one's either.
       if (manifest.hash !== built.hash || manifest.tag !== tag)
         return c.json({ detail: "The answer was written for another prompt: write the files again.", stale: true } satisfies BmoStaleFailure, 409);
@@ -941,7 +1006,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // not kept for a value in it: the prompt holds that value too.
       const { conversation } = result;
       const wanted = result.output === "import-part" && conversation?.stored === false && conversation.reason !== FILE_NOT_STORED && conversation.reason !== NOT_STORED_AS_IS;
-      if (!asked.chat) noted(noteTaken);
+      if (!asked.chat && !plan.call) noted(noteTaken);
       else if (!wanted) clearFolder(asked, built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {

@@ -84,11 +84,14 @@ import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
+  BMO_CALL_PIECES_MAX,
   BMO_CONVERSATION_LIMITS,
   BMO_REVIEW_LIMITS,
   BMO_TALK_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
+  type BmoCallPart,
+  type BmoCallPreview,
   type BmoCitedAnswer,
   type BmoCardsMade,
   type BmoLocalFileRead,
@@ -164,7 +167,24 @@ import {
 } from "./modelText.js";
 import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
-import { noteKey, templateFor, TEMPLATES, withDigests, type BlockName, type Template, type Variant } from "./prompts.js";
+import {
+  CALL_GONE,
+  CALL_ID,
+  CALL_LINE_GONE,
+  CALL_MAIN_ONLY,
+  CALL_NOT_HERE,
+  callText,
+  cutCall,
+  observedCall,
+  readCallPart,
+  shownOf,
+  STALE_PIECES,
+  type CallPiece,
+  type CallSeen,
+  type CallShown,
+  type ObservedCall,
+} from "./observedCall.js";
+import { BMO_HANDOFF_FOLDER, noteKey, templateFor, TEMPLATES, withDigests, type BlockName, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport, type SentValues } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
 import {
@@ -304,6 +324,13 @@ export interface Selectors {
   element?: string;
   /** explain: a relationship ID. */
   relationship?: string;
+  /**
+   * explain (Wave 29, "Send this call to BMO"): an observed call, by its ID in the run log of System Testing. What is explained is then its
+   * relationship with what this call showed, so nothing else says what to explain. Never in a stored conversation.
+   */
+  call?: string;
+  /** With `call`: what of it is asked about (left out: all of it). */
+  callPart?: BmoCallPart;
   /** explain, ask: a lens, by ID or name (ask: the Architect lens when not given). */
   lens?: string;
   /** ask: the IDs of the elements and relationships the person referred to (at most BMO_ASK_LIMITS.refs). antipattern-review, check-decisions: the selected ones to look at (at most BMO_REVIEW_LIMITS.refs). */
@@ -364,6 +391,8 @@ const SELECTOR_KEYS = [
   "diagram",
   "element",
   "relationship",
+  "call",
+  "callPart",
   "lens",
   "refs",
   "history",
@@ -377,6 +406,8 @@ const SELECTOR_KEYS = [
   "entries",
   "decisions",
 ] as const;
+/** What a request about an observed call may hold besides it. */
+const WITH_CALL: ReadonlySet<string> = new Set(["task", "call", "callPart", "sendAsIs"] satisfies (typeof SELECTOR_KEYS)[number][]);
 /** The most items one run may send as they are (more: send "all"). */
 export const MAX_SEND_AS_IS = 200;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -403,6 +434,19 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     if (v === undefined) continue;
     if (typeof v !== "string" || !v.trim() || v.length > MAX_SELECTOR) throw new ModelError(`"${k}" must be text (up to ${MAX_SELECTOR} characters).`);
     out[k] = v.trim();
+  }
+  if (b.call !== undefined) {
+    if (task !== "explain") throw new ModelError('"call" is only for the task "explain".');
+    if (typeof b.call !== "string" || !CALL_ID.test(b.call)) throw new ModelError('"call" must be the ID of a call in the run log, such as "c12".');
+    const other = SELECTOR_KEYS.find((k) => b[k] !== undefined && !WITH_CALL.has(k));
+    if (other) throw new ModelError(`"${other}" is not used with "call": BMO explains one observed call, with its relationship and the two ends of it.`);
+    out.call = b.call;
+  }
+  if (b.callPart !== undefined) {
+    if (out.call === undefined) throw new ModelError('"callPart" is only used with "call".');
+    const part = readCallPart(b.callPart);
+    if (!part) throw new ModelError(`"callPart" must be "no-bodies" or one numbered piece, such as {"n": 1, "of": 3} (at most ${BMO_CALL_PIECES_MAX} pieces).`);
+    out.callPart = part;
   }
   if (b.level !== undefined) {
     if (b.level !== "c1" && b.level !== "c2" && b.level !== "c3") throw new ModelError('"level" must be c1, c2 or c3.');
@@ -712,6 +756,11 @@ export interface BmoEnv {
    * pick is refused.
    */
   readLocal?: (stored: string) => { text: string; bytes: number };
+  /**
+   * Wave 29: a call of the run log as the browser shows it, by its ID, or null when it is gone. The server passes it only to a person who may
+   * see the calls (routes/bmo.ts); absent (the CLI, another role), a prompt about a call is refused.
+   */
+  calls?: (id: string) => CallSeen | null;
   /** The reference notes a person reads here (Wave 11): the project's, and those of its hub that it has not replaced. Default: the project's own, from `architecture/reference/`. */
   notes?: () => readonly ReferenceEntry[];
   /** Why no box is expected to have a line here (a hub's shared catalog), for dp's own checks (`FindingsInput.noLinesExpected`). */
@@ -769,6 +818,13 @@ export interface Planned {
   search?: NonNullable<BmoPreview["search"]>;
   /** Which digests of the code the prompt was built with (Wave 22): what a written prompt keeps of them. */
   digests?: KeptDigests;
+  /** explain (Wave 29): the observed call the prompt is about. */
+  call?: CallPlan;
+}
+
+/** What a prompt holds of an observed call, and how else it can be asked about. */
+export interface CallPlan extends Pick<BmoCallPreview, "pieces" | "withoutBodies"> {
+  shown: CallShown;
 }
 
 /** What a search for more code looks for, and where. */
@@ -856,6 +912,11 @@ export interface PlanOptions {
    * (all are told the same), for the reply to a written prompt (what that prompt was told, `readTold`), and for the evaluation.
    */
   interview?: InterviewForPrompt;
+  /**
+   * explain with a `call` (Wave 29): what the prompt holds of it, instead of what the run log has now. For the reply to a written prompt (what
+   * that prompt held, `readWrittenCall`), and for the second look of one plan. Only used where the caller may see calls at all.
+   */
+  call?: CallPlan;
   /** Pieces that a search found for this very request (Wave 14b, `planWithSearch`). */
   found?: Found;
   /**
@@ -1450,10 +1511,11 @@ function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPr
       return null;
     }
   };
-  // A part of a split question is made to fit its limit, also when that is the settings' budget (Wave 33).
-  const limit = fixedPrompt ? undefined : (ctx.limits?.inputTokens ?? ((inputs as { part?: unknown }).part ? ctx.maxInputTokens : undefined));
+  // A part of a split question, and a call, are made to fit their limit, also when that is the settings' budget (Waves 33 and 29).
+  const { part, call } = inputs as { part?: unknown; call?: unknown };
+  const limit = fixedPrompt ? undefined : (ctx.limits?.inputTokens ?? (part || call ? ctx.maxInputTokens : undefined));
   let best = at(ctx);
-  if (best && limit !== undefined && best.estTokens > limit) {
+  if (best && limit !== undefined && best.estTokens > limit && ctx.packTokens !== 0) {
     let low = 0;
     let high = ctx.packTokens ?? limit;
     best = at({ ...ctx, packTokens: low });
@@ -1492,7 +1554,7 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
   };
   const first = plan(opts);
   const fill = refillFor(first);
-  const made = fill === null ? first : plan({ ...opts, fillTokens: fill });
+  const made = fill === null ? first : plan({ ...opts, fillTokens: fill, ...(first.call ? { call: first.call } : {}) });
   return env.sight ? { ...made, builtFor: env.sight.rule.name } : made;
 }
 
@@ -1619,6 +1681,11 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       });
     }
     case "explain": {
+      if (sel.call !== undefined) {
+        const { narrow, tooLarge, ...planned } = planCall(env, sel, sel.call, opts, viewContext(), { codeRoom, codeShare });
+        // Too large whatever is left out: there is nothing to try.
+        return done({ task, context: { ...viewContext(), narrow, ...(tooLarge ? { packTokens: 0 } : {}) }, effect, ...planned });
+      }
       const given = [sel.diagram, sel.element, sel.relationship].filter((x) => x !== undefined).length;
       if (given !== 1) throw new ModelError('Say what to explain: exactly one of "diagram", "element" or "relationship".');
       const lens = lensOf(src, sel.lens);
@@ -1875,6 +1942,100 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         ...(opts.digests ? { digests: opts.digests } : {}),
       });
   }
+}
+
+// ------------------------------------------------------------------ an observed call (Wave 29)
+
+/** The part of the room beside what always goes in that one piece of a call takes: the rest is for decisions, notes, code and docs. */
+const PIECE_SHARE = 0.8;
+/** Tokens of dp's own lines around a piece, and of its line about each other piece. */
+const PIECE_FRAME = 120;
+const PIECE_LINE = 32;
+/** The least tokens of a call that a piece is made for. */
+const PIECE_LEAST = 100;
+
+/** The call in as few pieces as `free` tokens for each allow, or null: it takes too many. The same call and room give the same pieces. */
+function piecesOf(call: ObservedCall, free: number): CallPiece[] | null {
+  for (let n = 2; n <= BMO_CALL_PIECES_MAX; n++) {
+    const room = Math.floor(PIECE_SHARE * free) - PIECE_FRAME - n * PIECE_LINE;
+    if (room < PIECE_LEAST) return null;
+    const cut = cutCall(call, room * 4);
+    if (cut && cut.length <= n) return cut.length > 1 ? cut : null;
+  }
+  return null;
+}
+
+/** What to do when a prompt about a call is too large, by what is possible (`TaskContext.narrow`). */
+function narrowCall({ pieces, withoutBodies }: Pick<CallPlan, "pieces" | "withoutBodies">): string {
+  if (pieces !== null) return withoutBodies ? "Leave its bodies out, or ask about it one piece at a time." : "Ask about it one piece at a time.";
+  return withoutBodies ? "Leave its bodies out." : "Send a smaller call instead.";
+}
+
+/**
+ * The prompt about an observed call: its relationship with both ends, as `explain` does for a relationship, and the call. Nothing is searched
+ * for it (it has no `look`), because words of a call are no words to look for in files. The whole call always goes in or the prompt is too
+ * large: it is never cut unasked. `tooLarge`: the call does not fit even with nothing beside it.
+ */
+function planCall(
+  env: BmoEnv,
+  sel: Selectors,
+  id: string,
+  opts: PlanOptions,
+  context: TaskContext,
+  code: { codeRoom: number | undefined; codeShare: number | undefined },
+): Pick<Planned, "inputs" | "scope"> & { call: CallPlan; narrow: string; tooLarge: boolean } {
+  if (!env.calls) throw new ModelError(CALL_NOT_HERE);
+  needWhole(env);
+  if (env.view.ref !== "main") throw new ModelError(CALL_MAIN_ONLY);
+  // Read before (`PlanOptions.call`), or as the run log has it now.
+  const from = opts.call ?? env.calls(id);
+  if (!from) throw new NotFound(CALL_GONE);
+  const src = env.view.src;
+  const rel = "shown" in from ? from.shown.relationshipId : from.relationshipId;
+  const idx = buildIndex(src.workspace);
+  const line = idx.relationships.get(rel);
+  if (!line) throw new ModelError(CALL_LINE_GONE);
+  const lens = lensOf(src, ARCHITECT.id);
+  const sections = lens.visibleSections;
+  const r = relationshipSummary(line);
+  const ends = [r.sourceId, r.destinationId].filter((e) => idx.elements.has(e));
+  const x = extrasFor(env, {
+    ids: [rel],
+    fieldsOf: [rel],
+    codePaths: [...r.codePaths, ...(r.codeFrom ? [r.codeFrom] : []), ...(r.codeTo ? [r.codeTo] : [])],
+    terms: termsOf(src, [rel]),
+    sections,
+    lensName: lens.name,
+    code: true,
+    facts: false,
+    docs: true,
+    ...code,
+  });
+  const { extras } = peopleExtras(env, { noteIds: [rel, ...ends], stickyOn: [rel], threadIds: [rel] });
+  const about: ExplainInput = {
+    subject: relationshipText(src, rel, sections, idx),
+    ends: ends.map((e) => objectText(src.workspace, src.sidecar, e, sections)),
+    lens: { name: lens.name, sections },
+    ids: [rel],
+    extras: withAttached(env, { ...x, ...extras }, [rel, ...ends]),
+  };
+  const { tooLarge, ...call } =
+    "shown" in from ? { ...from, tooLarge: false } : callPlan(observedCall(from), sel.callPart ?? null, about, context, opts.fixedPrompt ? undefined : context.maxInputTokens);
+  return { inputs: { ...about, call: call.shown }, scope: { diagram: null, lens: { id: lens.id, name: lens.name } }, call, narrow: narrowCall(call), tooLarge };
+}
+
+/** What of a call a prompt holds and, when all of it is too large for `limit` tokens, how else it can be asked about. StalePreview: a piece of another cut. */
+function callPlan(call: ObservedCall, part: BmoCallPart | null, about: ExplainInput, context: TaskContext, limit: number | undefined): CallPlan & { tooLarge: boolean } {
+  /** The estimate with nothing beside what always goes in. */
+  const least = (shown: CallShown): number => buildWithRedaction(context.redaction, () => getTask("explain").build({ ...about, call: shown }, { ...context, packTokens: 0 })).estTokens;
+  const over = (shown: CallShown): boolean => limit !== undefined && (Buffer.byteLength(callText(shown), "utf-8") / 4 > limit || least(shown) > limit);
+  const whole = shownOf(call, null);
+  const wholeOver = over(whole);
+  const cut = wholeOver && limit !== undefined ? piecesOf(call, limit - least({ id: call.id, relationshipId: call.relationshipId, part: null, noReply: true })) : null;
+  if (typeof part === "object" && part !== null && cut?.length !== part.of) throw new StalePreview(STALE_PIECES);
+  const shown = part === null ? whole : shownOf(call, part, part === "no-bodies" ? undefined : (cut ?? undefined));
+  const tooLarge = part === null ? wholeOver : over(shown);
+  return { shown, pieces: cut?.length ?? null, withoutBodies: tooLarge && part !== "no-bodies" && !over(shownOf(call, "no-bodies")), tooLarge };
 }
 
 // ------------------------------------------------------------------ the digests of the code (Wave 22)
@@ -3143,6 +3304,7 @@ function refuseCommand(dest: Destination): void {
  * `others`: with sign-in on, what `seenByOf` needs to say who can read what is in each block.
  */
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, others?: readonly (ContextPack | null)[] | null): BmoPreview {
+  const { call } = plan;
   if (plan.builtFor !== undefined) refuseCommand(dest);
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
@@ -3179,6 +3341,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, othe
       ...(found ? { found: { rank: found.rank, words: [...found.words] } } : {}),
     })),
     ...(plan.search ? { search: plan.search } : {}),
+    ...(call ? { call: { part: call.shown.part, pieces: call.pieces, withoutBodies: call.withoutBodies, folder: plan.context.variant === "handoff" ? BMO_HANDOFF_FOLDER : null } } : {}),
     redactions: p.redactions,
     system: p.system,
     user: p.user,
@@ -3220,8 +3383,8 @@ export class BmoInvalid extends Error {
 /** The run's hash is not the one that was shown: the model, the code, the inputs or the context window (one that Ollama reported
  *  then and not now, too) changed since the preview. */
 export class StalePreview extends BmoError {
-  constructor() {
-    super("refused", STALE_PREVIEW);
+  constructor(message = STALE_PREVIEW) {
+    super("refused", message);
     this.name = "StalePreview";
   }
 }
@@ -3349,6 +3512,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           ...(plan.context.limits ? { limits: plan.context.limits } : {}),
           ...(deps.dest.keepAliveSeconds === undefined ? {} : { keepAliveSeconds: deps.dest.keepAliveSeconds }),
           ...(plan.conversation ? { conversation: plan.conversation } : {}),
+          ...(plan.call ? { call: plan.call.shown.id } : {}),
           pack: { hash: p.pack.info.hash, blocks: p.pack.info.blocks, leftOut: p.pack.info.leftOut },
           promptHash: p.hash,
           provider: deps.dest.provider ?? deps.backend.id,

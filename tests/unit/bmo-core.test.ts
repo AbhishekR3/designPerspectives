@@ -522,6 +522,7 @@ describe("model text", () => {
 const TEMPLATE_HASHES: Record<string, string> = {
   "explain-object@6": "d33973ea3e98e720c27a05d5541432306e6647ab",
   "explain-relationship@6": "c02aa327c065ba2ac06e6e1f12a908226dca45fa",
+  "explain-call@1": "61614a8a74853967fc6d0a1b6d9c5ed8610bfe0b",
   "explain-diagram@6": "2df7fa36689e4a5ce9860d6ea31d90abc12d296b",
   "ask@6": "9696fe755d7ccab3af3879845cd764de9281501c",
   "help@4": "1c406d0e7afb84e6f2c53b4872b88eb0ae3c48e3",
@@ -556,7 +557,7 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the twenty-six templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the twenty-seven templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "antipattern-review",
       "ask",
@@ -570,6 +571,7 @@ describe("the template registry", () => {
       "describe-to-model",
       "digest-summary",
       "draft-summary",
+      "explain-call",
       "explain-diagram",
       "explain-object",
       "explain-object-digests",
@@ -595,6 +597,7 @@ describe("the template registry", () => {
     expect(templateFor("explain", { element: "x" }).id).toBe("explain-object");
     expect(templateFor("explain", { relationship: "x" }).id).toBe("explain-relationship");
     expect(templateFor("explain", { diagram: "x" }).id).toBe("explain-diagram");
+    expect(templateFor("explain", { call: "c1" }).id).toBe("explain-call");
     expect(templateFor("ask").id).toBe("ask");
     expect(templateFor("ask", { part: {} }).id).toBe("ask-part");
     expect(templateFor("ask", { combine: {} }).id).toBe("ask-combine");
@@ -622,6 +625,7 @@ describe("the template registry", () => {
       "explain-object",
       "explain-relationship",
       "explain-diagram",
+      "explain-call",
       "ask",
       "ask-part",
       "ask-combine",

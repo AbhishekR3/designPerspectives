@@ -59,6 +59,12 @@ export interface CiteAnswer {
   cites: BmoCheckedCite[];
 }
 
+/** One message of an observed call (Wave 29), as sent: `lines[0]` is line `first` of the whole message. */
+export interface CiteCallLines {
+  first: number;
+  lines: string[];
+}
+
 /** Everything a cite may point at, built by the pack builder from what was placed in the blocks. */
 export interface CiteIndex {
   /** Object (element or relationship) ids that appear in a sent model block, with what the chip shows and the text sent about it. */
@@ -84,6 +90,8 @@ export interface CiteIndex {
   facts: Map<string, string>;
   /** The combine turn only (Wave 33): "2.3" → that statement of an earlier part. Absent: the kind "answer" is not known here. */
   answers?: Map<string, CiteAnswer>;
+  /** An observed call only (Wave 29): what of its two messages was sent. Absent: the kind "call" is not known here. */
+  call?: { request?: CiteCallLines; reply?: CiteCallLines };
   /** Names, ids, paths and decision numbers a statement may refer to. */
   names: Matchable[];
   /** Decision ids ("0003") that are named by the material although no record was sent (the combine turn). */
@@ -355,6 +363,34 @@ function checkAnswer(c: BmoCite, answers: NonNullable<CiteIndex["answers"]>): Bm
   return good(c, { to: "answer", part: a.part, statement: a.statement, text: a.text, cites: a.cites });
 }
 
+/** Which message of an observed call a cite names ("request", "the reply", "call: response"), or null. */
+function callSide(ref: string): "request" | "reply" | null {
+  const r = squashSpace(ref)
+    .toLowerCase()
+    .replace(/^#{1,6} /, "")
+    .replace(/^call: ?/, "")
+    .replace(/^the /, "");
+  return r === "request" ? "request" : r === "reply" || r === "response" ? "reply" : null;
+}
+
+/** A cite of an observed call (Wave 29): lines only among those sent, a quote in the cited lines, or in what was sent of that message. It has no place to open. */
+function checkCall(c: BmoCite, call: NonNullable<CiteIndex["call"]>): BmoCheckedCite {
+  const side = callSide(typeof c.ref === "string" ? c.ref : "");
+  const m = side && call[side];
+  if (!m) return bad(c, NOT_SENT);
+  let { first, lines } = m;
+  if (c.lines !== undefined) {
+    const range = parseLines(c.lines);
+    if (!range) return bad(c, `"${c.lines}" is not a line or a range of lines`);
+    const [from, to] = range;
+    if (from < first || to > first + lines.length - 1) return bad(c, from === to ? `line ${from} was not sent` : `lines ${from}-${to} were not sent`);
+    lines = lines.slice(from - first, to - first + 1);
+    first = from;
+  }
+  const quote = quoteOf(c);
+  return quote === undefined || findIn(lines, first, quote) !== null ? good(c) : bad(c, QUOTE_MISSING);
+}
+
 /**
  * Check one cite against the material that was sent. A cite holds only when what it points at was in a block
  * of this prompt and its quote (if any) is inside that item: a quote is never looked for anywhere else, so text
@@ -412,6 +448,9 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
     case "answer":
       if (idx.answers) return checkAnswer(c, idx.answers);
       return bad(c, "not a kind of cite dp knows");
+    case "call":
+      if (idx.call) return checkCall(c, idx.call);
+      return bad(c, "not a kind of cite dp knows");
     case "doc":
       if (idx.help) return checkHelp(c, idx.help);
       return checkFile(c, idx);
@@ -425,7 +464,8 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
 /**
  * What a checked cite points at, as the refs the evaluation cases use (`eval.ts`): `model:ID` (a note cite also gives
  * `note:ID`), `file:PATH` (code excerpts and doc sections alike), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
- * `attachment:SHA256` and `attachment:NAME` (a stored file gives both; a file on the person's computer its name), `answer:2.3`.
+ * `attachment:SHA256` and `attachment:NAME` (a stored file gives both; a file on the person's computer its name), `answer:2.3`,
+ * `call:request` and `call:reply`.
  * An accepted cite gives the target dp found; a failed one gives what it names as written, so a cite of something that was never sent is still seen.
  */
 export function citeKeys(c: BmoCheckedCite): string[] {
@@ -479,6 +519,10 @@ export function citeKeys(c: BmoCheckedCite): string[] {
     case "answer": {
       const key = answerKey(ref) ?? squashSpace(ref);
       return key ? [`answer:${key}`] : [];
+    }
+    case "call": {
+      const side = callSide(ref) ?? squashSpace(ref);
+      return side ? [`call:${side}`] : [];
     }
     default:
       return [];

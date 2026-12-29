@@ -48,7 +48,7 @@ describe("cite kinds of a text answer", () => {
     expect(result.answer.shown.every((s) => s.cites.every((c) => c.ok))).toBe(true);
   });
 
-  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 9 kinds of material; only the combine template takes the kind answer (Wave 33), the reviews only what their packs hold (Wave 11), and a round of a talk those and the lines of a digest (Wave 20)", () => {
+  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 9 kinds of material; only the combine template takes the kind answer (Wave 33), only the one of an observed call the kind call (Wave 29), the reviews only what their packs hold (Wave 11), and a round of a talk those and the lines of a digest (Wave 20)", () => {
     const kind = (CITED_TEXT_SCHEMA as any).properties.statements.items.properties.cites.items.properties.kind as { enum: string[] };
     expect(kind.enum).toEqual([...CITE_KINDS]);
     const all: BmoCiteKind[] = ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment"];
@@ -58,7 +58,9 @@ describe("cite kinds of a text answer", () => {
       const own = t.id === "ask-combine";
       expect(JSON.stringify(t.schema ?? {}).includes('"enum":["answer"]'), t.id).toBe(own);
       const review = t.id === "antipattern-review" || t.id === "check-decisions" || t.id === "propose-ratings";
-      expect(t.citeKinds, t.id).toEqual(own ? ["answer"] : review ? [...REVIEW_CITE_KINDS] : t.id.startsWith("talk-") ? [...REVIEW_CITE_KINDS, "fact"] : undefined);
+      const call = t.id === "explain-call";
+      expect(JSON.stringify(t.schema ?? {}).includes('"call"'), t.id).toBe(call);
+      expect(t.citeKinds, t.id).toEqual(own ? ["answer"] : call ? [...CITE_KINDS, "call"] : review ? [...REVIEW_CITE_KINDS] : t.id.startsWith("talk-") ? [...REVIEW_CITE_KINDS, "fact"] : undefined);
     }
   });
 

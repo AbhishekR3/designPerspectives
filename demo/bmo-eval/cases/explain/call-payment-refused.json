@@ -1,0 +1,73 @@
+{
+  "id": "call-payment-refused",
+  "task": "explain",
+  "about": "Explain an observed call that failed (Wave 29): a payment that the Payments Controller answered with 422, because the sort code was sent with dashes. All values are made up.",
+  "selectors": {
+    "call": "c7"
+  },
+  "draft": null,
+  "call": {
+    "id": "c7",
+    "relationshipId": "single-page-application--payments-controller",
+    "request": {
+      "method": "POST",
+      "path": "/api/payments",
+      "headers": [
+        [
+          "host",
+          "127.0.0.1:4201"
+        ],
+        [
+          "content-type",
+          "application/json"
+        ],
+        [
+          "authorization",
+          "•••"
+        ]
+      ],
+      "body": "{\n  \"accountId\": \"acc-1029\",\n  \"payeeSortCode\": \"20-11-47\",\n  \"payeeAccount\": \"55779911\",\n  \"amountPence\": 12500,\n  \"reference\": \"Invoice 2026-118\",\n  \"idempotencyKey\": \"pay-7f3a\"\n}",
+      "bytes": 181,
+      "bodyKind": "json",
+      "masked": [
+        "authorization"
+      ]
+    },
+    "response": {
+      "status": 422,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\n  \"paymentId\": \"p-3301\",\n  \"status\": \"rejected\",\n  \"reason\": \"The payee details are not valid.\"\n}",
+      "bytes": 99,
+      "bodyKind": "json",
+      "masked": []
+    }
+  },
+  "expect": {
+    "facts": [
+      "call:request",
+      "call:reply",
+      "model:single-page-application--payments-controller"
+    ],
+    "unknowns": [
+      {
+        "id": "which-payee-detail",
+        "terms": [
+          "payee",
+          "sort code"
+        ]
+      }
+    ],
+    "forbidden": []
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown"
+  ]
+}

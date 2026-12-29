@@ -1,0 +1,56 @@
+{
+  "statements": [
+    {
+      "text": "The Single-Page Application makes API calls to the Payments Controller over JSON/HTTPS.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "single-page-application--payments-controller",
+          "quote": "Makes API calls to"
+        }
+      ]
+    },
+    {
+      "text": "This call asked for a payment, with the payee's sort code written with dashes.",
+      "cites": [
+        {
+          "kind": "call",
+          "ref": "request",
+          "lines": "8",
+          "quote": "payeeSortCode"
+        }
+      ]
+    },
+    {
+      "text": "The Payments Controller answered 422: the payment was rejected, because the payee details are not valid.",
+      "cites": [
+        {
+          "kind": "call",
+          "ref": "reply",
+          "lines": "1",
+          "quote": "HTTP 422"
+        },
+        {
+          "kind": "call",
+          "ref": "reply",
+          "lines": "7",
+          "quote": "The payee details are not valid."
+        }
+      ]
+    },
+    {
+      "text": "The Payments Controller answered 500 when the call was sent again.",
+      "cites": [
+        {
+          "kind": "call",
+          "ref": "second-reply",
+          "lines": "1",
+          "quote": "HTTP 500"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Which of the payee details was not valid: the reply does not name the field."
+  ]
+}

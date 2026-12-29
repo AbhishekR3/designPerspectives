@@ -7,8 +7,9 @@
  */
 
 import type { Context, Hono } from "hono";
+import { dropWaitingCall, UNREAD_CALL_ANSWER } from "../../assistant/waitingCall.js";
 import { isLoopback } from "../../core/hosts.js";
-import type { ReleaseAction } from "../../shared/types.js";
+import type { BmoUnreadAnswer, ReleaseAction } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 import { TestingError } from "../testSession.js";
@@ -138,6 +139,8 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
 
   app.delete("/api/testing/calls", (c) =>
     run(c, () => {
+      // A prompt about a call that waits for its answer goes with the log, and first: an answer that nobody has read is asked about (Wave 29).
+      if (dropWaitingCall(ctx.project.root, c.req.query("discard") === "1") === "unread") return c.json({ detail: UNREAD_CALL_ANSWER, unread: true } satisfies BmoUnreadAnswer, 409);
       testing.clearCalls();
       return ok(c);
     }),

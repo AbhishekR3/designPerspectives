@@ -19,6 +19,9 @@
  *   computer (`localKey.ts`) covers it with the prompt's hash, so one that came with a copied folder says nothing. `readDigests` gives it back when
  *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt. Beside the digest that BMO was to
  *   summarise it also has what the reply is checked against (`readWrittenPrompt`): the code in that prompt can be another one by then.
+ * - `call.json` (Wave 29): the observed call of the prompt, masked and redacted, exactly as the preview showed it: it can have left the run log
+ *   when the reply is read (`readWrittenCall`). The owner decided that a masked call may stand in this folder until its answer is read, so
+ *   `clearCallHandoff` takes it, with the prompt and the answer, out of BMO's folder: the routes, the command backend and `dp serve` call it.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for. In BMO's own folder an answer that nobody has read is not lost that way (`answerThere`): it
  * stays when the prompt it answers is written again (`keepResult`), and before another prompt takes its place the routes and `dp bmo run`
@@ -48,7 +51,8 @@
  * The tag is in the text around the prompt, not in the prompt, so no hash changes; without it the files are as they always were.
  * Once the answer of such a turn was taken, `clearBmoHandoff` empties the folder: the conversation is private, the folder is not.
  * When the conversation goes, or the person's account, `clearBmoHandoffOf` does. The tag tells whose the prompt is, also when nothing is
- * left of the conversation; a prompt without one (every other task, the command backend) says nothing of who asked for it.
+ * left of the conversation; a prompt without one (every other task, the command backend) says nothing of who asked for it. A prompt about an
+ * observed call has a tag too, and is cleared in the same way: it is no conversation, but it is as private.
  */
 
 import { createHash } from "node:crypto";
@@ -67,6 +71,7 @@ import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
 import type { KeptDigests } from "./digestPack.js";
 import { isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem } from "./localKey.js";
 import { oneRow } from "./modelText.js";
+import { readShownCall, type CallShown } from "./observedCall.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
 import type { Found } from "./runTask.js";
 import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
@@ -75,8 +80,9 @@ export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
 const FOUND_FILE = "found.json";
 const DIGESTS_FILE = "digests.json";
+const CALL_FILE = "call.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, DIGESTS_FILE, RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, DIGESTS_FILE, CALL_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -217,13 +223,63 @@ function readSealedDigests(projectDir: string): { digests: KeptDigests; prompt?:
   }
 }
 
+/** More than the two messages of a call take as JSON (testSession.ts keeps at most 1 MB of each body). */
+const CALL_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Whether a prompt there is about an observed call. */
+const isCallPrompt = (m: HandoffManifest | null): boolean => !!m?.template?.startsWith("explain-call@");
+
+/**
+ * The observed call as the prompt in BMO's handoff folder has it, or null: another prompt, one that this computer did not write, or not a file
+ * dp wrote. Whoever reads the reply builds the prompt again with it, and the prompt's hash says whether it is the same one.
+ */
+export function readWrittenCall(projectDir: string): CallShown | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const manifest = dir && readManifestAt(dir);
+    if (!manifest || !isCallPrompt(manifest) || !writtenHere(projectDir, manifest)) return null;
+    const bytes = readPlain(path.join(dir, CALL_FILE), CALL_MAX_BYTES);
+    return Buffer.isBuffer(bytes) ? readShownCall(JSON.parse(bytes.toString("utf-8"))) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove the prompt about an observed call from BMO's handoff folder, with its answer; the prompt of anything else stays. "unread": nobody has
+ * read the answer that lies there, so with `keepUnread` nothing was removed. BmoError when the folder is no plain one: dp wrote nothing there.
+ */
+export function clearCallHandoff(projectDir: string, keepUnread = false): "cleared" | "unread" | "none" {
+  const dir = openBmoHandoffDir(projectDir, false);
+  if (!dir) return "none";
+  const manifest = readManifestAt(dir);
+  if (!manifest || !isCallPrompt(manifest)) {
+    // dp was stopped while it wrote one: the manifest is still that of the prompt before.
+    fs.rmSync(path.join(dir, CALL_FILE), { force: true });
+    return "none";
+  }
+  if (keepUnread && holdsUnread(dir, manifest)) return "unread";
+  return clearBmoHandoff(projectDir, manifest.hash, manifest.tag) ? "cleared" : "none";
+}
+
+/** Whether an answer to the prompt of this manifest lies there that dp neither used nor refused. */
+function holdsUnread(dir: string, manifest: HandoffManifest): boolean {
+  try {
+    const there = readHandoffResultAt(dir);
+    return !!there && !namesAnother(dir, manifest) && ![manifest.taken, manifest.refused].includes(resultHash(there.raw));
+  } catch {
+    return false; // dp cannot read it, now or later
+  }
+}
+
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
   const { user, attachments, estTokens, pack } = built;
   const prompt = task.id === "digest-summary" ? { user, attachments, estTokens, pack: { index: pack.index, info: pack.info, placed: pack.placed } } : null;
   const digests = opts.digests ? digestsFile(projectDir, promptHash(built.system, user), opts.digests, prompt) : null;
-  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests }, projectDir);
+  const beside = { ...(digests === null ? {} : { [DIGESTS_FILE]: digests }), ...(opts.call ? { [CALL_FILE]: stableJson(opts.call) } : {}) };
+  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, beside, projectDir);
 }
 
 const SEAL_KEY_WORDS = { not: "dp does not mark the prompts it writes for your own agent", gone: "dp then asks before it writes over an answer that lies there" };
@@ -366,6 +422,8 @@ export interface HandoffOptions {
   found?: Found | undefined;
   /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
   digests?: KeptDigests | undefined;
+  /** The observed call this prompt is about (`Planned.call`): BMO's own handoff keeps it beside it (`readWrittenCall`). */
+  call?: CallShown | undefined;
   /**
    * Keep `result.json` when the folder was written for the same prompt before (same hash and tag), unless dp read it already (`noteTaken`,
    * `noteRefused`). "unsealed": also where dp cannot tell that it wrote that prompt, because the person was asked and wants to read the answer.

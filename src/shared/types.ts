@@ -5108,8 +5108,9 @@ export interface BmoRunInfo {
 
 /** What a cite points into: an object of the model, a code file, a decision record, an object's notes, a Markdown doc under the code root, a scan fact,
  *  a sticky note, a comment thread, an attached file (Wave 16a: by its name or its sha256). "answer" (Wave 33): a statement of
- *  an earlier part of a split question ("2.3": part 2, statement 3); only the template that combines the parts takes it. */
-export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment" | "answer";
+ *  an earlier part of a split question ("2.3": part 2, statement 3); only the template that combines the parts takes it. "call" (Wave 29):
+ *  the "request" or the "reply" of an observed call; only the template of such a call takes it, and it opens nothing. */
+export type BmoCiteKind = "model" | "file" | "decision" | "note" | "doc" | "fact" | "sticky" | "comment" | "attachment" | "answer" | "call";
 
 /** One cite as BMO wrote it (the citation contract). `lines` is "a" or "a-b"; `quote` must be found in the cited item. */
 export interface BmoCite {
