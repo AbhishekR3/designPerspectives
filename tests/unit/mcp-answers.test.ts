@@ -196,6 +196,14 @@ describe("the length of an answer", () => {
     expect(text).toContain("Remove the last one");
     expect(text).toContain("The plan of a draft has 601 steps: 0 done, 600 to do, 1 that dp cannot tell: look into the code for it.");
   });
+
+  it.each(["manual", "unchecked"] as const)("does not send an agent back for more of a plan's steps that stay where they are (%s)", (status) => {
+    const long = (s: typeof status | "open") =>
+      planText(plan(Array.from({ length: 600 }, (_, i) => item(`el:a${i}:add`, { status: s, details: ["word ".repeat(60)] }))), state(), draft("d", "A draft"));
+    expect(long("open")).toMatch(/^\d+ more are not here\. Build the first ones, then ask again\.$/m);
+    expect(long(status)).toMatch(/^\d+ more are not here\. Asking again gives the same ones\. .* ask the person for the others\.$/m);
+    expect(long(status)).not.toContain("then ask again");
+  });
 });
 
 describe("a search", () => {

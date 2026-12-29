@@ -326,6 +326,16 @@ describe("dp mcp revoke", () => {
     expect(listMcp()).toEqual([]);
   });
 
+  it("says of a hub without --hub that the OKs of its projects were not touched, and how to take them back", () => {
+    const dir = twoShops();
+    allow(deskOf(dir, ARCHITECT, { hub: true }));
+    const r = dp("mcp", "revoke", dir);
+    expect(r.status).toBe(MCP_EXIT.refused);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toContain(`This folder is a hub. For its projects: dp mcp revoke --hub ${dir}`);
+    expect(who()).toEqual(expect.arrayContaining(["bank: role architect", "till: role architect"]));
+  });
+
   it("says how to do it by the folder of a project when the hub cannot be read", () => {
     const dir = twoShops();
     allow(deskOf(dir, ARCHITECT, { hub: true }));

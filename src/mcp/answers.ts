@@ -348,6 +348,8 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
   const unknown = manual + unchecked;
   const states = [`${n("done")} done`, `${n("open")} to do`, ...(unknown ? [`${unknown} that dp cannot tell: look into the code for ${unknown === 1 ? "it" : "each"}`] : [])].join(", ");
   const rest = "Build the first ones, then ask again.";
+  // What dp cannot look up is not done as far as it knows, whatever the agent builds: asking again gives the same ones.
+  const sameAgain = "Asking again gives the same ones. A person sees all of them in the coding plan of the draft in dp: ask the person for the others.";
   return answer(
     [
       work
@@ -376,8 +378,8 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
         rest: "`search` with the draft and the kind `decision` finds the others.",
       },
       { title: "To do", about: steps.some((i) => i.status === "open" && i.kind === "connect") ? ONLY_IMPORTS : undefined, entries: of("open"), rest },
-      { title: "To check by hand", about: "The model does not say enough for dp to look these up, so each may be done or not.", entries: of("manual"), rest },
-      { title: "Not checked", about: "dp could not look these up, so each may be done or not.", entries: of("unchecked"), rest },
+      { title: "To check by hand", about: "The model does not say enough for dp to look these up, so each may be done or not.", entries: of("manual"), rest: sameAgain },
+      { title: "Not checked", about: "dp could not look these up, so each may be done or not.", entries: of("unchecked"), rest: sameAgain },
       { title: "Code edits that dp makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dp." },
       { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
       { title: "Done", about: steps.some((i) => i.status === "done" && i.kind === "disconnect") ? NO_IMPORT_LEFT : undefined, entries: of("done"), rest: "They need no work." },
