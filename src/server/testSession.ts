@@ -19,16 +19,31 @@
  * change where live traffic goes.
  */
 
-import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import type { LiveShape } from "../core/contractFindings.js";
+import { logError } from "../core/logContext.js";
 import { ModelError } from "../core/modelEdits.js";
-import { breakpointHits, checkTarget, cleanBreakpoint, cleanField, interceptGroup, maskMessage, matchCall, mergeMasked, secretHeader, type InterceptGroup, type RawMessage } from "../core/testing.js";
+import { privateFolder } from "../core/privateFolder.js";
+import {
+  breakpointHits,
+  checkHeader,
+  checkTarget,
+  cleanBreakpoint,
+  cleanField,
+  interceptGroup,
+  maskMessage,
+  matchCall,
+  mergeMasked,
+  secretHeader,
+  type InterceptGroup,
+  type RawMessage,
+} from "../core/testing.js";
 import { ensureGitignored } from "../core/users.js";
-import { atomicWrite, isObj } from "../core/util.js";
+import { atomicWrite, isObj, readPlainFile } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
+import { MASK } from "../shared/secretFields.js";
 import {
   WATCH_VALUES_MAX,
   type Breakpoint,
@@ -59,18 +74,26 @@ import {
   type Listener,
 } from "./interceptProxy.js";
 import { KeptMessage, NO_BODY } from "./keptMessage.js";
-import { TestingLog } from "./testingLog.js";
+import { TestingLog, whyNotWritten } from "./testingLog.js";
 
 export const MAX_CALLS = 1000;
-/** All bodies kept for the run log together; the oldest are dropped first. The paused calls together hold no more than this either. */
+/** All bodies kept for the run log together (and headers beyond the ordinary, keptMessage.ts); the oldest bodies are dropped first. The paused calls together hold no more than this either. */
 export const MAX_LOG_BYTES = 32_000_000;
+/** The state holds every call: of a longer path it has the start only, and the call itself has all of it. As long as an endpoint can be. */
+export const SHOWN_PATH_MAX = 500;
 /** With no testing page asking for the state for this long, nothing is paused. */
 export const PRESENCE_MS = 30_000;
 export const MAX_REPLY_DELAY_MS = 30_000;
 /** The state holds the whole run log and changes several times for each call: a waiting page hears of changes at most this often. */
 export const JOIN_MS = 100;
+const FILE = "testing.json";
 const HOLD_SECONDS = { min: 10, max: 600 };
 const HELD_CALLS = { min: 1, max: 200 };
+const MAX_BREAKPOINTS = 100;
+const MAX_WATCHES = 20;
+/** The session's file: nothing of a larger one is read, and no more points than this, because each state looks every point up in the model. */
+const FILE_MAX_BYTES = 5_000_000;
+const MAX_SAVED_POINTS = 500;
 const DEFAULT_OPTIONS: TestingOptions = { holdSeconds: 120, maxHeld: 50, logFile: false };
 
 /** The request cannot be done in the state the session is in (HTTP 409), or names something that is not there (404). */
@@ -153,8 +176,17 @@ interface Saved {
 
 const named = (by: string | undefined): Asked => (by ? { by } : {});
 
-/** The bytes of its bodies that are in memory. */
+/** What it has in memory, as it counts for the log's limit. */
 const sizeOf = (r: Rec): number => r.request.size + (r.response?.size ?? 0);
+
+const startOf = (path: string): string => (path.length > SHOWN_PATH_MAX ? `${path.slice(0, SHOWN_PATH_MAX - 1)}…` : path);
+/** A call as the state holds it. */
+const rowOf = ({ call }: Rec): TestCall => ({
+  ...call,
+  path: startOf(call.path),
+  suggested: call.suggested && { ...call.suggested, path: startOf(call.suggested.path) },
+  acts: [...call.acts],
+});
 
 /** Not over yet: on its way to the target or back, or paused. */
 const underWay = ({ call: { state } }: Rec): boolean => state === "forwarded" || state === "held-request" || state === "held-response";
@@ -167,9 +199,10 @@ function addNote(call: TestCall, note: string): void {
 
 const REQUEST_TOO_LARGE = "request body over 1 MB: passed through without pausing";
 const REPLY_TOO_LARGE = "reply body over 1 MB: passed through without pausing";
+const CALLER_LEFT = "the caller left before the reply ended";
+const BROKE = "something went wrong in dp, so it ended this call";
 
 export class TestSession {
-  private readonly file: string;
   private readonly now: () => number;
   private readonly allowHosts: string[];
   private readonly presenceMs: number;
@@ -177,6 +210,8 @@ export class TestSession {
   /** When a paused call last went on. */
   private freedAt = -Infinity;
   private points = new Map<string, PointRec>();
+  /** The points that are being opened: a second request for one waits for the first. */
+  private opening = new Map<string, Promise<InterceptPoint>>();
   private saved: Saved["points"] = {};
   private breakpoints: Breakpoint[] = [];
   private watches: Watch[] = [];
@@ -199,7 +234,6 @@ export class TestSession {
   private closed = false;
 
   constructor(private readonly opts: TestSessionOptions) {
-    this.file = path.join(opts.root, ".dp", "testing.json");
     this.now = opts.now ?? Date.now;
     this.allowHosts = (opts.allowHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
     this.presenceMs = opts.presenceMs ?? PRESENCE_MS;
@@ -213,19 +247,20 @@ export class TestSession {
   private load(): void {
     let data: unknown;
     try {
-      data = JSON.parse(fs.readFileSync(this.file, "utf-8"));
+      const dir = privateFolder(this.opts.root, [".dp"], 1, false);
+      data = JSON.parse((dir && readPlainFile(path.join(dir, FILE), FILE_MAX_BYTES))?.toString("utf-8") ?? "null");
     } catch {
-      return; // no file yet, or not readable: start empty
+      return; // not readable, or behind a link: start empty
     }
     if (!isObj(data)) return;
     if (isObj(data.points))
-      for (const [id, p] of Object.entries(data.points))
-        if (isObj(p) && Number.isInteger(p.port) && typeof p.relationshipId === "string")
-          this.saved[id] = { port: p.port as number, relationshipId: p.relationshipId, ...(typeof p.stageId === "string" ? { stageId: p.stageId } : {}) };
+      for (const [id, p] of Object.entries(data.points).slice(0, MAX_SAVED_POINTS))
+        if (isObj(p) && isPort(p.port) && typeof p.relationshipId === "string")
+          this.saved[id] = { port: p.port, relationshipId: p.relationshipId, ...(typeof p.stageId === "string" ? { stageId: p.stageId } : {}) };
     // Breakpoints and watches that no longer fit the model are dropped one by one.
     const ws = this.opts.workspace();
     const names = this.opts.signIn?.() ?? true;
-    for (const b of Array.isArray(data.breakpoints) ? data.breakpoints : []) {
+    for (const b of Array.isArray(data.breakpoints) ? data.breakpoints.slice(0, MAX_BREAKPOINTS) : []) {
       try {
         const by = names && isObj(b) && typeof b.by === "string" ? b.by.slice(0, 200) : undefined;
         this.breakpoints.push({ ...cleanBreakpoint(ws, b), ...named(by) });
@@ -233,7 +268,7 @@ export class TestSession {
         /* its object is gone */
       }
     }
-    for (const w of Array.isArray(data.watches) ? data.watches : []) {
+    for (const w of Array.isArray(data.watches) ? data.watches.slice(0, MAX_WATCHES) : []) {
       try {
         if (isObj(w) && typeof w.id === "string") this.watches.push({ id: w.id, field: cleanField(w.field) });
       } catch {
@@ -246,11 +281,20 @@ export class TestSession {
     }
   }
 
-  private save(): void {
+  /**
+   * The session changed: the pages are told, and its file is written, never through a link. Last in what changes it, because a save that is
+   * refused takes nothing back: whoever asked is told that the change holds until dp stops.
+   */
+  private changed(): void {
+    this.bump();
     const data: Saved = { points: this.saved, breakpoints: this.breakpoints, watches: this.watches, options: this.options };
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    ensureGitignored(this.opts.root);
-    atomicWrite(this.file, JSON.stringify(data, null, 2) + "\n", 0o600);
+    try {
+      const dir = privateFolder(this.opts.root, [".dp"], 1, true)!; // null only when it is not to be made
+      ensureGitignored(this.opts.root);
+      atomicWrite(path.join(dir, FILE), JSON.stringify(data, null, 2) + "\n", 0o600);
+    } catch (e) {
+      throw new ModelError(`This holds until dp stops, but it could not be saved: ${whyNotWritten(e)}.`);
+    }
   }
 
   // ---------------------------------------------------------------- state and waiting for a change
@@ -333,7 +377,7 @@ export class TestSession {
       points: [...ids].sort().map((id) => this.pointOf(id, this.points.get(id) ?? null)),
       breakpoints: this.breakpoints,
       watches: this.watches,
-      calls: this.recs.map((r) => ({ ...r.call, acts: [...r.call.acts] })),
+      calls: this.recs.map(rowOf),
       held: [...this.held],
       stepping: this.stepping !== null,
       options: this.options,
@@ -437,9 +481,11 @@ export class TestSession {
         if (group.id !== id) throw new ModelError("Its caller or target changed in the model. Open it again from the relationship.");
         p.group = group;
       } catch (e) {
-        if (p.listener) void closeListener(p.listener);
-        p.listener = null;
         p.error = `Closed: ${(e as Error).message}`;
+        if (!p.listener) continue;
+        void closeListener(p.listener);
+        p.listener = null;
+        this.bump(); // the other pages did not ask for this state
       }
     }
   }
@@ -454,10 +500,26 @@ export class TestSession {
       had.group = group;
       return this.pointOf(group.id, had);
     }
+    let opening = this.opening.get(group.id);
+    if (!opening) {
+      opening = this.open(group).finally(() => this.opening.delete(group.id));
+      this.opening.set(group.id, opening);
+    }
+    return opening;
+  }
+
+  private async open(group: InterceptGroup): Promise<InterceptPoint> {
     const p: PointRec = { group, port: null, listener: null };
+    // Nothing waits for these two, so an error that left them would end dp.
     const handlers = {
-      request: (req: http.IncomingMessage, res: http.ServerResponse) => void this.arrive(p, req, res),
-      upgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => this.upgrade(p, req, socket, head),
+      request: (req: http.IncomingMessage, res: http.ServerResponse) => void this.arrive(p, req, res).catch(() => res.destroy()),
+      upgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+        try {
+          this.upgrade(p, req, socket, head);
+        } catch {
+          socket.destroy();
+        }
+      },
     };
     const wanted = this.saved[group.id]?.port ?? null;
     try {
@@ -467,11 +529,14 @@ export class TestSession {
       p.listener = await listen(null, handlers);
       p.error = `Port ${wanted} is in use, so the point has a new port. Update the setting of the calling service.`;
     }
+    if (this.closed) {
+      await closeListener(p.listener);
+      this.available(); // says that the session is closed
+    }
     p.port = p.listener.port;
     this.points.set(group.id, p);
     this.saved[group.id] = { port: p.port, relationshipId: group.relationshipId, ...(group.stageId ? { stageId: group.stageId } : {}) };
-    this.save();
-    this.bump();
+    this.changed();
     return this.pointOf(group.id, p);
   }
 
@@ -504,10 +569,9 @@ export class TestSession {
     for (const r of this.recs) if (r.call.pointId === id) r.resolve?.({ do: "auto", note: "released: the intercept point was closed" });
     this.points.delete(id);
     delete this.saved[id];
-    this.save();
-    this.bump();
     // Let the released calls finish before the listener's connections are cut.
     if (p?.listener) setTimeout(() => void closeListener(p.listener!), 250).unref();
+    this.changed();
   }
 
   // ---------------------------------------------------------------- breakpoints, watches, options
@@ -515,7 +579,7 @@ export class TestSession {
   /** The whole list, as the page sends it. `by` is who sent it: theirs are the breakpoints that are new or not as they were. */
   setBreakpoints(list: unknown, by?: string): void {
     this.available();
-    if (!Array.isArray(list) || list.length > 100) throw new ModelError('"breakpoints" must be a list of at most 100 breakpoints.');
+    if (!Array.isArray(list) || list.length > MAX_BREAKPOINTS) throw new ModelError(`"breakpoints" must be a list of at most ${MAX_BREAKPOINTS} breakpoints.`);
     const ws = this.opts.workspace();
     const had = new Map(this.breakpoints.map(({ by: who, ...b }) => [JSON.stringify(b), who]));
     this.breakpoints = list.map((b) => {
@@ -523,18 +587,16 @@ export class TestSession {
       const same = JSON.stringify(clean);
       return { ...clean, ...named(had.has(same) ? had.get(same) : by) };
     });
-    this.save();
-    this.bump();
+    this.changed();
   }
 
   setWatches(list: unknown): void {
     this.available();
-    if (!Array.isArray(list) || list.length > 20) throw new ModelError('"watches" must be a list of at most 20 fields.');
+    if (!Array.isArray(list) || list.length > MAX_WATCHES) throw new ModelError(`"watches" must be a list of at most ${MAX_WATCHES} fields.`);
     this.watches = list.map((w, i) => ({ id: isObj(w) && typeof w.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(w.id) ? w.id : `w${i + 1}`, field: cleanField(isObj(w) ? w.field : w) }));
     const fields = new Set(this.watches.map((w) => w.field));
     for (const r of this.recs) for (const m of [r.request, r.response]) m?.watchOnly(fields);
-    this.save();
-    this.bump();
+    this.changed();
   }
 
   /** Changes the options that are sent. All of them are checked first, so a wrong one changes nothing. */
@@ -557,8 +619,7 @@ export class TestSession {
     }
     if (next.logFile !== this.options.logFile) this.log = new TestingLog(this.opts.root); // a problem of before is not one of now
     this.options = next;
-    this.save();
-    this.bump();
+    this.changed();
   }
 
   /** Pause the next call that arrives (or the next reply), whatever the breakpoints say. */
@@ -588,7 +649,7 @@ export class TestSession {
     const r = this.add(p, target, { method: req.method ?? "GET", path: req.url, headers: headerPairs(req), body: NO_BODY });
     r.unread = true;
     this.finish(r, "passed", "not paused: a connection upgrade (WebSocket) is passed through");
-    passUpgrade(req, socket, head, target, p.listener.origin);
+    passUpgrade(req, socket, head, target, p.listener.origin, this.upstreamMs);
   }
 
   private add(p: PointRec, target: URL, request: RawMessage, resentFrom?: string): Rec {
@@ -602,6 +663,7 @@ export class TestSession {
     }
     const trace = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/i.exec(request.headers.find(([k]) => k.toLowerCase() === "traceparent")?.[1] ?? "");
     const seq = ++this.seq;
+    const kept = new KeptMessage(request);
     const rec: Rec = {
       call: {
         id: `c${seq}`,
@@ -610,7 +672,7 @@ export class TestSession {
         relationshipId: match.relationshipId,
         ...(p.group.stageId ? { stageId: p.group.stageId } : {}),
         method,
-        path: shownPath(request),
+        path: kept.path ?? "/",
         endpoint: match.endpoint,
         suggested: match.suggested,
         state: "forwarded",
@@ -624,7 +686,7 @@ export class TestSession {
       },
       target,
       self: p.listener?.origin ?? `http://127.0.0.1:${p.port ?? 0}`,
-      request: new KeptMessage(request),
+      request: kept,
       response: null,
       dropped: false,
       unread: false,
@@ -635,7 +697,10 @@ export class TestSession {
     return rec;
   }
 
-  /** Keep the log within its limits: the oldest finished calls go first, then the oldest bodies. A call that is under way keeps its own. */
+  /**
+   * Keep the log within its limits: the oldest finished calls go first, then the oldest bodies. A call that is under way keeps its own.
+   * Headers stay: all of them together are less than the limit, because Node takes at most 16 KB of them in a message, from a caller or a target.
+   */
   private trim(): void {
     while (this.recs.length > MAX_CALLS) {
       const i = this.recs.findIndex((r) => !underWay(r));
@@ -645,13 +710,13 @@ export class TestSession {
     let total = this.recs.reduce((n, r) => n + sizeOf(r), 0);
     for (const r of this.recs) {
       if (total <= MAX_LOG_BYTES) break;
-      const size = sizeOf(r);
-      if (!size || underWay(r)) continue;
-      total -= size;
+      if (!(r.request.bytes || r.response?.bytes) || underWay(r)) continue;
+      const before = sizeOf(r);
       const fields = this.watches.map((w) => w.field);
       r.request.drop(fields);
       r.response?.drop(fields);
       r.dropped = true;
+      total -= before - sizeOf(r);
     }
   }
 
@@ -702,8 +767,22 @@ export class TestSession {
       }
     }
     const rec = this.add(p, target, head);
-    if (why) return this.passThrough(rec, { req, res }, first, why);
-    await this.run(rec, { req, res }, true);
+    const client = { req, res };
+    await this.guard(rec, client, why ? this.passThrough(rec, client, first, why) : this.run(rec, client, true));
+  }
+
+  /** Wait for what is done with a call. An error that nobody expected ends this call and nothing else: its caller is not left waiting, and dp stays up. */
+  private async guard(rec: Rec, client: Client | null, work: Promise<void>): Promise<void> {
+    try {
+      await work;
+    } catch (e) {
+      // Its kind only: the text of an error can hold a part of the call.
+      logError(`System Testing ended the call ${rec.call.id} because of an unexpected error (${e instanceof Error ? e.name : typeof e}).`);
+      client?.res.destroy();
+      delete rec.resolve;
+      this.held = this.held.filter((id) => id !== rec.call.id);
+      this.finish(rec, "failed", BROKE);
+    }
   }
 
   /** A call that cannot be held: forwarded as it arrives, its reply sent back as it arrives. */
@@ -721,12 +800,17 @@ export class TestSession {
 
   /** A reply that is not held, sent back as it arrives. The call is over when the reply is, or when its caller leaves (an event stream has no other end). */
   private passReply(rec: Rec, client: Client | null, back: http.IncomingMessage, first: Buffer[], state: "passed" | "done"): void {
+    if (!client) {
+      // Sent again: nobody is there to pass it on to, and it may never end.
+      this.finish(rec, state);
+      return void back.destroy();
+    }
+    this.bump(); // its status and its note: the next word on it may be hours away
     back.on("end", () => this.finish(rec, state));
     back.on("error", () => this.finish(rec, "failed", "the reply broke off"));
-    if (!client) return void back.resume();
     const left = () => {
       if (client.res.writableFinished) return;
-      this.finish(rec, state, "the caller left before the reply ended");
+      this.finish(rec, state, CALLER_LEFT);
       back.destroy();
     };
     if (client.res.destroyed) return left();
@@ -743,10 +827,15 @@ export class TestSession {
   }
 
   private unreachable(rec: Rec, client: Client | null, e: Error): void {
-    const timedOut = e instanceof UpstreamError && e.timedOut;
-    if (client) plain(client.res, timedOut ? 504 : 502, `dp could not reach ${rec.target.origin}: ${e.message}`, timedOut ? "timeout" : "unreachable");
-    rec.call.status = timedOut ? 504 : 502;
-    this.finish(rec, "failed", `the target did not answer: ${e.message}`);
+    const why = e instanceof UpstreamError ? e.why : "unreachable";
+    const status = why === "timeout" ? 504 : 502;
+    const answered = why === "wrong answer";
+    if (client) {
+      const text = answered ? `dp cannot pass on the answer of ${rec.target.origin}` : `dp could not reach ${rec.target.origin}`;
+      plain(client.res, status, `${text}: ${e.message}`, why === "timeout" ? "timeout" : "unreachable");
+    }
+    rec.call.status = status;
+    this.finish(rec, "failed", `${answered ? "the target's answer cannot be passed on" : "the target did not answer"}: ${e.message}`);
   }
 
   /** The breakpoint that stops the call here, or null. */
@@ -865,6 +954,8 @@ export class TestSession {
       addNote(rec.call, why);
       return this.passReply(rec, client, back, first, "done");
     }
+    // Nobody waits for it any more: there is nothing to pause.
+    if (client?.res.destroyed) return this.finish(rec, "done", CALLER_LEFT);
 
     const replyCause = this.causeOf(rec, "response", pauseReply);
     if (replyCause && this.mayHold(rec)) {
@@ -907,7 +998,7 @@ export class TestSession {
           else {
             rec.request = new KeptMessage(r.message);
             rec.call.method = (r.message.method ?? rec.call.method).toUpperCase();
-            rec.call.path = shownPath(r.message);
+            rec.call.path = rec.request.path ?? "/";
           }
         }
         if (r.step) this.stepping = r.step;
@@ -937,7 +1028,10 @@ export class TestSession {
         if (!Number.isInteger(status) || status < 100 || status > 599) throw new ModelError("A status is a number from 100 to 599.");
         const delayMs = Math.min(Math.max(Number(action.delayMs ?? 0) || 0, 0), MAX_REPLY_DELAY_MS);
         const headers = pairs(action.headers ?? [["Content-Type", "application/json"]]);
-        for (const [k, v] of headers) if (v === "•••" && secretHeader(k)) throw new ModelError(`Type a value for the header ${k}: a reply you write has no hidden values.`);
+        for (const [k, v] of headers) {
+          if (v === MASK && secretHeader(k)) throw new ModelError(`Type a value for the header ${k}: a reply you write has no hidden values.`);
+          checkHeader(k, v);
+        }
         this.act(rec, "answered", who);
         return rec.resolve({ do: "reply", message: { status, headers, body: Buffer.from(String(action.body ?? ""), "utf-8") }, delayMs });
       }
@@ -982,7 +1076,7 @@ export class TestSession {
     const rec = this.add(p, target, message, orig.call.id);
     rec.call.edited = edited;
     this.act(rec, "resent", named(by));
-    void this.run(rec, null, false);
+    void this.guard(rec, null, this.run(rec, null, false));
     return rec.call.id;
   }
 
@@ -1005,15 +1099,13 @@ function clamp(v: unknown, { min, max }: { min: number; max: number }, otherwise
   return typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), min), max) : otherwise;
 }
 
-/** The path of a request as the browser may see it. */
-const shownPath = (request: RawMessage): string => maskMessage({ ...request, body: NO_BODY }).path ?? "/";
+const isPort = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 65535;
 
+/** Headers as a person sends them. What is in them is checked once their hidden values are back (`checkHeader`). */
 function pairs(v: unknown): [string, string][] {
   if (!Array.isArray(v) || v.length > 200) throw new ModelError("Headers are a list of [name, value] pairs.");
   return v.map((h) => {
     if (!Array.isArray(h) || typeof h[0] !== "string" || typeof h[1] !== "string") throw new ModelError("Headers are a list of [name, value] pairs.");
-    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(h[0])) throw new ModelError(`"${h[0]}" is not a header name.`);
-    if (/[\r\n\0]/.test(h[1])) throw new ModelError(`The value of the header ${h[0]} has a line break.`);
     return [h[0], h[1]];
   });
 }

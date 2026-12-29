@@ -35,8 +35,9 @@ export function atomicWrite(file: string, text: string | Uint8Array, mode?: numb
 /**
  * A plain file's bytes, never read through a link: null when it is missing, a link, or not a plain file. The type is
  * looked at before the file is opened, so a FIFO never blocks, and the open refuses a link put there in between.
+ * Null also for one of more than `max` bytes.
  */
-export function readPlainFile(file: string): Buffer | null {
+export function readPlainFile(file: string, max = Infinity): Buffer | null {
   try {
     if (!fs.lstatSync(file).isFile()) return null;
   } catch {
@@ -45,7 +46,8 @@ export function readPlainFile(file: string): Buffer | null {
   let fd: number | null = null;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+    const st = fs.fstatSync(fd);
+    return st.isFile() && st.size <= max ? fs.readFileSync(fd) : null;
   } catch {
     return null;
   } finally {

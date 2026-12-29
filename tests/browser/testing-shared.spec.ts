@@ -143,6 +143,21 @@ test("the settings keep what is chosen, and a refused number goes back with the 
   await waitUntil(async () => (await api(server, "/testing")).options.maxHeld === 7);
   await expect(page.getByTestId("testing-options-refused")).toHaveCount(0);
 
+  // Saved or refused with Enter, the field keeps the focus, so that the next number can be typed.
+  await max.fill("8");
+  await max.press("Enter");
+  await waitUntil(async () => (await api(server, "/testing")).options.maxHeld === 8);
+  // Another page changes the setting: the field shows it.
+  const other = await fetch(server.url + "api/testing/options", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxHeld: 9 }) });
+  expect(other.status).toBe(200);
+  await expect(max).toHaveValue("9");
+  await expect(max).toBeFocused();
+  await max.fill("500");
+  await max.press("Enter");
+  await expect(page.getByTestId("testing-options-refused")).toContainText("from 1 to 200");
+  await expect(max).toHaveValue("9");
+  await expect(max).toBeFocused();
+
   const log = path.join(server.root, ".dp", "testing-log.jsonl");
   await expect(page.getByTestId("log-file")).not.toBeChecked();
   await page.getByTestId("log-file").check();
@@ -152,6 +167,23 @@ test("the settings keep what is chosen, and a refused number goes back with the 
   await waitUntil(async () => fs.existsSync(log));
   await page.getByTestId("log-file").uncheck();
   await waitUntil(async () => (await api(server, "/testing")).options.logFile === false);
+});
+
+test("a long path is cut in the run log, and never in an endpoint that is added from it", async ({ page, server }) => {
+  await setRunUrl(server);
+  await page.reload();
+  await enter(page);
+  const base = await openPoint(page);
+  const long = `/api/refunds${"/part".repeat(120)}`;
+  expect((await fetch(base + long)).status).toBe(200);
+  await showRunLog(page);
+  await expect(page.getByTestId("call-row-c1").locator(".run-path")).toHaveText(/^\/api\/refunds(\/part)+.*…$/);
+  await page.getByTestId("call-row-c1").click();
+  await expect(page.getByTestId("call-request")).toContainText(long);
+  await page.getByTestId("call-add-endpoint").click();
+  await expect(page.getByText("An endpoint is at most 500 characters.")).toBeVisible();
+  const line = (await api(server, "/state")).relationships.find((r: { id: string }) => r.id === REL);
+  expect(JSON.stringify(line.endpoints)).not.toContain("refunds");
 });
 
 test("the notice about the first intercept point is shown once in a browser", async ({ page, server }) => {

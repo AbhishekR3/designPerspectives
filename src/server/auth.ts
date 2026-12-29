@@ -836,6 +836,14 @@ export class Auth {
     await next();
   };
 
+  /** Why the request's sign-in does not hold any more, or null (also with sign-in off): for asking again after a wait, beside `actingNow`. */
+  signedOut(c: Context): { status: 401 | 503; detail: string } | null {
+    this.refresh();
+    if (!this.on) return null;
+    if (this.broken) return { status: 503, detail: USERS_UNAVAILABLE };
+    return this.session(c) ? null : { status: 401, detail: SIGN_IN };
+  }
+
   me(c: Context): MeResponse {
     const who = c.get("dpWho");
     return { loginRequired: who.loginRequired, user: who.user };

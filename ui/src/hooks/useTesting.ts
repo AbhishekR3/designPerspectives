@@ -4,6 +4,7 @@ import { errorMessage, notify } from "../common/notify";
 import { confirmDialog } from "../common/dialogs";
 import { storage, TESTING_NOTICE_KEY } from "../preferences";
 import { FIRST_POINT_NOTICE } from "../testing/callText";
+import { newerState } from "../testing/newerState";
 import { RUN_ROWS_STEP } from "../testing/runRows";
 import type { Breakpoint, CallMessage, ReleaseAction, TestCallDetail, TestingOptions, TestingState, Watch } from "../types";
 
@@ -55,9 +56,10 @@ export function useTesting(on: boolean, canTest: boolean) {
         try {
           const s = since < 0 ? await api.testing(signal) : await api.testingEvents(since, signal);
           if (signal.aborted) return;
+          const asked = since;
           since = s.version;
           setDenied(null);
-          setState((prev) => (prev && prev.version === s.version ? prev : s));
+          setState((prev) => newerState(prev, s, asked));
           // Without the right to test there is nothing to wait for: one look was enough to learn why.
           if (!canTest) return;
         } catch (e) {
@@ -101,9 +103,10 @@ export function useTesting(on: boolean, canTest: boolean) {
   }, [on, selectedCall, selectedState]);
 
   const refresh = useCallback(async () => {
+    const asked = stateRef.current?.version ?? -1;
     try {
       const s = await api.testing();
-      setState(s);
+      setState((prev) => prev && newerState(prev, s, asked)); // with the mode off, or not loaded yet, there is nothing to refresh
     } catch {
       /* the loop shows the problem */
     }
