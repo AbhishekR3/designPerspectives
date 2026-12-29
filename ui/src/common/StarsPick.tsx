@@ -45,7 +45,7 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
   const stars = useRef<HTMLSpanElement>(null);
   /** The value that a click sets: the one under the pointer, because the place a click reports itself can be rounded into another quarter. */
   const under = useRef<number | null>(null);
-  /** A pointer went down on the stars and is still on them: a click with none before it is a screen reader's, which has a place only by chance. */
+  /** A pointer went down on the stars and was not let go elsewhere: a click with none before it is a screen reader's, which has a place only by chance. */
   const pressed = useRef(false);
 
   const asked = pointed ?? keyed;
@@ -88,11 +88,20 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
     under.current = at(e);
     setPointed(under.current);
   };
-  const onLeave = (e: PointerEvent) => {
-    // A finger leaves before its click comes.
-    if (e.pointerType !== "touch") pressed.current = false;
+  const onLeave = () => {
     under.current = null;
     setPointed(null);
+  };
+  const onDown = (e: PointerEvent) => {
+    pressed.current = e.button === 0;
+    // Leaving the stars ends nothing: a finger and some pens leave before their click comes, and a mouse can come back.
+    window.addEventListener(
+      "pointerup",
+      (up) => {
+        if (!stars.current?.contains(document.elementFromPoint(up.clientX, up.clientY))) pressed.current = false;
+      },
+      { once: true },
+    );
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -130,7 +139,7 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
         data-testid={`${testId.stars}-${ids}`}
         onPointerMove={onMove}
         onPointerLeave={onLeave}
-        onPointerDown={(e) => (pressed.current = e.button === 0)}
+        onPointerDown={onDown}
         onPointerCancel={() => (pressed.current = false)}
         onClick={(e) => {
           const placed = pressed.current && e.detail !== 0;

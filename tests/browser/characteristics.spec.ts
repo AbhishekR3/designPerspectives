@@ -9,7 +9,27 @@ import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
 import { api, callAs, expect, node, openDiagram, plain, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
-import { APP, BANK, decisionFile, gapLine, gate, newDraft, openTable, PAY, pointAt, quiet, rate, repo, send, setStars, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
+import {
+  APP,
+  BANK,
+  decisionFile,
+  gapLine,
+  gate,
+  newDraft,
+  openTable,
+  PAY,
+  pointAt,
+  quiet,
+  rate,
+  repo,
+  send,
+  setStars,
+  spot,
+  stored,
+  storedRow,
+  tableRows,
+  writeRatings,
+} from "./characteristicsHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -328,6 +348,37 @@ test.describe("stars", () => {
     await page.keyboard.press("Delete");
     await waitUntil(async () => storedRow(server, APP, "Elasticity") === undefined);
     await expect(number(page, "Elasticity")).toHaveText("–");
+  });
+
+  test("a pen that leaves before its click, and a mouse that slips off the stars and comes back, set what they press", async ({ page, server }) => {
+    await openTable(page, APP);
+    const stars = page.getByTestId("rate-Elasticity");
+    const four = await spot(page, "rate-Elasticity", 4);
+    // A pen that cannot hover: the browser says that it left when it is lifted, and the click comes after that.
+    await stars.evaluate((e: HTMLElement, at) => {
+      const box = e.getBoundingClientRect();
+      const where = { bubbles: true, cancelable: true, clientX: box.left + at.position.x, clientY: box.top + at.position.y, button: 0, detail: 1, pointerType: "pen", pointerId: 7 };
+      for (const type of ["pointerover", "pointerdown", "pointerup", "pointerout"]) e.dispatchEvent(new PointerEvent(type, { ...where, relatedTarget: null }));
+      e.dispatchEvent(new PointerEvent("click", where));
+    }, four);
+    await rated(server, APP, "Elasticity", 4);
+    const box = (await stars.boundingBox())!;
+    const two = await spot(page, "rate-Elasticity", 2);
+    const [x, y] = [box.x + two.position.x, box.y + two.position.y];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 40);
+    await page.mouse.move(x, y);
+    await page.mouse.up();
+    await rated(server, APP, "Elasticity", 2);
+    // Let go elsewhere it sets nothing, and a click without a place that comes later is not taken for one with a place.
+    await page.mouse.move(box.x + four.position.x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 40);
+    await page.mouse.up();
+    await stars.evaluate((e: HTMLElement) => e.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, clientX: 0, clientY: 0 })));
+    await quiet(page);
+    await rated(server, APP, "Elasticity", 2);
   });
 
   test("Escape takes the value back and the page stays; the next one closes it", async ({ page, server }) => {

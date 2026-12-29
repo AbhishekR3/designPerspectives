@@ -594,8 +594,8 @@ export default function App({
   useFocusKept(panelRef, testingOn);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
-  /** A trace was just asked for: it is brought into sight below what else the panel holds. */
-  const traceAsked = useRef(false);
+  /** Above 0: a trace was just asked for, and it is brought into sight below what else the panel holds. */
+  const [traceAsked, setTraceAsked] = useState(0);
   const recentTraces = useRecentTraces(testingOn);
   const [pointsOpen, setPointsOpen] = useState(false);
   useEffect(() => {
@@ -1274,8 +1274,8 @@ export default function App({
   const showTrace = (id: string) =>
     void select(null).then((ok) => {
       if (!ok) return;
-      traceAsked.current = true;
       setTraceId(id);
+      setTraceAsked((n) => n + 1);
       showRight();
     });
 
@@ -2583,12 +2583,12 @@ export default function App({
                         <Watches testing={tx.state} actions={tx.actions} />
                       </>
                     )}
-                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} />}
+                    {traceId && <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} setAsked={setTraceAsked} />}
                   </div>
                 )}
                 {testingOn && !testingUsable && !selection && traceId && (
                   <div className="panel-body">
-                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} />
+                    <TraceView traceId={traceId} data={traceData} state={state} onReveal={reveal} asked={traceAsked} setAsked={setTraceAsked} />
                   </div>
                 )}
                 {showGhost && <GhostPanel node={selectedNode} edge={selectedEdge} state={state} against={againstLabel} />}

@@ -101,7 +101,7 @@ const placeOf = (value: number): number => {
   return (before + (quarters === 4 ? 5 / 6 : ((quarters - 0.5) * 2) / 9)) / 5;
 };
 /** Where to point at the stars `id` ("rate-Elasticity", "need-Elasticity") for a value. */
-async function spot(page: Page, id: string, value: number): Promise<{ position: { x: number; y: number } }> {
+export async function spot(page: Page, id: string, value: number): Promise<{ position: { x: number; y: number } }> {
   const box = (await page.getByTestId(id).boundingBox())!;
   return { position: { x: box.width * placeOf(value), y: box.height / 2 } };
 }

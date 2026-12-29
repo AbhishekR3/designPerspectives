@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { AppState, ObservedSpan, ObservedTrace, TraceList } from "../types";
 import { EmptyNote } from "../common/Empty";
@@ -76,24 +76,33 @@ export function TraceView({
   data,
   state,
   onReveal,
-  asked,
+  asked = 0,
+  setAsked,
 }: {
   traceId: string;
   data?: TraceData;
   state: AppState;
   onReveal(id: string): void;
-  /** True when a person just asked for this trace: it is brought into sight once. */
-  asked?: RefObject<boolean>;
+  /** How often a person asked for this trace and has not seen it yet: it is brought into sight, and then this is set back to 0. */
+  asked?: number;
+  setAsked?: (asked: number) => void;
 }) {
   const own = useObservedTrace(data ? null : traceId);
   const { trace, missing } = data ?? own;
   const root = useRef<HTMLDivElement>(null);
   const answered = !!trace || missing;
+  const waited = useRef(false);
   useEffect(() => {
-    if (!asked?.current || !answered) return;
-    asked.current = false;
-    root.current?.scrollIntoView({ block: "nearest" });
-  }, [asked, answered, traceId]);
+    if (!asked) return;
+    // The answer can take many seconds: that dp is looking shows at once, and somebody who writes in the panel by then is left there.
+    const at = document.activeElement;
+    const writing = waited.current && !!at?.matches("input, textarea, select") && !!root.current?.closest("aside")?.contains(at);
+    if (!writing) root.current?.scrollIntoView({ block: "nearest" });
+    waited.current = !answered;
+    if (answered) setAsked?.(0);
+  }, [asked, setAsked, answered, traceId]);
+  // Whoever goes on to something else has not asked for it when they come back.
+  useEffect(() => () => setAsked?.(0), [setAsked]);
   const name = (id: string | null) => (id ? (state.elements.find((e) => e.id === id)?.name ?? id) : "?");
   if (!trace)
     return (

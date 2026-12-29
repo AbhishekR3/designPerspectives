@@ -125,6 +125,70 @@ test("a trace that is picked shows below a paused call, and what was typed in th
   expect((await pending).status).toBe(200);
 });
 
+test("Show trace brings the trace of a call into sight each time, also when it was the one shown before", async ({ page, server }) => {
+  await setRunUrl(server);
+  await page.reload();
+  await enter(page);
+  const base = await openPoint(page);
+  const id = /"traceId": *"([0-9a-f]{32})"/.exec(fs.readFileSync(path.join(server.root, "traces", "sample.jsonl"), "utf-8"))![1]!;
+  const known = { "Content-Type": "application/json", traceparent: `00-${id}-00f067aa0ba902b7-01` };
+  expect((await fetch(`${base}/api/payments`, { method: "POST", headers: known, body: '{"amount":1}' })).status).toBe(200);
+  await showRunLog(page);
+  // So low that the trace, below the call, is out of sight unless it is brought there.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const open = async () => {
+    await page.getByTestId("call-row-c1").click();
+    await page.getByTestId("call-show-trace").click();
+    await expect(page.getByTestId("observed-trace")).toBeInViewport();
+    await expect(page.getByTestId("call-panel")).toBeVisible();
+  };
+  await open();
+  await showRunLog(page);
+  await open();
+  // Pressed again with nothing else in between, after the person looked at the call.
+  await page.getByTestId("panel").evaluate((e) => e.scrollTo(0, 0));
+  await expect(page.getByTestId("observed-trace")).not.toBeInViewport();
+  await page.getByTestId("call-show-trace").evaluate((e: HTMLElement) => e.click()); // a press that scrolls nothing itself
+  await expect(page.getByTestId("observed-trace")).toBeInViewport();
+});
+
+test("Show trace says at once that dp is looking, and the answer takes nobody out of a field", async ({ page, server }) => {
+  await setRunUrl(server);
+  await page.reload();
+  await enter(page);
+  const base = await openPoint(page);
+  const set = await fetch(`${server.url}api/testing/breakpoints`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ breakpoints: [{ id: "b1", on: { type: "relationship", id: REL } }] }),
+  });
+  expect(set.status).toBe(200);
+  await expect(page.getByTestId(`bp-edge-${REL}`)).toHaveAttribute("data-state", "on");
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  const id = /"traceId": *"([0-9a-f]{32})"/.exec(fs.readFileSync(path.join(server.root, "traces", "sample.jsonl"), "utf-8"))![1]!;
+  await page.route(`**/api/traces/${id}*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const pending = fetch(`${base}/api/payments`, { method: "POST", headers: { traceparent: `00-${id}-00f067aa0ba902b7-01` }, body: "{}" });
+  await page.getByTestId("call-show-trace").click();
+  await expect(page.getByTestId("trace-pending")).toBeInViewport();
+  await page.getByTestId("panel").evaluate((e) => e.scrollTo(0, 0));
+  await expect(page.getByTestId("trace-pending")).not.toBeInViewport();
+  await page.getByTestId("call-show-trace").evaluate((e: HTMLElement) => e.click()); // asked again while dp still looks
+  await expect(page.getByTestId("trace-pending")).toBeInViewport();
+  const body = page.getByTestId("call-req-body");
+  await body.click();
+  await expect(body).toBeInViewport();
+  answer();
+  await expect(page.getByTestId("observed-trace")).toHaveCount(1);
+  await expect(body).toBeFocused();
+  await expect(body).toBeInViewport();
+  await page.getByTestId("call-continue").click();
+  expect((await pending).status).toBe(200);
+});
+
 test("the run log says why a call was not paused", async ({ page, server }) => {
   await setRunUrl(server);
   await page.reload();
