@@ -6,6 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP_EXIT, program } from "../../src/cli.js";
+import { keyDir } from "../../src/core/credentials.js";
 import { listMcp } from "../../src/core/mcpAccept.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { setRole, usersPath } from "../../src/core/users.js";
@@ -278,6 +279,17 @@ describe("dp mcp accept", () => {
     const odd: DeskOptions = optionsOf("/tmp/a\u202eb \u009b2J");
     expect(connection(odd)).not.toMatch(/[\u202e\u009b]/);
     expect(JSON.parse(connection(odd)).mcpServers.designperspectives.args[2]).toBe("/tmp/a\u202eb \u009b2J");
+  });
+
+  it("names the folder of the OK for an app that is not started in this terminal, only where it is another than usual", () => {
+    const env = () => JSON.parse(connection(optionsOf("/tmp/shop"))).mcpServers.designperspectives.env;
+    expect(env()).toEqual({ XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME });
+    // An app that starts dp with nothing but that reads the same file.
+    expect(keyDir(env())).toBe(keyDir());
+    for (const none of ["", "a/relative/one"]) {
+      vi.stubEnv("XDG_CONFIG_HOME", none);
+      expect(env()).toBeUndefined();
+    }
   });
 
   it("takes one name for the agent", () => {

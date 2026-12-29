@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { keyDir } from "../core/credentials.js";
 import { ModelError } from "../core/modelEdits.js";
 import { acceptMcp, revokeMcp, type AgentIdentity } from "../core/mcpAccept.js";
 import { ONE_LINE_BAD, terminalLine } from "../core/util.js";
@@ -81,12 +82,18 @@ function commandFile(): string {
 /** A character that a terminal acts on, or that changes how a line reads, as its code in JSON: so the line is safe to print and still exact. */
 const asCode = (c: string): string => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
-/** What an AI app needs to start dp for these options. The program and the file are whole paths: an app that is not started in a terminal has another PATH. */
-export const connection = (o: DeskOptions): string =>
-  JSON.stringify({ mcpServers: { designperspectives: { command: process.execPath, args: [commandFile(), "mcp", ...serveArgs(o)] } } }, null, 2)
+/**
+ * What an AI app needs to start dp for these options. The program and the file are whole paths: an app that is not started in a terminal has another
+ * PATH. Nor has it the XDG_CONFIG_HOME of the terminal, and would look for the OK in another folder than the one it was written to.
+ */
+export function connection(o: DeskOptions): string {
+  const dir = keyDir();
+  const env = dir === keyDir({}) ? {} : { env: { XDG_CONFIG_HOME: path.dirname(dir) } };
+  return JSON.stringify({ mcpServers: { designperspectives: { command: process.execPath, args: [commandFile(), "mcp", ...serveArgs(o)], ...env } } }, null, 2)
     .split("\n")
     .map((line) => line.replace(new RegExp(ONE_LINE_BAD, "g"), asCode))
     .join("\n");
+}
 
 // ------------------------------------------------------------------ the commands
 

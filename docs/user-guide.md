@@ -361,7 +361,7 @@ The lines look like this:
 }
 ```
 
-They name Node.js and dp by the place where they are now. When one of them moves, which an update can do, run `dp mcp accept` again: it prints the new lines. They are for your computer only. Everybody in a team runs `dp mcp accept` on their own.
+They name Node.js and dp by the place where they are now. When one of them moves, which an update can do, run `dp mcp accept` again: it prints the new lines. They are for your computer only. Everybody in a team runs `dp mcp accept` on their own. When `XDG_CONFIG_HOME` is set in your terminal, the lines also have an `env` with it, so that the app finds your OK. With a command of the table below, add `--env XDG_CONFIG_HOME=FOLDER` before the `--`.
 
 In the table, COMMAND is the `command` that dp printed, and ARGS are its `args`, one after the other with a space between them.
 
