@@ -183,6 +183,33 @@ describe("a lock", () => {
     expect(locksIn(root)).toEqual([]);
   });
 
+  it("is refused at once, with what to do, where a long row of locks came with the project", () => {
+    const root = empty();
+    const p = new Project(root);
+    const id = (n: number): string => n.toString(16).padStart(16, "0");
+    const row = (length: number): void => {
+      for (let n = 1; n <= length; n++) plant(root, n === 1 ? LOCK_FILE : `after-${id(n - 1)}.lock`, id(n), { age: LOCK_LEFT_MS * 2 });
+    };
+    row(150);
+    const [before, locks] = [filesIn(p.dir), locksIn(root)];
+    const wait = vi.spyOn(Atomics, "wait");
+    const why = "The folder .dp/lock of this project holds lock files that dp did not make, so nothing can be saved. Stop every dp that has this project open, remove that folder, then try again.";
+    let ran = false;
+    for (const needed of [false, true]) expect(() => withModelLock(root, () => (ran = true), { needed })).toThrow(new ModelError(why));
+    expect(() => addTo(p, "Ann")).toThrow(new ModelError(why));
+    expect(wait).not.toHaveBeenCalled();
+    expect(ran).toBe(false);
+    expect([filesIn(p.dir), locksIn(root)]).toEqual([before, locks]); // what a person has to look at stays
+
+    fs.rmSync(path.join(root, LOCK_FOLDER), { recursive: true });
+    addTo(p, "Ann");
+    // A shorter one is cleared by the next save, as after so many processes that died.
+    row(99);
+    addTo(p, "Bo");
+    expect(people(new Project(root))).toEqual(["Ann", "Bo"]);
+    expect(locksIn(root)).toEqual([]);
+  });
+
   it("that somebody took over meanwhile stops the save before its first write", () => {
     const root = empty();
     const p = new Project(root);

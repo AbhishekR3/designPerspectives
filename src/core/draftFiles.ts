@@ -10,12 +10,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { DECISION_FILE_RE, DECISIONS_DIR, parseDecision, serializeDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, sidecarData } from "./designPerspectivesFile.js";
-import { prune, setPositions, syncViews } from "./diagrams.js";
+import { prune, syncViews } from "./diagrams.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
-import { canon, flatten, sameUnit, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isBareView, sameUnit, type Unit, type Units } from "./modelUnits.js";
 import { SIDECAR_FILE, WORKSPACE_FILE, type ModelParts, type ModelSource, type StepWay } from "./project.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { allViews, dumpWorkspace, toWorkspace } from "./workspace.js";
@@ -61,23 +61,21 @@ export const linkedModel = (dir: string): boolean => [dir, path.join(dir, DECISI
  * Whether `b` is `a` with nothing but what the page saves by itself when a person only opens diagrams: places for boxes that had none
  * (Canvas.tsx, `onPositions(…, true)`). They are in the view of a diagram or flow (`vel`), and for a code or connector diagram, which has
  * no view, in its layout in the sidecar (`lay`). What the server writes along with them counts as nothing too: the view of a diagram that
- * had none, and what each save does to a model (`Project.edit`). The decision records are not compared.
+ * had none (`isBareView`), and what each save does to a model (`Project.edit`). The decision records are not compared.
  */
 export function onlyPlacesAdded(a: ModelFiles, b: ModelFiles): boolean {
   try {
     const [was, now] = [modelIn(a), modelIn(b)];
-    const before = allViews(was.workspace);
-    const [there, numbered] = [new Set(before.map((v) => v.key)), new Set(before.filter((v) => typeof v.order === "number").map((v) => v.key))];
-    for (const v of allViews(now.workspace)) if (!there.has(v.key)) setPositions(was.workspace, v.key, {}); // throws for a diagram that `a` does not have
+    const numbered = new Set(allViews(was.workspace).flatMap((v) => (typeof v.order === "number" ? [v.key] : [])));
     syncViews(was.workspace);
     syncFlows(was.workspace);
     prune(was.workspace, was.sidecar);
     // The number of a new view tells only which diagram was opened first.
     for (const v of [...allViews(was.workspace), ...allViews(now.workspace)]) if (!numbered.has(v.key)) v.order = null;
-    const [old, found] = [was, now].map((m) => flatten(m.workspace, m.sidecar)) as [Units, Units];
+    const [old, found] = [was, now].map((m): Units => new Map([...flatten(m.workspace, m.sidecar)].filter(([, u]) => !isBareView(u)))) as [Units, Units];
     return [...old.keys()].every((k) => found.has(k)) && [...found].every(([k, u]) => sameUnit(u, old.get(k)) || placeAdded(old.get(k), u));
   } catch {
-    return false; // one of them cannot be read, or they do not have the same diagrams
+    return false; // one of them cannot be read
   }
 }
 

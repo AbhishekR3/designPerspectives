@@ -8,23 +8,30 @@
  * take it back:
  * - It needs the lock. Everybody else goes on without one where there can be none (`withModelLock`).
  * - The draft is copied first, and the change is noted in its draft.json, with the change or not at all (agentStep.ts).
- * - It takes no tag off an element, and changes none, that some role's "Cannot see" list names: people with that role would then see the
- *   element, and only a person decides that. An element that was removed and added again under its ID is the same one here, also when it
- *   was removed by an earlier change of the draft.
+ * - It shows nobody what a role's "Cannot see" list hides from them, because only a person decides who sees what. A list of changes is
+ *   refused when something would come into view for people with one of these roles once the draft is applied (intoView.ts), whatever the
+ *   agent itself sees: a part that is taken out of a hidden one, the code of a part whose path is taken away or given to another part, a decision
+ *   that was about a part that goes. And a tag that a list names stays on its element, also where another tag or the part around it hides the element as
+ *   well: a person who changes that one later would not know that this one is gone.
+ *
+ * What none of this can prevent: an agent that sees a part can write what it read there into the text of another one, or add a copy of it
+ * under another name. Its role decides what it sees, and a person looks at the draft before it is applied.
  */
 
 import path from "node:path";
-import { removedBy, runBatch, type BatchOp } from "./batch.js";
+import { called, removedBy, runBatch, shown as inMessage, type BatchOp } from "./batch.js";
 import { AgentChange, MarkSwap } from "./agentStep.js";
-import type { Snapshot } from "./diff.js";
-import { modelFilesFor, readModelFiles, type ModelFiles } from "./draftFiles.js";
+import { modelFilesFor, modelOfFiles, readModelFiles, type ModelFiles } from "./draftFiles.js";
+import { isUsable } from "./draftCopies.js";
 import { BASE_DIR, versionOf, type Drafts } from "./drafts.js";
+import { watchView } from "./intoView.js";
 import { modelOf } from "./merge.js";
 import { buildIndex, ModelError } from "./modelEdits.js";
 import { isSynced, NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelParts, type ModelSource, type Project } from "./project.js";
-import { listedTagLost } from "./roles.js";
-import { tryChange, type TriedEdit } from "./visibleEdit.js";
+import { hidingRules, listedTagLost } from "./roles.js";
+import { HiddenPart, tryChange, type TriedEdit } from "./visibleEdit.js";
 import { alike, unitsAsStored, unitsInStep, type Sight } from "./visibleModel.js";
+import type { Element } from "./workspace.js";
 import type { BatchAnswer } from "../shared/types.js";
 
 export interface BatchAsk {
@@ -58,21 +65,96 @@ const changesNothing = (project: Project, model: ModelParts): boolean => {
 };
 
 /** A model with its views and flows in step, as an edit leaves it: `removedBy` compares two such. */
-export const inStep = (model: ModelParts): Snapshot => (isSynced(model.workspace) ? model : modelOf(unitsAsStored(model)));
+export const inStep = (model: ModelParts): ModelParts => (isSynced(model.workspace) ? model : modelOf(unitsAsStored(model)));
 
-/** Refuse (ModelError) what only a person does with tags. `base`: the draft's copy of main, for what an earlier change of the draft removed. */
-function refuseTags(root: string, base: ModelParts | null, before: ModelParts, after: ModelParts, sight: Sight | null): void {
+/** How long dp looks for the operation that a list is refused for (ms). Each look runs a part of the list again, while every other save of the project waits. */
+export const SEARCH_MS = 2_000;
+
+/** A list of an agent's that was run on a draft, with nothing written yet. */
+interface Ran {
+  draft: Project;
+  /** The draft's copy of main. */
+  base: ModelSource | null;
+  /** What the agent sees; null: everything. */
+  sight: Sight | null;
+  operations: readonly BatchOp[];
+  /** The draft after the first `n` operations. */
+  after: (n: number) => ModelParts;
+}
+
+/** Refuse (ModelError) a list that would show people what their role cannot see: see the header. */
+function refuseShown(drafts: Drafts, id: string, ran: Ran, model: ModelParts): void {
+  const { main } = drafts;
+  const rules = hidingRules(main.root);
+  if (!rules.length) return;
+  main.reloadIfChanged();
+  let kept: ModelParts[] | null = null;
+  /** The draft before each run of an agent's changes that is kept, the newest first, then its copy of main: an earlier change may have removed what this one adds again. */
+  const earlier = (): ModelParts[] => (kept ??= [...versionsBefore(drafts, id), ...(ran.base ? [ran.base] : [])]);
+  refuseTags(main.root, ran, model, earlier);
+
+  const { draft, base, sight, operations, after } = ran;
+  const shows = watchView(rules, { before: inStep(draft), base, main, earlier });
+  let what = shows?.(model) ?? null;
+  if (!shows || what === null) return;
+  // The operation that does it: nothing shows after the first `none` of them, and something does after the first `all`.
+  let [none, all] = [0, operations.length];
+  const until = performance.now() + SEARCH_MS;
+  while (all - none > 1 && performance.now() < until) {
+    const n = (none + all) >> 1;
+    let found: string | null = null;
+    try {
+      found = shows(after(n));
+    } catch (e) {
+      if (!(e instanceof ModelError)) throw e; // a part of the list can be one that is refused by itself
+    }
+    if (found === null) none = n;
+    else [all, what] = [n, found];
+  }
+  const which = all - none > 1 ? `One of the operations ${none + 1} to ${all}` : called(all, operations[all - 1]);
+  // Which roles there are, and what is kept from them, is told to nobody who sees only a part.
+  throw new ModelError(
+    sight
+      ? `${which} is not for an agent to do: only a person does that, in the app. Leave it out, then send the list again.`
+      : `${which} would show ${what} to people whose role cannot see it. Only a person does that, in the app. Leave it out, then send the list again.`,
+  );
+}
+
+/** Refuse a list that takes a tag off an element, or changes one, that a "Cannot see" list names. */
+function refuseTags(root: string, { draft, sight }: Ran, model: ModelParts, earlier: () => readonly ModelParts[]): void {
   const lost = listedTagLost(root);
   if (!lost) return;
-  const [was, inMain] = [buildIndex(before.workspace).elements, base && buildIndex(base.workspace).elements];
-  for (const [id, el] of buildIndex(after.workspace).elements) {
-    const old = was.get(id) ?? inMain?.get(id);
+  const was = buildIndex(draft.workspace).elements;
+  let olds: { version: ModelParts; elements: ReadonlyMap<string, Element> }[] | null = null;
+  for (const [id, el] of buildIndex(model.workspace).elements) {
+    let old = was.get(id);
+    if (!old) {
+      olds ??= earlier().map((version) => ({ version, elements: buildIndex(version.workspace).elements }));
+      const at = olds.find((o) => o.elements.has(id));
+      old = at?.elements.get(id);
+      if (at && old && sight?.hiddenIn(at.version).ids.has(id) && lost(old, el) !== null) throw new HiddenPart(); // it had an ID that the agent was never told
+    }
     const tag = old ? lost(old, el) : null;
     if (!old || tag === null) continue;
-    // Which roles there are, and what is kept from them, is told to nobody who sees only a part.
     const why = sight ? "" : " It decides who can see that part.";
-    throw new ModelError(`An agent does not take the tag "${tag}" off "${old.name}", or change it: only a person does that, in the app.${why} Leave that tag as it is, then send the list again.`);
+    throw new ModelError(
+      `An agent does not take the tag "${inMessage(tag)}" off "${inMessage(old.name)}", or change it: only a person does that, in the app.${why} Leave that tag as it is, then send the list again.`,
+    );
   }
+}
+
+/** The versions of a draft that dp keeps from before an agent's changes, the newest first. */
+function versionsBefore(drafts: Drafts, id: string): ModelParts[] {
+  return drafts.copies.runs(id).flatMap((run) => {
+    if (!isUsable(run)) return [];
+    try {
+      const version = modelOfFiles(run.before.model);
+      buildIndex(version.workspace);
+      return [version];
+    } catch {
+      return []; // the draft had a mistake then that kept it from being read
+    }
+  });
 }
 
 /** The answer of a list that was run: worked out before anything is written, but for the version. */
@@ -102,9 +184,25 @@ export function editMain(main: Project, { operations, version, sight }: BatchAsk
 /** Run the list on a draft, as one step of its history. */
 export const editDraft = (drafts: Drafts, id: string, ask: BatchAsk & ByAgent): BatchAnswer => drafts.saving(() => editNow(drafts, id, ask, false), ask.agent !== null);
 
-/** Make a draft and run the list in it: both, or nothing is left of either. */
-export function draftWith(drafts: Drafts, draft: { title: string; description: string; author: string | null }, ask: Omit<BatchAsk, "version"> & ByAgent): { id: string } & BatchAnswer {
+/** What a new draft is told of itself. */
+interface NewDraft {
+  title: string;
+  description: string;
+  author: string | null;
+}
+
+/** Make a draft with nothing in it, and return its ID. One that an agent makes has its mark, as one that it changes. */
+export function emptyDraft(drafts: Drafts, { title, description, author }: NewDraft, { sight, agent }: Pick<BatchAsk, "sight"> & ByAgent): string {
   return drafts.saving(() => {
+    if (agent !== null) drafts.refuseAgentDraft();
+    return drafts.create(title, description, author, undefined, sight, agent === null ? null : { at: new Date(drafts.now()).toISOString(), by: agent });
+  }, agent !== null);
+}
+
+/** Make a draft and run the list in it: both, or nothing is left of either. */
+export function draftWith(drafts: Drafts, draft: NewDraft, ask: Omit<BatchAsk, "version"> & ByAgent): { id: string } & BatchAnswer {
+  return drafts.saving(() => {
+    if (ask.agent !== null) drafts.refuseAgentDraft();
     const { main } = drafts;
     main.reloadIfChanged();
     // On main first, so that what is wrong with the list is told before anything is made.
@@ -123,8 +221,9 @@ function editNow(drafts: Drafts, id: string, { operations, version, sight, agent
   const shown = view ?? draft;
   if (version !== undefined && version !== versionOf(shown)) throw new DraftStale(agent !== null);
   const before = partsOf(shown);
-  const tried = tryChange(draft, view, (ws, sc) => runBatch(ws, sc, operations));
-  if (agent !== null) refuseTags(drafts.main.root, sight && base ? sight.see(base, draft) : base, before, tried.made, sight);
+  const run = (n: number) => tryChange(draft, view, (ws, sc) => runBatch(ws, sc, operations.slice(0, n)));
+  const tried = run(operations.length);
+  if (agent !== null) refuseShown(drafts, id, { draft, base, sight, operations, after: (n) => run(n).model }, tried.model);
   const plan = drafts.planMoves(id, tried.made, sight);
   const answer = answerOf(before, tried);
   if (!changesNothing(draft, tried.model)) {

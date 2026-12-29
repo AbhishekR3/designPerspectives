@@ -70,7 +70,7 @@ import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWr
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { hidingRolesLose } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
-import { canon, flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, isWork, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
 import { HiddenPart } from "./visibleEdit.js";
 import { isVisibleModel, unitsInStep, type Sight, type VisibleModel } from "./visibleModel.js";
@@ -79,6 +79,7 @@ import { addedErrors, errors } from "./validate.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { HIDDEN_DRAFT, NEEDS_WHOLE, PARTS_HIDDEN } from "../shared/hidingWords.js";
 import type {
+  AgentMark,
   ApplyHeld,
   ApplyOutcome,
   ApplyPreview,
@@ -179,6 +180,12 @@ export class ApplyConflict extends Error {
     super(`The draft cannot be applied: ${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"}.`);
   }
 }
+
+/**
+ * The most open drafts that an agent made or changed for it to start another one. Each holds the whole model twice, and its copies hold it again, so an
+ * agent that goes round in circles would fill the disk and the list of drafts; and nobody looks through more than a few.
+ */
+export const AGENT_DRAFTS_MAX = 50;
 
 /** Apply was refused: the draft or main is not as the preview showed them. */
 export class ApplyStale extends ModelError {
@@ -569,10 +576,23 @@ export class Drafts {
   }
 
   /**
-   * `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again.
-   * A draft is a copy of main as it is, whoever makes it (`sight`): what a person with a rule cannot see is left out of what they are shown, not of the files.
+   * Refuse a new draft that an agent asks for, before anything is written: where the drafts would be written through a link that came with a
+   * repository, and when there are `AGENT_DRAFTS_MAX` that an agent made or changed already. In the lock, or another agent could be one too many.
    */
-  create(title: string, description = "", author?: string | null, created?: string, sight: Sight | null = null): string {
+  refuseAgentDraft(): void {
+    if (present(this.dir)) this.refuseLinkedDrafts("no draft is made");
+    const theirs = this.ids().filter((id) => agentMark(readMeta(path.join(this.dir, id, DRAFT_FILE))?.agent));
+    if (theirs.length < AGENT_DRAFTS_MAX) return;
+    throw new ModelError(
+      `There are ${AGENT_DRAFTS_MAX} open drafts or more that an agent made or changed, so an agent starts no other one: each holds the whole model. Ask the person to apply or discard some of them in the app, then try again.`,
+    );
+  }
+
+  /**
+   * `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again. `agent`: by
+   * whom it is, when an agent makes it. A draft is a copy of main as it is, whoever makes it (`sight`): what a person with a rule cannot see is left out of what they are shown, not of the files.
+   */
+  create(title: string, description = "", author?: string | null, created?: string, sight: Sight | null = null, agent: AgentMark | null = null): string {
     return this.saving(() => {
       const t = title.trim();
       if (!t) throw new ModelError("A draft needs a name.");
@@ -597,7 +617,7 @@ export class Drafts {
           const from = dir === f ? decs : path.join(f, DECISIONS_DIR);
           if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
         }
-        atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
+        atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}), ...(agent ? { agent } : {}) }));
       } catch (e) {
         // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
         fs.rmSync(f, { recursive: true, force: true });
@@ -1248,9 +1268,23 @@ export class Drafts {
 const sameIn = (a: Units, b: Units, key: string): boolean => sameUnit(a.get(key), b.get(key));
 
 /**
- * One short text for what an apply is worked out from: the three versions of the draft and its planned code edits, as the person sees them,
- * and what a review holds back. It is another one when anything of that changed, whichever process changed it, and never because of a part
- * that is hidden from the person. Where boxes stand and how they look does not count: the page saves places by itself.
+ * What a model says, for a comparison with what somebody was shown: the key of each unit and the unit as text, always in the same order.
+ * Where things stand and how they look is left out, and what dp keeps in the views for that: the page saves such things by itself when a
+ * person only opens a diagram.
+ */
+function* saidIn(units: Units): Generator<[key: string, said: string]> {
+  for (const key of [...units.keys()].sort()) {
+    const u = units.get(key)!; // one of its own keys
+    if (!isWork(u) || u.t === "vrel") continue;
+    // The number of a new view tells only which diagram was opened first.
+    yield [key, canon(u.t === "view" ? { ...u, v: { ...u.v, order: undefined } } : u)];
+  }
+}
+
+/**
+ * One short text for what an apply is worked out from: the three versions of the draft (`saidIn`) and its planned code edits, as the person
+ * sees them, and what a review holds back. It is another one when anything of that changed, whichever process changed it, and never because
+ * of a part that is hidden from the person.
  */
 function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick<CodePlan, "files" | "content">): string {
   const hash = createHash("sha256");
@@ -1258,10 +1292,7 @@ function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick
     for (const p of parts) hash.update(`${Buffer.byteLength(p)}:`).update(p);
   };
   for (const units of versions) {
-    for (const key of [...units.keys()].sort()) {
-      const u = units.get(key)!; // one of its own keys
-      if (!isLayoutUnit(u)) add(key, canon(u));
-    }
+    for (const said of saidIn(units)) add(...said);
     add("");
   }
   add(JSON.stringify(guard && [[...guard.items].sort(([a], [b]) => (a < b ? -1 : 1)), [...guard.accepted].sort()]));
@@ -1271,20 +1302,14 @@ function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick
 
 /**
  * The version of a model, as short text for who changes it later: another one when anything of it changed, whichever process changed it. It
- * is the same for everybody who sees the same of it, and never another one because of a part that is hidden from the person. Where things
- * stand and how they look does not count, nor what dp keeps in the views for that: the page saves such things by itself.
+ * is the same for everybody who sees the same of it, and never another one because of a part that is hidden from the person. What does not
+ * count is said at `saidIn`.
  */
 export const versionOf = (model: ModelSource | ModelParts): string => versionOfUnits("revision" in model && isVisibleModel(model) ? model.units : unitsInStep(model));
 
 export function versionOfUnits(units: Units): string {
   const hash = createHash("sha256");
-  for (const key of [...units.keys()].sort()) {
-    const u = units.get(key)!; // one of its own keys
-    if (isLayoutUnit(u) || u.t === "vrel") continue;
-    // The number of a new view tells only which diagram was opened first.
-    const said = canon(u.t === "view" ? { ...u, v: { ...u.v, order: undefined } } : u);
-    for (const part of [key, said]) hash.update(`${Buffer.byteLength(part)}:`).update(part);
-  }
+  for (const said of saidIn(units)) for (const part of said) hash.update(`${Buffer.byteLength(part)}:`).update(part);
   return hash.digest("hex").slice(0, 16);
 }
 

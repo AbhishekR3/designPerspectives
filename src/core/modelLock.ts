@@ -25,6 +25,9 @@
  * - A holder that is alive but was slow touches its lock first and looks for a follower after that, and who follows makes its file first
  *   and looks at the time after that. So one of the two always sees the other.
  *
+ * - A row of `ROW_MAX` locks is none of dp's: a repository can bring such files along. Nothing can be told from it, so nobody saves until a
+ *   person removed the folder, and every save says so at once (`NotOurLocks`).
+ *
  * **What is left.** A holder that the system stops for longer than `LOCK_LEFT_MS` between its last look at the lock and its last write (a
  * few milliseconds) can still write beside another one: no lock that is ever taken over can prevent that. The clocks of two computers
  * that share a folder must agree to within that time.
@@ -54,7 +57,7 @@ export const LOCK_LEFT_MS = 30_000;
 const LOCK_MADE_MS = 5_000;
 /** The longest pause between two looks at the lock. */
 const PAUSE_MS = 10;
-/** Longer than any row that dp makes: files that somebody else put there must not keep it reading. */
+/** Longer than any row that dp makes: a row grows by one each time that a process dies while it saves, and the next save that ends clears it. */
 const ROW_MAX = 100;
 const ID_RE = /^[0-9a-f]{16}$/;
 
@@ -69,6 +72,13 @@ export class ProjectBusy extends ModelError {
 export class NoLock extends ModelError {
   constructor(why: string) {
     super(`dp cannot make sure that no other dp saves this project at the same time (${why}), so nothing was changed.`);
+  }
+}
+
+/** The lock's folder is full of locks that dp did not make. */
+export class NotOurLocks extends ModelError {
+  constructor() {
+    super(`The folder ${LOCK_FOLDER} of this project holds lock files that dp did not make, so nothing can be saved. Stop every dp that has this project open, remove that folder, then try again.`);
   }
 }
 
@@ -209,6 +219,7 @@ function tryTake(root: string): Held | null {
   const id = randomBytes(8).toString("hex");
   if (make(path.join(dir, LOCK_FILE), id)) return { dir, row: [id] };
   const row = rowIn(dir);
+  if (row.length >= ROW_MAX) throw new NotOurLocks();
   const last = row.at(-1);
   if (!last || !row.every(isLeft)) return null;
   const file = path.join(dir, after(last.id));
@@ -288,7 +299,7 @@ function done<T>(out: T): T {
  * Run `fn`, which changes the main model or a draft of the project in `root`, while no other dp process does. It must be synchronous, and
  * look at the files itself: what was worked out before counts for nothing. A call inside another one runs in the lock of that one.
  *
- * Waits while somebody else saves, then throws `ProjectBusy`. Where there can be no lock (`.dp` is a link or a file, or cannot be
+ * Waits while somebody else saves, then throws `ProjectBusy`; `NotOurLocks` says that no waiting helps. Where there can be no lock (`.dp` is a link or a file, or cannot be
  * written) `fn` runs without one, as dp did before there was one; with `needed` that throws `NoLock`, and `fn` does not run.
  */
 export function withModelLock<T>(root: string, fn: () => T, { needed = false }: { needed?: boolean } = {}): T {
@@ -299,7 +310,7 @@ export function withModelLock<T>(root: string, fn: () => T, { needed = false }: 
   try {
     held = take(root);
   } catch (e) {
-    if (e instanceof ProjectBusy) throw e;
+    if (e instanceof ProjectBusy || e instanceof NotOurLocks) throw e;
     if (needed) throw new NoLock(whyNone(e));
   }
   mine.set(key, held);

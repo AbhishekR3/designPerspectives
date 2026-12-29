@@ -40,7 +40,7 @@ import { inlineJson, isObj, type Obj } from "./util.js";
 import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAcks, type StoredAck } from "./ackData.js";
 import { contractKey, CONTRACT_SEEN_KEY, markKey, markProblems, marksStoredCanonically, storedMarks, withinMarkLimit, writeMarks, type StoredMark } from "./contractData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
-import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
+import { onlyFromDp, parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { CHARS_KEY, firstRows, isRatingRow, ratingBy, sameStars } from "./modelEdits.js";
 import { rulesFromPieces, rulesPieces, type RulesPieces } from "./rulesData.js";
@@ -79,6 +79,16 @@ export type Units = Map<string, Unit>;
 
 /** Units that only change how things look (not model content). */
 export const isLayoutUnit = (u: Unit): boolean => u.t === "vel" || u.t === "lay" || u.t === "laymeta" || u.t === "style";
+
+/**
+ * Whether a unit is the view of a diagram as dp makes it by itself, when somebody first opens the diagram: its notes, acknowledgements and
+ * places are units of their own. The one rule for that: the version of a model and what an apply is bound to (drafts.ts), the merge (merge.ts),
+ * an update from main (rebase.ts) and whether somebody only opened diagrams (draftFiles.ts) all go by it.
+ */
+export const isBareView = (u: Unit): boolean => u.t === "view" && u.mode === "diagram" && onlyFromDp(u.v);
+
+/** Whether a unit is a person's or an agent's work, and not what dp and the page save by themselves. */
+export const isWork = (u: Unit): boolean => !isLayoutUnit(u) && !isBareView(u);
 
 /** JSON with sorted object keys, so equal values compare equal whatever their key order. */
 export function canon(v: unknown): string {

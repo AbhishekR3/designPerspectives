@@ -28,10 +28,11 @@ import { logError } from "./logContext.js";
 import { buildIndex, elementTags, ModelError, TAG_PREFIX } from "./modelEdits.js";
 import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
 import { atomicWrite, isObj, str } from "./util.js";
-import { tagTest } from "./visibility.js";
+import { ruleFor, tagTest, type HideRule } from "./visibility.js";
 import type { Element, Workspace } from "./workspace.js";
 import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
 import { diffRoles } from "../shared/roleWords.js";
+import { asTag } from "../shared/text.js";
 import type { TagGroup } from "../shared/types.js";
 
 /** The diff in words is shared with the People and permissions page (src/shared/roleWords.ts), so the page shows before
@@ -356,6 +357,12 @@ function hidingLists(root: string): { role: RoleDef; waits: boolean }[] {
     /* a file that is not valid cannot be accepted, so nothing in it counts yet */
   }
   return [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+}
+
+/** Each "Cannot see" list there is once, as a rule: also one that waits to be accepted, since somebody may accept it tomorrow. */
+export function hidingRules(root: string): HideRule[] {
+  const lists = hidingLists(root).flatMap(({ role }) => ruleFor(role) ?? []);
+  return [...new Map(lists.map((rule) => [JSON.stringify([...new Set(rule.cannotSee.map(asTag))].sort()), rule])).values()];
 }
 
 /**

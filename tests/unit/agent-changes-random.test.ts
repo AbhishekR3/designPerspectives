@@ -3,9 +3,9 @@
 import { describe, expect, it } from "vitest";
 import { diffModels, type Snapshot } from "../../src/core/diff.js";
 import { changedKeys, endsOf } from "../../src/core/merge.js";
-import { ModelError } from "../../src/core/modelEdits.js";
-import { flatten, isLayoutUnit, sameUnit, type Units } from "../../src/core/modelUnits.js";
-import { tryEdit, type ModelParts } from "../../src/core/project.js";
+import { buildIndex, ModelError, moveElement } from "../../src/core/modelEdits.js";
+import { flatten, isLayoutUnit, sameUnit, type Unit, type Units } from "../../src/core/modelUnits.js";
+import { tryEdit, type EditFn, type ModelParts } from "../../src/core/project.js";
 import { runUnits, stateOf, undoOf, type RunUnits } from "../../src/core/takeOut.js";
 import { errors } from "../../src/core/validate.js";
 import { unitsInStep } from "../../src/core/visibleModel.js";
@@ -40,18 +40,39 @@ const PEOPLE = [
   ...["delete a note", "new decision", "change a decision", "decide again", "tag group", "tag group renamed", "acknowledge", "cost", "mark as checked", "rules"],
 ];
 
-/** The model after `count` edits of these kinds, as saves leave it. */
+/** The model after an edit, as a save leaves it. Refused, as the page would be: as it was. */
+function saved(from: ModelParts, edit: EditFn<unknown>): ModelParts {
+  try {
+    return partsOf(tryEdit({ ...from, loadErrors: [] }, edit));
+  } catch (e) {
+    if (!(e instanceof ModelError)) throw e;
+    return from;
+  }
+}
+
+/** The model after `count` edits of these kinds. */
 function edited(from: ModelParts, kinds: readonly string[], seed: number, count: number): ModelParts {
   const next = random(seed);
   let model = from;
+  for (let i = 0; i < count; i++) model = saved(model, editOf(kinds[Math.floor(next() * kinds.length)]!, seed * 100 + i));
+  return model;
+}
+
+/** The model after people moved `count` containers and components, most of them into something that is not in `before`. */
+function movedAbout(from: ModelParts, before: ModelParts, seed: number, count: number): ModelParts {
+  const next = random(seed);
+  const old = buildIndex(before.workspace).elements;
+  let model = from;
   for (let i = 0; i < count; i++) {
-    const kind = kinds[Math.floor(next() * kinds.length)]!;
-    try {
-      const { workspace, sidecar, decisions } = tryEdit({ ...model, loadErrors: [] }, editOf(kind, seed * 100 + i));
-      model = { workspace, sidecar, decisions };
-    } catch (e) {
-      if (!(e instanceof ModelError)) throw e; // refused, as the page would be: the next one then
-    }
+    model = saved(model, (ws) => {
+      const idx = buildIndex(ws);
+      const one = (ids: string[]): string => ids[Math.floor(next() * ids.length)] ?? "";
+      const ofKind = (kind: string): string[] => [...idx.elements.keys()].filter((id) => idx.kindOf(id) === kind);
+      const kind = one(["container", "component"]);
+      const into = ofKind(kind === "container" ? "softwareSystem" : "container");
+      const added = into.filter((id) => !old.has(id));
+      moveElement(ws, one(ofKind(kind)), one(next() < 0.75 && added.length ? added : into));
+    });
   }
   return model;
 }
@@ -162,5 +183,46 @@ describe("taking out what an agent changed", () => {
     }
     expect(done).toBeGreaterThan(SEEDS);
     expect(refused).toBeLessThan(done / 4);
+  });
+
+  it("each part that people moved about in what it added, on two levels: what was there before stays, where they put it if that stays, else where it was", () => {
+    let [back, inside] = [0, 0];
+    const parentIn = (units: Units, k: string): string | null => {
+      const u: Unit | undefined = units.get(k);
+      return u?.t === "el" && u.parent !== null ? `el:${u.parent}` : null;
+    };
+    for (const seed of cases) {
+      const start = edited(partsOf(shop()), PEOPLE, seed, seed % 4);
+      const left = edited(edited(start, ["new system"], seed + 4000, 1), ["new inside", "new inside", "new system", ...AGENTS], seed + 5000, 5);
+      const now = edited(movedAbout(left, start, seed + 6000, 7), PEOPLE, seed + 7000, seed % 3);
+      const run = runUnits(unitsInStep(start), unitsInStep(left), unitsInStep(now), null);
+      const added = [...run.after.keys()].filter((k) => k.startsWith("el:") && !run.before.has(k) && run.now.has(k));
+      for (const keys of [...added.map((k) => [k]), added]) {
+        const what = `seed ${seed}, ${keys.join(" and ")}`;
+        const made = saved(now, undoOf(run, keys).edit);
+        if (made === now) continue; // refused: two of one name in one place, say
+        const after = unitsInStep(made);
+        for (const [k, u] of run.now) {
+          if (!run.before.has(k) || (u.t !== "el" && u.t !== "rel")) continue;
+          const there = (id: string): boolean => after.has(`el:${id}`);
+          if (u.t === "rel") {
+            if (!after.has(k)) expect(endsOf(u).every(there), `${what}: the line ${k}`).toBe(false);
+            continue;
+          }
+          const [put, was] = [parentIn(run.now, k), parentIn(run.before, k)];
+          if (after.has(k)) expect(parentIn(after, k), `${what}: where ${k} is`).toBe(put === null || after.has(put) ? put : was);
+          else
+            expect(
+              [put, was].map((p) => p === null || after.has(p)),
+              `${what}: ${k} went`,
+            ).toEqual([false, false]);
+          if (after.has(k) && put !== parentIn(after, k)) back++;
+          if (after.has(k) && was !== put && was && run.now.has(was) && parentIn(run.now, was) !== parentIn(after, was)) inside++;
+        }
+      }
+    }
+    // It did go back, also out of something and into something that went back itself.
+    expect(back).toBeGreaterThan(SEEDS);
+    expect(inside).toBeGreaterThan(SEEDS / 6);
   });
 });

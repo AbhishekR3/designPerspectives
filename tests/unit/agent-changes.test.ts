@@ -207,6 +207,30 @@ describe("taking out one change of an agent", () => {
     expect([has(p, "ledger"), el(p, "payments")]).toEqual([false, expect.objectContaining({ parentId: "api", description: "Mine" })]);
   });
 
+  it("the same on two levels: what stood in something that goes back too goes back into it, and what a person moved into that stays there", () => {
+    const p = place((ws) => ops.createElement(ws, { kind: "container", id: "jobs", name: "The jobs", parentId: "shop" }));
+    p.agent(element("softwareSystem", "Desk", undefined, { ref: "$d" }), element("container", "Ledger", "$d"));
+    p.person((ws) => {
+      ops.moveElement(ws, "payments", "ledger"); // was in the api, which goes to the desk as well
+      ops.moveElement(ws, "api", "desk");
+      ops.moveElement(ws, "page", "jobs"); // was in the web
+      ops.moveElement(ws, "jobs", "desk");
+      // Its target was in the api, and it was moved to what goes, as a hand edit of the file can do.
+      ops.buildIndex(ws).rel("page--orders").destinationId = "ledger";
+    });
+    const r = takes(p, "el:desk");
+    expect(["desk", "ledger"].map((id) => has(p, id))).toEqual([false, false]);
+    expect(Object.fromEntries(["payments", "orders", "api", "page", "jobs"].map((id) => [id, has(p, id) && el(p, id).parentId]))).toEqual({
+      payments: "api",
+      orders: "api",
+      api: "shop",
+      page: "jobs",
+      jobs: "shop",
+    });
+    expect(ops.buildIndex(p.now().workspace).rel("page--orders")).toMatchObject({ sourceId: "page", destinationId: "orders" });
+    expect(words(r.gone)).not.toMatch(/payments|page/);
+  });
+
   it("a change goes back to how it was before the run, and what a person did in the same object stays", () => {
     const p = place((ws, sc) => ops.updateElement(ws, sc, "web", { description: "By a person", owner: "Ann" }));
     p.agent(change("web", { description: "By the agent", technology: ["Go"], tags: { Access: "Open" } }));

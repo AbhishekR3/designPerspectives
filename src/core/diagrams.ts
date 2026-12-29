@@ -24,7 +24,7 @@
 
 import { codeDiagram, type CodeInput } from "./codeMap.js";
 import { connectorDiagram } from "./connectors.js";
-import { roundHalfEven } from "./util.js";
+import { isObj, roundHalfEven, type Obj } from "./util.js";
 import { attachmentsOf, buildIndex, CODE_KEY, conditionOf, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
 import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
@@ -549,14 +549,33 @@ export function diagramList(ws: Workspace): DiagramInfo[] {
 
 // --------------------------------------------------------------------------- Structurizr views
 
+/** The view of a diagram as dp makes it, for one that has none stored. */
+function viewFor(r: DiagramRef, title: string): View {
+  const v: View = { key: r.key, description: title, properties: { [LEVEL_PROPERTY]: r.level }, elements: [], relationships: [] };
+  if (r.level === "context" || r.level === "container") v.softwareSystemId = r.scope;
+  else if (r.level === "component") v.containerId = r.scope;
+  return v;
+}
+
 export function ensureView(ws: Workspace, idx: Index, r: DiagramRef): View {
   const existing = findView(ws, r.key);
   if (existing) return existing;
-  const v: View = { key: r.key, description: titleOf(idx, r), properties: { [LEVEL_PROPERTY]: r.level }, elements: [], relationships: [] };
-  if (r.level === "context" || r.level === "container") v.softwareSystemId = r.scope;
-  else if (r.level === "component") v.containerId = r.scope;
+  const v = viewFor(r, titleOf(idx, r));
   ws.views[VIEW_LIST_OF_LEVEL[r.level]!].push(v);
   return v;
+}
+
+/**
+ * Whether a view holds nothing but what dp gives it by itself (`viewFor`, `renumber`), which it does when somebody only opens the diagram.
+ * What the diagram shows does not count: `syncViews` lists that anew. Its title may hold the name that its element had then.
+ */
+export function onlyFromDp(view: Obj): boolean {
+  const r = parseKey(String(view.key));
+  if (!r || !(r.level in VIEW_LIST_OF_LEVEL)) return false;
+  const { order: _order, description, properties, elements: _elements, relationships: _relationships, ...rest } = view;
+  const own = viewFor(r, "");
+  const within = (a: Obj, b: Obj): boolean => Object.keys(a).every((k) => a[k] === b[k]);
+  return within(rest, own) && (!isObj(properties) || within(properties, own.properties ?? {})) && (!description || String(description).endsWith(titleFor(r, "")));
 }
 
 export class UnknownDiagram extends Error {}

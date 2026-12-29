@@ -233,6 +233,46 @@ describe("the operations", () => {
     expect(dumpWorkspace(ws)).toBe(dumpWorkspace(before));
   });
 
+  test("a ref stands for what its operation added, and for nothing else that gets the same ID after that went", () => {
+    const list = [
+      { op: "add_element", ref: "$one", kind: "container", name: "Ledger", parent: "shop" },
+      { op: "add_relationship", ref: "$line", from: "api", to: "$one", description: "Books in" },
+      { op: "remove", id: "$one" },
+      { op: "add_element", ref: "$two", kind: "container", name: "Ledger", parent: "shop" },
+      { op: "add_relationship", from: "api", to: "$two", description: "Books in" },
+    ];
+    const { ws, sc } = shop();
+    // Again a removal of what went: nothing to do, and not the new one.
+    expect(run(ws, sc, [...list, { op: "remove", id: "$one" }, { op: "remove", id: "$line" }])).toMatchObject({
+      added: [
+        { place: 4, ref: "$two", id: "ledger" },
+        { place: 5, id: "api--ledger" },
+      ],
+      removed: [],
+      unchanged: [
+        { place: 6, id: "ledger" },
+        { place: 7, id: "api--ledger" },
+      ],
+    });
+    expect(buildIndex(ws).relationships.has("api--ledger")).toBe(true);
+    const wrong = [
+      { op: "remove", id: "$two" },
+      { op: "change", id: "$one", set: { description: "The old one" } },
+      { op: "change", id: "$line", set: { description: "The old one" } },
+      { op: "add_relationship", from: "web", to: "$one", description: "Reads" },
+      { op: "add_element", kind: "component", name: "Books", parent: "$one" },
+    ];
+    expect(refusal(() => run(shop().ws, sc, [...list, ...wrong]))).toBe(
+      [
+        "4 problems in the list of operations. Nothing was changed.",
+        '- Operation 7 (change "$one"): "$one" went with operation 3.',
+        '- Operation 8 (change "$line"): "$line" went with operation 3.',
+        '- Operation 9 (add_relationship "web" to "$one"): "$one" went with operation 3.',
+        '- Operation 10 (add_element "Books"): "$one" went with operation 3.',
+      ].join("\n"),
+    );
+  });
+
   test("removing what went with an earlier removal is no mistake; using it is", () => {
     const { ws, sc } = shop();
     const list = [

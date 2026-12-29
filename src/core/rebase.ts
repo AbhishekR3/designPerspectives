@@ -30,12 +30,12 @@
 
 import { createHash } from "node:crypto";
 import { planRenumbering } from "./decisions.js";
-import { LEVEL_PROPERTY, parseKey, titleFor } from "./diagrams.js";
+import { parseKey, titleFor } from "./diagrams.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { keepBoth } from "./keepBoth.js";
 import { changedKeys, DRAFT_ON_MAIN, endsOf, merge3, modelOf, onlyPlaced, stepsOf, type KeyedConflict } from "./merge.js";
 import { buildIndex, CHARS_KEY, fixedIds, followEnds, getJson, hasAutoId, isRatingRow, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, TAG_PREFIX, unique } from "./modelEdits.js";
-import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isWork, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import { afterRemovals, CHARACTERISTICS, comesBack, namesIn, withBack } from "./removals.js";
 import { isObj } from "./util.js";
 import { addedErrors, errors } from "./validate.js";
@@ -111,15 +111,6 @@ function about(u: Unit): string[] {
   if (u.t !== "lay") return needs(u);
   const ends = u.id.startsWith("derived:") ? u.id.slice("derived:".length).split("->") : [u.id];
   return [...either(parseKey(u.diagram)?.scope), ...ends.flatMap(either)];
-}
-
-const DRAWN_BY_DP: ReadonlySet<string> = new Set(["key", "order", "description", "softwareSystemId", "containerId", "elementId", "properties"]);
-
-/** Whether a unit is a person's work. Layout is not, nor is a diagram's view as dp makes it when the diagram is first drawn. */
-function isWork(u: Unit): boolean {
-  if (isLayoutUnit(u)) return false;
-  if (u.t !== "view" || u.mode !== "diagram") return true;
-  return Object.keys(u.v).some((k) => !DRAWN_BY_DP.has(k)) || Object.keys(isObj(u.v.properties) ? u.v.properties : {}).some((k) => k !== LEVEL_PROPERTY);
 }
 
 /** The stages of a connector that link to an element, by name. */

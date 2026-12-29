@@ -538,9 +538,13 @@ export function reviewText(s: ReviewState): string {
   return stableJson({ schemaVersion: 1, importFileSha1: s.importFileSha1, revision: s.revision, items, ...(s.draftFeedback ? { draftFeedback: s.draftFeedback } : {}) });
 }
 
-function writeReview(modelDir: string, draftId: string, s: ReviewState): void {
+/**
+ * Write the review of a draft. `draftWritten`: the draft has the change already that this belongs to. Then it is written also when another
+ * process took the lock over in between: "Nothing was changed" would not be true any more, and the review would not say what the draft holds.
+ */
+function writeReview(modelDir: string, draftId: string, s: ReviewState, draftWritten = false): void {
   refuseLinkedOut(modelDir);
-  renewLock(path.dirname(modelDir)); // the checks can have read much code
+  if (!draftWritten) renewLock(path.dirname(modelDir)); // the checks can have read much code
   atomicWrite(reviewPath(modelDir, draftId), reviewText(s));
 }
 
@@ -917,7 +921,7 @@ export function setDecision(drafts: Drafts, draftId: string, itemKey: string, de
       }
       mark(item, decision);
     }
-    writeReview(drafts.main.dir, draftId, l.state);
+    writeReview(drafts.main.dir, draftId, l.state, reverted.length > 0);
     return { review: l.state, reverted, alsoRejected: alsoRejected.sort() };
   });
 }

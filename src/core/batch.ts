@@ -145,7 +145,7 @@ export type BatchOp = AddElement | AddRelationship | ChangeObject | RemoveObject
 // ------------------------------------------------------------------ what is told
 
 /** A text of somebody else as it may stand in a message: one line, nothing that a reader does not see, not long. */
-function shown(text: string, max = 60): string {
+export function shown(text: string, max = 60): string {
   const line = terminalLine(text.slice(0, max * 8)).replace(UNSEEN, "");
   // As characters and not as halves of them.
   const start = Array.from(line.slice(0, max * 2 + 2));
@@ -155,7 +155,7 @@ function shown(text: string, max = 60): string {
 const count = (n: number): string => n.toLocaleString("en-US");
 
 /** An operation as a message names it, by its place in the list and what it is about: `Operation 3 (add_element "Payments")`. */
-function called(place: number, op: unknown): string {
+export function called(place: number, op: unknown): string {
   if (!isObj(op) || typeof op.op !== "string") return `Operation ${place}`;
   const about = op.op === "add_relationship" ? [op.from, op.to] : op.op === "add_element" ? [op.name] : [op.id];
   const names = about.filter((x): x is string => typeof x === "string").map((x) => `"${shown(x)}"`);
@@ -519,25 +519,30 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
   /** The ID that each ref stands for. A ref of an operation that failed is in `failed` instead. */
   const refs = new Map<string, string>();
   const failed = new Set<string>();
-  /** What went, and the place of the operation that took it. */
+  /** What went, by its ID and by its ref, and the place of the operation that took it. A later addition can get the ID, but never the ref. */
   const gone = new Map<string, number>();
 
+  /** The ID of what an operation names. */
   const idOf = (named: string): string => {
     if (!isRef(named)) return named;
     const id = refs.get(named);
     if (id === undefined) throw new ModelError(`No operation before this one has the ref "${named}".`);
     return id;
   };
+  /** The same for something that has to be there still. */
+  const stillThere = (named: string): string => {
+    const id = idOf(named);
+    if (gone.has(named)) throw new ModelError(`"${named}" went with operation ${gone.get(named)}.`);
+    return id;
+  };
   const typeOf = (idx: Index, id: string): ObjectType => {
     if (idx.elements.has(id)) return "element";
     if (idx.relationships.has(id)) return "relationship";
-    const by = gone.get(id);
-    if (by !== undefined) throw new ModelError(`"${id}" went with operation ${by}.`);
     const sameName = [...idx.elements.values()].filter((e) => e.name.toLowerCase() === id.toLowerCase()).map((e) => `"${e.id}"`);
     throw new ModelError(`No element or relationship has the ID "${id}".${sameName.length ? ` That is a name; the ID is ${sameName.slice(0, 3).join(" or ")}.` : ""}`);
   };
   const elementNamed = (idx: Index, named: string): string => {
-    const id = idOf(named);
+    const id = stillThere(named);
     if (typeOf(idx, id) !== "element") throw new ModelError(`"${id}" is a relationship, and an element is needed here.`);
     return id;
   };
@@ -566,7 +571,7 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
         return add(place, ref, "relationship", id, note);
       }
       case "change": {
-        const id = idOf(op.id);
+        const id = stillThere(op.id);
         const type = typeOf(idx, id);
         checkFits(op.set, type, id);
         const object = type === "element" ? idx.el(id) : idx.rel(id);
@@ -584,7 +589,7 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
       }
       case "remove": {
         const id = idOf(op.id);
-        if (gone.has(id)) {
+        if (gone.has(op.id)) {
           unchanged.push({ place, id });
           return;
         }
@@ -599,6 +604,7 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
           changed.delete(x);
           gone.set(x, place);
         }
+        for (const [ref, x] of refs) if (went.has(x) && !gone.has(ref)) gone.set(ref, place);
         return;
       }
       default: {

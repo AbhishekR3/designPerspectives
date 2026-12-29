@@ -5,7 +5,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBatch } from "../../src/core/batch.js";
 import { DraftStale, editDraft, editMain } from "../../src/core/batchEdit.js";
-import { Drafts, versionOf as versionNow } from "../../src/core/drafts.js";
+import { AGENT_DRAFTS_MAX, Drafts, versionOf as versionNow } from "../../src/core/drafts.js";
 import { LOCK_FOLDER } from "../../src/core/modelLock.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
@@ -138,38 +138,42 @@ describe("a list that is refused, or fails half way, leaves everything byte for 
     expect(filesOf(dir)).toEqual(before);
   });
 
-  it.each(["a draft that is there", "a new draft"])("when any write of it fails: %s", async (what) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const isNew = what === "a new draft";
-    const start = async () => {
-      const p = place();
-      const [first, id] = [await newDraft(p.person, "First"), await newDraft(p.person, "Second")];
-      await send(p.agent(), first, [change("web", { description: "Nicer" })]); // so that the folders are there, with a run of another draft
-      if (!isNew) await send(p.agent(), id, [change("web", { description: "Nicer" })]);
-      const [who, version] = [p.agent(), await versionOf(p.person, id)];
-      const go = (): Promise<Res> => (isNew ? who.post("/api/drafts", { title: "Third", operations: LEDGER }) : who.at(`draft:${id}`).post("/api/edits", { operations: LEDGER, version }));
-      return { ...p, id, go };
-    };
-    const whole = await start();
-    const { calls } = failAt(whole.dir, 0);
-    await ok(whole.go());
-    vi.restoreAllMocks();
-    expect(calls.length).toBeGreaterThan(8);
-    let refused = 0;
-    for (const [i, failed] of calls.entries()) {
-      const p = await start();
-      const before = filesOf(p.dir);
+  it.each(["a draft that is there", "a new draft"])(
+    "when any write of it fails: %s",
+    async (what) => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      failAt(p.dir, i + 1);
-      const r = await p.go();
+      const isNew = what === "a new draft";
+      const start = async () => {
+        const p = place();
+        const [first, id] = [await newDraft(p.person, "First"), await newDraft(p.person, "Second")];
+        await send(p.agent(), first, [change("web", { description: "Nicer" })]); // so that the folders are there, with a run of another draft
+        if (!isNew) await send(p.agent(), id, [change("web", { description: "Nicer" })]);
+        const [who, version] = [p.agent(), await versionOf(p.person, id)];
+        const go = (): Promise<Res> => (isNew ? who.post("/api/drafts", { title: "Third", operations: LEDGER }) : who.at(`draft:${id}`).post("/api/edits", { operations: LEDGER, version }));
+        return { ...p, id, go };
+      };
+      const whole = await start();
+      const { calls } = failAt(whole.dir, 0);
+      await ok(whole.go());
       vi.restoreAllMocks();
-      if (r.status === 200) continue; // what cannot be tidied up stops nothing
-      refused++;
-      expect(filesOf(p.dir), `${failed}: ${r.text}`).toEqual(before);
-      await ok(p.go()); // and nothing is in its way
-    }
-    expect(refused).toBeGreaterThan(5);
-  });
+      expect(calls.length).toBeGreaterThan(8);
+      let refused = 0;
+      for (const [i, failed] of calls.entries()) {
+        const p = await start();
+        const before = filesOf(p.dir);
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        failAt(p.dir, i + 1);
+        const r = await p.go();
+        vi.restoreAllMocks();
+        if (r.status === 200) continue; // what cannot be tidied up stops nothing
+        refused++;
+        expect(filesOf(p.dir), `${failed}: ${r.text}`).toEqual(before);
+        await ok(p.go()); // and nothing is in its way
+      }
+      expect(refused).toBeGreaterThan(5);
+    },
+    60_000,
+  ); // a project for each write that can fail
 });
 
 describe("a new draft with a list of changes", () => {
@@ -192,15 +196,15 @@ describe("a new draft with a list of changes", () => {
     expect([namesIn(copies(r.id)), mainOf(dir)]).toEqual([["1"], main]);
   });
 
-  it("without a list is as it always was: an ID, no mark and no copy", async () => {
+  it("without a list has no copy, and the mark only when an agent made it", async () => {
     const { agent, person, folder, copies } = place();
-    for (const [title, who] of [
-      ["One", agent()],
-      ["Two", person],
+    for (const [title, who, mark] of [
+      ["One", agent(), { by: "The every", at: expect.any(String) }],
+      ["Two", person, undefined],
     ] as const) {
       const r: any = await ok(who.post("/api/drafts", { title, description: "Books" }));
       expect(Object.keys(r)).toEqual(["id"]);
-      expect([metaOf(folder(r.id)).agent, namesIn(copies(r.id))]).toEqual([undefined, []]);
+      expect([metaOf(folder(r.id)).agent, namesIn(copies(r.id))]).toEqual([mark, []]);
     }
   });
 });
@@ -393,6 +397,48 @@ describe("what an agent may not do where a person may", () => {
       422,
       'An agent does not take the tag "Access: Open" off "The api", or change it: only a person does that, in the app. Leave that tag as it is, then send the list again.',
     ]);
+  });
+
+  it("start a draft where the drafts are written through a link: nothing is made there first", async () => {
+    const { dir, agent, person } = place();
+    const outside = tmpDir();
+    fs.symlinkSync(outside, path.join(dir, "architecture", "drafts"));
+    const before = filesOf(dir);
+    const writes = failAt(outside, 0);
+    for (const more of [{}, { operations: LEDGER }]) {
+      expect(refusal(await agent().post("/api/drafts", { title: "New", ...more }))).toEqual([
+        422,
+        "architecture/drafts is a link to a folder in another place, so no draft is made. Remove the link, make a real folder architecture/drafts and copy the drafts into it, then try again.",
+      ]);
+    }
+    expect([writes.calls, filesOf(dir)]).toEqual([[], before]);
+    // For people it is as it was before agents came: some keep their drafts in another place.
+    await newDraft(person);
+    expect(namesIn(outside)).toEqual(["payments"]);
+  });
+
+  it("start one draft after the other: at most as many as somebody can look through", async () => {
+    const { dir, agent, person, folder } = place();
+    const { id } = await ok(agent().post("/api/drafts", { title: "First", operations: LEDGER }));
+    const meta = metaOf(folder(id));
+    for (let n = 2; n < AGENT_DRAFTS_MAX; n++) {
+      fs.cpSync(folder(id), folder(`more-${n}`), { recursive: true });
+      fs.writeFileSync(path.join(folder(`more-${n}`), "draft.json"), JSON.stringify({ ...meta, title: `More ${n}` }));
+    }
+    await newDraft(person, "A person's"); // does not count
+    await ok(agent().post("/api/drafts", { title: "Last" }));
+    const before = filesOf(dir);
+    for (const more of [{}, { operations: LEDGER }]) {
+      expect(refusal(await agent().post("/api/drafts", { title: "One more", ...more }))).toEqual([
+        422,
+        "There are 50 open drafts or more that an agent made or changed, so an agent starts no other one: each holds the whole model. Ask the person to apply or discard some of them in the app, then try again.",
+      ]);
+    }
+    expect(filesOf(dir)).toEqual(before);
+    await newDraft(person, "Another of a person");
+    await send(agent(), id, [change("web", { description: "Nicer" })]); // it goes on in those that are there
+    await ok(person.delete("/api/drafts/more-2"));
+    await ok(agent().post("/api/drafts", { title: "One more", operations: LEDGER }));
   });
 
   it("change a draft whose details cannot be read, or that is reached through a link", async () => {

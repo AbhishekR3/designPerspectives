@@ -4,7 +4,7 @@
  *
  * It is worked out from three versions: the draft before the agent's run, as the agent left it, and now.
  * - **An addition goes**, by the same functions as any delete, so what is inside it and every line to it goes along. An element that was there
- *   before and that somebody moved into it goes back to where it was, and so do the ends of a line.
+ *   before and that somebody moved into it goes back to where it was, with what is in it now, and so do the ends of a line.
  * - **A change goes back** field by field. A field that somebody changed since stays as they left it; of a list, only the entries that
  *   the agent added or took out are undone (`keepBoth`).
  * - **A removal comes back**, with everything that went with it: what is inside, its lines, places, acknowledgements, the steps of flows, the links of
@@ -24,6 +24,7 @@ import { afterRemovals, withBack } from "./removals.js";
 import { replaceContents } from "./seenDrafts.js";
 import type { EditFn } from "./project.js";
 import { isObj, type Obj } from "./util.js";
+import type { Kind } from "./workspace.js";
 import type { AgentChangeState } from "../shared/types.js";
 
 /** The versions that an undo is worked out from, each with its views and flows in step. */
@@ -294,22 +295,32 @@ function unitsBack(run: RunUnits, removed: readonly string[], named: readonly st
   }
 }
 
-/** The units with everything out of the elements `doomed`, which will go, that was in the draft before the agent added them. */
+/**
+ * The units with everything out of the elements `doomed`, which will go, that was in the draft before the agent added them.
+ *
+ * Each is looked at with the ones before it moved already, from the top down: a component stays in a container that goes back itself, and goes
+ * back into one that was moved as well. The lines come last.
+ */
 function movedOut(units: Units, before: Units, doomed: ReadonlySet<string>): Units {
   if (!doomed.size) return units;
+  const out = new Map(units);
   const goes = (key: string): boolean => {
     for (let k: string | null = key; k !== null;) {
       if (doomed.has(k)) return true;
-      const u = units.get(k);
+      const u = out.get(k);
       k = u?.t === "el" && u.parent !== null ? `el:${u.parent}` : null;
     }
     return false;
   };
-  const stays = (id: string): boolean => units.has(`el:${id}`) && !goes(`el:${id}`);
-  const out = new Map(units);
-  for (const [key, u] of units) {
+  const stays = (id: string): boolean => out.has(`el:${id}`) && !goes(`el:${id}`);
+  for (const kind of ["container", "component"] satisfies Kind[]) {
+    for (const [key, u] of out) {
+      const b = before.get(key);
+      if (u.t === "el" && u.kind === kind && b?.t === "el" && goes(key) && (b.parent === null || stays(b.parent))) out.set(key, { ...u, kind: b.kind, parent: b.parent });
+    }
+  }
+  for (const [key, u] of out) {
     const b = before.get(key);
-    if (u.t === "el" && b?.t === "el" && goes(key) && (b.parent === null || stays(b.parent))) out.set(key, { ...u, kind: b.kind, parent: b.parent });
     if (u.t === "rel" && b?.t === "rel" && endsOf(u).some((id) => !stays(id)) && endsOf(b).every(stays)) {
       out.set(key, { ...u, owner: b.owner, v: { ...u.v, sourceId: b.v.sourceId, destinationId: b.v.destinationId } });
     }

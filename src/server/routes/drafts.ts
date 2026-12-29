@@ -14,7 +14,7 @@ import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
 import { agentChanges, putBack, takeOut } from "../../core/agentChanges.js";
 import { parseBatch } from "../../core/batch.js";
-import { draftWith } from "../../core/batchEdit.js";
+import { draftWith, emptyDraft } from "../../core/batchEdit.js";
 import { ApplyConflict, ApplyStale, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
 import type { Workspace } from "../../core/workspace.js";
 import type {
@@ -138,9 +138,13 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     const author = personOf(w) ?? (w.agent ? null : (optStr(b, "author")?.trim() ?? null));
     if (author !== null && author.length > 80) throw new HttpError(422, '"author" can be at most 80 characters.');
     const [title, description, agent] = [needStr(b, "title"), optStr(b, "description") ?? "", agentIn(w)];
-    if (b.operations === undefined) return c.json({ id: drafts.saving(() => drafts.create(title, description, author, undefined, sight()), agent !== null) } satisfies NewDraft);
+    const [draft, by] = [
+      { title, description, author },
+      { sight: sight(), agent },
+    ];
+    if (b.operations === undefined) return c.json({ id: forPerson(() => emptyDraft(drafts, draft, by)) } satisfies NewDraft);
     const operations = parseBatch(b.operations);
-    return c.json(forPerson(() => draftWith(drafts, { title, description, author }, { operations, sight: sight(), agent })) satisfies NewDraft);
+    return c.json(forPerson(() => draftWith(drafts, draft, { operations, ...by })) satisfies NewDraft);
   });
 
   app.patch("/api/drafts/:id", async (c) => {

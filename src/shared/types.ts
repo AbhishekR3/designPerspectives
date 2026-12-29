@@ -2092,7 +2092,7 @@ export interface DraftInfo {
   canEdit?: boolean;
   /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
   changed?: { by: string; at: string };
-  /** The last change by a person's coding agent (`agent` in draft.json), with sign-in off too. Absent: no agent changed it, or its changes were put back. */
+  /** The last change by a person's coding agent (`agent` in draft.json), with sign-in off too; also when it only made the draft. Absent: no agent changed it, or its changes were put back. */
   agent?: AgentMark;
   /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
   imported?: true;
