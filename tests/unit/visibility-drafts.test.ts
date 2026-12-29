@@ -337,7 +337,13 @@ describe("the coding plan of a draft", () => {
     const { ada, gina, draft } = await place();
     const { id, ada: inDraft } = await draft(ada, "The page");
     await ok(inDraft.patch("/api/elements/web", { description: "Nicer" }));
-    for (const query of ["", "?against=disk"]) expect(await ok(gina.get(`/api/drafts/${id}/plan${query}`))).toEqual(await ok(ada.get(`/api/drafts/${id}/plan${query}`)));
+    // But for the version, which is a hash of all that each of them sees of the draft (edits-route.test.ts).
+    const plan = async (who: Client, query: string) => {
+      const { version, ...rest } = await ok(who.get(`/api/drafts/${id}/plan${query}`));
+      expect(version).toMatch(/^[0-9a-f]{16}$/);
+      return rest;
+    };
+    for (const query of ["", "?against=disk"]) expect(await plan(gina, query)).toEqual(await plan(ada, query));
   });
 });
 

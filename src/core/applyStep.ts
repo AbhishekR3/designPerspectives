@@ -34,6 +34,7 @@ import { hashesIn } from "./attachmentRefs.js";
 import { CodePlan } from "./codeFiles.js";
 import type { CommentStore } from "./comments.js";
 import type { Snapshot } from "./diff.js";
+import type { DraftCopies } from "./draftCopies.js";
 import { BASE_DIR, DraftFiles, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { FileJournal, removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
@@ -77,6 +78,8 @@ export interface ApplyJob {
   /** Refuse (ModelError) when a folder or a file of the draft is a link that this step would write, or move something, through. */
   refuseLinks(): void;
   threads: ThreadRemoval | null;
+  /** What an agent changed in the draft: it goes with a draft that is applied whole. */
+  copies: DraftCopies;
   /** Forget what this process holds of the draft. */
   forget(): void;
   /** Whether a person took a step in the draft since it was forgotten. What the page saves by itself is no step. */
@@ -136,6 +139,8 @@ export class AppliedDraft implements StepEffect {
   /** Main before the apply. */
   private readonly mainBefore: Pick<ModelSource, "workspace" | "sidecar" | "decisions">;
   private first = true;
+  /** The draft had copies of what an agent changed in it, and they went with the apply. */
+  private hadCopies = false;
   private state: State;
   /** The key of the draft's folder as it was applied, and the stored files that the draft refers to. */
   private print = "";
@@ -308,6 +313,8 @@ export class AppliedDraft implements StepEffect {
     if (way === "redo") {
       this.store.keepLast(APPLIES_KEPT, this.state.copy);
       this.store.dropOlderThan(job.now(), this.state.copy);
+      if (!job.partial && job.copies.remove(job.id)) this.hadCopies = true;
+      job.copies.dropOlderThan(job.now());
     }
     this.tidy();
   }
@@ -623,6 +630,7 @@ export class AppliedDraft implements StepEffect {
     this.back.push(() => copy.take(folder));
     next.draft = "back";
     this.outcome.draft = "restored";
+    if (this.hadCopies) notes.push("What a coding agent changed in the draft can no longer be taken out change by change or put back: dp's copies for that went with the apply.");
     this.swapRecord("pending");
     this.swapRecord("review");
   }

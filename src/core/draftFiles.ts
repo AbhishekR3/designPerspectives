@@ -8,7 +8,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { DECISION_FILE_RE, DECISIONS_DIR, serializeDecision } from "./decisions.js";
+import { DECISION_FILE_RE, DECISIONS_DIR, parseDecision, serializeDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import { prune, setPositions, syncViews } from "./diagrams.js";
 import { removeEmptyFolder } from "./fileJournal.js";
@@ -16,12 +16,14 @@ import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
 import { canon, flatten, sameUnit, type Unit, type Units } from "./modelUnits.js";
-import { SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type StepWay } from "./project.js";
+import { SIDECAR_FILE, WORKSPACE_FILE, type ModelParts, type ModelSource, type StepWay } from "./project.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { allViews, dumpWorkspace, toWorkspace } from "./workspace.js";
 
 export const DRAFT_FILE = "draft.json";
 export const BASE_DIR = "base";
+/** The ID of a draft, which is the name of its folder. */
+export const DRAFT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
 /** The files of a model (its two JSON files and the decision records), by their path in the folder that holds them: `architecture/`, or a draft's `base/`. */
 export type ModelFiles = Map<string, Buffer>;
@@ -82,6 +84,12 @@ export function onlyPlacesAdded(a: ModelFiles, b: ModelFiles): boolean {
 function modelIn(files: ModelFiles): Pick<ModelSource, "workspace" | "sidecar"> {
   const [ws, sc] = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => files.get(f)?.toString("utf-8"));
   return { workspace: toWorkspace(JSON.parse(ws ?? "")), sidecar: sc === undefined ? emptySidecar() : parseSidecar(sc) };
+}
+
+/** The model that the files hold. Throws when one of them cannot be read. */
+export function modelOfFiles(files: ModelFiles): ModelParts {
+  const decisions = [...files].flatMap(([f, data]) => (path.dirname(f) === DECISIONS_DIR ? [parseDecision(path.basename(f), data.toString("utf-8"))] : []));
+  return { ...modelIn(files), decisions: decisions.sort((a, b) => a.file.localeCompare(b.file)) };
 }
 
 /** Whether `now` is `was` with a place for a box that had none, and nothing else. */

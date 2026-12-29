@@ -50,7 +50,7 @@ import {
   updateRelationship,
   type Index,
 } from "./modelEdits.js";
-import { canon, flatten, isLayoutUnit, type Unit } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, type Units } from "./modelUnits.js";
 import { isObj, ONE_LINE_BAD, str, terminalLine, UNSEEN } from "./util.js";
 import type { Element, Kind, Relationship, Workspace } from "./workspace.js";
 import { NOTE_ADD_MAX } from "../shared/talkWords.js";
@@ -62,15 +62,21 @@ import {
   DATA_KINDS,
   DATA_NAME_MAX,
   KEY_CODE_MAX,
+  type BatchAdded,
   type ChangeSet,
   type Condition,
   type ContractRef,
   type DataAsset,
   type FlowStep,
+  type Gone,
+  type GoneKind,
   type KeyCodeEntry,
   type ObjectChange,
+  type Removed,
   type Stage,
 } from "../shared/types.js";
+
+export type { BatchAdded, Gone, GoneKind, Removed };
 
 /** The most operations of one list. */
 export const BATCH_MAX = 500;
@@ -450,16 +456,8 @@ export function parseBatch(value: unknown): BatchOp[] {
 
 type ObjectType = "element" | "relationship";
 
-/** Something that an operation added, which is still there at the end of the list. */
-export interface BatchAdded {
-  /** The place of the operation in the list, counted from 1. */
-  place: number;
-  ref?: string;
-  type: ObjectType;
-  id: string;
-}
-
 export interface BatchDone {
+  /** What the operations added and is still there at the end of the list. */
   added: BatchAdded[];
   /** The IDs of what was in the model before and is changed, each once, in the order first changed. */
   changed: string[];
@@ -633,25 +631,7 @@ export function runBatch(ws: Workspace, sidecar: Sidecar, ops: readonly BatchOp[
 export const GONE_MAX = 200;
 
 /** What a line is about, in the order the lines are given: relationships come late, because there are many and most go with an element that is told, so a limit cuts those first. `part`: something of an object that is still there. */
-const GONE_KINDS = ["element", "flow", "decision", "sticky", "stage", "part", "setting", "relationship", "acknowledgement", "mark"] as const;
-export type GoneKind = (typeof GONE_KINDS)[number];
-
-export interface Gone {
-  kind: GoneKind;
-  /** The ID of the object (for a stage: of its relationship). */
-  id: string;
-  line: string;
-}
-
-export interface Removed {
-  lines: Gone[];
-  /** How many lines are not in `lines`, because there are more than GONE_MAX. */
-  leftOut: number;
-  /** Diagrams that are no longer there. */
-  diagrams: number;
-  /** Stored positions, sizes, line shapes and styles that are no longer there. */
-  looks: number;
-}
+const GONE_KINDS = ["element", "flow", "decision", "sticky", "stage", "part", "setting", "relationship", "acknowledgement", "mark"] as const satisfies readonly GoneKind[];
 
 const KIND_WORD: Readonly<Record<string, string>> = { person: "Person", softwareSystem: "Software system", container: "Container", component: "Component" };
 
@@ -671,7 +651,29 @@ function stepsGone(before: readonly FlowStep[], after: readonly FlowStep[]): num
 const isStep = (v: unknown): v is FlowStep => isObj(v) && typeof v.relationshipId === "string";
 const stepsIn = (v: unknown): FlowStep[] => (Array.isArray(v) ? v.filter(isStep) : []);
 
-function flowLines(c: ObjectChange): Gone[] {
+/** How a line says what an object that is still there lost; or got back, where the two versions are compared the other way round. */
+interface Words {
+  steps(n: number, of: number, which: string): string;
+  stands(stage: string, name: string): string;
+  stuck(sticky: string, to: string): string;
+  has: string;
+}
+
+const LOST: Words = {
+  steps: (n, of, which) => `loses ${n === of ? `all ${n} of its steps` : `${n} of its ${of} steps (${which})`}`,
+  stands: (stage, name) => `${stage} no longer stands for "${name}"`,
+  stuck: (sticky, to) => `${sticky} is no longer stuck to "${to}"`,
+  has: "no longer has",
+};
+
+const BACK: Words = {
+  steps: (n, of, which) => `gets ${n === of ? `all ${n} of its steps` : `${n} of its ${of} steps`} back${n === of ? "" : ` (${which})`}`,
+  stands: (stage, name) => `${stage} stands for "${name}" again`,
+  stuck: (sticky, to) => `${sticky} is stuck to "${to}" again`,
+  has: "has again",
+};
+
+function flowLines(c: ObjectChange, words: Words): Gone[] {
   if (c.change === "removed") return [{ kind: "flow", id: c.id, line: `Flow "${c.name}"` }];
   const steps = c.fields.find((f) => f.field === "steps");
   if (!steps) return [];
@@ -679,13 +681,11 @@ function flowLines(c: ObjectChange): Gone[] {
   const places = stepsGone(before, stepsIn(steps.after));
   if (!places.length) return [];
   const which = `${places.slice(0, 20).join(", ")}${places.length > 20 ? ", …" : ""}`;
-  return [
-    { kind: "flow", id: c.id, line: `Flow "${c.name}" loses ${places.length === before.length ? `all ${places.length} of its steps` : `${places.length} of its ${before.length} steps (${which})`}` },
-  ];
+  return [{ kind: "flow", id: c.id, line: `Flow "${c.name}" ${words.steps(places.length, before.length, which)}` }];
 }
 
 /** The stages of a connector that went, or that no longer stand for an element. */
-function stageLines(c: ObjectChange, before: Index, after: Index): Gone[] {
+function stageLines(c: ObjectChange, before: Index, after: Index, words: Words): Gone[] {
   if (c.change !== "changed" || !c.fields.some((f) => f.field === "stages")) return [];
   const now = new Map(getJson<Stage>(after.rel(c.id), STAGES_KEY).map((s) => [s.id, s]));
   if (!now.size) return []; // all of them went: told as a part of the relationship
@@ -694,62 +694,62 @@ function stageLines(c: ObjectChange, before: Index, after: Index): Gone[] {
     const is = now.get(was.id);
     if (!is) return [{ kind: "stage", id: c.id, line: stage }];
     if (!was.elementId || is.elementId) return [];
-    return [{ kind: "stage", id: c.id, line: `${stage} no longer stands for "${before.elements.get(was.elementId)?.name ?? was.elementId}"` }];
+    return [{ kind: "stage", id: c.id, line: words.stands(stage, before.elements.get(was.elementId)?.name ?? was.elementId) }];
   });
 }
 
 /** What of an object that is still there is empty now. It is how something that was removed and added again shows: its ID is the same, and what people had set is not. */
-function partLines(c: ObjectChange, what: string): Gone[] {
+function partLines(c: ObjectChange, what: string, words: Words): Gone[] {
   if (c.change !== "changed") return [];
   const labels = c.fields.filter((f) => !isNothing(f.before) && isNothing(f.after)).map((f) => f.label);
-  return labels.length ? [{ kind: "part", id: c.id, line: `${what} no longer has: ${labels.join(", ")}` }] : [];
+  return labels.length ? [{ kind: "part", id: c.id, line: `${what} ${words.has}: ${labels.join(", ")}` }] : [];
 }
 
 const removedOnes = (list: readonly ObjectChange[], kind: GoneKind): Gone[] => list.filter((c) => c.change === "removed").map((c) => ({ kind, id: c.id, line: c.name }));
-
-/** The units of the first version that the second does not have. */
-function unitsGone(before: Snapshot, after: Snapshot): Unit[] {
-  const units = (s: Snapshot) => flatten(s.workspace, s.sidecar, s.decisions);
-  const now = units(after);
-  return [...units(before)].flatMap(([key, u]) => (now.has(key) ? [] : [u]));
-}
 
 /**
  * Everything that went between two versions of a model, not only what somebody named: what belongs to a removed element goes with it. One
  * line each, in the same order whenever the versions are the same. Both versions are as an edit leaves them (views and flows in step),
  * and as the person who asks may see them. Comments and the checklist lie beside the model, so nothing is said of them.
  */
-export function removedBy(before: Snapshot, after: Snapshot): Removed {
+export const removedBy = (before: Snapshot, after: Snapshot): Removed => between(before, after, LOST);
+
+/** The same the other way round: everything that is there again in `after` and was not in `before`, where a change undoes a removal. */
+export const broughtBack = (before: Snapshot, after: Snapshot): Removed => between(after, before, BACK);
+
+function between(before: Snapshot, after: Snapshot, words: Words): Removed {
   const changes: ChangeSet = diffModels(before, after, "before");
   const was = buildIndex(before.workspace);
   const is = buildIndex(after.workspace);
 
   const elements = changes.elements.flatMap((c): Gone[] => {
     const element = `${KIND_WORD[c.kind] ?? "Element"} "${c.name}"`;
-    if (c.change !== "removed") return partLines(c, element);
+    if (c.change !== "removed") return partLines(c, element, words);
     const parent = was.parentOf(c.id);
     return [{ kind: "element", id: c.id, line: parent ? `${element} in "${was.el(parent).name}"` : element }];
   });
   const relationships = changes.relationships.flatMap((c): Gone[] =>
-    c.change === "removed" ? [{ kind: "relationship", id: c.id, line: `Relationship ${c.name}` }] : [...partLines(c, `Relationship ${c.name}`), ...stageLines(c, was, is)],
+    c.change === "removed" ? [{ kind: "relationship", id: c.id, line: `Relationship ${c.name}` }] : [...partLines(c, `Relationship ${c.name}`, words), ...stageLines(c, was, is, words)],
   );
+  const [units, still] = [before, after].map((s) => flatten(s.workspace, s.sidecar, s.decisions)) as [Units, Units]; // two in, two out
   const stickies = changes.stickies.flatMap((c): Gone[] => {
     const on = c.change === "changed" ? c.fields.find((f) => f.field === "on") : undefined;
-    return on ? [{ kind: "sticky", id: c.id, line: `${c.name} is no longer stuck to "${String(on.before)}"` }] : [];
+    const note = units.get(`stk:${c.homeKey}:${c.id}`);
+    return on && note?.t === "stk" && note.v.on !== undefined ? [{ kind: "sticky", id: c.id, line: words.stuck(c.name, String(on.before)) }] : [];
   });
   const has = (idx: Index, id: string): boolean => idx.elements.has(id) || idx.relationships.has(id);
-  // Those about something that was gone before are no news.
-  const decisions = goneSubjects(after.decisions ?? [], (id) => has(is, id) || !has(was, id)).map((g): Gone => ({ kind: "decision", id: g.decision.id, line: g.line }));
+  // Those about something that was gone before are no news, and a decision always names what comes back.
+  const decisions = words === BACK ? [] : goneSubjects(after.decisions ?? [], (id) => has(is, id) || !has(was, id)).map((g): Gone => ({ kind: "decision", id: g.decision.id, line: g.line }));
 
   const all: Gone[] = [
     ...elements,
     ...relationships,
-    ...changes.flows.flatMap((c) => [...flowLines(c), ...partLines({ ...c, fields: c.fields.filter((f) => f.field !== "steps") }, `Flow "${c.name}"`)]),
+    ...changes.flows.flatMap((c) => [...flowLines(c, words), ...partLines({ ...c, fields: c.fields.filter((f) => f.field !== "steps") }, `Flow "${c.name}"`, words)]),
     ...decisions,
     ...changes.decisions.filter((c) => c.change === "removed").map((c): Gone => ({ kind: "decision", id: c.id, line: `Decision ${c.name}` })),
     ...stickies,
     ...removedOnes(changes.stickies, "sticky"),
-    ...changes.settings.flatMap((c) => partLines(c, c.name)),
+    ...changes.settings.flatMap((c) => partLines(c, c.name, words)),
     ...removedOnes(changes.settings, "setting"),
     ...removedOnes(changes.acks, "acknowledgement"),
     ...removedOnes(changes.marks, "mark"),
@@ -758,11 +758,11 @@ export function removedBy(before: Snapshot, after: Snapshot): Removed {
   const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   all.sort((a, b) => GONE_KINDS.indexOf(a.kind) - GONE_KINDS.indexOf(b.kind) || byText(a.line, b.line) || byText(a.id, b.id));
 
-  const units = unitsGone(before, after);
+  const gone = [...units].flatMap(([key, u]) => (still.has(key) ? [] : [u]));
   return {
     lines: all.slice(0, GONE_MAX),
     leftOut: Math.max(0, all.length - GONE_MAX),
-    diagrams: units.filter((u) => u.t === "view" && u.mode !== "flow").length,
-    looks: units.filter((u) => isLayoutUnit(u) || u.t === "vrel").length,
+    diagrams: gone.filter((u) => u.t === "view" && u.mode !== "flow").length,
+    looks: gone.filter((u) => isLayoutUnit(u) || u.t === "vrel").length,
   };
 }

@@ -1,26 +1,43 @@
 /** Draft routes: create, edit, discard, the coding plan, update from main, and apply (with the offer to delete comment
- *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07).
+ *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07);
+ *  and for people, what their coding agents changed in a draft: look at it, take single changes out, put the draft back (Wave 36, DRF-03).
  *
  *  A person whose role has a "Cannot see" list gets all of it as the version without the hidden parts has it (Wave 19, SEC-04). What they
  *  do is refused with PARTS_HIDDEN when it would touch one of those, and the messages about files on disk are kept from them (`forPerson`).
  *  An `:id` is the one their lists give (`draftIn`), which for a draft whose title they are not told is a stand-in. */
 
 import type { Context, Hono } from "hono";
-import { isObj } from "../../core/util.js";
+import { isObj, type Obj } from "../../core/util.js";
 import type { CodeSource } from "../../core/codeFiles.js";
 import { closedCode, hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
-import { ApplyConflict, ApplyStale, DraftLinked, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
-import { ModelError } from "../../core/modelEdits.js";
+import { agentChanges, putBack, takeOut } from "../../core/agentChanges.js";
+import { parseBatch } from "../../core/batch.js";
+import { draftWith } from "../../core/batchEdit.js";
+import { ApplyConflict, ApplyStale, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
 import type { Workspace } from "../../core/workspace.js";
-import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import type { ApplyPreviewResponse, ApplyResponse, ApplyStaleFailure, ApplyThread, CommentThread, RebaseChoice, RebasePreview, RebaseSide, WhoToTell } from "../../shared/types.js";
+import type {
+  AgentChangesResponse,
+  ApplyPreviewResponse,
+  ApplyResponse,
+  ApplyStaleFailure,
+  ApplyThread,
+  CommentThread,
+  NewDraft,
+  PutBackResponse,
+  RebaseChoice,
+  RebasePreview,
+  RebaseSide,
+  TakeOutResponse,
+  WhoToTell,
+} from "../../shared/types.js";
 import { decide, personOf } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
 import { consumersSeen } from "./contracts.js";
+import { agentIn, keepingPaths, versionIn } from "./edits.js";
 
 /** How much of a thread's text the apply offer shows. */
 const OFFER_TEXT = 120;
@@ -29,6 +46,8 @@ const OFFER_TEXT = 120;
 const MAX_CHOICES = 5000;
 const MAX_CHOICE_KEY = 2000;
 const MAX_CHOICE_OF = 40;
+/** The most of an agent's changes that are taken out at once. */
+const MAX_KEYS = 5000;
 /** The longest `of` of a preview that an apply takes. */
 const MAX_OF = 64;
 const SIDES = ["draft", "main", "both"] as const satisfies readonly RebaseSide[];
@@ -55,6 +74,19 @@ async function rebaseChoices(c: Context): Promise<RebaseChoice[]> {
   return list.map(choiceOf);
 }
 
+const RUN = '"run" must be the number that dp gave a run of the agent\'s changes.';
+
+/** What a request says of an agent's changes: which run of them, and the version of the draft that the person was shown. */
+function aboutRun(b: Obj, ...others: string[]): { run: number; version: string } {
+  const fields = ["run", "version", ...others];
+  if (Object.keys(b).some((k) => !fields.includes(k))) throw new HttpError(422, `The request body must be a JSON object with only ${fields.map((f) => `"${f}"`).join(", ")}.`);
+  const { run } = b;
+  if (typeof run !== "number" || !Number.isSafeInteger(run) || run < 1) throw new HttpError(422, RUN);
+  const version = versionIn(b.version);
+  if (version === undefined) throw new HttpError(422, 'Send the "version" of the draft that you were shown.');
+  return { run, version };
+}
+
 export function registerDrafts(app: Hono, ctx: Ctx): void {
   const { drafts, draftIn, disk, gitCodes, ok, comments } = ctx;
 
@@ -77,15 +109,13 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
 
   /**
    * Run a change of a draft for the request's person. The conflicts of one with a rule were worked out on what they see, so they may go to
-   * them (`markSeen`); a message about a link in the draft's folder names a file there, which can be that of a hidden decision.
+   * them (`markSeen`).
    */
   const forPerson = <T>(work: () => T): T => {
     try {
-      return work();
+      return keepingPaths(ctx, work);
     } catch (e) {
-      if (!sight()) throw e;
-      if (e instanceof ApplyConflict || e instanceof RebaseConflict) throw markSeen(e);
-      throw e instanceof DraftLinked ? new ModelError(NEEDS_WHOLE) : e;
+      throw sight() && (e instanceof ApplyConflict || e instanceof RebaseConflict) ? markSeen(e) : e;
     }
   };
 
@@ -100,13 +130,17 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   /** The threads about objects main has (`before`) and the apply's result (`after`) does not. */
   const offerFor = (before: Workspace, after: Workspace): CommentThread[] => threadsAboutRemoved(comments.list(), before, after);
 
+  // With `operations` the draft is made and the list of changes run in it, or neither (core/batchEdit.ts).
   app.post("/api/drafts", async (c) => {
     const b = await objBody(c);
     // With sign-in, a draft is always credited to the signed-in user; a sent author is ignored, and so is one that an agent sends.
     const w = ctx.who(c);
     const author = personOf(w) ?? (w.agent ? null : (optStr(b, "author")?.trim() ?? null));
     if (author !== null && author.length > 80) throw new HttpError(422, '"author" can be at most 80 characters.');
-    return c.json({ id: drafts.create(needStr(b, "title"), optStr(b, "description") ?? "", author, undefined, sight()) });
+    const [title, description, agent] = [needStr(b, "title"), optStr(b, "description") ?? "", agentIn(w)];
+    if (b.operations === undefined) return c.json({ id: drafts.saving(() => drafts.create(title, description, author, undefined, sight()), agent !== null) } satisfies NewDraft);
+    const operations = parseBatch(b.operations);
+    return c.json(forPerson(() => draftWith(drafts, { title, description, author }, { operations, sight: sight(), agent })) satisfies NewDraft);
   });
 
   app.patch("/api/drafts/:id", async (c) => {
@@ -156,6 +190,30 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   app.post("/api/drafts/:id/rebase", async (c) => {
     const choices = await rebaseChoices(c);
     return c.json(forPerson(() => drafts.rebase(draftIn(c.req.param("id")), choices, sight())));
+  });
+
+  // ------------------------------------------------------------ what a coding agent changed (core/agentChanges.ts)
+
+  // ?run=N: which run of its changes (left out: the newest). ?take=KEY: also what taking out that one change would do.
+  app.get("/api/drafts/:id/agent-changes", (c) => {
+    const [n, take] = [c.req.query("run"), c.req.query("take")];
+    if (n !== undefined && !/^[1-9]\d{0,8}$/.test(n)) throw new HttpError(422, RUN);
+    if (take !== undefined && !shortText(take, MAX_CHOICE_KEY)) throw new HttpError(422, `"take" must be the key of one change: text of 1 to ${MAX_CHOICE_KEY} characters.`);
+    return c.json(agentChanges(drafts, draftIn(c.req.param("id")), { run: n === undefined ? undefined : Number(n), take }) satisfies AgentChangesResponse);
+  });
+
+  app.post("/api/drafts/:id/take-out", async (c) => {
+    const b = await objBody(c);
+    const about = aboutRun(b, "keys");
+    const { keys } = b;
+    if (!Array.isArray(keys) || !keys.length || keys.length > MAX_KEYS || !keys.every((k) => shortText(k, MAX_CHOICE_KEY)))
+      throw new HttpError(422, `"keys" must be a list of 1 to ${MAX_KEYS} keys of changes.`);
+    return c.json(takeOut(drafts, draftIn(c.req.param("id")), { ...about, keys }) satisfies TakeOutResponse);
+  });
+
+  app.post("/api/drafts/:id/put-back", async (c) => {
+    const about = aboutRun(await objBody(c));
+    return c.json(putBack(drafts, draftIn(c.req.param("id")), about) satisfies PutBackResponse);
   });
 
   // ?code=0 / {"code": false}: apply the model changes only, not the planned code edits.

@@ -25,9 +25,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logError } from "./logContext.js";
-import { buildIndex, ModelError, TAG_PREFIX } from "./modelEdits.js";
+import { buildIndex, elementTags, ModelError, TAG_PREFIX } from "./modelEdits.js";
 import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
-import { atomicWrite, isObj } from "./util.js";
+import { atomicWrite, isObj, str } from "./util.js";
 import { tagTest } from "./visibility.js";
 import type { Element, Workspace } from "./workspace.js";
 import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
@@ -346,13 +346,8 @@ function valueNamed(entry: string, group: string): string | null {
   return parts.map((_, i) => parts.slice(i + 1).join(":")).find((value) => hides(tagged(group, value))) ?? null;
 }
 
-/**
- * Why a tag group may not be changed like this, or null: a role's "Cannot see" list names it, or a value of it that goes or gets another
- * name, in the definitions dp acts on or in those that wait to be accepted. The elements would be shown again to people with that role, and
- * nobody would have decided so. `to`: what the group is afterwards; null when it is removed. `renamed`: old value to new value. What counts
- * is every value the group has and every value an element of the model `ws` has in it.
- */
-export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to: TagGroup | null, renamed: ReadonlyMap<string, string> = new Map()): string | null {
+/** The roles with a "Cannot see" list, in the definitions dp acts on, and in those that wait to be accepted (`waits`). */
+function hidingLists(root: string): { role: RoleDef; waits: boolean }[] {
   const used = usedRoles(root).roles;
   let waiting: RoleDef[] = [];
   try {
@@ -360,7 +355,39 @@ export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to
   } catch {
     /* a file that is not valid cannot be accepted, so nothing in it counts yet */
   }
-  const lists = [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+  return [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+}
+
+/**
+ * Tells of an element, as it was and as it is, which tag it lost that somebody's "Cannot see" list names (`Access: Secret`), or null: people
+ * with that role would see the element from then on. A tag that became another one is lost too, unless the same entry names both. Null instead of
+ * the function: no role has such a list.
+ */
+export function listedTagLost(root: string): ((was: Element, is: Element) => string | null) | null {
+  const entries = [...new Set(hidingLists(root).flatMap(({ role }) => role.cannotSee))].map((entry) => tagTest([entry]));
+  if (!entries.length) return null;
+  /** Each tag of an element by itself. */
+  const single = (e: Element): { place: string; shown: string; as: Element }[] => [
+    ...Object.entries(elementTags(e)).map(([group, value]) => ({ place: group, shown: `${group}: ${value}`, as: tagged(group, value) })),
+    ...str(e.tags)
+      .split(",")
+      .map((t) => ({ place: "", shown: t.trim(), as: { id: "", name: "", tags: t, relationships: [] } })),
+  ];
+  return (was, is) => {
+    const now = single(is);
+    const lost = single(was).find(({ place, as }) => entries.some((names) => names(as) && !now.some((t) => t.place === place && names(t.as))));
+    return lost?.shown ?? null;
+  };
+}
+
+/**
+ * Why a tag group may not be changed like this, or null: a role's "Cannot see" list names it, or a value of it that goes or gets another
+ * name, in the definitions dp acts on or in those that wait to be accepted. The elements would be shown again to people with that role, and
+ * nobody would have decided so. `to`: what the group is afterwards; null when it is removed. `renamed`: old value to new value. What counts
+ * is every value the group has and every value an element of the model `ws` has in it.
+ */
+export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to: TagGroup | null, renamed: ReadonlyMap<string, string> = new Map()): string | null {
+  const lists = hidingLists(root);
   if (!lists.length) return null;
   const values = new Set(group.values.map((v) => v.name));
   for (const el of buildIndex(ws).elements.values()) {

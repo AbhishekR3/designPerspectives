@@ -47,7 +47,7 @@ export const AGENT_ROUTES: Readonly<Record<string, "any" | "draft">> = {
   "GET /api/drafts/:id/plan": "any",
   "GET /api/changes": "any",
   "POST /api/drafts": "any",
-  // Not there yet: a later step of Wave 36 adds the route.
+  // What it changed is looked at, taken out and put back by people: "/api/drafts/:id/agent-changes", "take-out" and "put-back" are not here.
   "POST /api/edits": "draft",
 };
 

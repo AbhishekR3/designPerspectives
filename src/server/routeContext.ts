@@ -569,6 +569,7 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
   // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply that was cut off leaves nothing.
   if (!quiet) {
     new Recovery(project.root).dropOlderThan(now());
+    drafts.copies.dropOlderThan(now());
     removeGone(drafts.dir);
   }
 

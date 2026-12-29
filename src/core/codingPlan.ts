@@ -21,7 +21,7 @@ import { keyCodeListText } from "./keyCode.js";
 import { buildIndex, CODE_KEY, getJson, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
 import { ratingsChangeText } from "../shared/characteristics.js";
 import { contractListText } from "../shared/contractText.js";
-import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type ContractRef, type DraftInfo, type PlanItem } from "../shared/types.js";
+import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type ContractRef, type DraftInfo, type PlanItem, type PlanMoved, type PlanSteps } from "../shared/types.js";
 
 const KIND: Record<string, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
 /** Fields that need code work when they change; the rest are documentation in the model. */
@@ -34,6 +34,9 @@ type Check =
   | { type: "file"; path: string; change: "added" | "changed" | "deleted"; base: string | null; planned: string | null }
   | { type: "manual"; why: string }
   | { type: "none" };
+
+/** A plan as it is worked out from the changes alone. */
+type PlanText = Omit<CodingPlan, "version">;
 
 interface Item extends Omit<PlanItem, "status" | "evidence" | "auto"> {
   check: Check;
@@ -290,8 +293,34 @@ function evaluate(check: Check, src: CodeSource, reader: ImportReader): Pick<Pla
   }
 }
 
-/** The plan, optionally checked against `target` (the code folder or a branch). */
-export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | null): CodingPlan {
+/** The most steps of one list that `planMoved` names. */
+const STEPS_TOLD = 20;
+
+type Step = Pick<PlanItem, "id" | "kind" | "title" | "details">;
+
+/** What a change of a draft did to its coding plan: the steps before and after it (`buildPlanItems`). */
+export function planMoved(before: readonly Step[], after: readonly Step[]): PlanMoved {
+  const count = (steps: readonly Step[]): PlanMoved["before"] => {
+    const n: PlanMoved["before"] = { build: 0, change: 0, remove: 0, connect: 0, disconnect: 0, file: 0, model: 0 };
+    for (const s of steps) n[s.kind]++;
+    return n;
+  };
+  const told = (steps: readonly Step[]): PlanSteps => ({
+    steps: steps.slice(0, STEPS_TOLD).map(({ id, kind, title }) => ({ id, kind, title })),
+    more: Math.max(0, steps.length - STEPS_TOLD),
+  });
+  const [was, is] = [before, after].map((steps) => new Map(steps.map((s) => [s.id, JSON.stringify([s.kind, s.title, s.details])]))) as [Map<string, string>, Map<string, string>];
+  return {
+    before: count(before),
+    after: count(after),
+    added: told(after.filter((s) => !was.has(s.id))),
+    changed: told(after.filter((s) => was.has(s.id) && was.get(s.id) !== is.get(s.id))),
+    removed: told(before.filter((s) => !is.has(s.id))),
+  };
+}
+
+/** The plan, optionally checked against `target` (the code folder or a branch). Which version of the draft it is of, the caller adds (`Drafts.plan`). */
+export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | null): PlanText {
   const reader = target ? new ImportReader(target) : null;
   const out: PlanItem[] = items.map(({ check, ...it }) => {
     const auto = check.type !== "manual" && check.type !== "none";
@@ -301,7 +330,7 @@ export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | 
     return { ...it, auto, ...evaluate(check, target, reader) };
   });
   const count = (s: string) => out.filter((i) => i.status === s).length;
-  const plan: CodingPlan = {
+  const plan: PlanText = {
     draftId: info.id,
     title: info.title,
     description: info.description,
@@ -319,7 +348,7 @@ export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | 
 
 const BOX: Record<string, string> = { done: "[x]", open: "[ ]", manual: "[ ]", unchecked: "[ ]" };
 
-export function planMarkdown(p: CodingPlan): string {
+export function planMarkdown(p: PlanText): string {
   const out: string[] = [`# Coding plan: ${p.title}`, ""];
   if (p.description) out.push(p.description, "");
   const meta = [`Draft \`${p.draftId}\``];

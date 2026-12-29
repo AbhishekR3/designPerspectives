@@ -94,32 +94,59 @@ function changed(seen: Unit, made: Unit, real: Unit): Unit {
 
 // ------------------------------------------------------------------ carrying a change into the real model
 
+/** What a change gives, with nothing written yet. */
+export interface TriedEdit<T> {
+  /** What the change returned. */
+  result: T;
+  /** The version after it, as the person sees it. */
+  made: ModelParts;
+  /** The real version after it, which `Project.put` writes in the same `saving`. */
+  model: ModelParts;
+  /** To be called once `model` is written: the next look at what the person sees costs nothing then. */
+  keep: () => void;
+}
+
 /** `project.edit(fn, record)` for a person who sees `view` of it (`sight.see(project, ...)`). Returns what `fn` returned. Throws HiddenPart, or the ordinary error of the change. */
 export function editSeen<T>(project: Project, view: VisibleModel, fn: EditFn<T>, record = true): T {
   if (realOf(view) !== project) throw new Error("the view is not of this project");
   return project.saving(() => {
-    view.reloadIfChanged();
-    refuseIf(view.hidden.everything);
-    const { result, ...made } = tryEdit(view, fn);
-    const after = flatten(made.workspace, made.sidecar, made.decisions);
-    checkAdded(view, after);
-    const real = unitsInStep(project);
-    checkRemoved(view, after, real);
-    const model = carry(view, after, real);
-    const added = addedErrors(project.loadErrors, errors(model.workspace, model.sidecar, model.decisions));
-    if (added.length) {
-      // A file with a problem that the first edit finds: the person sees it too, and is told what anyone would be. Any other has to do with a hidden part.
-      const shown = new Set(errors(made.workspace, made.sidecar, made.decisions));
-      refuseIf(!added.every((e) => shown.has(e)));
-      throw new ModelError(added.join(" "));
-    }
-    keepsHidden(view, real, unitsAsStored(model));
-    const next = asSeen(view, model);
-    seesTheirs(view, after, next.units);
+    const { result, model, keep } = trySeen(project, view, fn);
     project.put(model, record);
-    next.keep();
+    keep();
     return result;
   });
+}
+
+/** What `project.edit(fn)` would do, for a person who sees `view` of it, or all of it with null. It throws what the edit would. */
+export function tryChange<T>(project: Project, view: VisibleModel | null, fn: EditFn<T>): TriedEdit<T> {
+  if (view) {
+    if (realOf(view) !== project) throw new Error("the view is not of this project");
+    return trySeen(project, view, fn);
+  }
+  const { result, ...model } = project.dryEdit(fn);
+  return { result, made: model, model, keep: () => {} };
+}
+
+function trySeen<T>(project: Project, view: VisibleModel, fn: EditFn<T>): TriedEdit<T> {
+  view.reloadIfChanged();
+  refuseIf(view.hidden.everything);
+  const { result, ...made } = tryEdit(view, fn);
+  const after = flatten(made.workspace, made.sidecar, made.decisions);
+  checkAdded(view, after);
+  const real = unitsInStep(project);
+  checkRemoved(view, after, real);
+  const model = carry(view, after, real);
+  const added = addedErrors(project.loadErrors, errors(model.workspace, model.sidecar, model.decisions));
+  if (added.length) {
+    // A file with a problem that the first edit finds: the person sees it too, and is told what anyone would be. Any other has to do with a hidden part.
+    const shown = new Set(errors(made.workspace, made.sidecar, made.decisions));
+    refuseIf(!added.every((e) => shown.has(e)));
+    throw new ModelError(added.join(" "));
+  }
+  keepsHidden(view, real, unitsAsStored(model));
+  const next = asSeen(view, model);
+  seesTheirs(view, after, next.units);
+  return { result, made, model, keep: next.keep };
 }
 
 /** What a change may not name, although the version as seen has nothing against it. */

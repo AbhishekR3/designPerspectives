@@ -3,6 +3,7 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { AttachmentError } from "../core/attachments.js";
+import { DraftStale } from "../core/batchEdit.js";
 import { ApplyConflict, RebaseConflict } from "../core/drafts.js";
 import { GitError } from "../core/git.js";
 import * as diagrams from "../core/diagrams.js";
@@ -13,6 +14,7 @@ import { UnreadableFile } from "../core/workspace.js";
 import { createContext, HttpError, isSeen, type AppOptions, type Ctx } from "./routeContext.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { CANNOT_FILTER, PARTS_HIDDEN } from "../shared/hidingWords.js";
+import type { DraftStaleFailure } from "../shared/types.js";
 import { keepsHouse } from "./agentAuth.js";
 import { authorize, ruleOf } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
@@ -29,6 +31,7 @@ import { registerComments } from "./routes/comments.js";
 import { registerDecisions } from "./routes/decisions.js";
 import { registerDigests } from "./routes/digests.js";
 import { registerDrafts } from "./routes/drafts.js";
+import { registerEdits } from "./routes/edits.js";
 import { registerCredentials, registerHub, type HubCtx } from "./routes/hub.js";
 import { registerBmo } from "./routes/bmo.js";
 import { registerHelp } from "./routes/help.js";
@@ -83,6 +86,7 @@ export function onError(app: Hono): void {
     if (err instanceof GitError) return c.json({ detail: err.message }, 422);
     if (err instanceof ApplyConflict) return c.json({ detail: err.message, conflicts: err.conflicts }, 409);
     if (err instanceof RebaseConflict) return c.json({ detail: err.message, conflicts: err.conflicts, rebase: err.preview }, 409);
+    if (err instanceof DraftStale) return c.json({ detail: err.message, stale: true } satisfies DraftStaleFailure, 409);
     if (err instanceof NotFound) return c.json({ detail: err.message }, 404);
     if (err instanceof AttachmentError) return c.json({ detail: err.message }, err.status); // 413 for a size, else 422
     if (err instanceof ModelError) return c.json({ detail: err.message }, 422);
@@ -133,6 +137,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   }
   registerRead(app, ctx);
   registerDrafts(app, ctx);
+  registerEdits(app, ctx); // a list of changes in one step (Wave 36)
   registerCommit(app, ctx); // the model folder to git (Wave 17a); an apply uses it too (drafts.ts)
   registerPush(app, ctx); // the repository's commits to its remote (Wave 17c)
   registerImport(app, ctx); // before the model routes: its paths are under /api/import

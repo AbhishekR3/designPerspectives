@@ -81,7 +81,8 @@ export type StepWay = "undo" | "redo";
  * caller. So `check` changes nothing, and `rollback` puts back whatever this call changed so far, and nothing when that is nothing.
  */
 export interface StepEffect {
-  readonly kind: "update" | "apply";
+  /** `agent`: a change that a person's coding agent made in a draft (agentChanges.ts); `back`: a draft that was put back to before one. */
+  readonly kind: "update" | "apply" | "agent" | "back";
   /** The step in words, for a refusal: `the apply of draft "Plan"`. */
   readonly what?: string;
   /** Refuse with a ModelError, before anything is changed. */
@@ -327,17 +328,20 @@ export class Project implements ModelSource {
   edit<T>(fn: EditFn<T>, record = true, effect?: StepEffect): T {
     return this.saving(() => {
       const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
-      if (effect) this.take([ws, sc, decs, effect], effect);
-      else this.put({ workspace: ws, sidecar: sc, decisions: decs }, record);
+      this.put({ workspace: ws, sidecar: sc, decisions: decs }, record, effect);
       return result;
     });
   }
 
-  /** Make `model` the current one as the result of an edit, as one step of the history, or as none without `record`. It is synced and checked already: by `edit`, or by the edit of a person who does not see all of it (visibleEdit.ts), in the same `saving` as this call. */
-  put({ workspace: ws, sidecar: sc, decisions: decs }: ModelParts, record = true): void {
+  /**
+   * Make `model` the current one as the result of an edit, as one step of the history, or as none without `record`. It is synced and checked already: by `edit`, or
+   * by an edit that was tried first (visibleEdit.ts), in the same `saving` as this call. `effect`: as in `edit`; such a step is always one of the history.
+   */
+  put({ workspace: ws, sidecar: sc, decisions: decs }: ModelParts, record = true, effect?: StepEffect): void {
     this.saving(() => {
-      const was = this.now();
       synced.add(ws);
+      if (effect) return this.take([ws, sc, decs, effect], effect);
+      const was = this.now();
       // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
       // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
       this.write(ws, sc, decs, record);

@@ -1,7 +1,8 @@
 /**
  * Drafts: planned changes edited on a copy of the model, then applied to it or discarded.
  *
- *   architecture/drafts/<id>/draft.json                 title, description, created (date), author, branch, link
+ *   architecture/drafts/<id>/draft.json                 title, description, created (date), author, branch, link; `changed` and `agent`: the
+ *                                                       last change by somebody other than the author, and by a person's coding agent
  *   architecture/drafts/<id>/workspace.json             the draft (edited like the main model)
  *   architecture/drafts/<id>/designperspectives.json
  *   architecture/drafts/<id>/base/workspace.json         the main model when the draft was made
@@ -38,6 +39,9 @@
  * Every method that changes something runs in the project's lock (`saving`; modelLock.ts), so another dp process on the same project
  * neither loses a change nor has one lost, and works out again there whatever a preview worked out before. An apply can also be asked for
  * exactly what a preview showed (`ApplyOptions.of`).
+ *
+ * What a person's coding agent changes in a draft (Wave 36) is in batchEdit.ts, and what a person does with it afterwards in agentChanges.ts;
+ * the copies for that (`copies`) go here with their draft.
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -48,12 +52,13 @@ import { refsInVersion } from "./attachmentRefs.js";
 import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
 import { codeFolderNow, CodePlan, diskCodeOf, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
 import { diffModels, type Snapshot } from "./diff.js";
-import { buildPlanItems, codingPlan } from "./codingPlan.js";
+import { buildPlanItems, codingPlan, planMoved } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
 import { DECISIONS_DIR, decisionNumbersIn, parseDecision, planRenumbering, serializeDecision } from "./decisions.js";
 import { parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import type { DotRule } from "./dotPaths.js";
-import { BASE_DIR, DRAFT_FILE, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { agentMark, DraftCopies } from "./draftCopies.js";
+import { BASE_DIR, DRAFT_FILE, DRAFT_ID_RE, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
@@ -61,15 +66,15 @@ import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureO
 import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { renewLock, withModelLock } from "./modelLock.js";
-import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelSource, type StepEffect, type StepWay } from "./project.js";
+import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelParts, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { hidingRolesLose } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
 import { canon, flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
 import { HiddenPart } from "./visibleEdit.js";
-import type { Sight, VisibleModel } from "./visibleModel.js";
-import { dumpWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
+import { isVisibleModel, unitsInStep, type Sight, type VisibleModel } from "./visibleModel.js";
+import { dumpWorkspace, parseWorkspace, UnreadableFile, type Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { HIDDEN_DRAFT, NEEDS_WHOLE, PARTS_HIDDEN } from "../shared/hidingWords.js";
@@ -83,6 +88,7 @@ import type {
   Conflict,
   DecisionRenumber,
   DraftInfo,
+  PlanMoved,
   RebaseChoice,
   RebasePreview,
   RebaseResponse,
@@ -91,7 +97,6 @@ import type {
 
 export { BASE_DIR, DRAFT_FILE };
 export const DRAFTS_DIR = "drafts";
-const ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 /** What the ref of a draft's model starts with. */
 const DRAFT_REF = "draft:";
 
@@ -200,7 +205,7 @@ export class RebaseConflict extends Error {
 }
 
 /** The keys of a draft.json, or null when it is missing or cannot be read (a link or anything but a plain file is never read). */
-function readMeta(file: string): Record<string, unknown> | null {
+export function readMeta(file: string): Record<string, unknown> | null {
   const data = readPlainFile(file);
   if (!data) return null;
   try {
@@ -239,6 +244,8 @@ function howFar(base: ModelSource, main: ModelSource): number {
 
 export class Drafts {
   readonly dir: string;
+  /** What an agent changed in the drafts, and how they were before (this computer only). */
+  readonly copies: DraftCopies;
   private open = new Map<string, Project>();
   private bases = new Map<string, FileSnapshot>();
   /** How far main has moved from each draft's base, by the revisions of the two models. */
@@ -268,19 +275,27 @@ export class Drafts {
     private readonly opts: { changedBy?: () => string | null; inPart?: () => boolean; now?: () => number } = {},
   ) {
     this.dir = path.join(main.dir, DRAFTS_DIR);
+    this.copies = new DraftCopies(main.root);
   }
 
   /**
    * Run `work`, which changes a draft or what is kept beside it, while no other dp process saves anything of the project (`withModelLock`).
    * It must be synchronous, and look at the files again. Not `main.saving`: a draft can change where main cannot (`Project.writesOff`).
+   * `needed`: refuse where there can be no lock, as for an agent's change.
    */
-  saving<T>(work: () => T): T {
-    return withModelLock(this.main.root, work);
+  saving<T>(work: () => T, needed = false): T {
+    return withModelLock(this.main.root, work, { needed });
   }
 
-  private folder(id: string): string {
+  /** The time (ms) by the clock of these drafts. */
+  now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
+
+  /** The folder of a draft that is there; NotFound for any other ID. */
+  folder(id: string): string {
     const f = path.join(this.dir, id);
-    if (ID_RE.test(id) && fs.existsSync(path.join(f, WORKSPACE_FILE))) return f;
+    if (DRAFT_ID_RE.test(id) && fs.existsSync(path.join(f, WORKSPACE_FILE))) return f;
     // What a request named was looked up before (`named`): it went since, and the ID can be one that this person was never told.
     throw new NotFound(this.opts.inPart?.() ? "This draft is not there any more." : `No draft "${id}".`);
   }
@@ -290,7 +305,7 @@ export class Drafts {
     if (!fs.existsSync(this.dir)) return [];
     return fs
       .readdirSync(this.dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && ID_RE.test(e.name) && fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE)))
+      .filter((e) => e.isDirectory() && DRAFT_ID_RE.test(e.name) && fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE)))
       .map((e) => e.name)
       .sort();
   }
@@ -312,7 +327,7 @@ export class Drafts {
     const out: DraftInfo[] = [];
     const mainRead = this.readMain(); // once for every draft, not once per draft
     for (const e of fs.readdirSync(this.dir, { withFileTypes: true })) {
-      if (!e.isDirectory() || !ID_RE.test(e.name) || !fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE))) continue;
+      if (!e.isDirectory() || !DRAFT_ID_RE.test(e.name) || !fs.existsSync(path.join(this.dir, e.name, WORKSPACE_FILE))) continue;
       out.push(this.describe(e.name, mainRead, sight, person));
     }
     // Several drafts can have the fixed title. In the order of the folder they would tell how their own IDs sort.
@@ -379,6 +394,7 @@ export class Drafts {
     const meta: Record<string, unknown> = readMeta(path.join(f, DRAFT_FILE)) ?? {};
     const s = (v: unknown) => (typeof v === "string" ? v : "");
     const changed = parseChanged(meta.changed);
+    const agent = agentMark(meta.agent);
     const info: DraftInfo = {
       id,
       title: s(meta.title) || id,
@@ -390,6 +406,7 @@ export class Drafts {
       link: s(meta.link),
       plannedFiles: new CodePlan(f).files().size,
       ...(changed ? { changed } : {}),
+      ...(agent ? { agent } : {}),
       ...(fs.existsSync(reviewPath(this.main.dir, id)) || isImportDraft(this.main.dir, id) ? { imported: true } : {}),
     };
     if (!sight) return info;
@@ -409,8 +426,8 @@ export class Drafts {
     };
   }
 
-  /** The three versions of a draft as they are. Each is read again when its files changed. */
-  private versionsOf(id: string): DraftVersions {
+  /** The three versions of a draft as they are. Each is read again when its files changed. NotFound for one without its copy of main. */
+  versionsOf(id: string): DraftVersions {
     this.main.reloadIfChanged();
     const draft = this.get(id);
     draft.reloadIfChanged();
@@ -567,6 +584,7 @@ export class Drafts {
       // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.
       dropPending(this.main.dir, id);
       dropReview(this.main.dir, id);
+      this.copies.remove(id); // and so would what an agent changed in it
       const ws = fs.readFileSync(this.main.wsPath, "utf-8");
       const sc = fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 });
       const decs = this.main.decisionsDir;
@@ -589,6 +607,30 @@ export class Drafts {
     });
   }
 
+  /** `create`, and `then`, which changes the new draft: both, or nothing is left of either. Returns what `then` does. */
+  createAnd<T>(title: string, description: string, author: string | null, sight: Sight | null, then: (id: string) => T): T {
+    return this.saving(() => {
+      const first = !present(this.dir);
+      let id: string | null = null;
+      try {
+        id = this.create(title, description, author, undefined, sight);
+        return then(id);
+      } catch (e) {
+        try {
+          if (id !== null) {
+            this.forget(id);
+            fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
+            this.copies.remove(id);
+          }
+          if (first) removeEmptyFolder(this.dir);
+        } catch (left) {
+          logError(`Could not remove draft "${id}", which was not finished:`, left);
+        }
+        throw e;
+      }
+    });
+  }
+
   update(id: string, patch: { title?: string; description?: string; branch?: string; link?: string }, sight: Sight | null = null): void {
     this.saving(() => {
       this.needSeen(id, sight); // what they would write over is not shown to them
@@ -604,7 +646,7 @@ export class Drafts {
         throw new ModelError(
           `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dp does not write over them. Fix or remove that file, then try again.`,
         );
-      // Rebuilt from what is in the file, so `changed` and any key dp does not know are kept.
+      // Rebuilt from what is in the file, so `changed`, `agent` and any key dp does not know are kept.
       const known = new Set(["title", "description", "created", "author", "branch", "link"]);
       const meta: Record<string, unknown> = { title, description: pick(patch.description, cur.description), created: cur.created };
       if (cur.author) meta.author = cur.author;
@@ -634,7 +676,7 @@ export class Drafts {
         // A draft.json that is missing or cannot be read is never written over (nor made again in a folder that is gone).
         if (!meta) return;
         if (sameName(typeof meta.author === "string" ? meta.author : "", by)) return;
-        atomicWrite(file, stableJson({ ...meta, changed: { by, at: new Date((this.opts.now ?? Date.now)()).toISOString() } }));
+        atomicWrite(file, stableJson({ ...meta, changed: { by, at: new Date(this.now()).toISOString() } }));
       });
     } catch (e) {
       logError(`Could not record the change to draft "${id}"`, e);
@@ -649,6 +691,7 @@ export class Drafts {
       fs.rmSync(f, { recursive: true, force: true });
       dropPending(this.main.dir, id); // a discarded import draft leaves nothing in the import ledger
       dropReview(this.main.dir, id);
+      this.copies.remove(id);
       this.forget(id);
     });
   }
@@ -666,7 +709,7 @@ export class Drafts {
    * after a failed apply, a git checkout). The file is hashed again only when its inode, size or time changed.
    */
   baseKey(id: string): string {
-    if (!ID_RE.test(id)) return "";
+    if (!DRAFT_ID_RE.test(id)) return "";
     const file = path.join(this.dir, id, BASE_DIR, WORKSPACE_FILE);
     let stamp: string;
     try {
@@ -759,12 +802,27 @@ export class Drafts {
   plan(id: string, target: CodeSource | null, sight: Sight | null = null): CodingPlan {
     const project = this.get(id);
     project.reloadIfChanged();
-    const real: DraftVersions = { base: this.base(id), main: this.main, draft: project };
+    const { draft, steps } = this.plansOf(id, { base: this.base(id), main: this.main, draft: project }, sight);
+    return { ...codingPlan(this.info(id, sight), steps(draft), target), version: versionOf(draft) };
+  }
+
+  /** The draft as the person sees it, and the steps of the coding plan that it, or the model it would become, has. */
+  private plansOf(id: string, real: DraftVersions, sight: Sight | null): { draft: ModelSource; steps: (to: Snapshot) => ReturnType<typeof buildPlanItems> } {
     const seen = sight && seenVersions(sight, real);
     const { base, draft } = seen ?? real;
     const files = seen ? openPlan(this.codePlan(id), this.closedTo(id, seen)) : this.codePlan(id);
-    const cs = diffModels(base, draft, "base");
-    return codingPlan(this.info(id, sight), buildPlanItems(base, draft, cs, files), target);
+    return { draft, steps: (to) => buildPlanItems(base, to, diffModels(base, to, "base"), files) };
+  }
+
+  /** How the coding plan of a draft moves when its model becomes `after` (as the person sees it), which is not written yet. Undefined for a draft whose copy of main is missing or cannot be read: it has no plan. */
+  planMoves(id: string, after: Snapshot, sight: Sight | null): PlanMoved | undefined {
+    try {
+      const { draft, steps } = this.plansOf(id, this.versionsOf(id), sight);
+      return planMoved(steps(draft), steps(after));
+    } catch (e) {
+      if (e instanceof NotFound || e instanceof UnreadableFile || e instanceof ModelError) return undefined;
+      throw e;
+    }
   }
 
   /** Planned files whose current version in the code folder is not the one they were planned on. `files`: the ones to look at (left out: all of them). */
@@ -881,10 +939,11 @@ export class Drafts {
         onMain: () => this.onMain(id),
       },
       threads: null,
+      copies: this.copies,
       refuseLinks: () => (partial ? this.refuseLinks(id, folder, so) : this.refuseLinkedDrafts(so)),
       forget: () => this.forget(id),
       edited: () => (this.open.get(id)?.undoStack.length ?? 0) > 0,
-      now: this.opts.now ?? Date.now,
+      now: () => this.now(),
     };
   }
 
@@ -1023,7 +1082,7 @@ export class Drafts {
   }
 
   /** Refuse to change a draft whose files dp could not put back after a failure, or would write through: a link in place of one of its folders or model files. `so`: what does not happen, for the message. */
-  private refuseLinks(id: string, folder: string, so: string): void {
+  refuseLinks(id: string, folder: string, so: string): void {
     this.refuseLinkedDrafts(so);
     const named = (...parts: string[]): string => [path.basename(this.main.dir), DRAFTS_DIR, id, ...parts].join("/");
     const refuse = (what: string): never => {
@@ -1211,6 +1270,25 @@ function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick
 }
 
 /**
+ * The version of a model, as short text for who changes it later: another one when anything of it changed, whichever process changed it. It
+ * is the same for everybody who sees the same of it, and never another one because of a part that is hidden from the person. Where things
+ * stand and how they look does not count, nor what dp keeps in the views for that: the page saves such things by itself.
+ */
+export const versionOf = (model: ModelSource | ModelParts): string => versionOfUnits("revision" in model && isVisibleModel(model) ? model.units : unitsInStep(model));
+
+export function versionOfUnits(units: Units): string {
+  const hash = createHash("sha256");
+  for (const key of [...units.keys()].sort()) {
+    const u = units.get(key)!; // one of its own keys
+    if (isLayoutUnit(u) || u.t === "vrel") continue;
+    // The number of a new view tells only which diagram was opened first.
+    const said = canon(u.t === "view" ? { ...u, v: { ...u.v, order: undefined } } : u);
+    for (const part of [key, said]) hash.update(`${Buffer.byteLength(part)}:`).update(part);
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
  * The files of a draft's copy of main, for the version `main` that the draft has the changes of. Main's own bytes in `dir` where they
  * say the same, so a file that a person wrote keeps its form; else what a write of `main` gives. Another program (an editor, a git
  * checkout) has written that file since `main` was read then, and in a copy of main that is ahead of the draft all that is new would
@@ -1240,22 +1318,23 @@ function asWritten(file: string, data: Buffer): string | null {
 
 /**
  * The effect of the undo step of an update from main: the draft's `base/` becomes the new main with it, and the old base again, byte
- * for byte, when it is undone. On the way there the draft is written before its base, on the way back after it: whichever of the two
+ * for byte, when it is undone. Putting a draft back to an earlier version is such a step too (agentStep.ts). On the way there the draft is written before its base, on the way back after it: whichever of the two
  * a crash leaves behind, the draft has changes that are in main already, never a base that is ahead of it.
  */
-class BaseSwap implements StepEffect {
+export class BaseSwap implements StepEffect {
   readonly kind = "update";
   private readonly from: ModelFiles;
   private readonly hadDecisions: boolean;
   /** The stored files that the old and the new base copy name. */
   private readonly refs = new Set<string>();
 
-  /** `to`: the files of the new base copy. `versions`: the models of the old and the new one. `followed`: called when the step was taken. */
+  /** `to`: the files of the new base copy. `versions`: the models of the old and the new one. `followed`: called when the step was taken. `since`: what the step was, for a refusal. */
   constructor(
     private readonly dir: string,
     private readonly to: ModelFiles,
     versions: Pick<Version, "workspace" | "decisions">[],
     private readonly followed: (way: StepWay) => void,
+    private readonly since = "the update from main",
   ) {
     this.hadDecisions = present(path.join(dir, DECISIONS_DIR));
     this.from = readModelFiles(dir);
@@ -1269,7 +1348,7 @@ class BaseSwap implements StepEffect {
 
   check(way: StepWay): void {
     if (realFolder(this.dir) && !linkedModel(this.dir) && sameModelFiles(readModelFiles(this.dir), way === "undo" ? this.to : this.from)) return;
-    throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since the update from main, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
+    throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since ${this.since}, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
   }
 
   before(way: StepWay): void {

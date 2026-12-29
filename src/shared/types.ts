@@ -2092,6 +2092,8 @@ export interface DraftInfo {
   canEdit?: boolean;
   /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
   changed?: { by: string; at: string };
+  /** The last change by a person's coding agent (`agent` in draft.json), with sign-in off too. Absent: no agent changed it, or its changes were put back. */
+  agent?: AgentMark;
   /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
   imported?: true;
   /** For a person with a rule: it touches parts they cannot see, so `title` is a fixed text, `description`, `branch` and `link` are empty, and the counts are of the visible parts. */
@@ -2116,6 +2118,170 @@ export interface ApplyPreview extends WhoToTell {
 export interface ApplyStaleFailure {
   detail: string;
   stale: true;
+}
+
+// --------------------------------------------- a list of changes in one step, and what an agent changed in a draft (Wave 36)
+
+/** Something that a list of changes added. `place`: the operation that did (from 1); `ref`: the name it has in the list. */
+export interface BatchAdded {
+  place: number;
+  ref?: string;
+  type: "element" | "relationship";
+  id: string;
+}
+
+/** What a line about something that went is about. `part`: something of an object that is still there; `stage`: of a connector. */
+export type GoneKind = "element" | "flow" | "decision" | "sticky" | "stage" | "part" | "setting" | "relationship" | "acknowledgement" | "mark";
+
+export interface Gone {
+  kind: GoneKind;
+  /** The ID of the object (for a stage: of its relationship). */
+  id: string;
+  line: string;
+}
+
+/** Everything that went with a change, not only what somebody named. */
+export interface Removed {
+  lines: Gone[];
+  /** How many lines are not in `lines`, because there are more than 200. */
+  leftOut: number;
+  /** Diagrams that are no longer there. */
+  diagrams: number;
+  /** Stored positions, sizes, line shapes and styles that are no longer there. */
+  looks: number;
+}
+
+/** A step of a coding plan, without its details. */
+export interface PlanStep {
+  id: string;
+  kind: PlanItem["kind"];
+  title: string;
+}
+
+/** Steps of a coding plan: the first 20, and how many more there are. */
+export interface PlanSteps {
+  steps: PlanStep[];
+  more: number;
+}
+
+/** How a change of a draft moved its coding plan. */
+export interface PlanMoved {
+  /** How many steps of each kind the plan had, and has now. */
+  before: Record<PlanItem["kind"], number>;
+  after: Record<PlanItem["kind"], number>;
+  /** Steps that are new, steps that ask for something else than before, and steps that are not there any more. */
+  added: PlanSteps;
+  changed: PlanSteps;
+  removed: PlanSteps;
+}
+
+/** What a list of changes did (`POST /api/edits`), as the person who asked sees the model. */
+export interface BatchAnswer {
+  added: BatchAdded[];
+  /** IDs of the elements and relationships that were changed, and of those that the list named to be removed. What went with them is in `gone`. */
+  changed: string[];
+  removed: string[];
+  /** Operations that had nothing to do, by their place (from 1). */
+  unchanged: { place: number; id: string }[];
+  gone: Removed;
+  /** The version of the draft (or of the main model) after it: see `CodingPlan.version`. */
+  version: string;
+  /** Not for the main model, nor for a draft without its copy of main. */
+  plan?: PlanMoved;
+}
+
+/** The answer of `POST /api/drafts`: the ID, and with `operations` what they did. */
+export type NewDraft = { id: string } | ({ id: string } & BatchAnswer);
+
+/** The 409 answer of a change that was asked for on another version of a draft (or of the main model) than it has now. Nothing was changed. */
+export interface DraftStaleFailure {
+  detail: string;
+  stale: true;
+}
+
+/** The last change by an agent. `by`: the person it works for, or the name of the role it acts as. */
+export interface AgentMark {
+  at: string;
+  by: string;
+}
+
+/**
+ * A run of an agent's changes in a draft: all of them in a row, until somebody else changed the draft. dp keeps the draft as it was before
+ * the run and as the agent left it, on this computer only. `usable` false: that copy was damaged, and `problem` says how.
+ */
+export type AgentRun =
+  | {
+      run: number;
+      usable: true;
+      /** The first and the last change. */
+      began: string;
+      last: string;
+      /** See `AgentMark`. */
+      by: string;
+      /** The agent made the draft with it, so "before" is a draft with no change. */
+      made: boolean;
+    }
+  | { run: number; usable: false; problem: string };
+
+/**
+ * Where a change of an agent stands now. `there`: as the agent left it. `out`: as before the run, so it was taken out already. `since`:
+ * somebody changed the object since. `main`: an update of the draft from main since made it a matter of the main model, which has the same
+ * change now, or something of its own under that ID (then what the agent added has another ID); it is not taken out by this route.
+ */
+export type AgentChangeState = "there" | "out" | "since" | "main";
+
+/** One row of the changes of a run. `type` and `id` are those of the `ObjectChange`; `key` names it in `take` and `keys`. */
+export interface AgentChangeRow {
+  type: ObjectChange["type"];
+  id: string;
+  key: string;
+  state: AgentChangeState;
+}
+
+/** What taking out changes of an agent does. */
+export interface TakenOut {
+  /** The keys that are undone. */
+  taken: string[];
+  /**
+   * The keys that were asked for and stay as they are, or of which a part stays (they are in `taken` too then), each with why, as a sentence.
+   * Also an object that nobody asked for and that should have got something back with a removal, such as a flow its steps, but was changed since.
+   */
+  left: { key: string; name: string; why: string }[];
+  /** Everything that goes with it, and everything that comes back. */
+  gone: Removed;
+  back: Removed;
+  /** Objects that stay and are changed by it. */
+  changed: { type: ObjectChange["type"]; id: string; name: string }[];
+}
+
+/** The answer of `GET /api/drafts/:id/agent-changes`. No run: `runs` and `rows` are empty, and `changes` is null. */
+export interface AgentChangesResponse {
+  /** The newest first. */
+  runs: AgentRun[];
+  /** The run that the rest is about; null: there is none that can be used. */
+  run: number | null;
+  /** What the agent changed in it. */
+  changes: ChangeSet | null;
+  rows: AgentChangeRow[];
+  /** The version of the draft now, for `POST …/take-out` and `…/put-back`. */
+  version: string;
+  /** Whether anybody changed the draft since the run (places and styles do not count), and whether it was updated from main since. */
+  changedSince: boolean;
+  updatedSince: boolean;
+  /** With `?take=<key>`: what taking out that change would do. */
+  take?: TakenOut;
+}
+
+/** The answer of `POST /api/drafts/:id/take-out`. */
+export interface TakeOutResponse extends TakenOut {
+  ok: true;
+  version: string;
+}
+
+/** The answer of `POST /api/drafts/:id/put-back`. */
+export interface PutBackResponse {
+  ok: true;
+  version: string;
 }
 
 /** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
@@ -2261,6 +2427,8 @@ export interface CodingPlan {
   items: PlanItem[];
   summary: { done: number; open: number; manual: number; unchecked: number };
   markdown: string;
+  /** A short text for what the draft holds, as the person who asked sees it: another one when anything of its model changed, whichever program changed it. Places and styles do not count, nor do planned code edits. */
+  version: string;
 }
 
 // ------------------------------------------------------------------ backtracking (GET /api/backtrack)

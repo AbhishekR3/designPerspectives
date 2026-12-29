@@ -174,6 +174,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/diagrams/:key/stickies/:id": "edit",
   "DELETE /api/diagrams/:key/stickies/:id": "edit",
   "PATCH /api/workspace": "edit",
+  // routes/edits.ts: a list of such changes in one step, on main or in a draft
+  "POST /api/edits": "edit",
   "POST /api/elements": "edit",
   "POST /api/notes": "edit",
   "PATCH /api/elements/:id": "edit",
@@ -352,6 +354,9 @@ export const ROUTE_RULES: Record<string, Action> = {
   // Update from main changes the draft only. The preview writes nothing, but it is the first step of that change.
   "POST /api/drafts/:id/rebase-preview": "draft.edit",
   "POST /api/drafts/:id/rebase": "draft.edit",
+  // What a coding agent changed in a draft is taken out, or put back to before it, by people only (AGENT_ROUTES has neither).
+  "POST /api/drafts/:id/take-out": "draft.edit",
+  "POST /api/drafts/:id/put-back": "draft.edit",
   // routes/commit.ts (Wave 17a): main's model folder is committed, whatever version the request shows (the route refuses a git version).
   // Accepting the programs a repository names lets them run on this computer, so the handler also asks where the request came from
   "POST /api/commit": "commit",
@@ -1052,7 +1057,7 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
     if (right && !who.readOnlyServer && !heldProject(who).includes(`${right}.any`)) {
       if (action === "draft.discard" || action === "draft.edit") {
         // The draft named in the path, whatever version the request shows.
-        const m = /^\/api\/drafts\/([^/]+)(?:\/rebase|\/rebase-preview)?$/.exec(c.req.path);
+        const m = /^\/api\/drafts\/([^/]+)(?:\/.*)?$/.exec(c.req.path);
         let id = "";
         try {
           id = decodeURIComponent(m?.[1] ?? "");
