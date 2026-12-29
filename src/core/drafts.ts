@@ -64,11 +64,12 @@ import { logError } from "./logContext.js";
 import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
 import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
+import { comesIntoView } from "./intoView.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { renewLock, withModelLock } from "./modelLock.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelParts, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
-import { hidingRolesLose } from "./roles.js";
+import { hidingRolesLose, hidingRules } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
 import { canon, flatten, isLayoutUnit, isWork, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
@@ -764,14 +765,39 @@ export class Drafts {
   previewWithResult(id: string, opts: { code?: boolean; sight?: Sight | null } = {}): { preview: ApplyPreview; before: Snapshot; after: Snapshot | null; shown: BetweenTwo | null } {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
-    const { conflicts, hold, renumbered, shown, hidden, of } = this.planApply(id, sight);
+    const { merged: result, conflicts, hold, renumbered, shown, hidden, of } = this.planApply(id, sight);
     const { files, code: seen } = this.filesOf(id, sight);
     const { main, merged } = shown;
     const changes = diffModels(main, merged ?? main, "main", withCode ? { ...seen, planned: [...files.keys()] } : undefined);
     const code = [...files].map(([path, p]) => ({ path, change: p.change }));
-    const preview = { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id, files) : [])], code, ...(hold ? { held: hold.held } : {}), renumbered, of };
+    const shows = result && this.showsOnApply(id, result, sight);
+    const preview = {
+      changes,
+      conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id, files) : [])],
+      code,
+      ...(hold ? { held: hold.held } : {}),
+      renumbered,
+      ...(shows ? { shows } : {}),
+      of,
+    };
     const between = merged ? { before: main, after: merged, code: { before: seen.before, after: withCode ? seen.after : seen.before } } : null;
     return { preview, before: main, after: hidden ? null : merged, shown: between };
+  }
+
+  /**
+   * What the apply of a draft that an agent changed shows to people whose role cannot see it now, as a sentence for who applies it; null: nothing.
+   * An agent's change is refused when it would show something (batchEdit.ts), but that is asked when it is made: afterwards a person can close in main what was open
+   * then, or put a tag on a list that the agent took off. What a person showed in the same draft is said too, since nothing tells the two apart.
+   * `of` does not say that this changed: it covers the two models, and a list that is changed while somebody looks at the preview is that person's to think of.
+   */
+  private showsOnApply(id: string, result: Snapshot, sight: Sight | null): string | null {
+    if (!agentMark(readMeta(path.join(this.folder(id), DRAFT_FILE))?.agent)) return null;
+    const [first, ...more] = comesIntoView(hidingRules(this.main.root), this.main, { decisions: [], ...result });
+    if (first === undefined) return null;
+    // Which roles there are, and what is kept from them, is told to nobody who sees only a part.
+    if (sight) return "Applying this draft shows something to people whose role cannot see it now. Ask someone who can see the whole project to look at it first.";
+    const [rest, it] = more.length ? [` and ${more.length} more thing${more.length === 1 ? "" : "s"}`, "them"] : ["", "it"];
+    return `Applying this draft shows ${first}${rest} to people whose role cannot see ${it} now.`;
   }
 
   /** The draft's planned files, and the code folder without and with them, for a person with a rule without what is closed to them. */

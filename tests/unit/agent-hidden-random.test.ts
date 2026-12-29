@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseBatch } from "../../src/core/batch.js";
 import { editDraft } from "../../src/core/batchEdit.js";
 import { ApplyConflict, Drafts } from "../../src/core/drafts.js";
-import { buildIndex, createElement, deleteElement, ModelError, storedCodePaths, updateElement } from "../../src/core/modelEdits.js";
+import { buildIndex, createElement, deleteElement, ModelError, storedCodePaths, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { Project, type ModelParts } from "../../src/core/project.js";
 import { saveRoles } from "../../src/core/roles.js";
 import { closesPath } from "../../src/core/visibility.js";
@@ -57,7 +57,7 @@ function listOf(model: ModelParts, seed: number, more: string | null): Ops {
 /** Everything that the guest sees of main, and which of these paths are closed. */
 function guestSees(main: Project, paths: ReadonlySet<string>) {
   const seen = sightOf(main, SECRET).see(main);
-  const keys = [...seen.units].flatMap(([k, u]) => (["el", "rel", "dec", "stk"].includes(u.t) || (u.t === "view" && u.mode === "flow") ? [k] : []));
+  const keys = [...seen.units].flatMap(([k, u]) => (["el", "rel", "dec", "stk", "ack"].includes(u.t) || (u.t === "view" && u.mode === "flow") ? [k] : []));
   const closed = closesPath(seen.hidden);
   return { keys: new Set(keys), closed: [...paths].filter(closed), open: (p: string) => !closed(p) };
 }
@@ -91,14 +91,22 @@ const tried = <T>(work: () => T): T | ModelError => {
 describe("random lists of an agent", () => {
   it(`show a role nothing that it cannot see (seeds ${FROM} to ${FROM + SEEDS - 1})`, { timeout: 60_000 + SEEDS * 1_000 }, () => {
     vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
-    const count = { refused: 0, made: 0, moved: 0, conflicts: 0 };
+    const count = { refused: 0, made: 0, moved: 0, conflicts: 0, closed: 0 };
     for (let seed = FROM; seed < FROM + SEEDS; seed++) {
       const next = random(seed * 7919);
       const some = (max: number): string[] => Array.from({ length: Math.floor(next() * (max + 1)) }, () => KINDS[Math.floor(next() * KINDS.length)]!);
+      // A file of the hidden box that a container, a line or a contract which everybody sees holds as well.
+      const holder = [null, null, "till", "codePaths", "contract"][Math.floor(next() * 5)]!;
+      const held = holder === "contract" ? { contract: [{ kind: "openapi", file: "docs/box.yaml" }] } : { codePaths: ["docs/box.yaml"] };
+      const holds = (patch: Record<string, unknown>) => (ws: ModelParts["workspace"], sc: ModelParts["sidecar"]) =>
+        holder === "till" ? updateElement(ws, sc, "till", patch) : holder ? updateRelationship(ws, "orders--payments", patch) : undefined;
       const main = shop((ws, sc) => {
         createElement(ws, { kind: "container", name: "Box", parentId: "shop" });
         createElement(ws, { kind: "component", name: "Pin", parentId: "box" });
         updateElement(ws, sc, "box", { tags: { Access: "Secret" } });
+        createElement(ws, { kind: "container", name: "Till", parentId: "shop" });
+        if (holder) updateElement(ws, sc, "box", { codePaths: ["docs/box.yaml"] });
+        holds(held)(ws, sc);
       });
       saveRoles(main.root, ROLES, null);
       const drafts = new Drafts(main);
@@ -108,10 +116,13 @@ describe("random lists of an agent", () => {
       if (moves) some(3).forEach((kind, i) => tried(() => main.edit(editOf(kind, seed * 100 + 50 + i))));
       const more = moves && next() < 0.6 ? ["web", "api"][Math.floor(next() * 2)]! : null;
       if (more) tried(() => main.edit((ws, sc) => updateElement(ws, sc, more, { tags: { Access: "Secret" } })));
+      // A person closes that file in main, and the agent empties the box in the older draft.
+      const closes = holder !== null && moves && !(tried(() => main.edit(holds(holder === "contract" ? { contract: [] } : { codePaths: [] }))) instanceof ModelError);
 
       // Sometimes a person took a part out of the draft, and the agent adds one with its ID.
       const away = next() < 0.15 && !tried(() => drafts.get(id).edit((ws) => void deleteElement(ws, "pin")));
-      const list = [...(away ? [element("component", "Pin", "api")] : []), ...listOf(drafts.get(id), seed, more)];
+      const empties = holder !== null && next() < 0.6 && buildIndex(drafts.get(id).workspace).elements.has("box") ? [next() < 0.5 ? change("box", { codePaths: [] }) : remove("box")] : [];
+      const list = [...(away ? [element("component", "Pin", "api")] : []), ...listOf(drafts.get(id), seed, more), ...empties];
       if (!list.length) continue;
       const operations = parseBatch(list);
       // The same made by a person, and without it, each applied.
@@ -132,8 +143,8 @@ describe("random lists of an agent", () => {
       }
       if (moves) count.moved++;
       const real = buildIndex(p.workspace);
-      const held = [real, buildIndex(q.workspace)].flatMap((idx) => [...idx.elements.values(), ...idx.relationships.values()].flatMap(storedCodePaths));
-      const paths = new Set([...PATHS, ...held, ...held.map((h) => `${h}/deeper.ts`)]);
+      const hold = [real, buildIndex(q.workspace)].flatMap((idx) => [...idx.elements.values(), ...idx.relationships.values()].flatMap(storedCodePaths));
+      const paths = new Set(["docs/box.yaml", ...PATHS, ...hold, ...hold.map((h) => `${h}/deeper.ts`)]);
       const [was, is] = [guestSees(p, paths), guestSees(q, paths)];
       const there = (key: string): boolean => {
         const at = key.slice(key.indexOf(":") + 1);
@@ -149,6 +160,7 @@ describe("random lists of an agent", () => {
       };
       const isNew = (key: string): boolean => !was.keys.has(key) && (key.startsWith("stk:") || key.startsWith("dec:") || key.startsWith("view:") || there(key) || again(key));
       const shown = [...[...is.keys].filter(isNew), ...was.closed.filter(is.open)];
+      if (closes && shown.includes("docs/box.yaml")) count.closed++;
       const about = `seed ${seed}: ${JSON.stringify(list)} shows ${shown.join(", ")}; the agent is told: ${why}`;
       if (shown.length) expect(why, about).not.toBeNull();
       else if (!moves) expect(why === null || why.startsWith("An agent does not take the tag"), about).toBe(true);

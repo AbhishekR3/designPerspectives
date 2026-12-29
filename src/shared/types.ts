@@ -2109,6 +2109,8 @@ export interface ApplyPreview extends WhoToTell {
   held?: ApplyHeld;
   /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
   renumbered: DecisionRenumber[];
+  /** Only for a draft that an agent changed: a whole sentence on what the apply shows to people whose role cannot see it now. It stops no apply; who applies decides that. */
+  shows?: string;
   /** What the preview was worked out from (main, the draft and its planned code edits), as one short text. Sent back with the apply (`of`), it lets dp refuse when one of them changed since. Places and styles do not count. */
   of: string;
 }

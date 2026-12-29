@@ -387,16 +387,14 @@ describe("what an agent may not do where a person may", () => {
     await send(person, id, [change("safe", { tags: { Access: null } })]);
   });
 
-  it("the same, for one that does not see everything: not what the tag is for", async () => {
+  it("the same, for one that does not see everything: not that it is about the tag", async () => {
     const roles = [...ROLES, { ...ROLES.at(-1)!, id: "other", name: "The other", cannotSee: ["Access: Open"] }];
     const { agent, person } = place(undefined, [], roles);
     const id = await newDraft(person);
     const guest = agent({ as: "guest" });
-    const r = await guest.at(`draft:${id}`).post("/api/edits", { operations: [change("api", { tags: { Access: null } })], version: await versionOf(guest, id) });
-    expect(refusal(r)).toEqual([
-      422,
-      'An agent does not take the tag "Access: Open" off "The api", or change it: only a person does that, in the app. Leave that tag as it is, then send the list again.',
-    ]);
+    const operations = [change("web", { description: "Nicer" }), change("api", { description: "Faster", tags: { Access: null } }), change("bank", { description: "Older" })];
+    const r = await guest.at(`draft:${id}`).post("/api/edits", { operations, version: await versionOf(guest, id) });
+    expect(refusal(r)).toEqual([422, 'Operation 2 (change "api") is not for an agent to do: only a person does that, in the app. Leave it out, then send the list again.']);
   });
 
   it("start a draft where the drafts are written through a link: nothing is made there first", async () => {

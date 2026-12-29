@@ -1,19 +1,28 @@
-/** What a role cannot see stays out of its sight whatever a coding agent changes in a draft (Wave 36): each list of changes is made by a person first, which shows that the guest really sees the part once the draft is applied, and then by the agent, which is refused. */
+/** What a role cannot see stays out of its sight whatever a coding agent changes in a draft (Wave 36): each list of changes is made by a person first, which shows that the guest really sees the part once the draft is applied, and then by the agent, which is refused. Also what the preview of an apply says when it would show something, and how large an agent may make a draft. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findingId, writeAcks } from "../../src/core/ackData.js";
 import { parseBatch } from "../../src/core/batch.js";
-import { editDraft } from "../../src/core/batchEdit.js";
+import { AGENT_DRAFT_BYTES, draftWith, editDraft } from "../../src/core/batchEdit.js";
+import { writeMarks } from "../../src/core/contractData.js";
 import { createDecision } from "../../src/core/decisions.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { createFlow, updateFlow } from "../../src/core/flows.js";
-import { createElement, createRelationship, updateElement } from "../../src/core/modelEdits.js";
+import { comesIntoView } from "../../src/core/intoView.js";
+import { buildIndex, createElement, createRelationship, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { LOCK_FILE, LOCK_FOLDER } from "../../src/core/modelLock.js";
 import { Project } from "../../src/core/project.js";
 import { addSticky } from "../../src/core/stickies.js";
+import { sightOf } from "../../src/core/visibleModel.js";
+import { dumpWorkspace, parseWorkspace } from "../../src/core/workspace.js";
 import { PARTS_HIDDEN } from "../../src/shared/hidingWords.js";
+import type { ApplyPreviewResponse } from "../../src/shared/types.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { change, element, filesOf, line, newDraft, place, remove, ROLES as SHOP_ROLES, send, versionOf, type Ops } from "./agentDraftFixture.js";
 import { ok, tmpDir, type Client } from "./helpers.js";
+import { SECRET, shop } from "./visibleFixture.js";
 
 beforeEach(() => {
   vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
@@ -38,7 +47,13 @@ async function world(more: Change = () => {}, roles = SHOP_ROLES) {
     USERS,
     roles,
   );
-  for (const [file, text] of Object.entries({ "src/vault/door.ts": "open", "src/vault/api.yaml": "openapi: 3.0.0", "lib/keys/a.ts": "a", "src/box/lid.ts": "lid" })) {
+  for (const [file, text] of Object.entries({
+    "src/vault/door.ts": "open",
+    "src/vault/api.yaml": "openapi: 3.0.0",
+    "lib/keys/a.ts": "a",
+    "src/box/lid.ts": "lid",
+    "src/box/api.yaml": "openapi: 3.0.0",
+  })) {
     fs.mkdirSync(path.dirname(path.join(at.dir, file)), { recursive: true });
     fs.writeFileSync(path.join(at.dir, file), text);
   }
@@ -50,15 +65,26 @@ const hasFile = async (c: Client, file: string): Promise<boolean> => (await c.ge
 const says = (word: string) => async (c: Client) =>
   (await c.get("/api/state")).text.includes(word) || (await c.get("/api/decisions")).text.includes(word) || (await c.get("/api/notes")).text.includes(word);
 
+/** Whether the model as Gus sees it holds this, also what no page of the app shows. */
+const inModel =
+  (word: string) =>
+  async (_c: Client, dir: string): Promise<boolean> => {
+    const main = new Project(dir);
+    const { workspace, decisions } = sightOf(main, SECRET).see(main);
+    return JSON.stringify([workspace, decisions]).includes(word);
+  };
+
 interface Leak {
   /** What else the shop has. */
   shop?: Change;
   /** What Ada does in the draft first. */
   draft?: Ops;
+  /** What she does in the main model after that. */
+  main?: (ada: Client) => Promise<unknown>;
   /** The lists, one after the other. The agent is refused the last one. */
   lists: Ops[];
   /** Whether somebody sees what must stay hidden. */
-  sees: (c: Client) => Promise<boolean>;
+  sees: (c: Client, dir: string) => Promise<boolean>;
   said: string;
 }
 
@@ -67,29 +93,34 @@ const shows = (place: number, op: string, what: string): string =>
 const tagStays = (name: string): string =>
   `An agent does not take the tag "Access: Secret" off "${name}", or change it: only a person does that, in the app. It decides who can see that part. Leave that tag as it is, then send the list again.`;
 
+const MISFIT =
+  "The main model changed so much since this draft was started that the two do not fit together, so nothing was changed. A person updates the draft from main first, in the app. Then read it again, and send what still fits.";
+
 const applied = async (c: Client, id: string): Promise<void> => void (await ok(c.post(`/api/drafts/${id}/apply`)));
 
-async function onlyAPerson({ shop, draft = [], lists, sees, said }: Leak): Promise<void> {
+async function onlyAPerson({ shop, draft = [], main, lists, sees, said }: Leak): Promise<void> {
   // Made by Ada and applied: Gus sees then what he did not see before.
   const one = await world(shop);
   const id = await newDraft(one.ada);
   if (draft.length) await send(one.ada, id, draft);
-  expect(await sees(one.gus), "hidden before").toBe(false);
+  await main?.(one.ada);
+  expect(await sees(one.gus, one.dir), "hidden before").toBe(false);
   for (const list of lists) await send(one.ada, id, list);
   await applied(one.ada, id);
-  expect(await sees(one.gus), "seen after the apply").toBe(true);
+  expect(await sees(one.gus, one.dir), "seen after the apply").toBe(true);
 
   // Made by Ada's agent: refused, with nothing changed.
   const two = await world(shop);
   const same = await newDraft(two.ada);
   if (draft.length) await send(two.ada, same, draft);
+  await main?.(two.ada);
   for (const list of lists.slice(0, -1)) await send(two.theirs, same, list);
   const before = filesOf(two.dir);
   const r = await two.theirs.at(`draft:${same}`).post("/api/edits", { operations: lists.at(-1), version: await versionOf(two.theirs, same) });
   expect([r.status, r.json().detail]).toEqual([422, said]);
   expect(filesOf(two.dir)).toEqual(before);
   await applied(two.ada, same);
-  expect(await sees(two.gus)).toBe(false);
+  expect(await sees(two.gus, two.dir)).toBe(false);
 }
 
 describe("an agent does not bring into view", () => {
@@ -209,6 +240,108 @@ describe("an agent does not bring into view", () => {
   });
 });
 
+/** Two containers and a line that everybody sees hold a file of the hidden box as well, so everybody can read it. */
+const heldTwice: Change = (ws, sc) => {
+  updateElement(ws, sc, "box", { codePaths: ["src/box/api.yaml"] });
+  createElement(ws, { kind: "container", name: "Till", parentId: "shop" });
+};
+const BOXED = "src/box/api.yaml";
+
+describe("an agent does not bring into view what a person closed in the main model since the draft was started", () => {
+  const tillHas: Change = (ws, sc, decisions) => {
+    heldTwice(ws, sc, decisions);
+    updateElement(ws, sc, "till", { codePaths: [BOXED] });
+  };
+  const lineHas =
+    (patch: Record<string, unknown>): Change =>
+    (ws, sc, decisions) => {
+      heldTwice(ws, sc, decisions);
+      updateRelationship(ws, "orders--payments", patch);
+    };
+  const contract = [{ kind: "openapi", file: BOXED }];
+  it.each<[string, Change, (ada: Client) => Promise<unknown>]>([
+    ["the code path of an element", tillHas, (ada) => ok(ada.patch("/api/elements/till", { codePaths: [] }))],
+    ["an element with it", tillHas, (ada) => ok(ada.delete("/api/elements/till"))],
+    ["the code path of a line", lineHas({ codePaths: [BOXED] }), (ada) => ok(ada.patch("/api/relationships/orders--payments", { codePaths: [] }))],
+    ["a line with it", lineHas({ codePaths: [BOXED] }), (ada) => ok(ada.delete("/api/relationships/orders--payments"))],
+    ["a contract", lineHas({ contract }), (ada) => ok(ada.patch("/api/relationships/orders--payments", { contract: [] }))],
+  ])("by taking away %s that everybody saw", async (_what, shop, main) => {
+    const leak = { shop, main, sees: (c: Client) => hasFile(c, BOXED) };
+    await onlyAPerson({ ...leak, lists: [[change("box", { codePaths: [] })]], said: shows(1, 'change "box"', `the code in "${BOXED}"`) });
+    await onlyAPerson({ ...leak, lists: [[change("web", { description: "Nicer" }), remove("box")]], said: shows(2, 'remove "box"', `the code in "${BOXED}"`) });
+  });
+
+  it("also when only the main model and the draft together close it", async () => {
+    const { ada, gus, theirs } = await world((ws, sc, decisions) => {
+      tillHas(ws, sc, decisions);
+      updateElement(ws, sc, "web", { codePaths: [BOXED] });
+    });
+    const id = await newDraft(ada);
+    await send(ada, id, [change("web", { codePaths: [] })]);
+    await ok(ada.patch("/api/elements/till", { codePaths: [] }));
+    expect(await said(theirs, id, [change("box", { codePaths: [] })])).toBe(shows(1, 'change "box"', `the code in "${BOXED}"`));
+    await applied(ada, id);
+    expect(await hasFile(gus, BOXED)).toBe(false);
+  });
+
+  it("nor changes a draft that does not fit the main model any more, where nobody can say what it would show", async () => {
+    const { ada, theirs, dir } = await world((ws) => {
+      createElement(ws, { kind: "container", name: "Till", parentId: "shop" });
+      createElement(ws, { kind: "component", name: "Bell", parentId: "till" });
+    });
+    const id = await newDraft(ada);
+    await ok(ada.patch("/api/elements/till", { tags: { Access: "Secret" } }));
+    // The container is a system now, and holds no component.
+    await ok(ada.delete("/api/elements/web"));
+    await ok(ada.post("/api/elements", { kind: "softwareSystem", name: "Web", id: "web" }));
+    await send(theirs, id, [change("bank", { description: "Nicer" })]);
+    const before = filesOf(dir);
+    const menu = element("component", "Menu", "web");
+    expect(await said(theirs, id, [remove("bell"), element("component", "Bell", "api"), menu])).toBe(MISFIT);
+    expect(await said(theirs, id, [menu])).toBe(MISFIT);
+    expect(filesOf(dir)).toEqual(before);
+    // Neither when it is a person who made it so.
+    await send(ada, id, [menu]);
+    expect(await said(theirs, id, [remove("bell"), element("component", "Bell", "api")])).toBe(MISFIT);
+  });
+});
+
+describe("an agent does not bring into view, by removing the hidden part that it names,", () => {
+  const box = "box";
+  const HASH = "a".repeat(64);
+
+  it("an acknowledgement about a file of that part", () =>
+    onlyAPerson({
+      shop: (ws) => {
+        const part = ws.model.softwareSystems[0]!.containers!.find((c) => c.id === box)!;
+        part.properties = { ...part.properties, "dp.attachments": JSON.stringify([{ hash: HASH, name: "plan.png", type: "png", size: 3, by: "Ada", at: "2026-12-26" }]) };
+        writeAcks(ws, [{ finding: findingId("attachment/missing", { type: "project" }, [HASH]), reason: "Lost in the move", by: "Ada", date: "2026-12-26" }]);
+      },
+      lists: [[remove(box)]],
+      sees: async (c) => (await c.get("/api/findings")).text.includes("Lost in the move"),
+      said: shows(1, 'remove "box"', "an acknowledgement of a finding"),
+    }));
+
+  it("what a newer dp wrote about something else", () =>
+    onlyAPerson({
+      shop: (ws) => {
+        const web = ws.model.softwareSystems[0]!.containers!.find((c) => c.id === "web")!;
+        web.properties = { ...web.properties, "dp.next": JSON.stringify({ after: box, why: "Of a newer dp" }) };
+      },
+      lists: [[change("web", { description: "Nicer" }), remove(box)]],
+      sees: inModel("Of a newer dp"),
+      said: shows(2, 'remove "box"', 'something of "The web"'),
+    }));
+
+  it("a line that a person wrote at the top of a decision", () =>
+    onlyAPerson({
+      shop: (_ws, _sc, decisions) => void (decisions.find((d) => d.title === "Order first")!.extraMeta = [["asked-by", box]]),
+      lists: [[remove(box)]],
+      sees: inModel("asked-by"),
+      said: shows(1, 'remove "box"', 'something of the decision "Order first"'),
+    }));
+});
+
 /** What an agent is told that sends this list. */
 async function said(c: Client, id: string, operations: Ops): Promise<string> {
   const r = await c.at(`draft:${id}`).post("/api/edits", { operations, version: await versionOf(c, id) });
@@ -286,6 +419,17 @@ describe("the check of what comes into view", () => {
     await send(theirs, id, [change("vault", { description: "For everybody" }), change("web", { codePaths: ["src/vault"] })]);
   });
 
+  it("does not take for hidden what no role is about: the check of a contract that the line had once, and the numbers of a flow's steps", async () => {
+    const { ada, theirs } = await world((ws) => {
+      writeMarks(buildIndex(ws).rel("customer--page"), [{ kind: "openapi", file: "src/web/api.yaml", hash: "1:aa", by: "Ada", date: "2026-12-01" }]);
+      const steps = ["orders--vault", "page--orders", "payments--bank", "page--orders"].map((relationshipId) => ({ relationshipId, description: "Go", example: relationshipId }));
+      updateFlow(ws, createFlow(ws, "There and back"), { steps });
+    });
+    const id = await newDraft(ada);
+    await send(theirs, id, [change("customer--page", { contract: [{ kind: "openapi", file: "src/web/api.yaml" }] })]);
+    await send(theirs, id, [remove("payments--bank")]);
+  });
+
   it("goes by main as it is now, and by a draft as an edit leaves it that changes nothing", async () => {
     const { dir, ada, folder } = await world((ws) => {
       createElement(ws, { kind: "container", name: "Till", parentId: "shop" });
@@ -305,9 +449,165 @@ describe("the check of what comes into view", () => {
     expect(byAgent([remove("bell"), element("component", "Bell", "api")])).toThrow(shows(2, 'add_element "Bell"', '"Bell"'));
   });
 
+  it("lets go of the project before it looks for the operation, and goes by the versions of then whatever becomes of them", async () => {
+    const { dir, ada, folder } = await world();
+    const id = await newDraft(ada);
+    const drafts = new Drafts(new Project(dir));
+    const operations = parseBatch([
+      ...Array.from({ length: 20 }, (_, i) => change("web", { description: `Nicer ${i}` })),
+      change("vault", { codePaths: [] }),
+      change("bank", { description: "Older" }),
+    ]);
+    const start = filesOf(dir);
+    const looks: { locked: boolean; files: Record<string, string> }[] = [];
+    let meanwhile = (): void => {};
+    vi.spyOn(performance, "now").mockImplementation(() => {
+      const from = new Error().stack?.split("\n").find((l) => l.includes("/src/core/")) ?? "";
+      if (from.includes("batchEdit.ts")) {
+        looks.push({ locked: fs.existsSync(path.join(dir, LOCK_FOLDER, LOCK_FILE)), files: filesOf(dir) });
+        if (looks.length === 1) meanwhile();
+      }
+      return 0;
+    });
+    const ask = { operations, sight: null, agent: "ann" };
+    const why = shows(21, 'change "vault"', 'the code in "src/vault"');
+    try {
+      // A new draft is gone again by then.
+      expect(() => draftWith(drafts, { title: "New", description: "", author: null }, ask)).toThrow(why);
+      expect(looks.length).toBeGreaterThan(3);
+      for (const { locked, files } of looks) expect([locked, files]).toEqual([false, start]);
+      looks.length = 0;
+      // And somebody can discard the one that was there, and change main.
+      meanwhile = () => {
+        fs.rmSync(folder(id), { recursive: true });
+        new Project(dir).edit((ws, sc) => updateElement(ws, sc, "vault", { codePaths: [] }));
+      };
+      expect(() => editDraft(drafts, id, ask)).toThrow(why);
+      expect(looks.length).toBeGreaterThan(3);
+      expect(looks.some((l) => l.locked)).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("keeps a tag that a list names where another part hides the element as well", async () => {
     const { ada, theirs } = await world((ws, sc) => updateElement(ws, sc, "pin", { tags: { Access: "Secret" } }));
     const id = await newDraft(ada);
     expect(await said(theirs, id, [change("pin", { tags: { Access: null } })])).toBe(tagStays("Pin"));
+  });
+});
+
+describe("the preview of an apply", () => {
+  /** What a person is told who is about to apply it. */
+  const told = async (c: Client, id: string): Promise<string | undefined> => {
+    const preview: ApplyPreviewResponse = await ok(c.get(`/api/drafts/${id}/apply-preview`));
+    expect(preview.conflicts).toEqual([]);
+    return preview.shows;
+  };
+  const tillHas: Change = (ws, sc, decisions) => {
+    heldTwice(ws, sc, decisions);
+    updateElement(ws, sc, "till", { codePaths: [BOXED] });
+  };
+
+  it("says what an agent's change shows since a person closed it in the main model, and does not refuse it", async () => {
+    const { ada, gus, theirs } = await world(tillHas);
+    const [byAgent, byAda] = [await newDraft(ada, "One"), await newDraft(ada, "Two")];
+    await send(theirs, byAgent, [change("box", { codePaths: [] })]);
+    await send(ada, byAda, [change("box", { codePaths: [] })]);
+    expect(await told(ada, byAgent)).toBeUndefined(); // everybody can read that file now
+    await ok(ada.patch("/api/elements/till", { codePaths: [] }));
+    expect(await hasFile(gus, BOXED)).toBe(false);
+    expect(await told(ada, byAgent)).toBe(`Applying this draft shows the code in "${BOXED}" to people whose role cannot see it now.`);
+    expect(await told(ada, byAda)).toBeUndefined(); // what a person decided is theirs
+    await applied(ada, byAgent);
+    expect(await hasFile(gus, BOXED)).toBe(true);
+  });
+
+  it("says what somebody put on a role's list since an agent took its tag off, and to who sees only a part that there is something", async () => {
+    const at = await world((_ws, _sc, decisions) => createDecision(decisions, { title: "Ship at night", affects: ["api"], status: "accepted", date: "2026-12-01" }));
+    const id = await newDraft(at.ada);
+    await send(at.theirs, id, [change("api", { tags: { Access: null } })]);
+    expect(await told(at.ada, id)).toBeUndefined();
+    expect(await says("Ship at night")(at.gus)).toBe(true);
+    // Another role than that of Gus gets it on its list, so he sees the api and applies the draft himself.
+    saveRoles(at.dir, [...SHOP_ROLES, { ...SHOP_ROLES.at(-1)!, id: "other", name: "The other", cannotSee: ["Access: Open"] }], null);
+    // (Which they are is below; a decision came with this test, and there is no note.)
+    expect(await told(at.ada, id)).toBe('Applying this draft shows "The api" and 18 more things to people whose role cannot see them now.');
+    const known = (await ok(at.gus.get("/api/state"))).drafts[0].id;
+    expect(await told(at.gus, known)).toBe("Applying this draft shows something to people whose role cannot see it now. Ask someone who can see the whole project to look at it first.");
+  });
+
+  it("counts each thing that comes into view once, and nothing of where it stands and how it looks", () => {
+    const hide = { ...SECRET, cannotSee: ["Access: Open"] };
+    const main = shop((ws, sc) => {
+      addSticky(ws, "containers-shop", { text: "Slow", x: 5, y: 5, on: "api" });
+      sc.styles.api = { fill: "#112233" };
+    });
+    const { workspace, sidecar, decisions } = main;
+    main.edit((ws, sc) => updateElement(ws, sc, "api", { tags: { Access: null } }));
+    expect(comesIntoView([hide, { ...hide, role: "another" }], { workspace, sidecar, decisions }, main)).toEqual([
+      '"The api"',
+      '"The orders"',
+      '"The payments"',
+      'the line from "The page" to "The orders"',
+      'the line from "The orders" to "The vault"',
+      'the line from "The orders" to "The payments"',
+      'the line from "The payments" to "The keys"',
+      'the line from "The payments" to "The bank"',
+      'the sticky note "Slow"',
+      'the diagram "components-api"',
+      'the flow "Unlock"',
+      'the decision "Use an API"',
+      'the decision "Order first"',
+      'the code in "src"',
+      'the code in "src/orders"',
+      'the code in "src/sign.ts"',
+      // What was left out of them: the part that the flow is about, and the numbers of the two decisions above.
+      'something of the flow "Buy"',
+      'something of the decision "Lock the vault"',
+      'something of the decision "Lose the keys"',
+    ]);
+    expect(comesIntoView([hide], main, { workspace, sidecar, decisions })).toEqual([]);
+  });
+
+  it("asks nothing where no role has a list", async () => {
+    const { ada, theirs } = await world(tillHas, [...presetRoles(), ...SHOP_ROLES.filter((r) => r.id === "every" || r.id === "guest").map((r) => ({ ...r, cannotSee: [] }))]);
+    const id = await newDraft(ada);
+    await send(theirs, id, [change("box", { tags: { Access: null }, codePaths: [] })]);
+    expect(await told(ada, id)).toBeUndefined();
+  });
+});
+
+describe("a draft of an agent", () => {
+  const TOO_LARGE =
+    "This draft would grow larger than dp lets an agent make it, so nothing was changed. Ask the person to look through it and apply or discard it in the app, then go on in a new draft.";
+  /** Give a draft, or main, a description of so many bytes. */
+  const fill = (dir: string, id: string, bytes: number): void => {
+    const file = path.join(dir, "architecture", ...(id ? ["drafts", id] : []), "workspace.json");
+    const ws = parseWorkspace(fs.readFileSync(file, "utf-8"));
+    ws.model.softwareSystems[0]!.description = "x".repeat(bytes);
+    fs.writeFileSync(file, dumpWorkspace(ws));
+  };
+  const more = [element("container", "More", "shop")];
+
+  it("grows only so far, and further where the main model is large", { timeout: 60_000 }, async () => {
+    const { dir, ada } = await world();
+    const id = await newDraft(ada);
+    const drafts = new Drafts(new Project(dir));
+    const by = (agent: string | null, list: Ops, draft = id) => editDraft(drafts, draft, { operations: parseBatch(list), sight: null, agent });
+    fill(dir, id, AGENT_DRAFT_BYTES);
+    const before = filesOf(dir);
+    expect(() => by("ann", more)).toThrow(TOO_LARGE);
+    expect(filesOf(dir)).toEqual(before);
+    expect(by("ann", [remove("pin")]).removed).toEqual(["pin"]); // it can make it smaller
+    expect(by(null, more).added).toHaveLength(1);
+
+    fill(dir, "", AGENT_DRAFT_BYTES / 2);
+    drafts.main.reloadIfChanged();
+    const large = drafts.create("Large");
+    fill(dir, large, AGENT_DRAFT_BYTES * 1.4);
+    expect(by("ann", more, large).added).toHaveLength(1);
+    fill(dir, large, AGENT_DRAFT_BYTES * 1.6);
+    expect(() => by("ann", [element("container", "Another", "shop")], large)).toThrow(TOO_LARGE);
   });
 });
