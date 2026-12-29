@@ -4,12 +4,11 @@ import type { ReactNode } from "react";
 import type { BmoCallPart, BmoCitedAnswer } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import type { ChipHandlers } from "./BmoStatements";
-import { folderWarning, NO_BODIES_TEXT, OBSERVED_CALL_TEXT, pieceName, PIECES_TEXT } from "./bmoCallText";
+import { answerHeading, folderWarning, NO_BODIES_TEXT, OBSERVED_CALL_TEXT, partKey, PIECES_TEXT, type CallAsked } from "./bmoCallText";
 
-/** An answer to one piece, kept while the sheet is open and nowhere else. */
-export interface PieceAnswer {
-  n: number;
-  of: number;
+/** An answer about the call, filed under what was asked for; kept while the sheet is open and nowhere else. */
+export interface CallAnswer {
+  part: CallAsked;
   answer: BmoCitedAnswer;
   model: string | null;
   provider: string | null;
@@ -23,7 +22,7 @@ export function CallIntro({
   onPiece,
 }: {
   part: BmoCallPart | undefined;
-  answered: readonly PieceAnswer[];
+  answered: readonly CallAnswer[];
   /** A run goes on: no other piece until it ends or is cancelled. */
   busy: boolean;
   onPiece(part: { n: number; of: number }): void;
@@ -44,7 +43,7 @@ export function CallIntro({
           <p className="small">{PIECES_TEXT}</p>
           <ul className="bmo-call-pieces">
             {Array.from({ length: pieces.of }, (_, i) => i + 1).map((n) => {
-              const done = answered.some((a) => a.n === n && a.of === pieces.of);
+              const done = answered.some((a) => partKey(a.part) === partKey({ n, of: pieces.of }));
               return (
                 <li key={n}>
                   <button
@@ -68,11 +67,11 @@ export function CallIntro({
   );
 }
 
-/** The answers to other pieces, each marked with its piece. */
-export function CallAnswers({ answers, handlers }: { answers: readonly PieceAnswer[]; handlers: ChipHandlers }) {
+/** The answers that are not the one shown, each marked with what it is about. */
+export function CallAnswers({ answers, handlers }: { answers: readonly CallAnswer[]; handlers: ChipHandlers }) {
   return answers.map((a) => (
-    <section key={`${a.of}:${a.n}`} className="bmo-call-answer" aria-label={`Answer to ${pieceName(a).toLowerCase()}`} data-testid={`bmo-call-answer-${a.n}`}>
-      <h4>Answer to {pieceName(a).toLowerCase()}</h4>
+    <section key={partKey(a.part)} className="bmo-call-answer" aria-label={answerHeading(a.part)} data-testid={`bmo-call-answer-${typeof a.part === "object" ? a.part.n : partKey(a.part)}`}>
+      <h4>{answerHeading(a.part)}</h4>
       <BmoAnswer answer={a.answer} model={a.model} provider={a.provider} {...handlers} />
     </section>
   ));

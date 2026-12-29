@@ -2,7 +2,8 @@
 import { describe, expect, test } from "vitest";
 import { actLines, lastActText, testButtonTitle } from "../../ui/src/testing/callText.js";
 import { runRows } from "../../ui/src/testing/runRows.js";
-import { callOffers, folderWarning } from "../../ui/src/common/bmoCallText.js";
+import { answerHeading, answersAtRisk, callOffers, folderWarning, isCallRefusal, loseAnswers, partKey } from "../../ui/src/common/bmoCallText.js";
+import { CALL_GONE, CALL_LINE_GONE, CALL_MAIN_ONLY, CALL_NOT_HERE } from "../../src/assistant/observedCall.js";
 import { chipLabel } from "../../ui/src/common/bmoChatText.js";
 import type { BmoCheckedCite, TestCall, TestCallAct } from "../../src/shared/types.js";
 
@@ -73,5 +74,27 @@ describe("what is said of System Testing and of a call sent to BMO", () => {
     expect(cite("request")).toBe("[Request]");
     expect(cite("reply", "3-5")).toBe("[Reply, lines 3-5]");
     expect(cite("request", "2")).toBe("[Request, line 2]");
+  });
+});
+
+describe("answers about a call", () => {
+  test("are filed and named by what was asked for", () => {
+    expect([partKey(undefined), partKey("no-bodies"), partKey({ n: 2, of: 3 })]).toEqual(["whole", "no-bodies", "2/3"]);
+    expect([answerHeading(undefined), answerHeading("no-bodies"), answerHeading({ n: 2, of: 3 })]).toEqual(["Answer about the whole call", "Answer without the bodies", "Answer to piece 2 of 3"]);
+  });
+
+  test("are asked about before they go, when more than the one being read would be lost", () => {
+    expect(answersAtRisk([])).toBe(false);
+    expect(answersAtRisk([undefined])).toBe(false);
+    expect(answersAtRisk(["no-bodies"])).toBe(false);
+    expect(answersAtRisk([{ n: 1, of: 2 }])).toBe(true);
+    expect(answersAtRisk([undefined, "no-bodies"])).toBe(true);
+    expect(loseAnswers().title).toBe("Close and lose the answers?");
+    expect(loseAnswers("src/a.ts").message).toContain("when you go to src/a.ts");
+  });
+
+  test("a refusal about the call itself is known from the server's words, and a refusal about the settings is not", () => {
+    for (const text of [CALL_NOT_HERE, CALL_GONE, CALL_MAIN_ONLY, CALL_LINE_GONE]) expect(isCallRefusal(text), text).toBe(true);
+    expect(isCallRefusal("LLM use is off in the BMO settings.")).toBe(false);
   });
 });

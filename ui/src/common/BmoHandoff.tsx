@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, BmoUnreadAnswer, FieldError, HandoffOffer } from "../types";
+import { CALL_ANSWER_ELSEWHERE, CALL_ANSWER_WAITS, CALL_CHANGED_FILES } from "./bmoCallText";
 import { CopyButton } from "./CopyButton";
 import { confirmDialog } from "./dialogs";
 import { errorMessage } from "./notify";
@@ -66,7 +67,8 @@ export function BmoHandoffSteps({
 }: {
   request: BmoRequest;
   preview: BmoPreview;
-  onResult(r: BmoRunResult): void;
+  /** `asked`: the selectors the answer was read for, which can be others than those on screen by now. */
+  onResult(r: BmoRunResult, asked: BmoRequest): void;
   onPreviewAgain(): void;
   idPrefix?: string;
   /** The id of the "too large" message, which says why nothing is written. */
@@ -76,8 +78,8 @@ export function BmoHandoffSteps({
   const earlier = kept?.current.get(preview.hash) ?? "";
   const [offer, setOffer] = useState<HandoffOffer | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  /** Nothing was written, so that the answer in the folder can be read first. */
-  const [keptAnswer, setKeptAnswer] = useState<"here" | "elsewhere" | null>(null);
+  /** Nothing was written, so that the answer in the folder can be read first; "other": about a call, reading it showed that it answers something else. */
+  const [keptAnswer, setKeptAnswer] = useState<"here" | "elsewhere" | "other" | null>(null);
   const [pasted, setPasted] = useState(earlier);
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
@@ -102,6 +104,7 @@ export function BmoHandoffSteps({
   }, [kept, of, pasted]);
 
   const tooLarge = isTooLarge(preview);
+  const readsCall = request.call !== undefined && !pasteOnly;
   /** `keep`: with an answer to this same prompt that dp cannot tell to be the agent's own. Whether the files are there now. */
   const write = async (keep = false): Promise<boolean> => {
     if (busy !== null || tooLarge) return false;
@@ -141,7 +144,7 @@ export function BmoHandoffSteps({
     }
   };
   /** Read the answer: the pasted reply when there is one (always in a chat app, so an empty box is named), else result.json. */
-  const read = async (text: string = pasted, fromFolder = false) => {
+  const read = async (text: string = pasted, fromFolder = false, waiting = false) => {
     if (reading.current) return;
     reading.current = true;
     setBusy("read");
@@ -152,9 +155,11 @@ export function BmoHandoffSteps({
         ...(!fromFolder && (text.trim() || pasteFirst) ? { reply: text } : {}),
       });
       kept?.current.delete(of); // answered: the same prompt asked again starts with an empty box
-      onResult(result);
+      onResult(result, request);
     } catch (e) {
-      setFailure(failureOf(e));
+      const failed = failureOf(e);
+      if (waiting && failed.stale) setKeptAnswer("other");
+      else setFailure(failed);
     } finally {
       reading.current = false;
       setBusy(null);
@@ -201,11 +206,27 @@ export function BmoHandoffSteps({
       )}
       {keptAnswer && (
         <p className="small" role="status" data-testid={t("handoff-kept")}>
-          Nothing was written, and the answer is still there.{" "}
-          {keptAnswer === "elsewhere"
-            ? "To read it, open what you asked for then, press “Write the files” there, which keeps the answer, and then “Read the answer”."
-            : "Read it only if you trust where it came from."}
+          {keptAnswer === "other" ? (
+            CALL_ANSWER_ELSEWHERE
+          ) : keptAnswer === "elsewhere" && readsCall ? (
+            CALL_ANSWER_WAITS
+          ) : (
+            <>
+              Nothing was written, and the answer is still there.{" "}
+              {keptAnswer === "elsewhere"
+                ? "To read it, open what you asked for then, press “Write the files” there, which keeps the answer, and then “Read the answer”."
+                : "Read it only if you trust where it came from."}
+            </>
+          )}
         </p>
+      )}
+      {keptAnswer === "elsewhere" && readsCall && (
+        <div className="row wrap">
+          {/* Nothing is written first: the server reads the answer against the call as the files have it. */}
+          <button onClick={() => busy === null && void read("", true, true)} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read-kept")}>
+            Read the answer
+          </button>
+        </div>
       )}
       {keptAnswer === "here" && (
         <div className="row wrap">
@@ -305,7 +326,7 @@ export function BmoHandoffSteps({
           )}
           {failure.stale && !failure.otherPrompt && (
             <p className="muted small">
-              The model or the code changed since the preview, or the files of another prompt were written meanwhile.{" "}
+              {request.call !== undefined ? CALL_CHANGED_FILES : "The model or the code changed since the preview, or the files of another prompt were written meanwhile."}{" "}
               <button className="ghost small" onClick={onPreviewAgain} data-testid={t("handoff-preview-again")}>
                 Show the preview again
               </button>
