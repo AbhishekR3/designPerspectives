@@ -59,6 +59,13 @@
   font-size: 12px;
   color: var(--muted);
 }
+/* What to write in an empty field: close under it. */
+.gap-hint {
+  margin: 0;
+}
+.field + .gap-hint {
+  margin-top: calc(-1 * var(--space-1));
+}
 /* No weight of its own: a field that sets its least width keeps it. */
 :where(.row > .field) {
   min-width: 0;
@@ -788,6 +795,9 @@ button.change-item .muted {
 .plan-controls {
   gap: 12px;
   flex-wrap: wrap;
+}
+.field-hint {
+  margin: calc(-1 * var(--space-1)) 0 0;
 }
 .field.inline {
   display: flex;

@@ -9,7 +9,7 @@ export type LayoutLimits = {
   canvasMin: number;
   /** A window narrower than this (px) shows no side panels. data-tiny is (max-width: this - 1). */
   tinyWindow: number;
-  /** A window narrower than this (px) starts with the right panel collapsed (read at load). data-compact is (max-width: this), so it also applies at exactly this width (listed for Wave 32b). */
+  /** A window narrower than this (px) starts with the right panel collapsed (read at load). data-compact is (max-width: this - 1). */
   compactWindow: number;
   /** data-narrow is (max-width: this px): the hub, Decisions and backtrack layouts become one column. */
   narrowWindow: number;
@@ -116,7 +116,7 @@ export type WindowAttr = "data-compact" | "data-narrow" | "data-tiny" | "data-sh
 /** Each attribute set on the root element, with the media query that switches it on (the strings the CSS used to carry). */
 export function windowRules(l: LayoutLimits): ReadonlyArray<readonly [WindowAttr, string]> {
   return [
-    ["data-compact", `(max-width: ${l.compactWindow}px)`],
+    ["data-compact", `(max-width: ${l.compactWindow - 1}px)`],
     ["data-narrow", `(max-width: ${l.narrowWindow}px)`],
     ["data-tiny", `(max-width: ${l.tinyWindow - 1}px)`],
     ["data-short", `(max-height: ${l.shortWindow}px)`],

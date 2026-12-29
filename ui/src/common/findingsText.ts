@@ -1,6 +1,6 @@
 /** The words, the order and the marks of findings (MOD-19), for the page, the overlay, the badge and the bell. Pure. */
 
-import { inTheNumber, isGap, isRuleId, RULE_IDS } from "../../../src/shared/rules.js";
+import { inTheNumber, isGap, isRuleId, RULE_IDS, ruleDef } from "../../../src/shared/rules.js";
 import type { ElementSummary, Finding, FindingSeverity, FindingsResponse, ObjectTarget, Relationship } from "../../../src/shared/types.js";
 import { objectNames } from "./objectName.js";
 
@@ -45,6 +45,24 @@ export const toLookAt = (r: Listed): number => openFindings(r).filter(inTheNumbe
 
 /** The open warnings about an empty field: listed, and not in the number. */
 export const emptyFields = (r: Listed): number => openFindings(r).filter((f) => f.severity === "warning" && isGap(f.rule)).length;
+
+/** The rules about an empty field of an element or a line: each is about one field. */
+export type FieldRule = "descriptions" | "technology" | "labels" | "c4/line-technology";
+export type FieldHint = (rule: FieldRule, id: string) => string | undefined;
+
+/** A finding also says what passes the check. Beside the field it only says what to write. */
+const atField = (text: string) => text.replace(/;? "TBD" counts as filled in\.$/, "").replace(/([^.])$/, "$1.");
+
+/**
+ * What to write in an empty field, for the panel (MOD-16): the words of the open finding about it. A rule that is off, or a finding
+ * that somebody acknowledged, says nothing. Of a finding past the first of its rule the answer names only the target: then the rule's words.
+ */
+export function fieldHints(r: Listed | null): FieldHint {
+  const says = new Map<string, string>();
+  for (const f of r?.findings ?? []) if (!f.acknowledged && "id" in f.target && isGap(f.rule)) says.set(`${f.rule} ${f.target.id}`, atField(f.detail));
+  for (const m of r?.more ?? []) if (isRuleId(m.rule) && isGap(m.rule)) for (const t of m.targets) if ("id" in t) says.set(`${m.rule} ${t.id}`, atField(ruleDef(m.rule).explain));
+  return (rule, id) => says.get(`${rule} ${id}`);
+}
 
 /** What is left after a change, read out: also what is not in the number, since the focus may go to one of those. */
 export function leftText(r: Listed): string {

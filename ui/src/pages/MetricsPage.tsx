@@ -29,7 +29,7 @@ import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import { useScanMetrics, type MetricsApi } from "../hooks/useMetrics";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import { CODE_COVERAGE, METRIC_LEVELS, type AppState, type MetricBefore, type MetricLevel, type MetricsResponse, type ScanContainerMetrics, type ScanCoupling } from "../types";
 
 const LEVEL_WORD: Record<MetricLevel, string> = { system: "Systems", container: "Containers", component: "Components" };
@@ -85,18 +85,7 @@ export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, o
   const tabs = useRef<HTMLDivElement>(null);
   const [level, setLevel] = useState<MetricLevel>("system");
 
-  // Escape closes the page, as on the Findings page: only for the page's own focus, so that what lies over it keeps its key.
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t) || !!t?.closest('[data-testid="metrics-btn"]'))) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  usePageEscape(root, onClose, { button: '[data-testid="metrics-btn"]' });
 
   const all = scanShown ? (["model", "scan"] as const) : (["model"] as const);
   const pick = (t: "model" | "scan") => onPage(t === "scan" ? "metrics/scan" : "metrics");

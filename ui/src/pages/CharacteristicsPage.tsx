@@ -50,7 +50,8 @@ import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts"
 import { StarsField } from "../common/StarsField";
 import { VisibleOnly } from "../common/Visibility";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
-import { dialogOpen, TextField } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
+import { TextField } from "../panels/formParts";
 import { KIND_LABEL, type AppState, type CharacteristicDecision, type CharacteristicDef, type ElementSummary, type RatingPatch } from "../types";
 
 /** Rows shown before "Show all". */
@@ -111,18 +112,8 @@ export function CharacteristicsPage({ state, table, opening, partId, onRate, onP
     [state.elements, state.relationships, state.decisions, state.today, findings.shown, findings.data, findings.error, part?.id],
   );
 
-  // Escape closes the page, as on the Metrics page. A field with typed text keeps the key: there it takes the text back.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (t?.matches('[data-unsaved="true"]') || !(t === document.body || !!root.current?.contains(t) || !!t?.closest('[data-testid="dock-char"]'))) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  // A field with typed text keeps the key: there it takes the text back.
+  usePageEscape(root, onClose, { button: '[data-testid="dock-char"]', not: '[data-unsaved="true"]' });
 
   // The link that led to another part goes with the table it stood in: the focus goes to the heading.
   const was = useRef(partId);

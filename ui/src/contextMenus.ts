@@ -14,6 +14,7 @@ import { paletteItems, type PaletteItem } from "./canvas/Palette";
 import { edgeCommentTarget } from "./common/comments";
 import { selectedNodeIds, type AppState, type CommentTarget, type Diagram, type DiagramEdge, type DiagramNode, type EdgeLayout, type Pt, type Selection, type Style } from "./types";
 import type { Clipboard } from "./hooks/useClipboard";
+import { stepRefusal } from "./drafts/undoText";
 
 /** Choices in the line menus; labels match the panel. */
 const LINE_SHAPES: ["auto" | NonNullable<EdgeLayout["routing"]>, string][] = [
@@ -405,8 +406,15 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         onSelect: () => clip && void pasteFrom(clip.id, clipHere ? canvasRef.current?.spotAt(at, defaultSize(clip.kind)) : undefined),
       },
       { sep: true },
-      canEdit && { label: "Undo", icon: "undo", shortcut: keys("Mod+Z"), testId: "ctx-undo", disabled: !state.canUndo, onSelect: () => void doHistory("undo") },
-      canEdit && { label: "Redo", icon: "redo", shortcut: keys("Mod+Shift+Z"), testId: "ctx-redo", disabled: !state.canRedo, onSelect: () => void doHistory("redo") },
+      canEdit && { label: "Undo", icon: "undo", shortcut: keys("Mod+Z"), testId: "ctx-undo", disabled: !state.canUndo || stepRefusal(state, "undo") !== null, onSelect: () => void doHistory("undo") },
+      canEdit && {
+        label: "Redo",
+        icon: "redo",
+        shortcut: keys("Mod+Shift+Z"),
+        testId: "ctx-redo",
+        disabled: !state.canRedo || stepRefusal(state, "redo") !== null,
+        onSelect: () => void doHistory("redo"),
+      },
       { sep: true },
       canEdit && diagram.nodes.length > 0 && { label: "Auto-layout", icon: "layout", testId: "ctx-auto-layout", onSelect: () => void canvasRef.current?.relayout() },
       canSpread(state, diagram) && { label: spreadLabels(selection).room, icon: "room", testId: "ctx-make-room", onSelect: () => void canvasRef.current?.spread("room") },

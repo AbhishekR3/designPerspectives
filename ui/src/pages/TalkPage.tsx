@@ -29,6 +29,7 @@ import {
   talkOver,
   USE_OFF_SERVER,
 } from "../common/talkText";
+import { usePageEscape } from "../common/usePageEscape";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { needsText } from "./importPermissions";
 import type { DescribeDraft } from "./describeDraft";
@@ -212,15 +213,19 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
     }
   };
 
+  const back = () => (state.can.import ? void go(importPagePath({ view: "page", level: null, container: null })) : onClose());
+  // As its Back button. A field keeps the key.
+  usePageEscape(page, back, { notFromFields: true });
+
   return (
     <div ref={page} className="page import-page talk-page" data-testid="talk-page">
       <header className="page-head">
         {state.can.import ? (
-          <button className="ghost" onClick={() => void go(importPagePath({ view: "page", level: null, container: null }))} title="Back to the Import page" data-testid="talk-close">
+          <button className="ghost" onClick={back} title="Back to the Import page" data-testid="talk-close">
             <Icon name="back" size={14} /> Import code
           </button>
         ) : (
-          <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="talk-close">
+          <button className="ghost" onClick={back} title="Back to the diagram" data-testid="talk-close">
             <Icon name="back" size={14} /> Diagram
           </button>
         )}

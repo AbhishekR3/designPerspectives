@@ -185,18 +185,24 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
     set("links", next);
   };
   const assumptionItems = items.filter((x) => x.kind === "assumption");
-  const addAssumption = async () => {
+  const adding = useRef<Promise<string | null> | null>(null);
+  /** The typed assumption becomes an item of the checklist: its ID, or null when it could not (the reason stands under the field). */
+  const addAssumption = (): Promise<string | null> => {
     const text = newAssumption.trim();
-    if (!text) return;
-    try {
-      const item = await api.checklistAdd({ text, kind: "assumption" });
-      set("assumptions", [...f.assumptions, item.id]);
-      setNewAssumption("");
-      setAddError(null);
-      onChecklistChanged();
-    } catch (e) {
-      setAddError(errorMessage(e));
-    }
+    const add = async () => {
+      try {
+        const { id } = await api.checklistAdd({ text, kind: "assumption" });
+        setF((x) => ({ ...x, assumptions: [...x.assumptions, id] }));
+        setNewAssumption("");
+        setAddError(null);
+        onChecklistChanged();
+        return id;
+      } catch (e) {
+        setAddError(errorMessage(e));
+        return null;
+      }
+    };
+    return (adding.current ??= add().finally(() => (adding.current = null)));
   };
   const kind = f.kind;
   const hint = DECISION_KIND_INFO[kind].hint;
@@ -259,7 +265,11 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
         // A row with nothing in it is nothing, but not in place of a line that is replaced: that would delete the line without a word.
         if (impactsChanged && impacts.some((r) => (replaced || !untouched(r)) && impactProblem(r, impacts))) return setTried((n) => n + 1);
         setBusy(true);
-        void onSave(body()).finally(() => setBusy(false));
+        void (async () => {
+          // An assumption that is typed and not added yet belongs to the decision that is saved.
+          const typed = newAssumption.trim() ? await addAssumption() : undefined;
+          if (typed !== null) await onSave(typed ? { ...body(), assumptions: [...f.assumptions, typed] } : body());
+        })().finally(() => setBusy(false));
       }}
       data-testid="decision-editor"
     >
@@ -568,7 +578,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  void addAssumption();
+                  if (newAssumption.trim()) void addAssumption();
                 }
               }}
               placeholder="Add as assumption… (a new checklist item)"
@@ -580,7 +590,11 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
             </button>
           </div>
         )}
-        {addError && <span className="danger-text small">{addError}</span>}
+        {addError && (
+          <span className="danger-text small" role="alert">
+            {addError}
+          </span>
+        )}
       </div>
 
       <div className="field">

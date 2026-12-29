@@ -46,7 +46,8 @@ import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from
 import { ChecklistCard } from "./common/Checklist";
 import { useChecklist } from "./hooks/useChecklist";
 import { useFindings } from "./hooks/useFindings";
-import { findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
+import { stepRefusal } from "./drafts/undoText";
+import { fieldHints, findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
 import { FindingsPage } from "./pages/FindingsPage";
 import { useContracts } from "./hooks/useContracts";
 import { diagramContractMarks, itemsOfFinding, toSend } from "./common/contractsText";
@@ -288,6 +289,7 @@ export default function App({
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
   const findings = useFindings(state, mutate, findingsOpen || rulesOpen || characteristicsOpen || overlay?.kind === "findings");
   const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data, state.elements) : null), [findings.data, state]);
+  const hint = useMemo(() => fieldHints(findings.data), [findings.data]);
   // Metrics (COD-12): one instance, asked only while the page, a metric overlay or filter, or an element's panel needs the figures.
   const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
   const [couplingTab, setCouplingTab] = useState(false);
@@ -1397,6 +1399,7 @@ export default function App({
     onOpenTable: characteristicsShown ? openCharacteristics : undefined,
     coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
     contracts: contractsPanel,
+    hint,
     onExplain: exportView
       ? undefined
       : (t: { element?: string; relationship?: string }, name: string) =>
@@ -1550,12 +1553,25 @@ export default function App({
       )}
       {canEditHere && (
         <>
-          <button className="ghost icon" onClick={() => doHistory("undo")} disabled={!state.canUndo} title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" data-testid="undo">
-            <Icon name="undo" />
-          </button>
-          <button className="ghost icon" onClick={() => doHistory("redo")} disabled={!state.canRedo} title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" data-testid="redo">
-            <Icon name="redo" />
-          </button>
+          {(["undo", "redo"] as const).map((way) => {
+            const [name, key, may] = way === "undo" ? ["Undo", "Ctrl/Cmd+Z", state.canUndo] : ["Redo", "Ctrl/Cmd+Shift+Z", state.canRedo];
+            const why = may ? stepRefusal(state, way) : null;
+            return (
+              // With a reason it keeps the focus and says it when pressed: a disabled button would say nothing.
+              <button
+                key={way}
+                className="ghost icon"
+                onClick={() => (why ? notify.info(why) : void doHistory(way))}
+                disabled={!may}
+                aria-disabled={why ? true : undefined}
+                title={why ?? `${name} (${key})`}
+                aria-label={why ? `${name}: ${why}` : name}
+                data-testid={way}
+              >
+                <Icon name={way} />
+              </button>
+            );
+          })}
           <button className="ghost icon" onClick={() => canvasRef.current?.relayout()} title="Auto-layout: lay the diagram out again" aria-label="Auto-layout" data-testid="auto-layout">
             <Icon name="layout" />
           </button>
@@ -1779,7 +1795,7 @@ export default function App({
               }
               onRenameWorkspace={() => {
                 void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
-                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name }));
+                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
                 });
               }}
             />

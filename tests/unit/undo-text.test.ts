@@ -1,11 +1,21 @@
 /** The words about undoing the apply of a draft: before it, and after an undo or a redo. */
 import { describe, expect, it } from "vitest";
-import { historyReport, lostApplyText, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
+import { historyReport, lostApplyText, stepRefusal, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
 import { APPLIES_KEPT } from "../../src/core/recovery.js";
 import type { UndoneApply } from "../../src/shared/types.js";
 
 const applied = (over: Partial<UndoneApply> = {}): UndoneApply => ({ title: "Payments split", draft: "restored", codeRestored: [], codeLeft: [], threadsRestored: 0, ...over });
 const left = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `src/f${i}.ts`, reason: "It was changed since." }));
+
+describe("a step that this person may not take", () => {
+  const me = { name: "Kim" } as Parameters<typeof stepRefusal>[0]["me"];
+  it("says which step it is and which permission it needs, and nothing of a step they may take", () => {
+    expect(stepRefusal({ me, stepNeedsApply: ["undo"] }, "undo")).toBe("The last change on main is the apply of a draft. That needs the permission “Apply a draft to main”.");
+    expect(stepRefusal({ me, stepNeedsApply: ["redo"] }, "redo")).toBe("The change to do again is the apply of a draft. That needs the permission “Apply a draft to main”.");
+    expect(stepRefusal({ me, stepNeedsApply: ["undo"] }, "redo")).toBeNull();
+    expect(stepRefusal({ me }, "undo")).toBeNull();
+  });
+});
 
 describe("after an undo", () => {
   it("says what came back, and offers the draft", () => {

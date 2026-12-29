@@ -392,6 +392,45 @@ test.describe("how serious, and the limits", () => {
     expect(stored(server)).toEqual(SHIPPED);
   });
 
+  test("a refused limit is never folded away: its preset opens again when the refusal comes later, and does not close over it", async ({ page }) => {
+    // A rule of a preset: dp's own checks fold one by one only.
+    const rule = "structure/many-dependents";
+    await openRules(page, rule);
+    const limit = page.getByTestId(`rule-limit-${rule}-from`);
+    const fold = page.getByTestId("preset-fold-structure");
+    // The first answer waits until the test lets it go, each later one comes at once.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let sent = 0;
+    await page.route("**/api/rules-settings", async (r) => {
+      sent++;
+      await answered;
+      await r.fulfill({ status: 422, json: { detail: "Not this number." } });
+    });
+    await limit.fill("7");
+    await fold.click(); // leaves the field, which saves it, and folds the preset
+    await expect.poll(() => sent).toBe(1);
+    await expect(limit).toBeHidden();
+    answer();
+    await expect(limit).toBeVisible();
+    await expect(limit).toHaveValue("7");
+    await expect(page.getByText("Not this number.")).toBeVisible();
+    // It stays open: the focus goes to the field instead.
+    await fold.click();
+    await expect(limit).toBeFocused();
+    // The rule in it too: leaving the field sends the limit again, and it is refused again.
+    await page.getByTestId(`rule-fold-${rule}`).click();
+    await expect.poll(() => sent).toBe(2);
+    await expect(page.getByText("Not this number.")).toBeVisible();
+    await expect(limit).toBeVisible();
+    await page.getByTestId(`rule-fold-${rule}`).click();
+    await expect(limit).toBeFocused();
+    // Taken back, both fold as before.
+    await limit.press("Escape");
+    await fold.click();
+    await expect(limit).toBeHidden();
+  });
+
   test("what the server refuses of a limit is said at the field too, and not as a message elsewhere", async ({ page }) => {
     await openRules(page, BOTTLENECK);
     await page.route("**/api/rules-settings", (r) =>

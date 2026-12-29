@@ -72,14 +72,15 @@ function newPanels(vw: number, leftPref: boolean, rightPref: boolean, storedLeft
 }
 
 describe("layout limits: helpers match the old code", () => {
-  test("windowRules gives the exact query strings of the old @media rules", () => {
+  test("windowRules gives the query strings of the old @media rules, but that data-compact ends where the right panel starts open", () => {
     expect(windowRules(L)).toEqual([
-      ["data-compact", "(max-width: 1100px)"],
+      ["data-compact", "(max-width: 1099px)"],
       ["data-narrow", "(max-width: 900px)"],
       ["data-tiny", "(max-width: 759px)"],
       ["data-short", "(max-height: 720px)"],
     ]);
-    const oldQueries = [...stripCss(OLD_LAYOUT_CSS_MEDIA).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]);
+    // At exactly 1100 px the right panel is open (usePanels.ts), so the rules for a compact window end one pixel below (Wave 32b).
+    const oldQueries = [...stripCss(OLD_LAYOUT_CSS_MEDIA).matchAll(/@media\s*(\([^)]*\))/g)].map((m) => m[1]!.replace("1100px", "1099px"));
     expect([...oldQueries].sort()).toEqual(
       windowRules(L)
         .map((r) => r[1])

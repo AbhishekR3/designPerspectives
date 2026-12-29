@@ -148,6 +148,29 @@ test("the tools stay in one place through the steps of a flow, beside its card",
   }
 });
 
+test("a flow opens at a size that can be read: beside its card where that leaves more room, and clear of it", async ({ page }) => {
+  const zoom = () => page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform)![1]));
+  for (const [width, height, least] of [
+    [1440, 900, 0.4],
+    [1024, 768, 0.24],
+  ] as const) {
+    await sizeTo(page, width, height);
+    await page.reload(); // a small window starts with the right panel closed
+    await openDiagram(page, "landscape");
+    await openDiagram(page, "flow-make-a-payment");
+    await expect(byId(page, "step-counter")).toBeVisible();
+    await page.keyboard.press("Control+0");
+    await page.waitForTimeout(500);
+    expect(await zoom(), `${width} by ${height}`).toBeGreaterThan(least);
+    const covered = [await box(byId(page, "player")), await box(byId(page, "bar-nav")), await box(byId(page, "bar-tools")), await box(page.locator(".react-flow__controls"))];
+    const nodes = page.locator('[data-testid^="node-"]');
+    for (let i = 0; i < (await nodes.count()); i++) {
+      const b = await box(nodes.nth(i));
+      for (const c of covered) expect(noOverlap(b, c), `${width} px: box ${i} is clear of the card, the bars and the zoom buttons`).toBe(true);
+    }
+  }
+});
+
 test("a new box that a filter hides does not draw the view to it while another box is dragged", async ({ page, server }) => {
   await sizeTo(page, 1440, 900);
   await openDiagram(page, KEY);
@@ -824,7 +847,7 @@ test.describe("layout limits: the window attributes on <html>", () => {
   const cases: { name: string; on: [number, number]; off: [number, number] }[] = [
     { name: "data-tiny", on: [759, 900], off: [760, 900] },
     { name: "data-narrow", on: [900, 900], off: [901, 900] },
-    { name: "data-compact", on: [1100, 900], off: [1101, 900] },
+    { name: "data-compact", on: [1099, 900], off: [1100, 900] },
     { name: "data-short", on: [1280, 720], off: [1280, 721] },
   ];
   for (const c of cases) {

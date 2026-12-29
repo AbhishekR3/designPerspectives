@@ -9,6 +9,8 @@
 }
 .flowbox > .row {
   position: relative;
+  /* As high as the tools beside it: the card starts below both, and may lie under the tools where the canvas is narrow. */
+  min-height: var(--bar-h);
 }
 .flowbox .pop-menu {
   top: 100%;
@@ -20,10 +22,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A fixed width, not a share in it: the row of bars then counts 360 px for the card whatever its text, and the tools stay in one place through a flow. */
+/* A fixed width, not a share in it, whatever its text: the tools stay in one place through a flow. The row of bars counts 100 px of it
+   only, so that the tools keep their place beside the button above the card and do not move below it on a narrow canvas. */
 .flow-card {
   width: 360px;
-  max-width: 100%;
+  max-width: calc(100vw - 2 * var(--gutter));
+  margin-right: -260px;
   padding: 10px;
   display: flex;
   flex-direction: column;

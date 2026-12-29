@@ -5,12 +5,14 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
 import { dialogOpen, isTyping } from "../panels/formParts";
-import { move } from "../common/unsavedRegistry";
+import { confirmScope, move } from "../common/unsavedRegistry";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { objectName } from "../common/objectName";
 import { impactWords } from "../common/impactText";
@@ -182,6 +184,15 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
     return ok;
   };
 
+  /** A record that is picked is shown, in place of the New decision form, which asks first when a title is typed (as its Cancel does). */
+  const pick = async (id: string) => {
+    if (creating) {
+      if (!(await confirmScope("page:decisions"))) return;
+      flushSync(() => setCreating(false));
+    }
+    if (id !== selected) void onSelect(id);
+  };
+
   return (
     <div ref={root} className="page" data-testid="decisions-page">
       <header className="page-head">
@@ -266,15 +277,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             <ul className="dec-items">
               {shown.map((d) => (
                 <li key={d.file}>
-                  <button
-                    className={`dec-item${d.id === selected ? " on" : ""}`}
-                    onClick={() => {
-                      // A record that is picked is shown, in place of the New decision form (as its Cancel).
-                      setCreating(false);
-                      if (d.id !== selected) void onSelect(d.id);
-                    }}
-                    data-testid={`decision-${d.id}`}
-                  >
+                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => void pick(d.id)} data-testid={`decision-${d.id}`}>
                     <span className="dec-item-top">
                       <span className="dec-num">{d.id}</span>
                       <StatusBadge status={d.status} />
@@ -314,7 +317,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                   id = (await api.createDecision(canEdit ? { title, kind: k } : { title, kind: k, status: "proposed" })).id;
                 });
                 if (ok && id) {
-                  setCreating(false);
+                  flushSync(() => setCreating(false)); // The form is saved: it is gone before the move, which would ask about it.
                   if (await onSelect(id)) setEditingId(id);
                 }
               }}
@@ -392,6 +395,12 @@ function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; on
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<DecisionKind>("choice");
   const [busy, setBusy] = useState(false);
+  const leave = useUnsavedGuard(title.trim() !== "", {
+    scope: "page:decisions",
+    message: "The new decision is not made yet.",
+    fix: `Press “${proposing ? "Propose" : "Create"}”.`,
+    onDiscard: onCancel,
+  });
   return (
     <form
       className="dec-new"
@@ -421,7 +430,7 @@ function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; on
         </div>
       </div>
       <div className="row end">
-        <button type="button" className="ghost" onClick={onCancel}>
+        <button type="button" className="ghost" onClick={() => void leave().then((ok) => ok && onCancel())} data-testid="decision-new-cancel">
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!title.trim() || busy} data-testid="decision-new-create">

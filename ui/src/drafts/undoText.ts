@@ -1,7 +1,8 @@
 /** What the app says about undoing the apply of a draft (DRF-01): before, in the Apply dialog, and after an undo or a redo. */
-import type { LostApply, UndoneApply } from "../../../src/shared/types.js";
+import type { AppState, LostApply, UndoneApply } from "../../../src/shared/types.js";
 import { afterUndoCommit } from "../common/commitText.js";
 import { plural } from "../common/plural.js";
+import { needsText } from "../pages/importPermissions.js";
 
 /** How many of the files that were left as they are the notice names. */
 const LEFT_NAMED = 3;
@@ -52,6 +53,10 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
   const offersDraft = way === "undo" && a.draft === "restored";
   return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed, offersDraft };
 }
+
+/** Why this person cannot take the next step back (or again): it is the apply of a draft. Null: they can, or there is none. */
+export const stepRefusal = (state: Pick<AppState, "stepNeedsApply" | "me">, way: "undo" | "redo"): string | null =>
+  state.stepNeedsApply?.includes(way) ? `The ${way === "undo" ? "last change on main" : "change to do again"} is the apply of a draft.${needsText(state, "draft.apply")}` : null;
 
 /** Said once when files changed outside dp ended the undo history with an apply in it. */
 export const lostApplyText = ({ what, before, copy }: LostApply): string =>

@@ -5,6 +5,7 @@ import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../common/Attachments";
 import { Icon } from "../common/icons";
+import { notify } from "../common/notify";
 import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
 import { VisibleOnly } from "../common/Visibility";
@@ -31,18 +32,42 @@ import { gapOf, gapText, isStars, neededFor, noGapText } from "../../../src/shar
 
 // ------------------------------------------------------------------ small editors
 
+/** The texts in `now` that are not in `stored`, each on its own line: what a person typed since the last save. */
+function newTexts(now: string[], stored: string[]): string {
+  const left = [...stored];
+  const typed = now.filter((text) => {
+    const at = left.indexOf(text);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0 && !!text.trim();
+  });
+  return typed.join("\n");
+}
+
+/** When the save was refused, the rows show the model's again: what was typed can be copied from the message, as from a `TextField`. */
+function offerWhenRefused(result: unknown, typed: string): void {
+  if (!typed || !(result instanceof Promise)) return;
+  void result.then(
+    (ok) => ok === false && notify.offerTyped(typed),
+    () => undefined,
+  );
+}
+
 /** A list of rows edited in place. Rows are saved when a field loses focus or a choice is made. */
 export function Rows<T extends object>({
   rows,
   blank,
   onSave,
+  typed,
   render,
   addLabel,
   testId,
 }: {
   rows: T[];
   blank: T;
-  onSave(rows: T[]): void;
+  /** May return the save's promise (as `mutate` does): when it resolves to false, what was typed is offered to copy. */
+  onSave(rows: T[]): unknown;
+  /** The fields a person types in; the others are chosen from a list. */
+  typed: (keyof T)[];
   render(row: T, set: (patch: Partial<T>, commit?: boolean) => void, commit: () => void): React.ReactNode;
   addLabel: string;
   testId: string;
@@ -64,10 +89,12 @@ export function Rows<T extends object>({
     latest.current = rows;
     setDraftState(rows);
   }, [rows]);
+  const texts = (from: T[]) => from.flatMap((r) => typed.map((k) => (typeof r[k] === "string" ? r[k] : "")));
+  const save = (next: T[]) => offerWhenRefused(onSave(next), newTexts(texts(next), texts(rows)));
   const update = (i: number, patch: Partial<T>, commit = false) => {
     const next = latest.current.map((r, j) => (j === i ? { ...r, ...patch } : r));
     setDraft(next);
-    if (commit) onSave(next);
+    if (commit) save(next);
   };
   return (
     <div data-testid={testId} ref={box}>
@@ -76,7 +103,7 @@ export function Rows<T extends object>({
           {render(
             r,
             (patch, commit) => update(i, patch, commit),
-            () => onSave(latest.current),
+            () => save(latest.current),
           )}
           <button
             className="icon edit-only"
@@ -86,7 +113,7 @@ export function Rows<T extends object>({
               // Also here, not only in the model: a row that was never saved (still blank) has nothing to save, and must go too.
               const next = latest.current.filter((_, j) => j !== i);
               setDraft(next);
-              onSave(next);
+              save(next);
             }}
           >
             ×
@@ -142,7 +169,7 @@ const DETAIL_TEMPLATES: Record<string, DetailTable> = {
 };
 
 /** Free tables of extra information: connection details, a database's columns, anything tabular. */
-export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSave(t: DetailTable[]): void }) {
+export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSave(t: DetailTable[]): unknown }) {
   const [draft, setDraftState] = useState<DetailTable[]>(tables);
   // As in `Rows`: saves read the latest tables from this ref, and a refresh does not replace a cell that is being typed in.
   const latest = useRef<DetailTable[]>(tables);
@@ -157,11 +184,12 @@ export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSav
     latest.current = tables;
     setDraftState(tables);
   }, [tables]);
+  const texts = (from: DetailTable[]) => from.flatMap((t) => [t.title, ...t.columns, ...t.rows.flat()]);
   const set = (i: number, t: DetailTable) => setDraft(latest.current.map((x, j) => (j === i ? t : x)));
   const commit = (next = latest.current) => {
     // Shown at once, saved only when it differs from the model (removing a row that was never saved changes nothing there).
     setDraft(next);
-    if (!sameKeys(next, tables)) onSave(next);
+    if (!sameKeys(next, tables)) offerWhenRefused(onSave(next), newTexts(texts(next), texts(tables)));
   };
   return (
     <div data-testid="details" ref={box}>
@@ -230,11 +258,12 @@ export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSav
   );
 }
 
-export function TradeoffsEditor({ rows, onSave }: { rows: Tradeoff[]; onSave(r: Tradeoff[]): void }) {
+export function TradeoffsEditor({ rows, onSave }: { rows: Tradeoff[]; onSave(r: Tradeoff[]): unknown }) {
   return (
     <Rows<Tradeoff>
       rows={rows}
       blank={{ kind: "benefit", text: "" }}
+      typed={["text"]}
       onSave={(r) =>
         !sameKeys(
           r.filter((x) => x.text.trim()),
@@ -257,11 +286,12 @@ export function TradeoffsEditor({ rows, onSave }: { rows: Tradeoff[]; onSave(r: 
   );
 }
 
-export function UsageEditor({ rows, frequencies, onSave }: { rows: Usage[]; frequencies: string[]; onSave(r: Usage[]): void }) {
+export function UsageEditor({ rows, frequencies, onSave }: { rows: Usage[]; frequencies: string[]; onSave(r: Usage[]): unknown }) {
   return (
     <Rows<Usage>
       rows={rows}
       blank={{ users: "", frequency: "daily", volume: "" }}
+      typed={["users", "volume"]}
       onSave={(r) =>
         !sameKeys(
           r.filter((x) => x.users.trim()),
@@ -289,11 +319,12 @@ export function UsageEditor({ rows, frequencies, onSave }: { rows: Usage[]; freq
   );
 }
 
-export function SensitiveEditor({ rows, levels, onSave }: { rows: SensitiveItem[]; levels: string[]; onSave(r: SensitiveItem[]): void }) {
+export function SensitiveEditor({ rows, levels, onSave }: { rows: SensitiveItem[]; levels: string[]; onSave(r: SensitiveItem[]): unknown }) {
   return (
     <Rows<SensitiveItem>
       rows={rows}
       blank={{ item: "", level: "confidential" }}
+      typed={["item"]}
       onSave={(r) =>
         !sameKeys(
           r.filter((x) => x.item.trim()),
@@ -651,7 +682,7 @@ export function CostEditor({
   currency: string;
   /** The person's role does not show everything inside the element. */
   partial: boolean;
-  onSave(r: CostItem[]): void;
+  onSave(r: CostItem[]): unknown;
 }) {
   const inside = Math.round((element.costRollup - element.costTotal) * 100) / 100;
   return (
@@ -659,6 +690,7 @@ export function CostEditor({
       <Rows<CostItem>
         rows={element.cost}
         blank={{ item: "", monthly: 0, note: "" }}
+        typed={["item", "note"]}
         onSave={(r) =>
           !sameKeys(
             r.filter((x) => x.item.trim()),

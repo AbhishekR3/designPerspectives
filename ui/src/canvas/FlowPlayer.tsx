@@ -174,7 +174,7 @@ export function FlowCard({
         )}
       </div>
       {flow && (
-        <div className="flow-card float" data-testid="player">
+        <div className="flow-card float" data-corner="left" data-testid="player">
           <div className="flow-card-head">
             <span className="muted small">
               <Icon name="eye" size={13} /> View

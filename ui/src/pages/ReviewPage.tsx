@@ -22,7 +22,7 @@ import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoReviewsApi } from "../hooks/useBmoReviews";
 import { returnSpot } from "../hooks/useNavigation";
 import { useReview, type ReviewApi } from "../hooks/useReview";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import type { AppState, DesignReviewRequest, DesignReviewResponse, DesignReviewRow, DesignReviewSummary } from "../types";
 import { ReviewAskPanel } from "./ReviewBmo";
 import { ReviewRow, type RowCtx } from "./ReviewRow";
@@ -84,19 +84,8 @@ export function ReviewPage(p: Props) {
   const data = review.gone && !kept ? null : review.data;
   const summary = data?.review ?? reviews?.find((r) => r.id === id) ?? null;
 
-  // Escape closes the page, as on the Findings page: only for the page's own focus, not while something is being typed that takes
-  // the key itself, and not from inside the form that starts a review, whose ticks would go.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]")) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  // Not while something is being typed that takes the key itself, and not from inside the form that starts a review, whose ticks would go.
+  usePageEscape(root, onClose, { not: ".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]" });
 
   // From one address of the page to another, what had the focus is gone. When the page opens, the app sees to it.
   const place = at.view === "one" ? at.id : at.view;

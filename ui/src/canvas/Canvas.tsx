@@ -15,7 +15,7 @@ import {
   type NodeSelectionChange,
 } from "@xyflow/react";
 import type { DiagramContractMarks } from "../common/contractsText";
-import { canvasInsets } from "./coveredEdges";
+import { canvasInsets, fitInsets } from "./coveredEdges";
 import { viewToShow } from "./viewToShow";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
@@ -160,10 +160,11 @@ const FIT_MAX_ZOOM = 1.25;
 const motion = (ms: number) => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
 /**
  * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add palette,
- * the dock and the zoom buttons do not cover (measured now, so it follows the palette being open or collapsed).
+ * the dock and the zoom buttons do not cover (measured now, so it follows the palette being open or collapsed). `diagram`: its size, for what
+ * can be cleared in two ways (the card of a flow).
  */
-function fitOptions(canvas: HTMLElement | null, duration: number) {
-  const i = canvasInsets(canvas?.closest<HTMLElement>(".canvas-wrap") ?? canvas);
+function fitOptions(canvas: HTMLElement | null, duration: number, diagram: { width: number; height: number }) {
+  const i = fitInsets(canvas?.closest<HTMLElement>(".canvas-wrap") ?? canvas, diagram, FIT_PAD);
   const px = (v: number): `${number}px` => `${Math.max(FIT_PAD, v + FIT_PAD)}px`;
   return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, maxZoom: FIT_MAX_ZOOM, duration: motion(duration) };
 }
@@ -245,6 +246,7 @@ export function Canvas({
   const [positions, setPositions] = useState<P>({});
   const [sizeOverride, setSizeOverride] = useState<Record<string, Size>>({});
   const wrapper = useRef<HTMLDivElement>(null);
+  const fitView = useCallback((ms: number) => void rf.fitView(fitOptions(wrapper.current, ms, rf.getNodesBounds(rf.getNodes().filter((n) => !n.hidden)))), [rf]);
   const fitFor = useRef<string | null>(null);
   // Selecting several boxes: the current selection (also right after a change, before the next render),
   // whether a selection box is being drawn, and whether an add-to-selection key was down when the pointer went down.
@@ -384,7 +386,7 @@ export function Canvas({
       last = now;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!touched.current && fitFor.current === diagram.key) rf.fitView(fitOptions(el, 0));
+        if (!touched.current && fitFor.current === diagram.key) fitView(0);
       });
     });
     ro.observe(el);
@@ -392,23 +394,23 @@ export function Canvas({
       cancelAnimationFrame(frame);
       ro.disconnect();
     };
-  }, [rf, diagram.key]);
+  }, [fitView, diagram.key]);
 
   // Fit the view once per diagram, after positions exist.
   useEffect(() => {
     if (fitFor.current !== diagram.key && Object.keys(positions).length >= diagram.nodes.length) {
       fitFor.current = diagram.key;
-      requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 0)));
+      requestAnimationFrame(() => fitView(0));
     }
-  }, [positions, diagram, rf]);
+  }, [positions, diagram, fitView]);
 
   // Choosing a lens can open or close the dock with its colours: fit into what is free now, unless the person moved the view.
   const fitLens = useRef(lens.id);
   useEffect(() => {
     if (fitLens.current === lens.id) return;
     fitLens.current = lens.id;
-    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 200)));
-  }, [lens.id, diagram.key, rf]);
+    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => fitView(200));
+  }, [lens.id, diagram.key, fitView]);
 
   // A box that a person just added is named on the canvas: bring it into view when it is not (a free spot can be beside the view).
   const broughtIn = useRef<string | null>(null);
@@ -915,7 +917,7 @@ export function Canvas({
           // Corners set by hand do not fit a new arrangement: those lines go back to automatic.
           carryPoints(() => []);
         }
-        requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 300)));
+        requestAnimationFrame(() => fitView(300));
       },
       nudge(ids, dx, dy) {
         if (!editable) return;
@@ -975,10 +977,10 @@ export function Canvas({
             return movePoints(boxes, keep, pts, [e.source, e.target]);
           });
         }
-        requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 300)));
+        requestAnimationFrame(() => fitView(300));
       },
       fit() {
-        rf.fitView(fitOptions(wrapper.current, 200));
+        fitView(200);
       },
       zoom(dir) {
         touched.current = true;
@@ -1051,7 +1053,7 @@ export function Canvas({
         return taken;
       },
     }),
-    [rf, store, diagram, version, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
+    [rf, fitView, store, diagram, version, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
   );
 
   return (
@@ -1210,7 +1212,7 @@ export function Canvas({
           // The buttons zoom without an event for `onMove`.
           onZoomIn={() => void (touched.current = true)}
           onZoomOut={() => void (touched.current = true)}
-          onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))}
+          onFitView={() => fitView(200)}
         />
         {children}
       </ReactFlow>

@@ -16,6 +16,7 @@ import { Icon } from "../common/icons";
 import { introText, outOfDateText } from "../common/digestsText";
 import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
+import { usePageEscape } from "../common/usePageEscape";
 import type { ChipHandlers } from "../common/BmoAnswer";
 import { TALK_INTRO } from "../common/talkText";
 import { useBmoStatus } from "../hooks/useBmo";
@@ -240,6 +241,10 @@ function ImportHome({
     </Section>
   );
 
+  // Escape closes the page, as the other pages over the diagram. A field keeps the key: there it is the way out of the field.
+  const root = useRef<HTMLDivElement>(null);
+  usePageEscape(root, onClose, { button: '[data-testid="open-import"]', notFromFields: true });
+
   // Back from the guided import or a talk, the button that was pressed is gone: the focus goes to this page's heading.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -259,7 +264,7 @@ function ImportHome({
   }, [loaded, route.describe]);
 
   return (
-    <div className="page import-page" data-testid="import-page">
+    <div ref={root} className="page import-page" data-testid="import-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="import-close">
           <Icon name="back" size={14} /> Diagram

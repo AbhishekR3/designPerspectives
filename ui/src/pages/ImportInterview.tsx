@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../common/icons";
+import { usePageEscape } from "../common/usePageEscape";
 import { useBmoStatus } from "../hooks/useBmo";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useInterview } from "../hooks/useInterview";
@@ -90,6 +91,9 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
     },
     [go, hush, clearFailed, moves],
   );
+
+  // One step back, as the button "Import page". A field keeps the key.
+  usePageEscape(root, () => void walk("import"), { notFromFields: true });
 
   const save: View["save"] = (s) => {
     if (!section) return;

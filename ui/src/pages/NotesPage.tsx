@@ -9,7 +9,7 @@ import { api } from "../api";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { errorMessage } from "../common/notify";
-import { dialogOpen } from "../panels/formParts";
+import { usePageEscape } from "../common/usePageEscape";
 import type { AppState, NoteObject, NoteObjectLevel, NoteSticky, NotesResponse } from "../types";
 
 const GROUPS: { level: NoteObjectLevel; title: string }[] = [
@@ -56,19 +56,8 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
     };
   }, [state.version]);
 
-  // Escape closes the page. Taken on the way down, as on the Findings page: the app's own Escape would mark the key as used.
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
-      const t = e.target instanceof Element ? e.target : null;
-      if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="notes-btn"]')) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  usePageEscape(root, onClose, { button: '[data-testid="notes-btn"]' });
 
   const q = query.trim().toLowerCase();
   const objects = useMemo(() => (notes?.objects ?? []).filter((o: NoteObject) => !q || o.name.toLowerCase().includes(q) || o.text.toLowerCase().includes(q)), [notes, q]);

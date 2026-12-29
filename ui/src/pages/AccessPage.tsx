@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../common/icons";
+import { usePageEscape } from "../common/usePageEscape";
 import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import {
@@ -129,26 +130,19 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const at = { r: Math.min(pos.r, Math.max(nRows - 1, 0)), c: Math.min(pos.c, Math.max(nCols - 1, 0)) };
   cellAt.current = at;
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
-      if (t && t.closest("[role=dialog]")) return;
-      // The cell detail closes first and the focus goes back to its cell; a second Escape closes the page.
-      if (detailOpen.current) {
-        e.preventDefault();
-        e.stopPropagation();
-        setDetail(null);
-        const { r, c } = cellAt.current;
-        window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-pos="${r},${c}"]`)?.focus());
-        return;
-      }
-      onClose();
-    };
-    // Capture phase: the diagram's own Escape (clear the selection) must not take the key before the page does.
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  const root = useRef<HTMLDivElement>(null);
+  // The cell detail closes first and the focus goes back to its cell; a second Escape closes the page.
+  usePageEscape(
+    root,
+    (e) => {
+      if (!detailOpen.current) return onClose();
+      e.stopPropagation();
+      setDetail(null);
+      const { r, c } = cellAt.current;
+      window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-pos="${r},${c}"]`)?.focus());
+    },
+    { button: '[data-testid="access-btn"]' },
+  );
 
   const focusCell = (r: number, c: number) => {
     setPos({ r, c });
@@ -270,7 +264,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const lettersOrder = (l: string) => DATA_ACCESS_LETTERS.indexOf(l);
 
   return (
-    <div className="page" data-testid="access-page">
+    <div ref={root} className="page" data-testid="access-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="access-close">
           <Icon name="back" size={14} /> Diagram
