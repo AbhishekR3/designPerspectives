@@ -8,7 +8,7 @@
 import { logError } from "../core/logContext.js";
 import { ModelError } from "../core/modelEdits.js";
 import { BmoError } from "./backend.js";
-import { commandRuns } from "./commandBackend.js";
+import { callRuns } from "./commandBackend.js";
 import { clearCallHandoff } from "./handoffBackend.js";
 import { BMO_HANDOFF_FOLDER } from "./prompts.js";
 
@@ -17,10 +17,10 @@ export const UNREAD_CALL_ANSWER = `BMO's answer about an observed call lies in $
 
 /**
  * Take it out of the folder with the run log. "unread": an answer to it lies there that nobody has read, so nothing was removed (`discard`: it goes
- * too). While a command runs in the project its files stay, because that run removes them itself. ModelError when a file cannot be removed.
+ * too). While a command runs with a prompt about a call its files stay, because that run removes them itself. ModelError when a file cannot be removed.
  */
 export function dropWaitingCall(projectDir: string, discard: boolean): "unread" | "done" {
-  if (commandRuns(projectDir)) return "done";
+  if (callRuns(projectDir)) return "done";
   try {
     return clearCallHandoff(projectDir, !discard) === "unread" ? "unread" : "done";
   } catch (e) {

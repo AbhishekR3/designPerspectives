@@ -8,23 +8,29 @@
  * 2. BMO's own redaction runs over each body alone (its rules read JSON as such) and then over the whole call. It runs outside the redaction of
  *    the prompt (`RedactionScope`), so neither "send as it is", nor the project's "not a secret" list, nor a value that another place lets
  *    through can bring back anything here. Its masks are not in the preview's list of masked items: there is nothing to choose.
- * 3. Only then is it cut: without its bodies, or in pieces by lines (`cutCall`), the same way every time. A line longer than a piece is cut by
- *    characters, never inside a surrogate pair. Lines keep the numbers they have in the whole message, so a cite of a piece is one of the call.
+ * 3. A last look goes over the block as it is sent, with its line numbers (`settled`), first over the whole call.
+ * 4. Only then is it cut: without its bodies, or in pieces by lines (`cutCall`), the same way every time, so that a piece holds nothing the whole
+ *    call hides. A line longer than a piece is cut by characters, never inside a surrogate pair. Lines keep the numbers they have in the whole
+ *    message, so a cite of a piece is one of the call.
+ *
+ * The bodies of a call that is far too large for all of that are not looked at (`tooLongToBuild`): it can be asked about without them.
  *
  * `CallShown` is what one prompt holds of it, and `callText` makes the block's text from that alone. The hand-off keeps it beside the prompt
  * (`call.json`), so that file never holds more than the preview showed. `readShownCall` and `readCase` read what was in a file.
  *
- * Not in it: the state, the duration, the notes, the point, the times and who did what with the call.
+ * dp's own lines at the top say whether the call is still under way and what a person did with it by hand (`factsOf`), as far as the run log tells,
+ * since a reply that a person typed is not the service's. Not in it: names, the duration, the notes, the point and the times.
  */
 
+import { createHash } from "node:crypto";
 import { isObj, ONE_LINE_BAD, UNSEEN } from "../core/util.js";
 import { MASK } from "../shared/secretFields.js";
-import { BMO_CALL_PIECES_MAX, type BmoCallPart, type CallMessage, type TestCallDetail } from "../shared/types.js";
+import { BMO_CALL_PIECES_MAX, type BmoCallPart, type CallMessage, type TestCallAct, type TestCallDetail } from "../shared/types.js";
 import { BmoError } from "./backend.js";
 import { redactText } from "./redact.js";
 
-/** What of a call of the run log a prompt is made from. */
-export type CallSeen = Pick<TestCallDetail, "id" | "relationshipId" | "request" | "response">;
+/** What of a call of the run log a prompt is made from. Without a state it is over, and nobody touched it. */
+export type CallSeen = Pick<TestCallDetail, "id" | "relationshipId" | "request" | "response"> & Partial<Pick<TestCallDetail, "state" | "edited" | "acts">>;
 
 export const CALL_SIDES = ["request", "reply"] as const;
 export type CallSide = (typeof CALL_SIDES)[number];
@@ -41,8 +47,74 @@ export const CALL_GONE = "That call is not in the run log any more, so it cannot
 export const CALL_MAIN_ONLY = "System Testing works on the main model, so a call is sent to BMO with the main model alone. Leave the draft, the older version or the comparison first.";
 export const CALL_LINE_GONE = "The relationship of this call is not in the model any more, so BMO cannot be asked about it.";
 const CALL_NOT_REDACTED = "dp could not check this call for secrets, so nothing was sent.";
+/** An answer to a written prompt is asked for, and dp has neither that prompt nor the call any more. */
+export const CALL_PROMPT_GONE =
+  "The prompt about this call is gone: dp removed it together with the run log or when it stopped, or another prompt took its place. So an answer to it cannot be read any more.";
+export const STALE_CALL =
+  "The prompt is not the one that was shown (the call went on, or the model, the code or the LLM's context window changed since the preview). Look at the preview again and confirm it.";
 export const STALE_PIECES =
-  "This call is cut into another number of pieces now (the model, the code or the LLM's context window changed since). Look at the preview of the whole call again, then choose a piece.";
+  "This call is cut into other pieces now (the call went on, or the model, the code or the LLM's context window changed since). Look at the preview of the whole call again, then choose a piece.";
+
+// ------------------------------------------------------------------ what became of it
+
+/** What dp says of a call beside its lines, by the key that `call.json` keeps. Only what the run log can tell, and never who. */
+const FACTS = {
+  resent: "A person sent this call again from System Testing.",
+  "resent-changed": "A person changed the request by hand and sent the call again from System Testing.",
+  "request-changed": "A person changed the request by hand while the call was paused.",
+  "reply-changed": "A person changed the reply by hand while the call was paused.",
+  changed: "A person changed the request or the reply by hand while the call was paused; dp did not record which.",
+  answered: "A person answered this call by hand: the reply did not come from the service.",
+  dropped: "A person dropped this call: it never reached the service.",
+  "reply-dropped": "A person dropped this call at its reply: the caller never got it.",
+  "under-way": "The call is still under way, so there is no reply yet.",
+  "reply-paused": "The reply is paused: the caller has not got it yet.",
+  "reply-under-way": "The call is still under way: the caller may not have all of this reply yet.",
+  "no-reply": "dp recorded no reply to this call.",
+} as const;
+export type CallFact = keyof typeof FACTS;
+const isFact = (v: unknown): v is CallFact => typeof v === "string" && Object.hasOwn(FACTS, v);
+
+/** What became of the call, as far as its state and the acts say. A call pauses at its request, at its reply, or at both in that order. */
+function factsOf({ state = "done", edited = false, acts = [], response }: CallSeen): CallFact[] {
+  const out = new Set<CallFact>();
+  const did = (what: TestCallAct["do"]): boolean => acts.some((a) => a.do === what);
+  const resent = did("resent");
+  // An answer by hand counts as a change too, so only without one is it the request that was changed before it was sent again.
+  if (resent) out.add(edited && !did("changed") && !did("answered") ? "resent-changed" : "resent");
+  for (const [i, a] of acts.entries()) {
+    if (a.do !== "changed") continue;
+    const pauses = acts.slice(0, i).filter((x) => x.do === "paused").length;
+    // A call that is sent again pauses at its reply only. One pause alone does not say where it was, unless no reply came.
+    if (resent || pauses > 1) out.add("reply-changed");
+    else out.add(!response || acts.slice(i).some((x) => x.do === "paused") ? "request-changed" : "changed");
+  }
+  switch (state) {
+    case "held-request":
+    case "forwarded":
+      out.add(response ? "reply-under-way" : "under-way");
+      break;
+    case "held-response":
+      out.add("reply-paused");
+      break;
+    case "dropped":
+      out.add(response ? "reply-dropped" : "dropped");
+      break;
+    case "replied":
+      out.add("answered");
+      break;
+    case "done":
+    case "passed":
+    case "failed":
+      if (!response) out.add("no-reply");
+      break;
+    default: {
+      const never: never = state;
+      return never;
+    }
+  }
+  return [...out];
+}
 
 // ------------------------------------------------------------------ the call as lines
 
@@ -57,6 +129,8 @@ export interface CallLines {
   lines: string[];
   /** How many of the lines stand before the body. */
   head: number;
+  /** How many lines the message has: more than there are here when its body was not looked at. */
+  total: number;
   body: Body;
 }
 
@@ -64,8 +138,11 @@ export interface CallLines {
 export interface ObservedCall {
   id: string;
   relationshipId: string;
+  facts: CallFact[];
   request: CallLines;
   reply: CallLines | null;
+  /** All of it as a prompt holds it. The lines above are the ones in here. */
+  whole: CallShown;
 }
 
 const HIDDEN_SIGN = new RegExp(`(?!\t)${ONE_LINE_BAD.source}`, "gu");
@@ -79,35 +156,75 @@ function redacted(lines: readonly string[]): string[] {
   return r.text.split("\n");
 }
 
-function linesOf(m: CallMessage, first: string): CallLines {
+const bodyText = (m: CallMessage): string => (m.body === null || m.bodyKind === "binary" || m.bodyKind === "none" || m.bodyKind === "dropped" ? "" : m.body);
+
+/** The lines of a body. The line break at its end starts no line of its own. */
+function countLines(text: string): number {
+  let n = text === "" || text.endsWith("\n") ? 0 : 1;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) n++;
+  return n;
+}
+
+/** `bodies`: false leaves the body out without a look at it. */
+function linesOf(m: CallMessage, first: string, bodies: boolean): CallLines {
   const head = [first, ...m.headers.map(([k, v]) => `${k}: ${v}`)].map(visible);
-  const text = m.body === null || m.bodyKind === "binary" || m.bodyKind === "none" || m.bodyKind === "dropped" ? "" : m.body;
-  // The line break at the end of a text starts no line of its own.
+  const text = bodyText(m);
   const body =
-    text === ""
+    !bodies || text === ""
       ? []
       : text
           .replace(/\n$/, "")
           .split("\n")
           .map((l) => visible(l.endsWith("\r") ? l.slice(0, -1) : l));
-  return { lines: body.length ? [...head, "", ...redacted(body)] : head, head: head.length, body: { kind: m.bodyKind, bytes: m.bytes } };
+  return {
+    lines: body.length ? [...head, "", ...redacted(body)] : head,
+    head: head.length,
+    total: text === "" ? head.length : head.length + 1 + countLines(text),
+    body: { kind: m.bodyKind, bytes: m.bytes },
+  };
 }
 
 /** Between the two messages while they are looked at together, so that a header at the end of the one takes nothing of the other for its value. */
 const BETWEEN = ["", "---", ""];
 
-/** The call as BMO may get it. BmoError "refused" when it cannot be redacted. */
-export function observedCall(d: CallSeen): ObservedCall {
-  const request = linesOf(d.request, [d.request.method, d.request.path].filter(Boolean).join(" ") || "(no first line)");
-  const reply = d.response ? linesOf(d.response, d.response.status === undefined ? "HTTP" : `HTTP ${d.response.status}`) : null;
+/** The call as BMO may get it; `bodies`: false for one whose bodies are not even looked at. BmoError "refused" when it cannot be redacted. */
+export function observedCall(d: CallSeen, bodies = true): ObservedCall {
+  const request = linesOf(d.request, [d.request.method, d.request.path].filter(Boolean).join(" ") || "(no first line)", bodies);
+  const reply = d.response ? linesOf(d.response, d.response.status === undefined ? "HTTP" : `HTTP ${d.response.status}`, bodies) : null;
   const all = redacted([...request.lines, ...BETWEEN, ...(reply?.lines ?? [])]);
   const at = request.lines.length + BETWEEN.length;
-  return {
+  const call = {
     id: d.id,
     relationshipId: d.relationshipId,
+    facts: factsOf(d),
     request: { ...request, lines: all.slice(0, request.lines.length) },
     reply: reply && { ...reply, lines: all.slice(at, at + reply.lines.length) },
   };
+  // What is cut out of the call later is cut out of these lines: what only the last look at the whole of it hides stays hidden in a piece.
+  const whole = excerpts(call, null);
+  const last = (side: CallSide, m: CallLines): CallLines => ({ ...m, lines: whole[side]?.lines ?? [] });
+  return { ...call, request: last("request", call.request), reply: call.reply && last("reply", call.reply), whole };
+}
+
+/** A line's number and the signs behind it, about. */
+const NUMBER_BYTES = 8;
+/** The most bytes of bodies, laid out with their line numbers, that dp looks through: that already takes a few seconds, in which it does nothing else. */
+const LOOK_MAX_BYTES = 6_000_000;
+/** How much larger than all the pieces a call must be before dp leaves its bodies alone: what is masked makes it smaller. */
+const FAR = 2;
+
+/**
+ * About how many tokens the bodies of a call take when it is far too large to be asked about with them, at once or in pieces; else null.
+ * Worked out before any look at them. `limit`: the tokens a prompt may have.
+ */
+export function tooLongToBuild(d: CallSeen, limit: number | undefined): number | null {
+  let bytes = 0;
+  for (const m of [d.request, d.response]) {
+    const text = m ? bodyText(m) : "";
+    bytes += Buffer.byteLength(text, "utf-8");
+    if (bytes <= LOOK_MAX_BYTES) bytes += countLines(text) * NUMBER_BYTES;
+  }
+  return bytes > Math.min(LOOK_MAX_BYTES, limit === undefined ? Infinity : FAR * BMO_CALL_PIECES_MAX * limit * 4) ? Math.ceil(bytes / 4) : null;
 }
 
 // ------------------------------------------------------------------ pieces
@@ -135,6 +252,15 @@ function partEnd(line: string, from: number, room: number): number {
   }
   return end;
 }
+
+const CUT_CHARS = 12;
+const CUT = new RegExp(`^[0-9a-f]{${CUT_CHARS}}$`);
+/** Names one cutting of a call: the bounds of its pieces and the text they are cut from (`BmoCallPreview.cut`). */
+export const cutName = (call: ObservedCall, pieces: readonly CallPiece[]): string =>
+  createHash("sha256")
+    .update(`${JSON.stringify(pieces)}\n${callText(call.whole)}`, "utf-8")
+    .digest("hex")
+    .slice(0, CUT_CHARS);
 
 /** The call in pieces of at most `room` bytes each, or null when that takes more than `BMO_CALL_PIECES_MAX`. */
 export function cutCall(call: ObservedCall, room: number): CallPiece[] | null {
@@ -186,10 +312,9 @@ export interface CallShown {
   id: string;
   relationshipId: string;
   part: BmoCallPart | null;
+  facts: CallFact[];
   request?: CallExcerpt;
   reply?: CallExcerpt;
-  /** There is no reply to the call. */
-  noReply?: true;
   /** Of a piece: what each piece holds, this one too. */
   pieces?: CallPiece[];
 }
@@ -200,15 +325,17 @@ function excerptOf(m: CallLines, span: CallSpan): CallExcerpt {
   // The end first: on one line both count from its start.
   if (span.to !== undefined) lines[end] = lines[end]!.slice(0, span.to);
   if (span.from !== undefined) lines[0] = lines[0]!.slice(span.from - 1);
-  return { span, lines, total: m.lines.length, body: m.body };
+  return { span, lines, total: m.total, body: m.body };
 }
 
 /** The part of a call that a prompt asks about. `pieces`: how it was cut, for a numbered piece. */
-export function shownOf(call: ObservedCall, part: BmoCallPart | null, pieces?: CallPiece[]): CallShown {
+export const shownOf = (call: ObservedCall, part: BmoCallPart | null, pieces?: CallPiece[]): CallShown => (part === null ? call.whole : excerpts(call, part, pieces));
+
+function excerpts(call: Omit<ObservedCall, "whole">, part: BmoCallPart | null, pieces?: CallPiece[]): CallShown {
   const spans: CallPiece = {};
   if (typeof part === "object" && part !== null) Object.assign(spans, pieces?.[part.n - 1]);
   else for (const side of CALL_SIDES) if (call[side]) spans[side] = { first: 1, last: part === "no-bodies" ? call[side].head : call[side].lines.length };
-  const out: CallShown = { id: call.id, relationshipId: call.relationshipId, part, ...(call.reply ? {} : { noReply: true as const }), ...(pieces ? { pieces } : {}) };
+  const out: CallShown = { id: call.id, relationshipId: call.relationshipId, part, facts: call.facts, ...(pieces ? { pieces } : {}) };
   for (const side of CALL_SIDES) if (spans[side] && call[side]) out[side] = excerptOf(call[side], spans[side]);
   return settled(out);
 }
@@ -217,11 +344,13 @@ const BODY_WORDS: Record<CallMessage["bodyKind"], string> = { json: "JSON", form
 const count = (n: number): string => n.toLocaleString("en-US");
 
 /** What dp says of a body that is not in the lines, or null: it is, or there is none. */
-function bodyNote(side: CallSide, { body: { kind, bytes } }: CallExcerpt, part: BmoCallPart | null): string | null {
+function bodyNote(side: CallSide, { span, total, body: { kind, bytes } }: CallExcerpt, part: BmoCallPart | null): string | null {
   const size = `${count(bytes)} byte${bytes === 1 ? "" : "s"}`;
-  if (kind === "none") return `The ${side} has no body.`;
+  // It can have had one: an event stream and a body over 1 MB go through unread.
+  if (kind === "none") return `dp recorded no body of the ${side}.`;
   if (kind === "binary" || kind === "dropped") return `The body of the ${side} is ${BODY_WORDS[kind]}, so it is not here (${size}).`;
-  return part === "no-bodies" && bytes > 0 ? `The body of the ${side} was left out on purpose (${BODY_WORDS[kind]}, ${size}).` : null;
+  if (part === "no-bodies" && bytes > 0) return `The body of the ${side} was left out on purpose (${BODY_WORDS[kind]}, ${size}).`;
+  return part === null && total > span.last ? `The body of the ${side} is not here, because the call is far too long (${BODY_WORDS[kind]}, ${size}).` : null;
 }
 
 /** "lines 3-9", "line 4", "line 4 from its character 2,001": one piece of a message in words. */
@@ -245,6 +374,7 @@ function rowsOf(s: CallShown): Row[] {
     if (text !== null) out.push({ text });
   };
   const { part, pieces } = s;
+  for (const fact of s.facts) say(FACTS[fact]);
   if (typeof part === "object" && part !== null) {
     say(`This is piece ${part.n} of ${part.of} of one observed call. The other pieces are asked about one by one and are not here. They hold:`);
     for (const [i, p] of (pieces ?? []).entries()) if (i !== part.n - 1) say(`- piece ${i + 1}: ${CALL_SIDES.flatMap((side) => (p[side] ? [`${side} ${spanText(p[side])}`] : [])).join("; ")}`);
@@ -258,12 +388,17 @@ function rowsOf(s: CallShown): Row[] {
     say("```");
     say(bodyNote(side, x, part));
   }
-  if (s.noReply) say("There is no reply to this call.");
   return out;
 }
 
+/** The text of each excerpt that `settled` made: its last look found nothing more to mask in exactly this text. */
+const SETTLED = new WeakMap<CallShown, string>();
+/** Whether dp's rules were just run over the text of this very excerpt; not for one that was read from a file. */
+export const isSettled = (s: CallShown): boolean => SETTLED.has(s);
+
 /** The text of the block. */
 export const callText = (s: CallShown): string =>
+  SETTLED.get(s) ??
   rowsOf(s)
     .map((r) => r.text)
     .join("\n");
@@ -296,7 +431,9 @@ function settled(s: CallShown): CallShown {
       const prefix = `${x.span.first + of.i}: `;
       x.lines[of.i] = look > LOOKS ? MASK : red.startsWith(prefix) ? red.slice(prefix.length) : red;
     }
-    if (same) return out;
+    if (!same) continue;
+    SETTLED.set(out, now.join("\n"));
+    return out;
   }
   throw new BmoError("refused", CALL_NOT_REDACTED);
 }
@@ -317,9 +454,17 @@ const holds = (o: Record<string, unknown>, must: readonly string[], may: readonl
 /** `callPart` as a request or a file has it; undefined: it is none. */
 export function readCallPart(v: unknown): BmoCallPart | undefined {
   if (v === "no-bodies") return v;
-  if (!isObj(v) || !holds(v, ["n", "of"])) return undefined;
-  const { n, of } = v;
-  return wholeNumber(n, 1) && wholeNumber(of, 2) && n <= of && of <= BMO_CALL_PIECES_MAX ? { n, of } : undefined;
+  if (!isObj(v) || !holds(v, ["n", "of"], ["cut"])) return undefined;
+  const { n, of, cut } = v;
+  if (!wholeNumber(n, 1) || !wholeNumber(of, 2) || n > of || of > BMO_CALL_PIECES_MAX) return undefined;
+  if (cut === undefined) return { n, of };
+  return isText(cut) && CUT.test(cut) ? { n, of, cut } : undefined;
+}
+
+/** Whether two parts are the same one. A piece that does not say of which cutting it is goes by its number. */
+export function samePart(a: BmoCallPart | null, b: BmoCallPart | null): boolean {
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  return a.n === b.n && a.of === b.of && (a.cut === undefined || b.cut === undefined || a.cut === b.cut);
 }
 
 function readSpan(v: unknown): CallSpan | null {
@@ -341,11 +486,12 @@ function readExcerpt(v: unknown): CallExcerpt | null {
 
 /** What a file kept of a call that was shown (`CallShown`), or null when it is not one. */
 export function readShownCall(v: unknown): CallShown | null {
-  if (!isObj(v) || !holds(v, ["id", "relationshipId", "part"], ["request", "reply", "noReply", "pieces"])) return null;
-  const { id, relationshipId, noReply, pieces: list } = v;
+  if (!isObj(v) || !holds(v, ["id", "relationshipId", "part", "facts"], ["request", "reply", "pieces"])) return null;
+  const { id, relationshipId, facts, pieces: list } = v;
   const part = v.part === null ? null : readCallPart(v.part);
-  if (!isText(id) || !CALL_ID.test(id) || !isText(relationshipId) || part === undefined || (noReply !== undefined && noReply !== true)) return null;
-  const out: CallShown = { id, relationshipId, part, ...(noReply ? { noReply } : {}) };
+  if (!isText(id) || !CALL_ID.test(id) || !isText(relationshipId) || part === undefined) return null;
+  if (!Array.isArray(facts) || !facts.every(isFact) || new Set(facts).size !== facts.length) return null;
+  const out: CallShown = { id, relationshipId, part, facts };
   for (const side of CALL_SIDES) {
     if (v[side] === undefined) continue;
     const x = readExcerpt(v[side]);

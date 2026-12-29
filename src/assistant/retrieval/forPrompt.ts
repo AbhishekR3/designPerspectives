@@ -21,6 +21,7 @@
 
 import { cleanRel } from "../../core/codeFiles.js";
 import { ModelError } from "../../core/modelEdits.js";
+import { NotFound } from "../../core/project.js";
 import { pathsOf } from "../../core/codeSearch.js";
 import { gitIgnored } from "../../core/gitIgnored.js";
 import { logWentOn } from "../../core/logContext.js";
@@ -33,6 +34,7 @@ import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
 import { fileGate, searchGate } from "../fileGate.js";
 import { isDigestKey, loadDigests, type LoadHow } from "../digestPack.js";
 import { readBmoManifest, readDigests, readFound, readWrittenCall, readWrittenPrompt, type WrittenPrompt } from "../handoffBackend.js";
+import { CALL_GONE, CALL_PROMPT_GONE, samePart } from "../observedCall.js";
 import { closedNow } from "../openNow.js";
 import { digestLookOf, planTask, StalePreview, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
@@ -155,8 +157,12 @@ export async function planWritten(env: BmoEnv, sel: Selectors, options: PlanOpti
   if (sel.call !== undefined) {
     // The call as that prompt has it: it can have left the run log since. Nothing is searched for it, and it has no digests.
     const shown = readWrittenCall(root);
-    const same = shown?.id === sel.call && JSON.stringify(shown.part) === JSON.stringify(sel.callPart ?? null);
-    return planTask(env, sel, { ...options, ...(shown && same ? { call: { shown, pieces: null, withoutBodies: false } } : {}) });
+    const same = shown?.id === sel.call && samePart(shown.part, sel.callPart ?? null);
+    try {
+      return planTask(env, sel, { ...options, ...(shown && same ? { call: { shown, pieces: null, cut: null, withoutBodies: false } } : {}) });
+    } catch (e) {
+      throw e instanceof NotFound && e.message === CALL_GONE ? new NotFound(CALL_PROMPT_GONE) : e;
+    }
   }
   const summary = sel.task === "digest-summary";
   const written = summary ? readWrittenPrompt(root) : null;

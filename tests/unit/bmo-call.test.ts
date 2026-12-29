@@ -2,12 +2,27 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { citeMark } from "../../src/assistant/citations.js";
 import { seenByOf } from "../../src/assistant/contextPack.js";
 import { citedAnswer, fakeBackend } from "../../src/assistant/fakeBackend.js";
-import { bmoHandoffDir, tagOf } from "../../src/assistant/handoffBackend.js";
+import { tagOf } from "../../src/assistant/handoffBackend.js";
 import { writeNotSecret } from "../../src/assistant/notSecret.js";
-import { CALL_GONE, CALL_LINE_GONE, CALL_MAIN_ONLY, CALL_NOT_HERE, cutCall, observedCall, readShownCall, shownOf, STALE_PIECES, type CallSeen } from "../../src/assistant/observedCall.js";
+import {
+  CALL_GONE,
+  CALL_LINE_GONE,
+  CALL_MAIN_ONLY,
+  CALL_NOT_HERE,
+  CALL_PROMPT_GONE,
+  callText,
+  cutCall,
+  observedCall,
+  readShownCall,
+  shownOf,
+  STALE_CALL,
+  STALE_PIECES,
+  type CallSeen,
+} from "../../src/assistant/observedCall.js";
 import { PICK_OWN, readPickedFile } from "../../src/assistant/packAttachments.js";
 import { logRun, runsDir } from "../../src/assistant/providerBackend.js";
 import { destinationOf, parseSelectors, parseStoredSelectors, planOptionsOf, planTask, previewOf, StalePreview, type BmoEnv, type Selectors } from "../../src/assistant/runTask.js";
@@ -15,37 +30,17 @@ import { envSeenBy } from "../../src/assistant/sight.js";
 import { parseSettings, writeSettings, type BmoSettings } from "../../src/assistant/settings.js";
 import { preview } from "../../src/assistant/tasks.js";
 import { clearLeftCalls } from "../../src/assistant/waitingCall.js";
-import { DiskCode } from "../../src/core/codeFiles.js";
-import { Drafts } from "../../src/core/drafts.js";
-import { Project } from "../../src/core/project.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { sightOf } from "../../src/core/visibleModel.js";
 import { buildApp } from "../../src/server/app.js";
 import { NEEDS_WHOLE } from "../../src/shared/hidingWords.js";
 import { MASK } from "../../src/shared/secretFields.js";
-import { BMO_CALL_PIECES_MAX, OBSERVED_CALL_LABEL, type BmoPreview } from "../../src/shared/types.js";
+import { BMO_CALL_PIECES_MAX, OBSERVED_CALL_LABEL, type BmoPreview, type TestCallAct } from "../../src/shared/types.js";
+import { ANSWER, app, CALL, closeApps, envOf, filesIn, HANDOFF, PAY, program, seen, written } from "./bmoCallFixture.js";
+import { demoDir, ok, ROLE_USERS, writeTestUsers } from "./helpers.js";
 import { ruleOf } from "./visibleFixture.js";
-import { Client, demoDir, ok, ROLE_USERS, writeAcceptedSettings, writeTestUsers } from "./helpers.js";
-import { startStandIn } from "./standInService.js";
 
-const PAY = "single-page-application--payments-controller";
 const SECRET = "sk_live_" + "4242abcdefABCDEF4242abcd";
-
-function seen(body: string, reply: string | null = '{"error":"no"}', o: Partial<CallSeen> = {}): CallSeen {
-  const headers: [string, string][] = [["content-type", "application/json"]];
-  return {
-    id: "c1",
-    relationshipId: PAY,
-    request: { method: "POST", path: "/api/payments", headers, body, bodyKind: "json", bytes: Buffer.byteLength(body), masked: [] },
-    response: reply === null ? null : { status: 422, headers, body: reply, bodyKind: "json", bytes: Buffer.byteLength(reply), masked: [] },
-    ...o,
-  };
-}
-
-function envOf(dir: string, call: CallSeen | null): BmoEnv {
-  const project = new Project(dir, null);
-  const disk = new DiskCode(project.codeRoot);
-  return { project, drafts: new Drafts(project), disk, view: { src: project, ref: "main", code: disk }, calls: (id) => (id === call?.id ? call : null) };
-}
 
 const settings = (v: Record<string, unknown> = {}): BmoSettings => {
   const r = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m", ...v });
@@ -53,8 +48,6 @@ const settings = (v: Record<string, unknown> = {}): BmoSettings => {
   return r.settings;
 };
 const WINDOW = settings({ contextWindows: { "ollama/m": 12_000 } });
-const CALL: Selectors = { task: "explain", call: "c1" };
-
 const shownBy = (env: BmoEnv, sel: Selectors, s = settings()): BmoPreview => previewOf(planTask(env, sel, planOptionsOf(s)), s, destinationOf(s, null));
 /** The block of the call as the prompt has it. */
 const blockOf = (user: string): string => user.split(`<<<DATA name="${OBSERVED_CALL_LABEL}"`)[1]!.split("<<<END DATA")[0]!;
@@ -66,8 +59,17 @@ describe("the selectors", () => {
       expect(() => parseSelectors({ task: "explain", call: "c1", [k]: v }), k).toThrow(`"${k}" is not used with "call"`);
     expect(() => parseSelectors({ task: "ask", text: "?", call: "c1" })).toThrow('"call" is only for the task "explain"');
     expect(() => parseSelectors({ task: "explain", element: "x", callPart: "no-bodies" })).toThrow('"callPart" is only used with "call"');
-    for (const callPart of ["all", { n: 0, of: 2 }, { n: 3, of: 2 }, { n: 1, of: 1 }, { n: 1, of: BMO_CALL_PIECES_MAX + 1 }, { n: 1, of: 2, x: 1 }])
+    for (const callPart of [
+      "all",
+      { n: 0, of: 2 },
+      { n: 3, of: 2 },
+      { n: 1, of: 1 },
+      { n: 1, of: BMO_CALL_PIECES_MAX + 1 },
+      { n: 1, of: 2, x: 1 },
+      ...["", "0123456789AB", "0123456789abc", 5, null].map((cut) => ({ n: 1, of: 2, cut })),
+    ])
       expect(() => parseSelectors({ task: "explain", call: "c1", callPart }), JSON.stringify(callPart)).toThrow('"callPart" must be');
+    expect(parseSelectors({ task: "explain", call: "c1", callPart: { n: 1, of: 2, cut: "0123456789ab" } }).callPart).toEqual({ n: 1, of: 2, cut: "0123456789ab" });
     expect(() => parseSelectors({ task: "explain", call: "../x" })).toThrow('"call" must be');
   });
 
@@ -85,7 +87,7 @@ describe("the prompt of a call", () => {
     expect(blockOf(p.user)).toContain(
       '### request: lines 1-4 of 4\n```\n1: POST /api/payments\n2: content-type: application/json\n3: \n4: {"amount":1}\n```\n### reply: lines 1-4 of 4\n```\n1: HTTP 422\n',
     );
-    expect(p.call).toEqual({ part: null, pieces: null, withoutBodies: false, folder: null });
+    expect(p.call).toEqual({ part: null, pieces: null, cut: null, withoutBodies: false, folder: null });
     expect(p.tooLarge).toBeNull();
     expect(p.search).toBeUndefined();
   });
@@ -141,6 +143,89 @@ describe("the prompt of a call", () => {
     // A statement whose cite does not hold is held back.
     expect(r.answer.shown.map((s) => s.text)).toEqual(["The call said reply.", "The call said request."]);
     expect(r.answer.heldBack).toHaveLength(3);
+    expect(r.answer.shown.flatMap((s) => s.cites.map(citeMark))).toEqual(["[Reply, line 1]", "[Request, line 4]"]);
+  });
+});
+
+describe("what became of the call", () => {
+  /** dp's own lines before the lines of the call. */
+  const saidOf = (user: string): string[] => blockOf(user).split("### ")[0]!.split("\n").slice(1, -1);
+  const acts = (...what: TestCallAct["do"][]): TestCallAct[] => what.map((d, at) => ({ do: d, at, by: "Jo Example" }));
+  const REQUEST_CHANGED = "A person changed the request by hand while the call was paused.";
+  const REPLY_CHANGED = "A person changed the reply by hand while the call was paused.";
+  const UNDER_WAY = "The call is still under way, so there is no reply yet.";
+
+  it.each<[string, boolean, Partial<CallSeen>, string[]]>([
+    ["over, and nobody touched it", true, { state: "done", edited: false, acts: [] }, []],
+    ["over with no reply", false, { state: "failed" }, ["dp recorded no reply to this call."]],
+    ["paused at its request", false, { state: "held-request", acts: acts("paused") }, [UNDER_WAY]],
+    ["on its way", false, { state: "forwarded" }, [UNDER_WAY]],
+    ["paused at its reply", true, { state: "held-response", acts: acts("paused") }, ["The reply is paused: the caller has not got it yet."]],
+    ["on its way back", true, { state: "forwarded" }, ["The call is still under way: the caller may not have all of this reply yet."]],
+    ["changed and on its way", false, { state: "forwarded", edited: true, acts: acts("paused", "changed", "released") }, [REQUEST_CHANGED, UNDER_WAY]],
+    ["changed at its request, then paused at its reply", true, { state: "done", edited: true, acts: acts("paused", "changed", "released", "paused", "released") }, [REQUEST_CHANGED]],
+    ["changed at its reply", true, { state: "done", edited: true, acts: acts("paused", "released", "paused", "changed", "released") }, [REPLY_CHANGED]],
+    ["changed at both", true, { state: "done", edited: true, acts: acts("paused", "changed", "released", "paused", "changed", "released") }, [REQUEST_CHANGED, REPLY_CHANGED]],
+    [
+      "changed at its only pause",
+      true,
+      { state: "done", edited: true, acts: acts("paused", "changed", "released") },
+      ["A person changed the request or the reply by hand while the call was paused; dp did not record which."],
+    ],
+    ["answered by hand", true, { state: "replied", edited: true, acts: acts("paused", "answered") }, ["A person answered this call by hand: the reply did not come from the service."]],
+    ["dropped", false, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call: it never reached the service."]],
+    ["dropped at its reply", true, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call at its reply: the caller never got it."]],
+    ["sent again", true, { state: "done", edited: false, acts: acts("resent") }, ["A person sent this call again from System Testing."]],
+    ["sent again with changes", true, { state: "done", edited: true, acts: acts("resent") }, ["A person changed the request by hand and sent the call again from System Testing."]],
+  ])("%s: dp says that, and never who", (_what, replied, o, said) => {
+    const p = shownBy(envOf(demoDir(), seen("{}", replied ? "{}" : null, o)), CALL);
+    expect(saidOf(p.user)).toEqual(said);
+    expect(p.user).not.toContain("Jo Example");
+    expect(p.system).toContain("they say when a person changed, answered or dropped the call by hand, and when it is still under way");
+  });
+
+  it("is read from the run log, and a prompt from before is refused in words that name the call", async () => {
+    const { c, testing, url } = await app({ backend: { bmoBackend: fakeBackend({ explain: ANSWER }) } });
+    await ok(c.put("/api/testing/breakpoints", { breakpoints: [{ id: "b1", on: { type: "relationship", id: PAY } }] }));
+    const caller = fetch(`${url}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"amount":1}' }).then((r) => r.text());
+    const at = (state: string) => vi.waitFor(() => expect(testing.state().calls.at(-1)?.state).toBe(state), { timeout: 10_000, interval: 10 });
+    await at("held-request");
+    const id = testing.state().calls.at(-1)!.id;
+    const look = (call = id): Promise<BmoPreview> => ok(c.post("/api/bmo/preview", { task: "explain", call }));
+    const paused = await look();
+    expect(saidOf(paused.user)).toEqual([UNDER_WAY]);
+    await ok(c.post(`/api/testing/calls/${id}/release`, { do: "continue", request: { body: '{"amount":2}' }, pauseOnReply: true }));
+    await at("held-response");
+    expect(saidOf((await look()).user)).toEqual([REQUEST_CHANGED, "The reply is paused: the caller has not got it yet."]);
+    const stale = await c.post("/api/bmo/run", { task: "explain", call: id, hash: paused.hash });
+    expect([stale.status, stale.json()]).toEqual([409, { detail: STALE_CALL, stale: true }]);
+    expect(STALE_CALL).toContain("(the call went on, or the model, ");
+    await ok(c.post(`/api/testing/calls/${id}/release`, { do: "reply", status: 503, body: '{"by":"hand"}' }));
+    expect(await caller).toBe('{"by":"hand"}');
+    await at("replied");
+    expect(saidOf((await look()).user)).toEqual([REQUEST_CHANGED, "A person answered this call by hand: the reply did not come from the service."]);
+
+    // Every other prompt is refused with the words it always had.
+    const other = await c.post("/api/bmo/run", { task: "explain", element: "database", lens: "architect", hash: "x" });
+    expect([other.status, other.json().detail]).toEqual([
+      409,
+      "The prompt is not the one that was shown (the model, the code, the inputs or the LLM's context window changed since the preview). Look at the preview again and confirm it.",
+    ]);
+  });
+
+  it("a file that says something else of it is not read", () => {
+    const shown = shownOf(observedCall(seen("{}", null, { state: "dropped" })), null);
+    const file = JSON.parse(JSON.stringify(shown));
+    expect(readShownCall(file)).toEqual(shown);
+    const { facts: _none, ...without } = file;
+    for (const bad of [
+      without,
+      { ...file, facts: ["dropped", "dropped"] },
+      { ...file, facts: ["A person of the name Jo dropped it."] },
+      { ...file, facts: ["toString"] },
+      { ...file, facts: "dropped" },
+    ])
+      expect(readShownCall(bad)).toBeNull();
   });
 });
 
@@ -154,13 +239,13 @@ describe("a call that is too large", () => {
     expect(whole.tooLarge).toContain("Leave its bodies out, or ask about it one piece at a time.");
     const of = whole.call!.pieces!;
     expect(of).toBeGreaterThan(1);
-    expect(whole.call!.withoutBodies).toBe(true);
+    expect(whole.call).toMatchObject({ withoutBodies: true, cut: expect.stringMatching(/^[0-9a-f]{12}$/) });
     const all: string[] = [];
     const hashes = new Set<string>();
     for (let n = 1; n <= of; n++) {
       const p = shownBy(env, { ...CALL, callPart: { n, of } }, WINDOW);
       expect(p.tooLarge, `piece ${n}`).toBeNull();
-      expect(p.call).toEqual({ part: { n, of }, pieces: of, withoutBodies: false, folder: null });
+      expect(p.call).toEqual({ part: { n, of }, pieces: of, cut: whole.call!.cut, withoutBodies: false, folder: null });
       const block = blockOf(p.user);
       expect(block).toContain(`This is piece ${n} of ${of} of one observed call.`);
       expect(block.match(/^- piece \d+: /gm)).toHaveLength(of - 1);
@@ -183,6 +268,47 @@ describe("a call that is too large", () => {
       expect(() => shownBy(e, { ...CALL, callPart: part }, s)).toThrow(StalePreview);
       expect(() => shownBy(e, { ...CALL, callPart: part }, s)).toThrow(STALE_PIECES);
     }
+  });
+
+  it("a piece of another cutting is stale although the number of pieces is the same", () => {
+    const cut = shownBy(env, CALL, WINDOW).call!.cut!;
+    const other = envOf(demoDir(), seen(large.request.body!.replace("value number 7 ", "value number 8 ")));
+    const { pieces: of, cut: now } = shownBy(other, CALL, WINDOW).call!;
+    expect(of).toBe(shownBy(env, CALL, WINDOW).call!.pieces);
+    expect(now).not.toBe(cut);
+    expect(() => shownBy(other, { ...CALL, callPart: { n: 1, of: of!, cut } }, WINDOW)).toThrow(STALE_PIECES);
+    const named = shownBy(other, { ...CALL, callPart: { n: 1, of: of!, cut: now! } }, WINDOW);
+    expect(named.call).toMatchObject({ part: { n: 1, of, cut: now }, cut: now });
+    // A page that sends no name goes by the number, and gets the same prompt.
+    expect(shownBy(other, { ...CALL, callPart: { n: 1, of: of! } }, WINDOW).user).toBe(named.user);
+  });
+
+  it("what only the look at the numbered whole hides is in no piece either", () => {
+    // Alone this line is not a secret for dp's rules; behind its line number it is.
+    const line = `:token1234:${"Zanzibar".repeat(40)} end`;
+    const call = observedCall(seen(`first\n${line}\nlast`, null));
+    expect(callText(shownOf(call, null))).toContain(`5: :token1234:${MASK} end`);
+    for (let room = 60; room < 400; room += 20) {
+      const pieces = cutCall(call, room)!;
+      for (let n = 1; n <= pieces.length; n++) expect(callText(shownOf(call, { n, of: pieces.length }, pieces)), `${room} bytes, piece ${n}`).not.toMatch(/anzi|ziba/);
+    }
+  });
+
+  it("the bodies of one that is larger by far are left out before any look at them", () => {
+    const body = JSON.stringify({ rows: Array.from({ length: 24_000 }, (_, i) => ({ id: i, name: `Customer ${i}` })) });
+    const huge = envOf(demoDir(), seen(body, body));
+    const p = shownBy(huge, CALL, WINDOW);
+    expect(p.call).toEqual({ part: null, pieces: null, cut: null, withoutBodies: true, folder: null });
+    expect(p.tooLarge).toMatch(/^The prompt would be about [\d,]+ tokens, far more than dp sends about one call, at once or in pieces\. Leave its bodies out\.$/);
+    expect(p.estTokens).toBeGreaterThan(400_000);
+    expect(blockOf(p.user)).toContain(`The body of the reply is not here, because the call is far too long (JSON, ${Buffer.byteLength(body).toLocaleString("en-US")} bytes).`);
+    expect(p.user).not.toContain("Customer");
+    expect(() => shownBy(huge, { ...CALL, callPart: { n: 1, of: 20 } }, WINDOW)).toThrow(STALE_PIECES);
+    const less = shownBy(huge, { ...CALL, callPart: "no-bodies" }, WINDOW);
+    expect(less.tooLarge).toBeNull();
+    expect(blockOf(less.user)).toContain("The body of the reply was left out on purpose (JSON, ");
+    // No window of the model is known: it is still far more than a run takes.
+    expect(shownBy(envOf(demoDir(), seen(JSON.stringify("x".repeat(3_500_000)), JSON.stringify("x".repeat(3_500_000)))), CALL).tooLarge).toContain("far more than dp sends about one call");
   });
 
   it("without its bodies the block says so, with their sizes", () => {
@@ -239,41 +365,7 @@ describe("the run record", () => {
 
 // ------------------------------------------------------------------ the routes
 
-const cleanup: (() => Promise<unknown>)[] = [];
-afterEach(async () => {
-  for (const f of cleanup.splice(0).reverse()) await f();
-});
-
-const ANSWER = citedAnswer([{ text: "The reply was a success.", cites: [{ kind: "call", ref: "reply", lines: "1", quote: "HTTP 200" }] }]);
-
-/** A server with one call "c1" in its run log. */
-async function app(o: { users?: true; bmo?: Record<string, unknown>; backend?: Parameters<typeof buildApp>[1] } = {}) {
-  const target = await startStandIn();
-  cleanup.push(() => target.close());
-  const dir = demoDir();
-  await ok(new Client(dir, {}, buildApp(dir).app).patch("/api/elements/payments-service", { runUrl: target.url }));
-  if (o.users) writeTestUsers(dir, ROLE_USERS);
-  if (o.bmo) writeAcceptedSettings(dir, o.bmo);
-  const built = buildApp(dir, o.backend ?? {});
-  cleanup.push(() => built.ctx.testing.close());
-  const c = new Client(dir, {}, built.app);
-  const { testing } = built.ctx;
-  const { url } = await testing.openPoint(PAY);
-  const call = async (body: string): Promise<void> => {
-    await (await fetch(`${url}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json" }, body })).text();
-    for (let i = 0; i < 100 && testing.state().calls.at(-1)?.state !== "done"; i++) await new Promise((r) => setTimeout(r, 10));
-  };
-  await call(JSON.stringify({ customer: "Jo Example", password: "hunter2-hunter2" }));
-  return { c, dir, testing, call, folder: bmoHandoffDir(dir) };
-}
-const files = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
-const HANDOFF = { ...CALL, route: "handoff" };
-
-async function written(c: Client): Promise<string> {
-  const { hash } = await ok(c.post("/api/bmo/preview", HANDOFF));
-  await ok(c.post("/api/bmo/handoff", { ...CALL, hash }));
-  return hash;
-}
+afterEach(closeApps);
 
 describe("a direct run", () => {
   it("previews and runs the call of the run log; the record names it by its number", async () => {
@@ -283,7 +375,7 @@ describe("a direct run", () => {
     const p = await ok(c.post("/api/bmo/preview", CALL));
     expect(p.user).toContain("Jo Example");
     expect(p.user).not.toContain("hunter2");
-    expect(p.call).toEqual({ part: null, pieces: null, withoutBodies: false, folder: null });
+    expect(p.call).toEqual({ part: null, pieces: null, cut: null, withoutBodies: false, folder: null });
     const run = await ok(c.post("/api/bmo/run", { ...CALL, hash: p.hash }));
     expect(run.answer.counts).toMatchObject({ cited: 1 });
     const runs = runsDir(path.join(dir, ".dp"));
@@ -313,33 +405,112 @@ describe("a direct run", () => {
   });
 });
 
+describe("while BMO answers", () => {
+  const ELEMENT = { task: "explain", element: "database", lens: "architect" };
+  /** The architect asks, and `then` happens before the answer is there. */
+  async function asked(sel: object, then: (dir: string) => void) {
+    let during = (): void => undefined;
+    const answer = (): string => {
+      during();
+      return "call" in sel ? ANSWER : citedAnswer([{ text: "It keeps the data.", cites: [{ kind: "model", ref: "database" }] }]);
+    };
+    const { c, dir } = await app({ users: true, backend: { bmoBackend: fakeBackend({ explain: answer }) } });
+    during = () => then(dir);
+    const architect = await c.as("architect");
+    const { hash } = await ok(architect.post("/api/bmo/preview", sel));
+    const r = await architect.post("/api/bmo/run", { ...sel, hash });
+    const runs = runsDir(path.join(dir, ".dp"));
+    const record = JSON.parse(fs.readFileSync(path.join(runs, fs.readdirSync(runs)[0]!), "utf-8"));
+    return { status: r.status, text: r.text, outcome: record.outcome };
+  }
+  const isViewerNow = (dir: string): void => void writeTestUsers(dir, [{ name: "architect", role: "viewer" }, ...ROLE_USERS.slice(1)]);
+  const noBmo = (dir: string): void => {
+    saveRoles(
+      dir,
+      presetRoles().map((r) => ({ ...r, permissions: r.permissions.filter((p) => p !== "bmo.run") })),
+      null,
+    );
+  };
+
+  it("the right to see the run log is taken away: the answer about a call is not given, one about the model is", async () => {
+    const call = await asked(CALL, isViewerNow);
+    expect([call.status, call.outcome]).toEqual([403, "refused"]);
+    expect(call.text).not.toContain("The reply was a success.");
+    expect(await asked(ELEMENT, isViewerNow)).toMatchObject({ status: 200, outcome: "ok" });
+  });
+
+  it.each([
+    ["a call", CALL],
+    ["the model", ELEMENT],
+  ])("the right to run BMO is taken away: no answer about %s", async (_what, sel) => {
+    const r = await asked(sel, noBmo);
+    expect([r.status, r.outcome]).toEqual([403, "refused"]);
+    expect(r.text).not.toMatch(/The reply was|keeps the data/);
+  });
+});
+
 describe("the hand-off of a call", () => {
+  it("of a piece is read back with the name of its cutting or without one, and as no other", async () => {
+    const { c, folder, call } = await app({ bmo: { enabled: true, contextWindows: { handoff: 12_000 } } });
+    await call(JSON.stringify(Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`field${i}`, `value number ${i} of this call`]))));
+    const sel: Selectors = { task: "explain", call: "c2" };
+    const { pieces, cut } = (await ok(c.post("/api/bmo/preview", { ...sel, route: "handoff" }))).call;
+    expect(pieces).toBeGreaterThan(1);
+    const piece = (name?: string): Selectors => ({ ...sel, callPart: { n: 1, of: pieces, ...(name ? { cut: name } : {}) } });
+    const answer = citedAnswer([{ text: "It is a payment.", cites: [{ kind: "call", ref: "request", lines: "1", quote: "POST /api/payments" }] }]);
+    for (const [write, read] of [
+      [piece(cut), piece(cut)],
+      [piece(cut), piece()],
+      [piece(), piece(cut)],
+    ] as const) {
+      await written(c, write);
+      fs.writeFileSync(path.join(folder, "result.json"), answer);
+      expect((await ok(c.post("/api/bmo/handoff/result", read))).answer.counts).toMatchObject({ cited: 1 });
+    }
+    const stale = await c.post("/api/bmo/preview", { ...piece("0123456789ab"), route: "handoff" });
+    expect([stale.status, stale.json()]).toEqual([409, { detail: STALE_PIECES, stale: true }]);
+    await written(c, piece(cut));
+    fs.writeFileSync(path.join(folder, "result.json"), answer);
+    expect((await c.post("/api/bmo/handoff/result", piece("0123456789ab"))).status).toBe(409);
+    expect(filesIn(folder)).toContain("result.json");
+  });
+
+  it("an answer that is read after its prompt went with the run log is refused in words that say so", async () => {
+    const { c, dir, testing } = await app();
+    await written(c);
+    testing.clearCalls();
+    clearLeftCalls(() => [dir]);
+    const r = await c.post("/api/bmo/handoff/result", { ...CALL, reply: ANSWER });
+    expect([r.status, r.json().detail]).toEqual([404, CALL_PROMPT_GONE]);
+    expect(CALL_PROMPT_GONE).not.toContain("sent to BMO");
+  });
+
   it("is tagged, is read back although the call has left the run log, and leaves nothing behind", async () => {
     const { c, testing, folder } = await app();
     const p = await ok(c.post("/api/bmo/preview", HANDOFF));
     expect(p.call.folder).toBe("architecture/import/handoff/bmo");
     await written(c);
-    expect(files(folder)).toEqual(["call.json", "handoff.json", "prompt.md", "schema.json"]);
+    expect(filesIn(folder)).toEqual(["call.json", "handoff.json", "prompt.md", "schema.json"]);
     const manifest = JSON.parse(fs.readFileSync(path.join(folder, "handoff.json"), "utf-8"));
     expect(manifest.tag).toMatch(/^[0-9a-f]{12}$/);
     expect(manifest.tag).not.toBe(tagOf(manifest.hash, "somebody else"));
-    for (const f of files(folder)) expect(fs.readFileSync(path.join(folder, f), "utf-8")).not.toContain("hunter2");
+    for (const f of filesIn(folder)) expect(fs.readFileSync(path.join(folder, f), "utf-8")).not.toContain("hunter2");
     testing.clearCalls();
     expect((await c.post("/api/bmo/preview", HANDOFF)).status).toBe(404);
     // One that cannot be used stays, so that it can be put right.
     fs.writeFileSync(path.join(folder, "result.json"), "{}");
     expect((await c.post("/api/bmo/handoff/result", CALL)).status).toBe(422);
-    expect(files(folder)).toContain("result.json");
+    expect(filesIn(folder)).toContain("result.json");
     fs.writeFileSync(path.join(folder, "result.json"), JSON.stringify({ dp: manifest.tag, ...JSON.parse(ANSWER) }));
     expect((await ok(c.post("/api/bmo/handoff/result", CALL))).answer.counts).toMatchObject({ cited: 1 });
-    expect(files(folder)).toEqual([]);
+    expect(filesIn(folder)).toEqual([]);
   });
 
   it("goes with the run log, which asks before it deletes an answer that nobody has read", async () => {
     const { c, folder, testing } = await app();
     await written(c);
     await ok(c.delete("/api/testing/calls"));
-    expect([files(folder), testing.state().calls]).toEqual([[], []]);
+    expect([filesIn(folder), testing.state().calls]).toEqual([[], []]);
   });
 
   it("an unread answer keeps the run log and the files until it is discarded; the prompt of anything else always stays", async () => {
@@ -348,37 +519,35 @@ describe("the hand-off of a call", () => {
     fs.writeFileSync(path.join(folder, "result.json"), ANSWER);
     const kept = await c.delete("/api/testing/calls");
     expect([kept.status, kept.json().unread]).toEqual([409, true]);
-    expect([files(folder).length, testing.state().calls.length]).toEqual([5, 1]);
+    expect([filesIn(folder).length, testing.state().calls.length]).toEqual([5, 1]);
     await ok(c.delete("/api/testing/calls?discard=1"));
-    expect([files(folder), testing.state().calls]).toEqual([[], []]);
+    expect([filesIn(folder), testing.state().calls]).toEqual([[], []]);
 
     const other = { task: "explain", element: "database", lens: "architect" };
     const { hash } = await ok(c.post("/api/bmo/preview", { ...other, route: "handoff" }));
     await ok(c.post("/api/bmo/handoff", { ...other, hash }));
-    const before = files(folder);
+    const before = filesIn(folder);
     await ok(c.delete("/api/testing/calls?discard=1"));
-    expect(files(folder)).toEqual(before);
+    expect(filesIn(folder)).toEqual(before);
   });
 
   it("building an app deletes nothing; what dp serve calls does, through no link", async () => {
     const { c, dir, folder } = await app();
     await written(c);
     buildApp(dir);
-    expect(files(folder)).toContain("call.json");
+    expect(filesIn(folder)).toContain("call.json");
     clearLeftCalls(() => [dir, path.join(dir, "no-such-project")]);
-    expect(files(folder)).toEqual([]);
+    expect(filesIn(folder)).toEqual([]);
     await written(c);
     const away = path.join(dir, "elsewhere");
     fs.renameSync(folder, away);
     fs.symlinkSync(away, folder);
     clearLeftCalls(() => [dir]);
-    expect(files(away)).toContain("call.json");
+    expect(filesIn(away)).toContain("call.json");
   });
 });
 
 describe("the command backend", () => {
-  const program = (js: string) => ({ enabled: true, backend: "command", command: { argv: [process.execPath, "-e", js] } });
-
   it.each([
     ["an answer", `require("fs").writeFileSync("result.json", ${JSON.stringify(ANSWER)})`, 200],
     ["a failure", "process.exit(3)", 502],
@@ -388,7 +557,7 @@ describe("the command backend", () => {
     const p = await ok(c.post("/api/bmo/preview", CALL));
     expect(p.call.folder).toBe("architecture/import/handoff/bmo");
     expect((await c.post("/api/bmo/run", { ...CALL, hash: p.hash })).status).toBe(status);
-    expect(files(folder)).toEqual([]);
+    expect(filesIn(folder)).toEqual([]);
     const runs = runsDir(path.join(dir, ".dp"));
     if (status !== 200) expect(JSON.parse(fs.readFileSync(path.join(runs, fs.readdirSync(runs)[0]!), "utf-8")).error).toMatch(/^(backend|invalid)$/);
   });
@@ -406,5 +575,10 @@ describe("a picked file", () => {
     fs.writeFileSync(free, "y");
     for (const p of [own, link]) expect(() => readPickedFile(p, undefined, dir), p).toThrow(PICK_OWN);
     expect(readPickedFile(free, undefined, dir).text).toBe("y");
+    // macOS has a second real path for the same folder.
+    const twin = (p: string): string => path.join("/System/Volumes/Data", fs.realpathSync(p));
+    if (!fs.existsSync(twin(own))) return;
+    expect(() => readPickedFile(twin(own), undefined, dir)).toThrow(PICK_OWN);
+    expect(readPickedFile(twin(free), undefined, dir).text).toBe("y");
   });
 });

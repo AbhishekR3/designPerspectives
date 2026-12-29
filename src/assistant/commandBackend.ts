@@ -40,7 +40,7 @@ import type { BmoSettings } from "./settings.js";
 import { effectiveCommand } from "./settings.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
-import { clearCallHandoff, handoffPrompt, openBmoHandoffDir, readHandoffResultAt, writeBmoHandoff } from "./handoffBackend.js";
+import { emptyBmoHandoff, handoffPrompt, openBmoHandoffDir, readHandoffResultAt, writeBmoHandoff } from "./handoffBackend.js";
 import { checkPaste, pasteExpectedOf } from "./pasteCheck.js";
 import { BMO_HANDOFF_FOLDER } from "./prompts.js";
 import { redactText } from "./redact.js";
@@ -99,8 +99,8 @@ function firstLine(stderr: Buffer): string {
 
 // ------------------------------------------------------------------ one command run at a time per project
 
-/** The projects (real path of the project folder) where a command runs now: runs there share the handoff folder. */
-const busyProjects = new Set<string>();
+/** The projects (real path of the project folder) where a command runs now, and whether its prompt is about an observed call: runs there share the handoff folder. */
+const busyProjects = new Map<string, { call: boolean }>();
 
 export const COMMAND_BUSY = "A command run is already going on in this project; wait for it to finish.";
 
@@ -112,11 +112,11 @@ const projectKey = (projectDir: string): string => {
   }
 };
 
-/** Run `fn` as the project's one command run (a run or a Test); refused (`BmoError` "busy", HTTP 409) while another goes on. */
-export async function withCommandLock<T>(projectDir: string, fn: () => Promise<T>): Promise<T> {
+/** Run `fn` as the project's one command run (a run or a Test); refused (`BmoError` "busy", HTTP 409) while another goes on. `call`: its prompt is about an observed call. */
+export async function withCommandLock<T>(projectDir: string, fn: () => Promise<T>, call = false): Promise<T> {
   const key = projectKey(projectDir);
   if (busyProjects.has(key)) throw new BmoError("busy", COMMAND_BUSY);
-  busyProjects.add(key);
+  busyProjects.set(key, { call });
   try {
     return await fn();
   } finally {
@@ -124,8 +124,8 @@ export async function withCommandLock<T>(projectDir: string, fn: () => Promise<T
   }
 }
 
-/** Whether a command runs in the project now (or a prompt is just written there): the folder is that run's. */
-export const commandRuns = (projectDir: string): boolean => busyProjects.has(projectKey(projectDir));
+/** Whether a command runs in the project now whose prompt is about an observed call: that run takes it out of the folder itself. */
+export const callRuns = (projectDir: string): boolean => busyProjects.get(projectKey(projectDir))?.call ?? false;
 
 /**
  * Run `argv` (no shell) in `cwd` with the cleaned environment, `stdin` on its standard input, under `timeoutMs`, with the
@@ -184,10 +184,10 @@ export interface CommandPrompt<I = unknown> {
 /** The text a command gets on its standard input: the handoff's `prompt.md` for this prompt. */
 export const commandStdin = <I>(p: CommandPrompt<I>): string => handoffPrompt(p.task, p.built, { template: p.built.template, folder: BMO_HANDOFF_FOLDER });
 
-/** `dp serve` tries again when it stops and when it starts. */
+/** The folder is this run's until it gives the lock back, so nothing in it is asked: the program can have changed the manifest too. `dp serve` tries again when it stops and when it starts. */
 function clearCall(projectDir: string): void {
   try {
-    clearCallHandoff(projectDir);
+    emptyBmoHandoff(projectDir);
   } catch (e) {
     logError("designPerspectives: the prompt of a command run about an observed call could not be removed:", e);
   }
@@ -208,21 +208,22 @@ export function commandBackend<I>(settings: BmoSettings, prompt: CommandPrompt<I
       // Only the prompt that was built (and previewed) for this run goes in: the same system and user text.
       if (promptHash(req.system, req.user) !== prompt.built.hash) throw new BmoError("refused", "The prompt is not the one built for this run.");
       // One command run at a time in a project: runs share the handoff folder (refused with "busy" while one goes on).
-      const { r, file } = await withCommandLock(prompt.projectDir, async () => {
+      const run = async () => {
         try {
           writeBmoHandoff(prompt.projectDir, prompt.task, prompt.built, { template: prompt.built.template });
           // The folder is checked again (plain folders all the way, no link) right before the program starts in it.
           const dir = openBmoHandoffDir(prompt.projectDir, true)!;
-          const run = await runCommand(
+          const r = await runCommand(
             { argv: cmd.argv, cwd: dir, stdin: commandStdin(prompt), timeoutMs: opts.timeoutMs ?? cmd.timeoutSeconds * 1000, ...(req.signal ? { signal: req.signal } : {}) },
             opts,
           );
           // result.json in the folder (the one written before the run was removed): the program wrote its answer there.
-          return { r: run, file: run.ok ? readHandoffResultAt(dir) : null };
+          return { r, file: r.ok ? readHandoffResultAt(dir) : null };
         } finally {
           if (prompt.call) clearCall(prompt.projectDir);
         }
-      });
+      };
+      const { r, file } = await withCommandLock(prompt.projectDir, run, prompt.call);
       // The message holds no output of the program; its first line of standard error goes apart, for the CLI only.
       if (!r.ok) throw new BmoError(r.why === "too-large" ? "too-large" : "backend", r.message, r.stderr ? { programSaid: r.stderr } : {});
       if (file) {

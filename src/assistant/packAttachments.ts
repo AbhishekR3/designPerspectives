@@ -126,6 +126,24 @@ export const PICK_OWN = "The file is in one of dp's own folders of this project 
 export const PICK_NOT_UTF8 = "The file is not plain UTF-8 text, so BMO does not read it.";
 
 /**
+ * Whether a file is in one of these folders, all by their real paths. By what the folders are on the disk too: macOS has two real paths for one
+ * folder (`/Users/…` and `/System/Volumes/Data/Users/…`).
+ */
+function liesIn(real: string, folders: readonly string[]): boolean {
+  if (folders.some((f) => real.startsWith(f + path.sep))) return true;
+  try {
+    const own = folders.flatMap((f) => fs.statSync(f, { throwIfNoEntry: false }) ?? []);
+    for (let dir = path.dirname(real); ; dir = path.dirname(dir)) {
+      const at = fs.statSync(dir);
+      if (own.some((f) => f.ino === at.ino && f.dev === at.dev)) return true;
+      if (dir === path.dirname(dir)) return false;
+    }
+  } catch {
+    throw new ModelError("dp could not read the file.");
+  }
+}
+
+/**
  * Read a file on this computer that a local reference names, for one question (Wave 16b): the path as stored (`~/` is this
  * account's home folder), every link followed; a plain file whose name, as stored and as it really is, ends in .txt, .md,
  * .csv or .json; at most PICK_MAX_BYTES; neither path hidden (no part starting with "."); no name dp never sends to BMO
@@ -137,8 +155,14 @@ export function readPickedFile(stored: string, home?: string, projectDir?: strin
   const { real, stat } = realLocalFile(stored, home);
   if (!PICK_TEXT.includes(extOf(stored)) || !PICK_TEXT.includes(extOf(real))) throw new ModelError(PICK_NOT_TEXT);
   if (hiddenPath(abs) || hiddenPath(real)) throw new ModelError(PICK_HIDDEN);
-  // Both are real paths, so a link or another spelling of the folder leads to the same answer.
-  if (projectDir !== undefined && ownFolders(projectDir, projectDir).some((f) => real.startsWith(realLoose(path.join(projectDir, f)) + path.sep))) throw new ModelError(PICK_OWN);
+  if (
+    projectDir !== undefined &&
+    liesIn(
+      real,
+      ownFolders(projectDir, projectDir).map((f) => realLoose(path.join(projectDir, f))),
+    )
+  )
+    throw new ModelError(PICK_OWN);
   for (const p of [stored, real]) {
     const denied = deniedName(p.split(/[\\/]/).pop() ?? p);
     if (denied) throw new ModelError(`BMO never reads this file: ${denied}.`);

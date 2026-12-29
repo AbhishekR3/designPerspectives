@@ -153,6 +153,7 @@ import {
   runBmo,
   SightChanged,
   StalePreview,
+  staleOf,
   taskList,
   type BmoEnv,
   type Found,
@@ -604,6 +605,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return now ? ctx.sightFor(w.user ? actingAs(w, now.role) : w) : undefined;
   };
 
+  /** What a run needs besides (`RunDeps.rightsNow`): `bmo.run`, and for a prompt about an observed call the run log. The LLM can take minutes. */
+  const rightsNow = (c: Context, plan: Planned) => (): void => {
+    const why = decide("bmo.run", actingNow(ctx, c), "main");
+    if (why) throw new HttpError(403, why);
+    if (plan.call) needCalls(c);
+  };
+
   /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. `cards`: the answer goes onto the cards. */
   const needRights = (c: Context, selectors: Selectors, cards: boolean): void => {
     const effect = EFFECT[selectors.task];
@@ -863,12 +871,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       throw new HttpError(422, '"replace" must be true or false: whether to write although that deletes an answer to another prompt that nobody has read.');
     if (b.keep !== undefined && typeof b.keep !== "boolean")
       throw new HttpError(422, '"keep" must be true or false: whether an answer to this same prompt stays although dp cannot tell who wrote it.');
-    const made = await prepared(c, b, ["hash", "replace", "keep"], { write: true });
-    if (made instanceof Response) return made;
-    const { asked, s, plan } = made;
     try {
+      const { asked, s, plan } = await prepare(c, b, ["hash", "replace", "keep"], { write: true });
       const built = preview(plan.task, plan.inputs, plan.context);
-      if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
+      if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw staleOf(plan);
       maskReportOf(plan, built); // a "send as it is" item that is not masked here is refused (422)
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
@@ -997,7 +1003,20 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const confirmed = planHashOf(plan, built.hash, dest);
       const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, (onImportPart) =>
         runBmo(
-          { env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, sightNow: sightNow(c), signal: c.req.raw.signal, onImportPart, onSummary: onSummary(c) },
+          {
+            env: env(c),
+            settings: s,
+            backend,
+            dest,
+            dpDir,
+            who: w.user?.name ?? null,
+            author: w.user?.name,
+            sightNow: sightNow(c),
+            rightsNow: rightsNow(c, plan),
+            signal: c.req.raw.signal,
+            onImportPart,
+            onSummary: onSummary(c),
+          },
           plan,
           confirmed,
         ),
@@ -1057,6 +1076,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
             who: w.user?.name ?? null,
             author: w.user?.name,
             sightNow: sightNow(c),
+            rightsNow: rightsNow(c, plan),
             signal: c.req.raw.signal,
             onImportPart,
             onSummary: onSummary(c),
