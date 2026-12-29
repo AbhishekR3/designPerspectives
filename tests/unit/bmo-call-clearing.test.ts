@@ -132,6 +132,16 @@ describe("a project that brings folders under dp's names", () => {
     expect(testing.state().calls).toHaveLength(0);
     expect(filesIn(folder)).toEqual(["call.json", "result.json"]);
   });
+
+  it("nor with a prompt about a call beside a folder in the place of its handoff.json", async () => {
+    const { c, folder, testing } = await app();
+    await written(c);
+    fs.rmSync(path.join(folder, "handoff.json"));
+    fs.mkdirSync(path.join(folder, "handoff.json", "deep"), { recursive: true });
+    await ok(clearLog(c, true));
+    expect(testing.state().calls).toHaveLength(0);
+    expect(filesIn(folder)).toEqual(["handoff.json"]);
+  });
 });
 
 describe("what a crash leaves", () => {

@@ -21,6 +21,7 @@ import {
   shownOf,
   STALE_CALL,
   STALE_PIECES,
+  tooLongToBuild,
   type CallSeen,
 } from "../../src/assistant/observedCall.js";
 import { PICK_OWN, readPickedFile } from "../../src/assistant/packAttachments.js";
@@ -579,5 +580,14 @@ describe("a picked file", () => {
     if (!fs.existsSync(twin(own))) return;
     expect(() => readPickedFile(twin(own), undefined, dir)).toThrow(PICK_OWN);
     expect(readPickedFile(twin(free), undefined, dir).text).toBe("y");
+  });
+});
+
+describe("a call that dp does not look through", () => {
+  it("has bodies of over 4.5 million bytes with their line numbers, whatever the model can take", () => {
+    const rows = (n: number) => "x".repeat(91) + "\n" + ("y".repeat(91) + "\n").repeat(n - 1); // 100 bytes each with its number
+    expect(tooLongToBuild(seen(rows(22_000), rows(22_000)), undefined)).toBeNull();
+    expect(tooLongToBuild(seen(rows(22_000), rows(24_000)), undefined)).toBe(1_150_000);
+    expect(tooLongToBuild(seen(rows(24_000), null), 5_000)).toBe(600_000); // more than twice what 20 pieces hold
   });
 });

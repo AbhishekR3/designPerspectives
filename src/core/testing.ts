@@ -65,6 +65,7 @@ export function interceptGroup(ws: Workspace, relationshipId: string, stageId?: 
   return { id: `${callerId}--${t.elementId}`, relationshipId, callerId, targetElementId: t.elementId, target: t.url, members };
 }
 
+const MASK_IN_URL = encodeURIComponent(MASK);
 /** The relationship a call through a point belongs to: the first member with a matching endpoint, the point's own relationship first. */
 export function matchCall(
   ws: Workspace,
@@ -75,7 +76,7 @@ export function matchCall(
   if (group.stageId) return { relationshipId: group.relationshipId, endpoint: null, suggested: null };
   let url: URL;
   try {
-    url = new URL(pathAndQuery, group.target);
+    url = new URL(shownPath(pathAndQuery), group.target); // an endpoint, which everybody may see, says nothing about a hidden value
   } catch {
     return { relationshipId: group.relationshipId, endpoint: null, suggested: null };
   }
@@ -85,7 +86,7 @@ export function matchCall(
     const endpoint = rel && getJson<Endpoint>(rel, ENDPOINTS_KEY).find((ep) => endpointMatches(ep, method, url));
     if (endpoint) return { relationshipId: id, endpoint, suggested: null };
   }
-  return { relationshipId: group.relationshipId, endpoint: null, suggested: suggestEndpoint(method, url, hidesSegment) };
+  return { relationshipId: group.relationshipId, endpoint: null, suggested: suggestEndpoint(method, url, (segment) => segment.includes(MASK_IN_URL)) };
 }
 
 /** The address a point may forward to: http(s), on this machine or on a host allowed at start, never a link-local or metadata address. */
@@ -122,8 +123,8 @@ const CODES = 3;
 /** Each %-code and \u-code of a plain character as that character: names and signs have no others. Anything else stays as it is, a broken code too. */
 const decoded = (text: string): string => text.replace(/(?:%|\\u00)[0-7][\da-f]/gi, (code) => String.fromCharCode(parseInt(code.slice(-2), 16)));
 
-/** Names of secrets that `SECRET_FIELD`, which the traces share, does not have: a second password field, `pwd`, a passphrase, a private key. */
-const MORE_SECRETS = /pass(?:word|wd)?[-_. ]?(?:\d+|confirm\w*|repeat|again|new|old|hash)$|pwd$|passphrase|private[-_.]?key/i;
+/** Names of secrets that `SECRET_FIELD`, which the traces share, does not have: a second password field, `pwd`, a passphrase or a passcode, a private key or an access key. */
+const MORE_SECRETS = /pass(?:word|wd)?[-_. ]?(?:confirm|(?:\d+|repeat|again|new|old|hash)$)|pwd$|passphrase|passcode|credentials?$|(?:private|access)[-_.]?key/i;
 const isSecret = (name: string): boolean => SECRET_FIELD.test(name) || MORE_SECRETS.test(name);
 /** What stands between the parts of a name: `user[password]`, `user.password`, and what is left of a broken code or of quotes. */
 const NAME_PARTS = /[[\].%"'`\\]+/;
@@ -284,7 +285,7 @@ const splitPath = (p: string): [string, string] => splitAt(p, "?");
 /** A parameter of a path itself: `;name=value`, as in `/cart;jsessionid=…`. */
 const PATH_PARAM = /;([^;=/]+)=([^;/]*)/g;
 /** Whether a whole segment of a path is hidden: a secret is in it that is no parameter in plain sight (`/token=…`, an address in codes). */
-const hidesSegment = (segment: string): boolean => holdsSecret(segment.replace(PATH_PARAM, (all, name: string, value: string) => (hides(name, value) ? "" : all)));
+const hidesSegment = (segment: string): boolean => holdsSecret(segment.replace(PATH_PARAM, (all, name: string, value: string) => (hides(name, value) && !holdsSecret(name) ? "" : all)));
 /** A path with its query, the values of secret names in both hidden. `inPath` and `inQuery`: what the names in `masked` start with. */
 function maskPath(path: string, inPath: string, inQuery: string, masked: string[]): string {
   const [p, q] = splitPath(path);
@@ -345,12 +346,13 @@ const NOT_IN_NAME = new Set(`${BLANKS}${QUOTES}{}[](),;&=:?<>|#`);
 const AFTER_VALUE = new Set(",}]&;)\r\n");
 /** No name of a secret is shorter ("pin"), and a hostile text can hold a great many of those that are. */
 const NAME_MIN = 3;
-/** Whether a value without quotes ends at `i`. Behind "=" only a "&" or the end of the line ends it, and behind ":" a "," with the next field behind it, or a bracket with nothing but the end or another sign behind it. */
-const NEXT_FIELD = /,\s*(?:["'`{[\]}]|[\w$.-]+\s*[:=]|$)|[}\]][ \t]*(?:[,}\]&\r\n]|$)/y;
+/** Whether a value without quotes ends at `i`. Behind "=" only a "&" or the end of the line ends it, and behind ":" a "," or a "&" with the next field behind it, or a bracket with nothing but the end or another sign behind it. */
+const NEXT_FIELD = /,\s*(?:["'`{[\]}]|[\w$.-]+\s*[:=]|$)|&[\w$.%[\]-]+=|[}\]][ \t]*(?:[,}\]&\r\n]|$)/y;
 function endsBare(text: string, i: number, sign: string): boolean {
   const c = text[i]!; // i is a position in text
-  if (c === "&" || c === "\r" || c === "\n") return true;
-  if (sign === "=" || (c !== "," && c !== "}" && c !== "]")) return false;
+  if (c === "\r" || c === "\n") return true;
+  if (sign === "=") return c === "&";
+  if (c !== "," && c !== "&" && c !== "}" && c !== "]") return false;
   NEXT_FIELD.lastIndex = i;
   return NEXT_FIELD.test(text);
 }
@@ -559,7 +561,7 @@ function counter(): (name: string) => number {
 
 const tooDeep = (v: unknown, level = 1): boolean => v !== null && typeof v === "object" && (level > JSON_LEVELS || Object.values(v).some((x) => tooDeep(x, level + 1)));
 
-// The way back. With `keep` no hidden value is in what is made: "•••" stays, or other characters stand for it. `refuseShown` compares with that.
+// The way back. With `keep` no hidden value of a body is in what is made: "•••" stays, or other characters stand for it. `refuseShown` compares with that.
 
 function restoreJson(edited: unknown, original: unknown, at: string, keep: boolean): unknown {
   if (edited === MASK) {
@@ -579,51 +581,64 @@ function restoreJson(edited: unknown, original: unknown, at: string, keep: boole
   return edited;
 }
 
+/** Refuses to put a value back when there were several of its name and their number changed: which one it was is not to be told. */
+function sameNumber(name: string, was: readonly string[] | undefined, now: readonly string[] | undefined): void {
+  if (was && was.length > 1 && was.length !== now?.length)
+    throw new ModelError(`The number of ${name} changed, so dp cannot tell which hidden value belongs where. Type the values, or keep as many as there were.`);
+}
+
 /** Pairs are matched by their names as they are written. Only a pair that a person changed is written anew, in the codes of a form unless `asTyped`. */
 function restorePairs(edited: string, original: string, at: string, keep: boolean, asTyped = false): string {
   const orig = byName(original.split("&").map(pairOf));
+  const pairs = edited.split("&");
+  const now = byName(pairs.map(pairOf));
   const nth = counter();
-  return edited
-    .split("&")
+  return pairs
     .map((pair) => {
       const [name, value] = pairOf(pair);
       const real = orig.get(name)?.[nth(name)];
       if (value === real) return pair;
       const typed = value.replaceAll("%E2%80%A2", "•");
       if (!typed.includes(MASK)) return asTyped ? pair : new URLSearchParams(pair).toString();
-      if (typed !== MASK || real === undefined || !hides(name.slice(0, -1), real)) throw hidden(name ? `${at}.${decoded(name.slice(0, -1))}` : `A part of the ${at}`);
+      const field = name ? `${at}.${decoded(name.slice(0, -1))}` : `A part of the ${at}`;
+      if (typed !== MASK || real === undefined || !hides(name.slice(0, -1), real)) throw hidden(field);
+      sameNumber(name ? `fields ${field}` : `values without a name in the ${at}`, orig.get(name), now.get(name));
       return name + (keep ? MASK : real);
     })
     .join("&");
 }
 
 /** The real path of an edited one: what was hidden in it and in its query is put back by name. */
-function restorePath(edited: string, original: string, inPath: string, inQuery: string, keep: boolean): string {
+function restorePath(edited: string, original: string, inPath: string, inQuery: string): string {
   const [p, q] = splitPath(edited);
   const [origP, origQ] = splitPath(original);
-  const was = origP.split("/");
-  const whole = was.filter(hidesSegment);
-  const orig = byName(was.flatMap((s) => (hidesSegment(s) ? [] : [...s.matchAll(PATH_PARAM)].map(([, name = "", value = ""]) => [name, value] as const))));
+  const whole: string[] = [];
+  const seen: string[] = [];
+  for (const s of origP.split("/")) (hidesSegment(s) ? whole : seen).push(s);
+  const paramsOf = (all: readonly string[]) => byName(all.flatMap((s) => [...s.matchAll(PATH_PARAM)].map(([, name = "", value = ""]) => [name, value] as const)));
+  const orig = paramsOf(seen);
   const nth = counter();
   const segments = p.split("/");
+  const now = paramsOf(segments);
   // Segments have no names: they are told apart by their order, so their number has to stay.
   const kept = segments.filter((s) => s === MASK).length;
   if (kept && kept !== whole.length) throw hidden("A part of the path");
   let at = 0;
   const path = segments
     .map((segment) => {
-      if (segment === MASK) return keep ? MASK : whole[at++]!; // as many as there are
+      if (segment === MASK) return whole[at++]!; // as many as there are
       if (segment.replace(PATH_PARAM, (all, _name, value: string) => (value === MASK ? "" : all)).includes(MASK)) throw hidden("A part of the path");
       return segment.replace(PATH_PARAM, (all, name: string, value: string) => {
         const n = nth(name);
         if (value !== MASK) return all;
         const real = orig.get(name)?.[n];
         if (real === undefined || !hides(name, real)) throw hidden(`${inPath}.${name}`);
-        return `;${name}=${keep ? MASK : real}`;
+        sameNumber(`parameters ${inPath}.${name}`, orig.get(name), now.get(name));
+        return `;${name}=${real}`;
       });
     })
     .join("/");
-  return q ? `${path}?${restorePairs(q, origQ, inQuery, keep)}` : path;
+  return q ? `${path}?${restorePairs(q, origQ, inQuery, false)}` : path;
 }
 
 /** Where a browser goes with an address, without its path; it can be on a page of either kind. Null: it is no address. */
@@ -639,14 +654,15 @@ function placesOf(address: string): string | null {
 }
 
 /** An address goes to the same place as before when a hidden value in it is kept: else an edit could send that value to another host. */
-function restoreAddress(edited: string, original: string, at: string, keep: boolean): string {
+function restoreAddress(edited: string, original: string, at: string): string {
   const place = placesOf(edited);
-  if (place === null || place !== placesOf(original))
+  // A "\" ends the host for a browser, and for many another program it does not.
+  if (place === null || place !== placesOf(original) || /^[^?#]*\\/.test(edited))
     throw new ModelError(`${at} holds a hidden value ("${MASK}") and now goes to another address, so dp does not put the value back. Keep the scheme and the host, or type the value.`);
   const [address, fragment] = splitAt(edited, "#");
   const [origAddress, origFragment] = splitAt(original, "#");
-  const real = restorePath(address, origAddress, at, at, keep);
-  return fragment ? `${real}#${restorePairs(fragment, origFragment, at, keep)}` : real;
+  const real = restorePath(address, origAddress, at, at);
+  return fragment ? `${real}#${restorePairs(fragment, origFragment, at, false)}` : real;
 }
 
 const LETTERS = "abcdfghijklmnopqrstuvwxyz";
@@ -659,8 +675,11 @@ function nextOf(c: string): string {
   const next = LETTERS[(i + 1) % LETTERS.length]!; // within the letters
   return c === c.toLowerCase() ? next : next.toUpperCase();
 }
-/** A value of the same shape as a hidden one of a text, with other letters and digits. ("e" stays, for numbers such as 1e5.) */
-const standIn = (value: string): string => value.replace(/\\u[\da-f]{4}|\\[^]|%[\da-f]{2}|\b(?:true|false|null)\b|[\da-df-z]|[^\0-\x7f]/gi, nextOf);
+/** A value of the same shape as a hidden one of a text, with other letters and digits. ("e" stays, for numbers such as 1e5.) It is never the value itself: what has no such character (0000) gets a number where JSON can have one, else "•••". */
+function standIn(value: string): string {
+  const other = value.replace(/\\u[\da-f]{4}|\\[^]|%[\da-f]{2}|\b(?:true|false|null)\b|[\da-df-z]|[^\0-\x7f]/gi, nextOf);
+  return other !== value ? other : parseJson(value).ok ? "7" : MASK;
+}
 
 /** The real text of an edited one that is no JSON (`secretsIn`). The fields of one name are told apart by their order, so their number has to stay. */
 function restoreText(edited: string, original: string, keep: boolean): string {
@@ -703,20 +722,23 @@ function restoreBody(text: string, raw: RawMessage, kind: CallMessage["bodyKind"
 }
 
 /**
- * Refuses an edit after which dp would show what it hides: a new type or a new text around a value can make dp read a body in another way.
- * What is shown of the body may not depend on the hidden values: it is the same with others in their places, or the body is withheld.
+ * Refuses an edit after which dp would show what it hides of the body: a new type or a new text around a value can make dp read a body in
+ * another way. What is shown of it may not depend on the hidden values: it is the same with others in their places, or it is withheld.
  */
 function refuseShown(raw: RawMessage, shown: CallMessage, out: RawMessage, edit: string | null | undefined): void {
   const changed = edit !== undefined && edit !== shown.body;
-  if (changed && !edit?.includes(MASK)) return; // no hidden value is in it
+  const typed = changed ? restoreBody(edit ?? "", raw, shown.bodyKind, true) : shown.body;
+  if (changed && typed === out.body.toString("utf-8")) return; // no hidden value is in it, however "•••" was written
   const { body: now, bodyKind } = maskBody(out);
   if (now === null || (!changed && now === shown.body)) return;
-  // A body that is no text by its type can become JSON or a form, in which names are looked for. As plain text it would be shown as it is.
-  if (shown.body === null && bodyKind !== "text" && bodyKindOf(raw.headers, raw.body) === "binary") return;
-  const typed = changed ? restoreBody(edit ?? "", raw, shown.bodyKind, true) : shown.body;
-  if (typed === null || now !== maskBody({ ...out, body: Buffer.from(typed, "utf-8") }).body)
+  if (typed === null) {
+    // It was withheld. As JSON that can be read each of its values has a name to go by; read in any other way a secret can be missed.
+    if (bodyKind === "json") return;
+    throw new ModelError("dp does not show this body, and after this change it would, without knowing what is secret in it. Leave the Content-Type and the Content-Encoding as they were.");
+  }
+  if (now !== maskBody({ ...out, body: Buffer.from(typed, "utf-8") }).body)
     throw new ModelError(
-      `After this change dp would show what it hides of the body now, so it does not make it. Leave the Content-Type and the text around "${MASK}" as they were, or type the values.`,
+      `After this change dp would show what it hides of the body now, so it does not make it. Leave the Content-Type and the text around "${MASK}" as they were, or type the values.${shown.bodyKind === "form" ? ' In a form write a space as "+" and a quote as "%22".' : ""}`,
     );
 }
 
@@ -741,7 +763,7 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
   }
   if (edit.path !== undefined && edit.path !== shown.path) {
     if (!edit.path.startsWith("/") || /[\r\n\s]/.test(edit.path)) throw new ModelError('A path starts with "/" and has no spaces.');
-    out.path = restorePath(edit.path, raw.path ?? "", "path", "query", false);
+    out.path = restorePath(edit.path, raw.path ?? "", "path", "query");
     const bad = /[^\x21-\xff]/u.exec(out.path);
     if (bad) throw new ModelError(`The path has a character that cannot be sent as it is: ${inWords(bad[0])}. Write it as a %-code.`);
     edited = true;
@@ -750,14 +772,25 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
     const lower = ([k, v]: [string, string]) => [k.toLowerCase(), v] as const;
     const orig = byName(raw.headers.map(lower));
     const was = byName(shown.headers.map(lower));
+    const now = byName(edit.headers.map(lower));
     const nth = counter();
     out.headers = edit.headers.map(([k, v]): [string, string] => {
       const key = k.toLowerCase();
       const n = nth(key);
       const real = orig.get(key)?.[n];
-      if (real !== undefined && v === was.get(key)?.[n]) return [k, real]; // left as it was shown
-      const value = real !== undefined && v.includes(MASK) && ADDRESS_HEADERS.has(key) ? restoreAddress(v, real, `header.${key}`, false) : v;
-      if (value.includes(MASK)) throw hidden(`The header ${k}`);
+      if (real !== undefined && v.includes(MASK)) sameNumber(`headers ${k}`, orig.get(key), now.get(key));
+      if (real !== undefined && v === was.get(key)?.[n]) {
+        // Left as it was shown. Another letter case in the name can make another word of its end ("PAN", "Span").
+        if (v.includes(MASK) && maskHeader(k, real, []) !== v)
+          throw new ModelError(`Under the name ${k} dp would show the hidden value of this header, so it does not change the name. Type the value.`);
+        return [k, real];
+      }
+      if (real === undefined || !v.includes(MASK) || !ADDRESS_HEADERS.has(key)) {
+        if (v.includes(MASK)) throw hidden(`The header ${k}`);
+        checkHeader(k, v);
+        return [k, v];
+      }
+      const value = restoreAddress(v, real, `header.${key}`);
       checkHeader(k, value);
       return [k, value];
     });
@@ -768,7 +801,8 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
     out.body = Buffer.from(restoreBody(edit.body ?? "", raw, shown.bodyKind, false), "utf-8");
     edited = true;
   }
-  if (edited && bodyHides) refuseShown(raw, shown, out, edit.body);
+  // Of two fields with one name JSON has the last only: a secret in the other is in the text all the same.
+  if (edited && (bodyHides || (shown.bodyKind === "json" && holdsSecret(raw.body.toString("utf-8"))))) refuseShown(raw, shown, out, edit.body);
   return { message: out, edited };
 }
 

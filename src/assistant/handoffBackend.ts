@@ -360,7 +360,7 @@ function emptyFolder(projectDir: string, dir: string, manifest: HandoffManifest 
     HANDOFF_FILES.filter((name) => name !== MANIFEST_FILE && !(stays && name === RESULT_FILE)),
   );
   const seal = stays && writtenHere(projectDir, manifest) ? sealFor(projectDir, { hash: "" }) : undefined;
-  if (!manifest || seal === undefined) return fs.rmSync(path.join(dir, MANIFEST_FILE), { force: true });
+  if (!manifest || seal === undefined) return removeFiles(dir, [MANIFEST_FILE]);
   const { task, promptVersion, output } = manifest;
   atomicWrite(path.join(dir, MANIFEST_FILE), stableJson({ task, promptVersion, output, hash: "", seal, files: [RESULT_FILE] }), HANDOFF_FILE_MODE);
 }

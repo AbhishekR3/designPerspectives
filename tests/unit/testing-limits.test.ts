@@ -4,7 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import v8 from "node:v8";
 import vm from "node:vm";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildApp } from "../../src/server/app.js";
 import { MAX_CALLS, MAX_LOG_BYTES, PRESENCE_MS, type TestSession } from "../../src/server/testSession.js";
 import type { Breakpoint, TestingState } from "../../src/shared/types.js";
@@ -140,39 +140,54 @@ describe("the run log", () => {
 });
 
 describe("paused calls", () => {
-  test("hold their bodies once, not with the parts they came in", async () => {
-    v8.setFlagsFromString("--expose_gc");
-    const gc = vm.runInNewContext("gc") as () => void;
-    // What a collection frees is counted a moment later.
-    const buffers = async () => {
-      for (let i = 0; i < 3; i++) {
-        gc();
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      return process.memoryUsage().arrayBuffers;
-    };
-    const { session, base } = await setup();
-    session.setBreakpoints([{ ...onHold, conditions: [] }]);
-    const body = Buffer.from(JSON.stringify({ blob: "x".repeat(950_000) }));
-    const before = await buffers();
-    const answers = Array.from(
-      { length: 20 },
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const req = http.request(`${base}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": body.length } }, (res) =>
-            res.resume().on("end", resolve),
-          );
-          req.on("error", reject);
-          req.end(body); // one Buffer for all of them
-        }),
-    );
-    await until(session, (s) => s.held.length === 20);
-    const held = (await buffers()) - before;
-    session.releaseAll();
-    await Promise.all(answers);
-    expect(held).toBeGreaterThan(18_000_000);
-    expect(held).toBeLessThan(28_000_000);
-  }, 30_000);
+  test.each(["request", "response"] as const)(
+    "hold their bodies once, not with the parts they came in, when paused at the %s",
+    async (phase) => {
+      v8.setFlagsFromString("--expose_gc");
+      const gc = vm.runInNewContext("gc") as () => void;
+      // What a collection frees is counted a moment later.
+      const buffers = async () => {
+        for (let i = 0; i < 3; i++) {
+          gc();
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return process.memoryUsage().arrayBuffers;
+      };
+      const body = Buffer.from(JSON.stringify({ blob: "x".repeat(950_000) }));
+      const [asked, answer] = phase === "request" ? [body, Buffer.from("{}")] : [Buffer.from("{}"), body];
+      const target = http.createServer((req, res) => {
+        req.resume().on("end", () => res.writeHead(200, { "Content-Type": "application/json", "Content-Length": answer.length }).end(answer));
+      });
+      await new Promise<void>((r) => target.listen(0, "127.0.0.1", r));
+      cleanup.push(async () => target.close());
+      const { session, base } = await setup(`http://127.0.0.1:${(target.address() as AddressInfo).port}/`);
+      session.setBreakpoints([{ ...onHold, phase, conditions: [] }]);
+      const before = await buffers();
+      const answers = Array.from(
+        { length: 20 },
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const req = http.request(`${base}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": asked.length } }, (res) =>
+              res.resume().on("end", resolve),
+            );
+            req.on("error", reject);
+            req.end(asked); // one Buffer for all of them
+          }),
+      );
+      await until(session, (s) => s.held.length === 20);
+      const held = (await buffers()) - before;
+      // Released as they are: nobody has to look for secrets in them.
+      const read = vi.spyOn(Buffer.prototype, "toString");
+      session.releaseAll();
+      const large = read.mock.contexts.filter((b) => (b as unknown as Buffer).length > 900_000).length;
+      read.mockRestore();
+      await Promise.all(answers);
+      expect(large).toBe(0);
+      expect(held).toBeGreaterThan(18_000_000);
+      expect(held).toBeLessThan(28_000_000);
+    },
+    30_000,
+  );
 
   test("50 may be paused at once unless the setting says otherwise, and the 51st says why it was not", async () => {
     const { session, base } = await setup();

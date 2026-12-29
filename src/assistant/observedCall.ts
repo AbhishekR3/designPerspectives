@@ -200,7 +200,7 @@ export function observedCall(d: CallSeen, bodies = true): ObservedCall {
 
 /** A line's number and the signs behind it, about. */
 const NUMBER_BYTES = 8;
-/** The most bytes of bodies, laid out with their line numbers, that dp looks through: that already takes two seconds or so, in which it does nothing else, and the calls that go through it wait. Two bodies of 1 MB of ordinary JSON are 4.2 million. */
+/** The most bytes of bodies, laid out with their line numbers, that dp looks through: that already takes two seconds or so, in which it does nothing else, and the calls that go through it wait. Two bodies of 1 MB of JSON with ordinary fields are 4.2 million; rows of very short ones are more, and are asked about without their bodies. */
 const LOOK_MAX_BYTES = 4_500_000;
 /** How much larger than all the pieces a call must be before dp leaves its bodies alone: what is masked makes it smaller. */
 const FAR = 2;

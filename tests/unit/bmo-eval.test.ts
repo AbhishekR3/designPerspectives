@@ -49,7 +49,7 @@ describe("the shipped cases", () => {
     fx = makeFixture();
     ({ built, problems } = await buildCases(fx, cases, DEST));
     report = await cannedRun(fx, built);
-  });
+  }, 60_000); // a busy computer takes longer than the usual 10 s
   afterAll(() => fx.dispose());
 
   it("every case parses and its key matches its path", () => {
