@@ -191,7 +191,7 @@ export function searchText(found: FindResponse, state: AppState, draft: DraftInf
   const hit = (h: BmoFindHit): Entry => entry([hitName(h, elements), ...under(whereOf(h, state, elements), h.snippet)]);
   const { files, cut, problem } = found.files;
   const lines = (from: number | undefined, to: number | undefined): string => (from === undefined ? "" : `:${from}${to === undefined || to === from ? "" : `-${to}`}`);
-  const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "Nothing in the model has these words.";
+  const inModel = found.hits.length ? `${count(found.hits.length, "hit")} in the model, the best first.` : "No name, description, note, comment or decision has these words.";
   const inFiles = files.length ? `${count(files.length, "piece")} of files.` : problem ? "" : "No file has them.";
   return answer(
     [
@@ -244,8 +244,16 @@ function stepOf(item: PlanItem): Entry {
 const FILE_EDITS =
   "A person wrote these edits into the draft. dp writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dp refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
 
+/** A decision that a draft adds, changes or takes out, and what it is there; `status` is null for one that is gone. */
+export interface PlannedDecision {
+  id: string;
+  title: string;
+  change: "added" | "changed" | "removed";
+  status: DecisionStatus | null;
+}
+
 /** `GET /api/drafts/:id/plan`, checked against the code folder. */
-export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo): string {
+export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, decisions: readonly PlannedDecision[] = []): string {
   // The edits that dp makes itself are no work for an agent, so they are counted and listed on their own.
   const edits = plan.items.filter((i) => i.kind === "file");
   const steps = plan.items.filter((i) => i.kind !== "file");
@@ -253,12 +261,14 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo): s
   const n = (status: PlanItem["status"]): number => steps.filter((i) => i.status === status).length;
   const [manual, unchecked] = [n("manual"), n("unchecked")];
   const work = steps.length - n("info");
-  const states = [`${n("done")} done`, `${n("open")} to do`, ...(manual ? [`${manual} to check by hand`] : []), ...(unchecked ? [`${unchecked} not checked`] : [])].join(", ");
+  // A step that dp cannot look up is not done as far as it knows: "0 to do" beside it read as "finished".
+  const unknown = manual + unchecked;
+  const states = [`${n("done")} done`, `${n("open")} to do`, ...(unknown ? [`${unknown} that dp cannot tell: look into the code for ${unknown === 1 ? "it" : "each"}`] : [])].join(", ");
   const rest = "Build the first ones, then ask again.";
   return answer(
     [
       work
-        ? `The plan of a draft: ${states}.`
+        ? `The plan of a draft has ${count(work, "step")}: ${states}.`
         : plan.items.length
           ? `The plan of a draft: it has no code for you to write.${edits.length ? "" : " It changes only what the model says."}`
           : "The plan of a draft: nothing is planned in it yet.",
@@ -267,7 +277,7 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo): s
       ...(work + edits.length && plan.checkedAgainst ? ["What is done was looked up in the code folder as it is now. dp sees files and imports there, not whether the code does what it should."] : []),
       ...(work + edits.length && !plan.checkedAgainst ? ["dp could not look into the code folder, so it does not know what is done."] : []),
       ...(plan.branch ? ["The draft names a git branch for this work. dp looked at the code folder as it is, whatever branch is checked out there."] : []),
-      ...(work ? ["`get_context` with an ID below and this draft says more about a part."] : []),
+      ...(work ? ["`get_context` with an ID below and this draft says more about a part, and `check` with this draft says what the change breaks."] : []),
     ],
     [
       {
@@ -275,9 +285,15 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo): s
         entries: [entry([`${plan.draftId}: ${plan.title}`, ...under(plan.description, plan.author && `by ${plan.author}`, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
         rest: "",
       },
+      {
+        title: "Decisions of the draft",
+        about: "`get_context` with the number and this draft has the whole text.",
+        entries: decisions.map((d) => entry([`Decision ${d.id}: ${d.title}`, `  ${d.change} in the draft${d.status ? `, ${d.status}` : ""}`])),
+        rest: "`search` with the draft and the kind `decision` finds the others.",
+      },
       { title: "To do", entries: of("open"), rest },
-      { title: "To check by hand", entries: of("manual"), rest },
-      { title: "Not checked", entries: of("unchecked"), rest },
+      { title: "To check by hand", about: "The model does not say enough for dp to look these up, so each may be done or not.", entries: of("manual"), rest },
+      { title: "Not checked", about: "dp could not look these up, so each may be done or not.", entries: of("unchecked"), rest },
       { title: "Code edits that dp makes when the draft is applied", about: FILE_EDITS, entries: edits.map(stepOf), rest: "A person sees them in the draft in dp." },
       { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
       { title: "Done", entries: of("done"), rest: "They need no work." },

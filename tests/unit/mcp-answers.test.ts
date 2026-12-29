@@ -206,7 +206,7 @@ describe("the length of an answer", () => {
     const text = planText(plan([...steps, item("el:last:remove", { kind: "remove", status: "manual", title: "Remove the last one" })]), state(), draft("d", "A draft"));
     expect(text.length).toBeLessThanOrEqual(AGENT_TEXT_MAX);
     expect(text).toContain("Remove the last one");
-    expect(text).toContain("The plan of a draft: 0 done, 600 to do, 1 to check by hand.");
+    expect(text).toContain("The plan of a draft has 601 steps: 0 done, 600 to do, 1 that dp cannot tell: look into the code for it.");
   });
 });
 
@@ -258,7 +258,7 @@ describe("a search", () => {
 
   it("with nothing found says so, and has no block", () => {
     const text = searchText(hits([]), state(), null);
-    expect(text).toBe("Nothing in the model has these words. No file has them.\n\nIt is of the main model.\n");
+    expect(text).toBe("No name, description, note, comment or decision has these words. No file has them.\n\nIt is of the main model.\n");
   });
 
   it("does not go round for ever in a model whose parts are inside each other", () => {
@@ -316,7 +316,7 @@ describe("the drafts and a plan", () => {
     expect(parts).toEqual(["The draft", "To do", "Not checked", "Changes of the model alone, with no code work", "Done"]);
     expect(text).toContain("[Build] Build the API\n  where: Shop\n  ID: api\n  Code: src/api\n  state: No file yet\n");
     expect(text).toContain("[Disconnect] Disconnect a → b\n  where: Shop\n  ID: a--b\n");
-    expect(text).toContain("The plan of a draft: 1 done, 1 to do, 1 not checked.");
+    expect(text).toContain("The plan of a draft has 3 steps: 1 done, 1 to do, 1 that dp cannot tell: look into the code for it.");
     expect(text).not.toContain("left out");
     expect(text).not.toContain("dp makes");
   });
@@ -328,7 +328,7 @@ describe("the drafts and a plan", () => {
       item("file:src/y.ts", { kind: "file", title: "Create src/y.ts", details, status: "done", evidence: "Matches the planned content" }),
     ];
     const text = planText(plan([item("el:api:add"), ...edits]), state(), draft("d", "A draft"));
-    expect(text).toContain("The plan of a draft: 0 done, 1 to do.\n\nIt holds 2 code edits that dp makes itself.");
+    expect(text).toContain("The plan of a draft has 1 step: 0 done, 1 to do.\n\nIt holds 2 code edits that dp makes itself.");
     const [, own = ""] = text.split("## Code edits that dp makes when the draft is applied\n\n");
     expect(own).toMatch(/^A person wrote these edits into the draft\. .*so do not make them yourself/);
     expect(own).toContain("\n\n```text\nChange src/x.ts\n  state: Not changed yet\nCreate src/y.ts\n  state: Matches the planned content\n```");
@@ -339,6 +339,18 @@ describe("the drafts and a plan", () => {
     expect(alone).toContain("it has no code for you to write.\n\nIt holds 2 code edits");
     expect(alone).not.toContain("only what the model says");
     expect(alone).not.toContain("## To do");
+  });
+
+  it("names the decisions of the draft, which are no step and say why it is planned", () => {
+    const decisions = [
+      { id: "0008", title: "Tell customers by message", change: "added", status: "proposed" },
+      { id: "0003", title: "Call the provider", change: "removed", status: null },
+    ] as const;
+    const text = planText(plan([item("el:api:add")]), state(), draft("d", "A draft"), decisions);
+    expect(text).toContain("## Decisions of the draft\n");
+    expect(text).toContain("```text\nDecision 0008: Tell customers by message\n  added in the draft, proposed\nDecision 0003: Call the provider\n  removed in the draft\n```");
+    expect(text).toContain("The plan of a draft has 1 step: 0 done, 1 to do.");
+    expect(planText(plan([item("el:api:add")]), state(), draft("d", "A draft"))).not.toContain("Decisions of the draft");
   });
 
   it("says when dp could not look into the code, and when there is no code work", () => {

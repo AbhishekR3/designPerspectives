@@ -4,7 +4,7 @@
  */
 
 import type { AppState, ChangesResponse, DraftInfo, FindKind } from "../shared/types.js";
-import { checkText, decisionText, draftNames, draftsText, newestFirst, planText, searchText } from "./answers.js";
+import { checkText, decisionText, draftNames, draftsText, newestFirst, planText, searchText, type PlannedDecision } from "./answers.js";
 import { Refused, type Desk, type Seat } from "./desk.js";
 import * as texts from "./texts.js";
 
@@ -80,12 +80,24 @@ export async function getContext(desk: Desk, asked: About & { id?: string | unde
   return seat.context({ query: id === undefined ? { file } : { target: id, for: "agent" }, draft: draft?.id });
 }
 
+/** The decisions that a draft adds, changes or takes out: they are no step of its plan, and they say why it is planned. */
+async function decisionsOf(seat: Seat, draft: DraftInfo): Promise<PlannedDecision[]> {
+  const { decisions } = await seat.ask("GET /api/changes", { draft: draft.id, compare: "base" });
+  if (!decisions.length) return [];
+  const there = new Map((await seat.ask("GET /api/state", { draft: draft.id })).decisions.map((d) => [d.id, d]));
+  return decisions.map(({ id, name, change }) => {
+    const now = there.get(id);
+    return { id, title: now?.title ?? name.slice(id.length).trim(), change, status: now?.status ?? null };
+  });
+}
+
 export async function getPlan(desk: Desk, asked: About, signal?: AbortSignal): Promise<string> {
   const seat = desk.seat(asked.project, signal);
   const state = await seat.ask("GET /api/state");
   if (asked.draft !== undefined) {
     const draft = draftIn(state, asked.draft);
-    return planText(await seat.ask("GET /api/drafts/:id/plan", { id: draft.id, query: { against: "disk" } }), state, draft);
+    const plan = await seat.ask("GET /api/drafts/:id/plan", { id: draft.id, query: { against: "disk" } });
+    return planText(plan, state, draft, await decisionsOf(seat, draft));
   }
   const counts = new Map<string, ChangesResponse["summary"]>();
   for (const { id } of newestFirst(state.drafts)

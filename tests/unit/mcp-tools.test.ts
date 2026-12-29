@@ -129,8 +129,9 @@ describe("each tool on a draft", () => {
   it("takes it by its title, whatever the letter case, or by its ID", async () => {
     const { call } = demo();
     const plan = await call("get_plan", { draft: DRAFT.toUpperCase() });
-    expect(plan.text).toContain("The plan of a draft: 0 done, 0 to do, 2 to check by hand.\n\nIt holds 1 code edit that dp makes itself.");
+    expect(plan.text).toContain("The plan of a draft has 2 steps: 0 done, 0 to do, 2 that dp cannot tell: look into the code for each.\n\nIt holds 1 code edit that dp makes itself.");
     expect(plan.text).toMatch(/so do not make them yourself[^`]+```text\nChange sample_code\/payments\/events\.schema\.json\n/);
+    expect(plan.text).toContain("Decision 0008: Tell customers by message when a payment is held\n  added in the draft, proposed\n");
     expect(await call("get_plan", { draft: "tell-customers-when-a-payment-is-held" })).toEqual(plan);
     for (const [name, args] of [
       ["search", { query: "Held Payment Notifier" }],
