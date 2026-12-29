@@ -189,7 +189,7 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     const q = queryOf(c);
     const { limit, kinds } = hitsOf(c);
     const files = await inFiles(c, q);
-    const context = { ...commandContext(), noNames: ctx.who(c).agent !== undefined };
+    const context = { ...commandContext(), forAgent: ctx.who(c).agent !== undefined };
     return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse);
   });
 

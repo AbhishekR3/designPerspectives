@@ -297,4 +297,29 @@ describe("a model whose things are called session and token", () => {
     ])
       expect(all).toContain(row);
   });
+
+  it("masks a secret of several words or lines behind such a name, and one that the end of a snippet cuts through", async () => {
+    const KEY = ["-----BEGIN PRIVATE", " KEY-----\nMIIBVgIBADANB/gkqhkiG9w0B/AQEFAASCAUAw\nggE8AgEAAkEAq7BF/shortpiece\n-----END PRIVATE", " KEY-----"].join("");
+    const PHRASE = 'password="correct horse battery staple"';
+    // The snippet of a hit ends at 140 characters: between the password and the "@" that says what it is.
+    const NOTE = `${"The ledger is read from its own database every night. ".repeat(2)}postgres://ledger:pencil${"-window".repeat(4)}@db.local/ledger`;
+    const dir = await sessions((ws, sc) => {
+      const store = createElement(ws, { kind: "container", parentId: "login", name: "DB password", description: PHRASE });
+      createRelationship(ws, { sourceId: "web-session", destinationId: store, description: PHRASE });
+      updateElement(ws, sc, "token-store", {
+        data: [
+          { name: "DB password", kind: "table", description: PHRASE },
+          { name: "Signing token", kind: "table", description: KEY },
+        ],
+        notes: NOTE,
+      });
+    });
+    const { answers, ask } = agentOn(dir);
+    for (const query of ["password", "correct", "token", "ledger", "staple"]) await ask("search", { query, limit: 50 });
+    for (const id of ["db-password", "token-store", "web-session--db-password"]) await ask("get_context", { id });
+    await ask("get_context", {});
+    const all = answers.join("\n");
+    for (const piece of ["correct", "horse", "staple", "MIIB", "gkqhk", "shortpiece", "pencil", "window"]) expect(all.replace(/^You searched.*$/gm, ""), piece).not.toContain(piece);
+    expect(all).toContain("The ledger is read from its own database every night.");
+  });
 });

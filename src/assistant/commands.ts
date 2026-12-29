@@ -42,6 +42,7 @@ import {
   type ReferenceEntry,
 } from "../shared/types.js";
 import { NO_HIDDEN, type VisibilityRule } from "./contextPack.js";
+import { masked } from "./dataBlocks.js";
 import type { HelpSection } from "./help.js";
 import { searchHelp } from "./help.js";
 
@@ -92,8 +93,8 @@ export interface CommandContext {
   reference?: readonly ReferenceEntry[];
   /** What a person may not see; default: nothing hidden. */
   hidden?: VisibilityRule;
-  /** `find` for a coding agent: a comment does not say who wrote it, because the answer goes to an LLM. */
-  noNames?: boolean;
+  /** `find` for a coding agent, whose answer goes to an LLM: a comment does not say who wrote it, and a text is masked before a piece of it is cut out. */
+  forAgent?: boolean;
   /** What `show` prints for an object or diagram (the context pack, Markdown); without it `show` says it is not available here. */
   show?: (target: ResolvedTarget) => string;
   /** `where`: the code search of the version shown (no LLM, no prompt); `problem` says in words why no file may be searched. Without it `where` says it is not available here. */
@@ -266,7 +267,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
     add(
       "comment",
       t.id,
-      `${t.kind}${c.noNames ? "" : ` by ${t.author}`} about ${about}`,
+      `${t.kind}${c.forAgent ? "" : ` by ${t.author}`} about ${about}`,
       [
         { name: "text", text: all },
         { name: "status", text: t.status },
@@ -309,7 +310,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
   const docFiles = new Map(c.corpus.map((s) => [s.id, s.file]));
   return out.slice(0, limit).map(({ key, ...hit }) => {
     const body = text.get(key) ?? "";
-    return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(body, words) } as BmoFindHit;
+    return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(c.forAgent ? masked(body) : body, words) } as BmoFindHit;
   });
 }
 

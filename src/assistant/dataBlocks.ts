@@ -86,13 +86,14 @@ const IN_SENTENCE = /^(?:\p{L}+(?:[-_.'’&]\p{L}+)*|\p{Lu}[\p{L}-]*\d+(?:\.\d+)
  * key in `API key "8sk2x9qq"`. So it is done here, by the same two rules: behind a name that says "secret" (`isSecretName`), what looks like a
  * value (`isValueText`) is masked, and words are not. The first word is where a value stands: there a short one is masked too. A later one that
  * is a path, an address, a number or `IN_SENTENCE` is part of what the person says. What the name itself holds ("eu-west-1") is no secret behind it.
+ * The masking goes over the text first, as long as its marks are there: without the first word of `password="…"` it would not know the rest.
  */
 export function behindName(name: string, text: string): string {
   const key = name.trim().replace(/\s+/g, "_").slice(-120);
   if (!isSecretName(key)) return text;
   const known = plain(name);
   let isFirst = true;
-  return text.replace(/\S+/g, (word) => {
+  return masked(text).replace(/\S+/g, (word) => {
     const [starts, w] = [isFirst, bare(word)];
     isFirst = false;
     const isShort = starts && w.length >= 6 && /\p{L}/u.test(w) && /\d/.test(w) && !WITH_NUMBERS.test(w);
