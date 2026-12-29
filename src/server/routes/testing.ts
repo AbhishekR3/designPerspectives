@@ -50,6 +50,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
     const no = decide("testing", who(c), "main");
     if (no) throw new HttpError(403, no);
   };
+  /** Who asks: the only source of a name in the session, never the request's body. None with sign-in off. */
   const by = (c: Context): string | undefined => who(c).user?.name;
 
   app.get("/api/testing", (c) => {
@@ -62,7 +63,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
     allowed(c);
     const since = Number(c.req.query("since") ?? 0) || 0;
     const wait = Math.min(Math.max(Number(c.req.query("wait") ?? 25) || 0, 0), 25);
-    return c.json(await testing.wait(since, wait * 1000));
+    return c.json(await testing.wait(since, wait * 1000, c.req.raw.signal));
   });
 
   app.get("/api/testing/calls/:id", (c) => {
@@ -86,7 +87,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
   app.put("/api/testing/breakpoints", async (c) => {
     const b = await objBody(c);
     return run(c, () => {
-      testing.setBreakpoints(b.breakpoints);
+      testing.setBreakpoints(b.breakpoints, by(c));
       return ok(c);
     });
   });
@@ -111,7 +112,7 @@ export function registerTesting(app: Hono, ctx: Ctx): void {
   app.post("/api/testing/step", async (c) => {
     const b = await objBody(c);
     return run(c, () => {
-      testing.step(b.on !== false);
+      testing.step(b.on !== false, by(c));
       return ok(c);
     });
   });

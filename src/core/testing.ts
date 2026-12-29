@@ -317,26 +317,34 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
 
 /** The value of a field of a shown message ("" for an empty one, undefined when it is not there). Values are the shown ones: a hidden value reads "•••". */
 export function fieldValue(msg: CallMessage, field: string): string | undefined {
-  const dot = field.indexOf(".");
-  const head = (dot < 0 ? field : field.slice(0, dot)).toLowerCase();
-  const rest = dot < 0 ? "" : field.slice(dot + 1);
-  if (head === "status") return msg.status === undefined ? undefined : String(msg.status);
-  if (head === "method") return msg.method;
-  if (head === "path") return msg.path === undefined ? undefined : splitPath(msg.path)[0];
-  if (head === "header") return msg.headers.find(([k]) => k.toLowerCase() === rest.toLowerCase())?.[1];
-  if (head === "query") return msg.path === undefined ? undefined : (new URLSearchParams(splitPath(msg.path)[1]).get(rest) ?? undefined);
-  if (head !== "body" || msg.body === null) return undefined;
-  if (msg.bodyKind === "form") return new URLSearchParams(msg.body).get(rest) ?? undefined;
-  if (msg.bodyKind !== "json") return rest ? undefined : msg.body;
-  const parsed = parseJson(msg.body);
-  if (!parsed.ok) return undefined;
-  let v: unknown = parsed.value;
-  for (const part of rest ? rest.split(".") : []) {
-    if (v === null || typeof v !== "object") return undefined;
-    v = (v as Record<string, unknown>)[part];
-  }
-  if (v === undefined) return undefined;
-  return typeof v === "string" ? v : JSON.stringify(v);
+  return fieldReader(msg)(field);
+}
+
+/** Reads fields of one shown message, each as `fieldValue` does: a JSON body is parsed once, however many fields are asked for. */
+export function fieldReader(msg: CallMessage): (field: string) => string | undefined {
+  let json: ReturnType<typeof parseJson> | null = null;
+  return (field) => {
+    const dot = field.indexOf(".");
+    const head = (dot < 0 ? field : field.slice(0, dot)).toLowerCase();
+    const rest = dot < 0 ? "" : field.slice(dot + 1);
+    if (head === "status") return msg.status === undefined ? undefined : String(msg.status);
+    if (head === "method") return msg.method;
+    if (head === "path") return msg.path === undefined ? undefined : splitPath(msg.path)[0];
+    if (head === "header") return msg.headers.find(([k]) => k.toLowerCase() === rest.toLowerCase())?.[1];
+    if (head === "query") return msg.path === undefined ? undefined : (new URLSearchParams(splitPath(msg.path)[1]).get(rest) ?? undefined);
+    if (head !== "body" || msg.body === null) return undefined;
+    if (msg.bodyKind === "form") return new URLSearchParams(msg.body).get(rest) ?? undefined;
+    if (msg.bodyKind !== "json") return rest ? undefined : msg.body;
+    json ??= parseJson(msg.body);
+    if (!json.ok) return undefined;
+    let v: unknown = json.value;
+    for (const part of rest ? rest.split(".") : []) {
+      if (v === null || typeof v !== "object") return undefined;
+      v = (v as Record<string, unknown>)[part];
+    }
+    if (v === undefined) return undefined;
+    return typeof v === "string" ? v : JSON.stringify(v);
+  };
 }
 
 export function evalCondition(c: BreakpointCondition, msg: CallMessage): boolean {

@@ -44,6 +44,8 @@ export function logError(message: string, err?: unknown): void {
 
 /** Why the system refused, in a few words and without a path. */
 const WHY: Readonly<Record<string, string>> = { EACCES: "no permission", EPERM: "not permitted", EROFS: "the disk is read-only", ENOSPC: "the disk is full" };
+/** The same for a code of the system ("EACCES"); a code with no words here as it is. */
+export const whyRefused = (code: string): string => WHY[code] ?? code;
 
 /**
  * A problem that the work went on past: `what` could not be done, and `then` says how it went on (with its comma or semicolon). In a request
@@ -52,7 +54,7 @@ const WHY: Readonly<Record<string, string>> = { EACCES: "no permission", EPERM: 
 export function logWentOn(what: string, then: string, err: unknown): void {
   if (current.getStore()) return logError(what + then, err);
   const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : null;
-  console.error(`${what}${code === null ? "" : ` (${WHY[code] ?? code})`}${then}.`);
+  console.error(`${what}${code === null ? "" : ` (${whyRefused(code)})`}${then}.`);
 }
 
 /** Write a line that reports no error (such as who removed a project) on standard error, with the request's prefix. */
