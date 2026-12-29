@@ -15,7 +15,9 @@ function NumberSetting({ label, stored, min, max, save, testId }: { label: strin
   };
   return (
     <label className="field inline small">
-      <span>{label}</span>
+      <span>
+        {label} ({min} to {max})
+      </span>
       <input
         type="number"
         min={min}

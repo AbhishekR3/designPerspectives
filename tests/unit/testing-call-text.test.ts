@@ -1,6 +1,6 @@
 /** System Testing's page words and rules (Wave 29): who did what, which rows the run log draws, and what the BMO sheet says of a call. */
 import { describe, expect, test } from "vitest";
-import { actLines, lastActText, testButtonTitle } from "../../ui/src/testing/callText.js";
+import { actLines, callNews, lastActText, testButtonTitle, type FollowedCalls } from "../../ui/src/testing/callText.js";
 import { runRows } from "../../ui/src/testing/runRows.js";
 import { callOffers, folderWarning } from "../../ui/src/common/bmoCallText.js";
 import { chipLabel } from "../../ui/src/common/bmoChatText.js";
@@ -28,6 +28,38 @@ describe("who did what with a call", () => {
 
   test("the row of the run log takes the last act with a name", () => {
     expect(lastActText({ acts: [act("paused", { by: "Anna" }), act("released", { by: "Ben" })] })).toBe("Released by Ben");
+  });
+});
+
+describe("what a screen reader is told of the run log", () => {
+  const call = (seq: number, state: TestCall["state"], status: number | null = null) => ({ id: `c${seq}`, seq, state, status, method: "POST", path: "/api/pay?card=4242" }) as TestCall;
+  /** One look after the other, as the page takes them. */
+  const looks = (...all: TestCall[][]) => {
+    let followed: FollowedCalls = new Map();
+    return all.map((calls) => {
+      const news = callNews(followed, calls);
+      followed = news.followed;
+      return news.said;
+    });
+  };
+
+  test("says each change of a paused call once, without its query", () => {
+    expect(looks([call(1, "held-request")], [call(1, "held-request")], [call(1, "forwarded")], [call(1, "held-response")], [call(1, "done", 200)], [call(1, "done", 200)])).toEqual([
+      "Call #1 is paused: POST /api/pay.",
+      "",
+      "Call #1 goes on.",
+      "Call #1 is paused at reply: POST /api/pay.",
+      "Call #1: done, 200.",
+      "",
+    ]);
+    expect(looks([call(1, "held-request")], [call(1, "dropped")])[1]).toBe("Call #1: dropped.");
+    expect(looks([call(1, "held-request")], [call(1, "replied", 503)])[1]).toBe("Call #1: answered by hand, 503.");
+  });
+
+  test("says nothing of a call that nobody paused, and only a count when many change at once", () => {
+    expect(looks([call(1, "forwarded")], [call(1, "done", 200), call(2, "failed")])).toEqual(["", ""]);
+    const many = [1, 2, 3, 4].map((n) => call(n, "held-request"));
+    expect(looks(many, [...many.slice(1), call(1, "done", 200)])).toEqual(["4 calls changed. Paused now: 4.", "Call #1: done, 200."]);
   });
 });
 

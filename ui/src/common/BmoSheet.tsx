@@ -280,7 +280,9 @@ export function BmoSheet({
       ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.`
       : summary
         ? `BMO answered. ${summary.notKept === undefined ? SUMMARY_KEPT : plainPermissions(summary.notKept)}`
-        : "";
+        : aboutCall && phase.name === "done" && phase.result.output === "text"
+          ? `BMO answered${askedPiece.current ? ` ${pieceName(askedPiece.current).toLowerCase()}` : ""}.`
+          : "";
 
   return (
     <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
@@ -468,7 +470,16 @@ export function BmoSheet({
       {phase.name === "preview" && callFolder && <CallFolderWarning folder={callFolder} command={!handoff && !!phase.preview.destination.command} id={folderId} />}
 
       {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
-        <BmoHandoffSteps key={JSON.stringify(callPart ?? null)} request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptReplies} />
+        <BmoHandoffSteps
+          key={JSON.stringify(callPart ?? null)}
+          request={sent}
+          preview={runPhase.preview}
+          onResult={setResult}
+          onPreviewAgain={againClear}
+          overId="bmo-too-large"
+          warnId={callFolder ? folderId : undefined}
+          kept={keptReplies}
+        />
       )}
 
       <div className="modal-actions" ref={actions}>

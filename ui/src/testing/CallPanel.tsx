@@ -3,8 +3,7 @@ import { api } from "../api";
 import type { TestingActions } from "../hooks/useTesting";
 import { SamplePayload } from "../inspect/SamplePayload";
 import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
-import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
-import { actLines } from "./callText";
+import { actLines, CALL_STATE_LABEL, isPaused } from "./callText";
 import { changes, formOf, type MessageForm } from "./messageEdit";
 import { notify } from "../common/notify";
 import { sampleProblem } from "../../../src/shared/samples";
@@ -93,6 +92,8 @@ function MessageFields({ form, setForm, kind, original, testId }: { form: Messag
   );
 }
 
+const focusHere = (el: HTMLElement | null) => el?.focus();
+
 /** A call chosen in the run log: where it stands, and what can be done with it. */
 export function CallPanel({
   state,
@@ -125,6 +126,8 @@ export function CallPanel({
   const [resForm, setResForm] = useState<MessageForm | null>(null);
   const [mine, setMine] = useState({ status: "200", body: "", delay: "0" });
   const [again, setAgain] = useState(false);
+  /** Cancel was pressed: the keyboard goes back to "Send again". */
+  const [cancelled, setCancelled] = useState(false);
   // The fields start from what the server shows, once it has answered.
   useEffect(() => {
     setReqForm(detail ? formOf(detail.request) : null);
@@ -162,7 +165,7 @@ export function CallPanel({
           Back to the run log
         </button>
       </div>
-      <h2 className="panel-title">
+      <h2 className="panel-title" tabIndex={-1} data-focus-home>
         {call.method} {call.path}
       </h2>
       <dl className="facts">
@@ -272,7 +275,9 @@ export function CallPanel({
         <>
           {again && reqForm ? (
             <>
-              <h4>Send again</h4>
+              <h4 tabIndex={-1} ref={focusHere}>
+                Send again
+              </h4>
               <MessageFields form={reqForm} setForm={setReqForm} kind="request" original={detail.request} testId="call-again" />
               <div className="call-actions">
                 <button
@@ -285,7 +290,14 @@ export function CallPanel({
                 >
                   Send this request
                 </button>
-                <button onClick={() => setAgain(false)}>Cancel</button>
+                <button
+                  onClick={() => {
+                    setAgain(false);
+                    setCancelled(true);
+                  }}
+                >
+                  Cancel
+                </button>
               </div>
             </>
           ) : (
@@ -294,7 +306,7 @@ export function CallPanel({
           {detail.response && <MessageView title="Reply" message={detail.response} testId="call-response" />}
           {!again && (
             <div className="call-actions">
-              <button onClick={() => setAgain(true)} data-testid="call-resend">
+              <button onClick={() => setAgain(true)} autoFocus={cancelled} data-testid="call-resend">
                 Send again
               </button>
             </div>

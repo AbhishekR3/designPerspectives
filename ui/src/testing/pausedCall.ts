@@ -14,17 +14,3 @@ export function continueCall(call: TestCall, actions: TestingActions, step = fal
 }
 
 export const dropCall = (call: TestCall, actions: TestingActions) => actions.release(call.id, { do: "drop" });
-
-/** A short word for what a call is doing. */
-export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
-  "held-request": "paused",
-  "held-response": "paused at reply",
-  forwarded: "waiting",
-  done: "done",
-  dropped: "dropped",
-  replied: "answered by hand",
-  passed: "passed",
-  failed: "failed",
-};
-
-export const isPaused = (c: TestCall) => c.state === "held-request" || c.state === "held-response";

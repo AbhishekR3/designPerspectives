@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { AppState, TestCall, TestingState } from "../types";
 import type { TestingActions } from "../hooks/useTesting";
-import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
-import { lastActText } from "./callText";
+import { CALL_STATE_LABEL, isPaused, lastActText } from "./callText";
 import { RUN_ROWS_STEP, runRows } from "./runRows";
 import { plural } from "../common/plural";
 
@@ -49,10 +48,11 @@ export function RunLog({
   return (
     <section className="run-log" data-testid="run-log">
       <div className="row between">
-        <h4>
+        <h4 tabIndex={-1} data-focus-home>
           Run log <span className="count">{testing.calls.length}</span>
         </h4>
-        <button className="small ghost" disabled={testing.calls.length === 0} onClick={() => void actions.clearCalls()} data-testid="run-log-clear">
+        {/* Not `disabled`: it keeps the keyboard after it was pressed. */}
+        <button className="small ghost" aria-disabled={testing.calls.length === 0 || undefined} onClick={() => testing.calls.length > 0 && void actions.clearCalls()} data-testid="run-log-clear">
           Clear
         </button>
       </div>
@@ -77,7 +77,7 @@ export function RunLog({
               >
                 <span className="muted run-seq">#{c.seq}</span>
                 <span className="run-method">{c.method}</span>
-                <span className="run-path truncate">{c.path}</span>
+                <span className="run-path">{c.path}</span>
                 <span className="run-status">{c.status ?? ""}</span>
                 <span className="muted run-ms">{c.durationMs !== null ? `${c.durationMs} ms` : ""}</span>
                 <span className={`run-state${isPaused(c) ? " paused" : ""}`}>{CALL_STATE_LABEL[c.state]}</span>

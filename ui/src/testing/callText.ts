@@ -2,6 +2,20 @@
 
 import type { TestCall, TestCallAct } from "../../../src/shared/types.js";
 
+/** A short word for what a call is doing. */
+export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
+  "held-request": "paused",
+  "held-response": "paused at reply",
+  forwarded: "waiting",
+  done: "done",
+  dropped: "dropped",
+  replied: "answered by hand",
+  passed: "passed",
+  failed: "failed",
+};
+
+export const isPaused = (c: TestCall) => c.state === "held-request" || c.state === "held-response";
+
 /** One thing a person did with a call. With no name (sign-in off) only the acts that the state does not already say; else null. */
 export function actText(act: TestCallAct): string | null {
   const by = act.by;
@@ -33,6 +47,26 @@ export function actLines(call: Pick<TestCall, "acts" | "edited">): string[] {
 export function lastActText(call: Pick<TestCall, "acts">): string | null {
   for (let i = call.acts.length - 1; i >= 0; i--) if (call.acts[i]!.by) return actText(call.acts[i]!);
   return null;
+}
+
+/** The calls that were paused and have not ended, by ID, with the state they had when they were last looked at. */
+export type FollowedCalls = ReadonlyMap<string, TestCall["state"]>;
+
+/** What a screen reader is told of a new look at the run log: each call that was paused, goes on or ended after it was paused, once; "" when there is none. */
+export function callNews(followed: FollowedCalls, calls: readonly TestCall[]): { said: string; followed: FollowedCalls } {
+  const next = new Map<string, TestCall["state"]>();
+  const said: string[] = [];
+  for (const c of calls) {
+    const was = followed.get(c.id);
+    const paused = isPaused(c);
+    if (!paused && was === undefined) continue;
+    if (paused || c.state === "forwarded") next.set(c.id, c.state);
+    if (was === c.state) continue;
+    if (paused) said.push(`Call #${c.seq} is ${CALL_STATE_LABEL[c.state]}: ${c.method} ${c.path.split("?")[0]}.`);
+    else said.push(c.state === "forwarded" ? `Call #${c.seq} goes on.` : `Call #${c.seq}: ${CALL_STATE_LABEL[c.state]}${c.status === null ? "" : `, ${c.status}`}.`);
+  }
+  const held = calls.filter(isPaused).length;
+  return { said: said.length > 3 ? `${said.length} calls changed. Paused now: ${held}.` : said.join(" "), followed: next };
 }
 
 /** The title of the Test button for a person who may open the mode. */

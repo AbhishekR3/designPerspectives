@@ -134,6 +134,9 @@
 }
 
 /* Right-hand panel: the block above an object, the run log, a call. */
+.panel [data-focus-home] {
+  scroll-margin-top: 48px; /* where the keyboard goes on is not left behind the head of the panel */
+}
 .testing-block,
 .call-panel {
   display: flex;
@@ -177,6 +180,10 @@
   font-size: 12px;
   padding: 3px var(--space-2);
 }
+/* The muted grey is too faint on the lighter ground of a row the mouse is on. */
+.run-row:hover .muted {
+  color: var(--text);
+}
 .run-row.on {
   border-color: var(--accent);
 }
@@ -190,7 +197,13 @@
 .run-method {
   font-weight: 600;
 }
+/* A long path goes on for three lines; the call itself shows all of it. */
 .run-path {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   flex: 1 1 8em;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -253,6 +266,9 @@
 .points-table {
   width: 100%;
   border-collapse: collapse;
+}
+.points-table th {
+  white-space: nowrap;
 }
 .points-table th,
 .points-table td {

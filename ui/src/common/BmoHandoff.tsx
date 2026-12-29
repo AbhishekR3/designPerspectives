@@ -62,6 +62,7 @@ export function BmoHandoffSteps({
   onPreviewAgain,
   idPrefix = "bmo",
   overId,
+  warnId,
   kept,
 }: {
   request: BmoRequest;
@@ -71,6 +72,8 @@ export function BmoHandoffSteps({
   idPrefix?: string;
   /** The id of the "too large" message, which says why nothing is written. */
   overId?: string;
+  /** The id of what a person should know before the files are written. */
+  warnId?: string;
   kept?: RefObject<KeptReplies>;
 }) {
   const earlier = kept?.current.get(preview.hash) ?? "";
@@ -187,7 +190,7 @@ export function BmoHandoffSteps({
           onClick={() => void write()}
           // Not `disabled`: the button keeps the keyboard while it writes, and can be reached to hear why it does nothing.
           aria-disabled={busy !== null || tooLarge || undefined}
-          aria-describedby={tooLarge ? overId : undefined}
+          aria-describedby={tooLarge ? overId : warnId}
           aria-busy={busy === "write"}
           data-testid={t("handoff-write")}
         >
