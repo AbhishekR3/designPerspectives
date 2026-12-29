@@ -8,7 +8,7 @@ For everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: a made-up bank._
+_The demo that comes with the app: a made-up bank. The app can be dark or light (**Settings**)._
 
 ## What it is
 
@@ -71,7 +71,7 @@ Each decision is kept with the model: the reason, what else was considered and w
 
 ### Keep every version
 
-Press **Commit** to save a version of your model, with your reason and a list of what changed. **History** shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git.
+Press **Commit** to save a version of your model, with your reason and what changed. **History** shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git.
 
 ![The window "Commit the model". The title is "the fraud analyst releases held payments", and the reason is "Customers asked who decides about a payment that waits." Below, the app lists what changed: one connection was added, from Fraud Analyst to Payments Service. At the bottom are the buttons Cancel and Commit.](docs/images/history.png)
 
@@ -97,9 +97,9 @@ The app counts how many others need each part, how many it needs, and which need
 
 ### Say how good each part must be
 
-How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows what is missing, and what a draft would change.
+How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows both, and what a draft would change.
 
-![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
+![The Characteristics page of the "API Application", a table with stars for what is needed and what there is today. Scalability needs 4 stars and has 3. Performance needs 4 and has 3.25. Availability and Security need 4.5 and have 4. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
 
 ### Start from the code you have
 
@@ -163,7 +163,7 @@ Your browser opens your copy of the bank:
 - **Your information stays with you.** The model is text files in your project's folder. No online service is behind it.
 - **Nothing goes to an AI** unless you connect one and say so. BMO shows you the exact text first; a coding agent, once allowed, reads by itself. Values that look like passwords are hidden.
 - **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
-- **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change one thing at once, the last one counts.
+- **It is not live editing.** Share the files, or run one app for the team. If two people change one thing at once, the last one counts.
 - **It is not finished.** This is Version **0.14.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
