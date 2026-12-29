@@ -294,6 +294,29 @@ test("the apply dialog asks again once the page has placed the agent's new boxes
   expect((await api(server, "/state")).elements.map((e: any) => e.name)).toContain("Limits Store");
 });
 
+test("the apply dialog says what it shows to people whose role cannot see it, and Apply says it too", async ({ page, server }) => {
+  const FILE = "keys/session.ts";
+  await call(server, "POST", "/tag-groups", { body: { name: "Audience", values: [{ name: "Internal", color: "#d62728" }] } });
+  await call(server, "PATCH", "/elements/session-cache", { body: { tags: { Audience: "Internal" } } });
+  const { roles } = await call(server, "GET", "/roles");
+  await call(server, "PUT", "/roles", { body: { roles: [...roles, { id: "partner", name: "Partner", permissions: ["open"], defaultLens: "architect", cannotSee: ["Audience: Internal"] }] } });
+  const id = await newDraft(server);
+  agent(server, id, [{ op: "change", id: SERVICE, set: { codePaths: [FILE] } }]);
+  await showDraft(page, id);
+  await page.getByTestId("draft-apply").click();
+  const [says, confirm] = [page.getByTestId("apply-shows"), page.getByTestId("apply-confirm")];
+  await expect(confirm).toBeEnabled();
+  await expect(says).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // Since then somebody gave that file to the part that a Partner cannot see.
+  await call(server, "PATCH", "/elements/session-cache", { body: { codePaths: [FILE] } });
+  await page.getByTestId("draft-apply").click();
+  await expect(says).toHaveText(`Applying this draft shows the code in "${FILE}" to people whose role cannot see it now.`);
+  await expect(confirm).toHaveAccessibleDescription(/people whose role cannot see it now/);
+  await confirm.click(); // it stops nothing
+  await expect(page.getByTestId("draft-banner")).toHaveCount(0);
+});
+
 test("what a person typed just before Apply is their own change: one press applies it, and nothing says that somebody else changed the draft", async ({ page, server }) => {
   const id = await newDraft(server);
   agent(server, id, [{ op: "change", id: SERVICE, set: { description: WORDS } }]);

@@ -100,6 +100,7 @@ export function ApplyDialog({
   // With no code folder the planned edits cannot be written: only the model can be applied.
   const codeOff = useCodeOff();
   const codeOffId = useId();
+  const showsId = useId();
   const withCode = wanted && codeOff === null;
   const [changed, setChanged] = useState<keyof typeof CHANGED | null>(null);
   const changedLine = useRef<HTMLParagraphElement>(null);
@@ -295,6 +296,11 @@ export function ApplyDialog({
             {CHANGED[changed]}
           </p>
         )}
+        {preview?.shows && (
+          <p className="warn-note" id={showsId} data-testid="apply-shows">
+            {preview.shows}
+          </p>
+        )}
         {!preview && !error && <p className="muted">Checking…</p>}
         {preview && preview.code.length > 0 && (
           <label className="check" title="Without this, only the model changes are applied; write the code yourself (see the coding plan)">
@@ -454,7 +460,7 @@ export function ApplyDialog({
             disabled={!preview || conflicts.length > 0 || nothing}
             aria-disabled={busy}
             title={nothing ? "Nothing is accepted yet" : undefined}
-            aria-describedby={preview?.commit && conflicts.length === 0 && !nothing ? commitAheadId : undefined}
+            aria-describedby={[preview?.shows && showsId, preview?.commit && conflicts.length === 0 && !nothing && commitAheadId].filter(Boolean).join(" ") || undefined}
             aria-busy={busy}
             data-testid="apply-confirm"
           >
