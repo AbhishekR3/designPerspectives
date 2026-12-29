@@ -265,9 +265,10 @@ function decisionItems({ env, idx }: View, about: readonly { ids: readonly strin
           ]
         : [];
       const isFirst = (row: string): boolean => DECIDED.test(row);
-      out.push(item([title, ...whose, ...rows.filter(isFirst)], `decision ${d.id}`));
+      const first = item([title, ...whose, ...rows.filter(isFirst)], `decision ${d.id}`);
+      out.push(first);
       const more = rows.filter((row) => !isFirst(row));
-      if (more.length) out.push(item(more, `the rest of decision ${d.id}`, 1));
+      if (more.length) out.push({ ...item(more, `the rest of decision ${d.id}`, 1), restOf: first });
     }
   }
   return out;

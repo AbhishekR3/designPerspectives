@@ -48,6 +48,8 @@ export function rowOf(text: string): string {
 export interface Entry {
   rows: string[];
   rank: 0 | 1;
+  /** An entry of rank 0 whose rest this is: without that one its rows would read as the rest of another. */
+  restOf?: Entry;
 }
 
 /** How long a text is: a file counts bytes, and an AI app characters. */
@@ -64,9 +66,10 @@ export const roomOfAll = (entries: readonly Entry[], length: Length): number => 
  * a list. `isEachAlone`: they are no list, so the ones after it are looked at too.
  */
 export function fitting<E extends Entry>(entries: readonly E[], most: number, length: Length, isEachAlone = false): { rows: string[]; left: E[] } {
-  const kept = new Set<E>();
+  const kept = new Set<Entry>();
   let room = most;
   for (const e of [...entries].sort((a, b) => a.rank - b.rank)) {
+    if (e.restOf && !kept.has(e.restOf)) continue;
     const needed = roomOf(e, length);
     if (needed > room) {
       if (isEachAlone) continue;

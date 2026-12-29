@@ -161,7 +161,6 @@ const checked = (g: Give): unknown => {
 };
 const files = (g: Give): unknown => g.some([{ add: [{ hash: g.one("hash"), name: "a.txt" }] }, { remove: [g.one("hash")] }]);
 
-/** A random request of each route that changes something in the project: what a person with every permission of a role can send. */
 /** A list of one to three changes, each about another part of the model. */
 const operations = (g: Give): unknown[] =>
   Array.from({ length: 1 + g.n(3) }, (_, i) =>
@@ -174,6 +173,7 @@ const operations = (g: Give): unknown[] =>
     ]),
   );
 
+/** A random request of each route that changes something in the project: what a person with every permission of a role can send. */
 const WRITES: Record<string, (g: Give) => Ask> = {
   "POST /api/attachments": (g) => ({ method: "UPLOAD", url: `${g.word}.txt`, body: g.some(["ZQXfiletext", "What is open", g.word]) }),
   "DELETE /api/attachments/:hash": (g) => ask("DELETE", `/api/attachments/${g.one("hash")}`),

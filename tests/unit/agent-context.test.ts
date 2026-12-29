@@ -404,6 +404,27 @@ describe("a part, for a coding agent", () => {
     expect(blockOf(answer, "What is not here")).toContain(missing?.what);
   });
 
+  it("has the rest of a decision only below that decision, also when there is room for the rest alone", async () => {
+    const dir = payShop();
+    edited(dir, (_ws, _sc, decisions) => {
+      for (let i = 0; i < 80; i++)
+        createDecision(decisions, {
+          title: `Decide ${i}`,
+          affects: ["payments"],
+          status: "accepted",
+          date: "2026-12-01",
+          decision: `Rule ${i}. ${"More. ".repeat(100)}`,
+          context: `Reason ${i}. ${i < 70 ? "Because. ".repeat(200) : ""}`,
+        });
+    });
+    const text = blockOf(await about(client(dir), "payments"), "Decisions");
+    const rules = [...text.matchAll(/^Decision: Rule (\d+)\./gm)].map((m) => m[1]);
+    const reasons = [...text.matchAll(/^Context: Reason (\d+)\./gm)].map((m) => m[1]);
+    expect(rules.length).toBeGreaterThan(5);
+    expect(rules.length).toBeLessThan(80);
+    expect(reasons.filter((n) => !rules.includes(n))).toEqual([]);
+  });
+
   it("holds the texts of the model as data, masked before they are cut", async () => {
     const dir = payShop();
     const pem = `-----BEGIN PRIVATE KEY-----\n${"MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n".repeat(3)}-----END PRIVATE KEY-----`;
