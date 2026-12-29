@@ -112,8 +112,11 @@ test("an intercept point lists the calls that pass, matched to the relationship"
     await row.click();
     await expect(page.getByTestId("call-reveal")).toContainText("Makes API calls to");
     await expect(page.getByTestId("call-state")).toContainText("done");
-    // The intercept points dialog lists it, with the same base URL.
+    // Back to the run log: the call's line is not selected any more, so the log shows, with the keyboard on that call.
     await page.getByTestId("call-close").click();
+    await expect(page.getByTestId("run-log")).toBeVisible();
+    await expect(row).toBeFocused();
+    // The intercept points dialog lists it, with the same base URL.
     await page.getByTestId("testing-points").click();
     await expect(page.getByTestId("testing-setup")).toContainText(base);
     await expect(page.locator('[data-testid^="point-row-"]')).toHaveCount(1);

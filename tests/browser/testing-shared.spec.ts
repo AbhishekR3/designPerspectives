@@ -57,10 +57,10 @@ async function openPoint(page: Page): Promise<string> {
 
 const post = (base: string) => fetch(`${base}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"amount":1}' });
 
-/** Close the call that is open, if one is, so that the panel shows the run log. */
+/** Leave the call that is open, or the line that is selected, so that the panel shows the run log. */
 async function showRunLog(page: Page) {
-  await clickEmptyCanvas(page);
   if (await page.getByTestId("call-panel").isVisible()) await page.getByTestId("call-close").click();
+  else await clickEmptyCanvas(page);
   await expect(page.getByTestId("run-log")).toBeVisible();
 }
 

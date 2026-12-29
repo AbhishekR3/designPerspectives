@@ -563,6 +563,8 @@ export default function App({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
   }, [panelSubject]);
   const tx = useTesting(testingOn, !!state?.can.test);
+  /** The call a person went back to the run log from: the keyboard goes on at its row. */
+  const callLeft = useRef<string | null>(null);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
   const recentTraces = useRecentTraces(testingOn);
@@ -2363,7 +2365,12 @@ export default function App({
                     mutate={mutate}
                     onReveal={revealRef}
                     onShowTrace={setTraceId}
-                    onClose={() => tx.setSelectedCall(null)}
+                    onClose={() => {
+                      // Its line was selected with it, and the run log shows only when nothing is.
+                      callLeft.current = callSel.id;
+                      tx.setSelectedCall(null);
+                      void select(null);
+                    }}
                     onAskBmo={mayBmo ? () => setBmoSheet({ title: `BMO about call #${callSel.seq}`, request: { task: "explain", call: callSel.id } }) : undefined}
                   />
                 )}
@@ -2381,6 +2388,7 @@ export default function App({
                           actions={tx.actions}
                           shown={tx.logShown}
                           onShowMore={tx.showMoreCalls}
+                          cameFrom={callLeft}
                           onSelect={(c) => {
                             tx.setSelectedCall(c.id);
                             revealRef(c.relationshipId);

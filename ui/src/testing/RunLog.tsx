@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { AppState, TestCall, TestingState } from "../types";
 import type { TestingActions } from "../hooks/useTesting";
 import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
@@ -15,6 +15,7 @@ export function RunLog({
   actions,
   shown,
   onShowMore,
+  cameFrom,
 }: {
   state: AppState;
   testing: TestingState;
@@ -24,6 +25,8 @@ export function RunLog({
   /** How many calls that are not paused are drawn; held by the caller, so it stays while a call is open. */
   shown: number;
   onShowMore(): void;
+  /** The call that "Back to the run log" was pressed on, until the log took the keyboard back. */
+  cameFrom: RefObject<string | null>;
 }) {
   const { rows, older } = runRows(testing.calls, shown, selectedCall);
   const relNames = useMemo(() => new Map(state.relationships.map((r) => [r.id, r.description])), [state.relationships]);
@@ -35,6 +38,14 @@ export function RunLog({
     added.current = null;
     if (at !== null && older === 0) list.current?.querySelectorAll("button")[at]?.focus();
   }, [shown, older]);
+  // The button that led here is gone, so the keyboard goes on at the call it was on (or at the first, when that one is not drawn).
+  useEffect(() => {
+    const id = cameFrom.current;
+    cameFrom.current = null;
+    if (id === null) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-testid="call-row-${CSS.escape(id)}"]`);
+    (row ?? list.current?.querySelector("button"))?.focus();
+  }, [cameFrom]);
   return (
     <section className="run-log" data-testid="run-log">
       <div className="row between">
