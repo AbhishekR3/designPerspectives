@@ -1332,13 +1332,14 @@ send it.** The choice to send a masked value as it is does not apply to the call
 needs one and how to connect one.
 
 - A call too large for one request can be asked in numbered pieces (at most 20), each previewed and sent on its
-  own, or without its bodies. Nothing is stored, and no answer puts the pieces together.
+  own, or without its bodies. The answers stay in the sheet until you close it, and each can be copied. Nothing is
+  stored, and no answer puts the pieces together.
 - With an LLM that dp calls directly, nothing about the call is written to disk. BMO's run records never hold the
   prompt of a call.
 - With your own agent (the hand-off) or the command backend, the masked call is written to
   `architecture/import/handoff/bmo/`, which git ignores, and the preview says so first. dp removes it when the
   answer is read, when the command ends, when you clear the run log (dp asks first when an answer waits there
-  unread) and when `dp serve` starts or stops.
+  unread), when the project leaves the hub, and when `dp serve` starts or stops.
 
 With `dp serve --demo` the demo system gives you live calls to try this on, and its services follow open points
 by themselves, so there is no base URL to change. In your own system you set it.
@@ -1350,7 +1351,8 @@ its hops as watched on the lines, and hops the model lacks on the boxes.
 Limits: plain HTTP/1.1 only, so no HTTPS, HTTP/2 or gRPC intercept points. A caller in a container cannot reach
 127.0.0.1 on the host. Bodies over 1 MB, compressed requests, event streams and WebSocket upgrades pass through
 and cannot be paused. A signed request fails once it is edited, and a call held past the caller's timeout fails
-at the caller. Masking is by field name only. One session per project is shared by everyone testing. In a hub each
+at the caller. Masking is by field name only: a secret under no secret name, such as a segment of a path, a CSV
+column or Base64, stays visible. One session per project is shared by everyone testing. In a hub each
 project has its own session; the shared catalog has none. Not against a draft.
 
 ### Live data
