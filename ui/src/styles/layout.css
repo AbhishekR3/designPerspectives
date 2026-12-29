@@ -43,6 +43,7 @@
 }
 .sidebar {
   padding: var(--space-4) var(--space-4);
+  scroll-padding-bottom: 72px; /* what the keyboard moves to is not left behind the foot */
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -169,23 +170,25 @@ button.link.tree-link .tree-mark {
   color: var(--c4);
   border-color: var(--c4-line);
 }
-.footer {
-  margin-top: auto;
-  padding-top: var(--space-4);
+/* The foot of the sidebar stays in its place while the list above it scrolls. */
+.sidebar > .footer {
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  z-index: var(--z-panel-sticky);
+  margin: auto calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-1);
 }
-.theme-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.theme-switch select {
-  width: auto;
+.sidebar-settings {
+  margin-left: calc(-1 * var(--control-pad)); /* its icon stands in line with the texts above */
 }
 .footer-files {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -605,7 +608,7 @@ button.link.tree-link .tree-mark {
   text-align: center;
 }
 /* The strip for a draft or a compared version, and the banner for an engineer on main: one row when it fits;
-   when it does not, the buttons drop to a second row (they never scroll out of view). */
+   when it does not, the title and the buttons keep the first row and the rest goes under them (nothing scrolls out of view). */
 .draft-strip,
 .role-banner {
   display: flex;
@@ -624,8 +627,9 @@ button.link.tree-link .tree-mark {
   flex: none;
 }
 .draft-strip .strip-title {
-  flex: 1 1 120px;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: max(100% - 400px, 55%); /* so that the buttons fit beside a long one */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

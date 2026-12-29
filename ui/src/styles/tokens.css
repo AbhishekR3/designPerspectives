@@ -11,7 +11,7 @@
   --line-strong: #3d424a;
   --field-line: #3d424a; /* the border of a field */
   --text: #e6e8eb;
-  --muted: #8b929b;
+  --muted: #929aa3;
   --accent: #5ee1f5; /* flows and focus */
   --link: #7cc4fa;
   --danger: #f87171;
@@ -24,7 +24,7 @@
   --raise-hover: #2b3037;
   --line-hover: #555c66;
   --primary: #0e7490;
-  --primary-hover: #0891b2;
+  --primary-hover: #0d809f;
   --on-primary: #fff;
   --accent-bg: #142a31;
   --accent-line: #1e5670;
@@ -38,7 +38,7 @@
   --wash-3: rgba(255, 255, 255, 0.08);
   --shade: rgba(0, 0, 0, 0.18);
   --backdrop: rgba(0, 0, 0, 0.55);
-  --chip-bg: #1e3a4a;
+  --chip-bg: #1b3443;
   --chip-text: #cfe8f5;
   --chip-hover: #24506a;
   --well: #0b0d10;
@@ -48,7 +48,7 @@
   --warn: #fbbf24;
   --warn-text: #e0b04a;
   --on-amber: #1a1203;
-  --on-danger: #fff;
+  --on-danger: #1f0707;
   --danger-line: #6b2c2c;
   --bad: #fca5a5;
   --bad-bg: #2a1414;
@@ -82,7 +82,7 @@
   --glow-mid: rgba(94, 225, 245, 0.6);
   --glow-strong: rgba(94, 225, 245, 0.7);
   --box-desc: #a8afb8;
-  --box-faint: #7b838d;
+  --box-faint: #8a929c;
   --external-name: #c2c8cf;
   --person-badge: #e8eaed;
   --person-icon: #111;
@@ -102,7 +102,7 @@
   --boundary-bg: rgba(255, 255, 255, 0.022);
   --boundary-text: #b6bdc6;
   --edge: #6b727c;
-  --edge-derived: #4f565f;
+  --edge-derived: #5d656f;
   --edge-past: #2a7f8f;
   --edge-label-bg: #1a1d21;
   --edge-label-line: #30353c;
@@ -311,8 +311,4 @@
   --thumb-person-stroke: #7d9fd6;
   --thumb-ext: #e4e7eb;
   --thumb-ext-stroke: #a9b1bc;
-  /* The browser's grey is too weak on a light field. A rule of this theme only: in the dark one it stays the browser's own. */
-  ::placeholder {
-    color: var(--muted);
-  }
 }

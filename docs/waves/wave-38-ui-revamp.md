@@ -65,7 +65,7 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 2. **Dependencies** of one element: what uses it on the left, what it uses on the right, with direct lines and lines from parts inside counted apart. Worked out on request, no positions stored.
 3. **Search** through `GET /api/find`: one row for each kind of thing, with the path to it on a second line, and what was opened last while nothing is typed.
 4. **Pinned and recent diagrams** on the home page and on an empty search: pinned ones are shared, recent ones are kept per browser. Small pictures drawn from the stored positions.
-5. **Settings in one place:** the pages for credentials, BMO, people and roles get one way in and one side list. No page is renamed or loses its address.
+5. **Settings in one place:** the pages for credentials, BMO, people and roles get one way in and one side list. No page is renamed or loses its address. The dialog **Settings** of Wave 32b (the theme, for this browser only) becomes a part of it.
 6. **Export from the app:** a dialog that shows the same report as `dp export html` (what is in, what is held back) and writes the folder or the one file.
 
 ### 38c. The look

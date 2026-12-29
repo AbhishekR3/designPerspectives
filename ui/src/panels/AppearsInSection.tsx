@@ -70,11 +70,9 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
                     data-testid={`appears-in-${e.key}`}
                   >
                     {e.title}
-                  </button>{" "}
-                  <span className="muted small">
-                    {LEVEL_LABEL[e.level]}
                     {e.key === diagram.key && " (open)"}
-                  </span>
+                  </button>{" "}
+                  <span className="muted small">{LEVEL_LABEL[e.level]}</span>
                 </li>
               ))}
             </ul>

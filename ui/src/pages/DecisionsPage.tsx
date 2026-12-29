@@ -619,7 +619,7 @@ function DecisionRecord({
         <span className="muted">{DECISION_KIND_INFO[d.kind].label}</span>
         <span className="grow" />
         {canEdit && (
-          <>
+          <div className="dec-record-actions">
             {d.status === "proposed" && (
               <>
                 <button className="small" onClick={() => onStatus("accepted")} data-testid="decision-accept">
@@ -641,7 +641,7 @@ function DecisionRecord({
             <button className="small ghost icon" onClick={onDelete} title="Delete this decision" aria-label="Delete this decision" data-testid="decision-delete">
               <Icon name="trash" size={14} />
             </button>
-          </>
+          </div>
         )}
         {mine && (
           <>

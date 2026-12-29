@@ -381,6 +381,48 @@ export function VersionStrip({
       <strong className="strip-title" title={state.model.title} data-testid="strip-title">
         {state.model.title}
       </strong>
+      <div className="strip-actions">
+        {isDraft && (
+          <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
+            Coding plan…
+          </button>
+        )}
+        {note && (
+          <span className="muted small strip-note" data-testid="draft-apply-which">
+            {note}
+          </span>
+        )}
+        {inPart && (state.can.applyDraft || state.can.discardDraft) && (
+          <span className="muted small strip-note" data-testid="draft-in-part">
+            {PARTS_HIDDEN}
+          </span>
+        )}
+        {isDraft && !inPart && state.can.applyDraft && (
+          <button className="primary small" onClick={onApply} data-testid="draft-apply">
+            Apply…
+          </button>
+        )}
+        {isDraft && !state.can.applyDraft && state.can.createDraft && (
+          <span className="muted small" data-testid="draft-apply-note">
+            Your role cannot apply a draft.{needsText(state, "draft.apply")}
+          </span>
+        )}
+        {isDraft && !inPart && state.can.discardDraft && (
+          <button className="small" onClick={onDiscard} data-testid="draft-discard">
+            Discard
+          </button>
+        )}
+        {comparingOther && (
+          <button className="ghost small" onClick={onStopCompare} data-testid="stop-compare">
+            Stop comparing
+          </button>
+        )}
+        {state.model.ref !== "main" && (
+          <button className="ghost small" onClick={onExit} data-testid="draft-exit">
+            Back to main
+          </button>
+        )}
+      </div>
       <div className="strip-meta">
         {state.model.ref.startsWith("ref:") && <span className="muted small">read-only</span>}
         {comparingOther && (
@@ -446,48 +488,6 @@ export function VersionStrip({
           )}
         </div>
       )}
-      <div className="strip-actions">
-        {isDraft && (
-          <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
-            Coding plan…
-          </button>
-        )}
-        {note && (
-          <span className="muted small strip-note" data-testid="draft-apply-which">
-            {note}
-          </span>
-        )}
-        {inPart && (state.can.applyDraft || state.can.discardDraft) && (
-          <span className="muted small strip-note" data-testid="draft-in-part">
-            {PARTS_HIDDEN}
-          </span>
-        )}
-        {isDraft && !inPart && state.can.applyDraft && (
-          <button className="primary small" onClick={onApply} data-testid="draft-apply">
-            Apply…
-          </button>
-        )}
-        {isDraft && !state.can.applyDraft && state.can.createDraft && (
-          <span className="muted small" data-testid="draft-apply-note">
-            Your role cannot apply a draft.{needsText(state, "draft.apply")}
-          </span>
-        )}
-        {isDraft && !inPart && state.can.discardDraft && (
-          <button className="small" onClick={onDiscard} data-testid="draft-discard">
-            Discard
-          </button>
-        )}
-        {comparingOther && (
-          <button className="ghost small" onClick={onStopCompare} data-testid="stop-compare">
-            Stop comparing
-          </button>
-        )}
-        {state.model.ref !== "main" && (
-          <button className="ghost small" onClick={onExit} data-testid="draft-exit">
-            Back to main
-          </button>
-        )}
-      </div>
     </div>
   );
 }

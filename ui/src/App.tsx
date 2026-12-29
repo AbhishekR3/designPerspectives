@@ -1966,7 +1966,7 @@ export default function App({
                         data-page="decisions"
                         data-testid="open-decisions"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
+                        <Icon name="decision" size={14} /> <span className="diagrams-label">Decisions</span>
                         {decisionsToLook > 0 && <span className="comments-count">{decisionsToLook}</span>}
                       </button>
                       <button
@@ -1978,7 +1978,7 @@ export default function App({
                         data-page="notes"
                         data-testid="notes-btn"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
+                        <Icon name="note" size={14} /> <span className="diagrams-label">Notes</span>
                       </button>
                       <button
                         className={`ghost diagrams-btn decisions-btn${accessOpen ? " on" : ""}`}
@@ -1989,7 +1989,7 @@ export default function App({
                         data-page="access"
                         data-testid="access-btn"
                       >
-                        <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
+                        <Icon name="table" size={14} /> <span className="diagrams-label">Data access</span>
                       </button>
                       {findings.shown && (
                         <button
@@ -2645,10 +2645,14 @@ export default function App({
                       </label>
                     )}
                     {(canHoldStickies(diagram) || (diagram.attachments?.length ?? 0) > 0) && (
-                      <>
-                        <AttachmentsSection target={{ type: "diagram", id: diagram.key }} items={diagram.attachments} canEdit={canSticky} canAttach={!!state.can.attach} mutate={mutate} />
-                        <ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />
-                      </>
+                      <AttachmentsSection
+                        target={{ type: "diagram", id: diagram.key }}
+                        items={diagram.attachments}
+                        canEdit={canSticky}
+                        canAttach={!!state.can.attach}
+                        mutate={mutate}
+                        footer={<ProjectFiles canClean={!state.readOnly && !draftId} version={state.version} />}
+                      />
                     )}
                     <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
                     {reviewBlock}

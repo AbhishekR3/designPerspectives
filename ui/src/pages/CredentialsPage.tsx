@@ -110,8 +110,9 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       <header className="home-head">
         <div>
           <h1>Credentials</h1>
-          <p className="muted">
-            Tokens designPerspectives uses to reach other services: a git host, an issue tracker, an observability backend, an LLM. They are never part of the model and never go into git.
+          <p className="muted" data-testid="credentials-sealed">
+            Tokens that dp uses to reach other services, such as a git host or an LLM. They are sealed: only the account that runs dp can read them
+            {list.key.source === "environment" ? ", with the key from DP_SECRET_KEY" : ""}. They are never part of the model and never go into git.
           </p>
         </div>
         <span className="grow" />
@@ -130,9 +131,6 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
         )}
       </header>
 
-      <p className="muted small" data-testid="credentials-sealed">
-        Values are sealed. Only the account that runs dp can read them.{list.key.source === "environment" ? " (key from DP_SECRET_KEY)" : ""}
-      </p>
       {list.key.problem && (
         <p className="warn-note" data-testid="credentials-key-problem">
           <Icon name="warning" size={14} />

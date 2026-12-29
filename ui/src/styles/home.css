@@ -65,8 +65,17 @@
   flex-direction: column;
   gap: 1px;
 }
-.hub-rail .theme-switch {
-  padding: 0 var(--space-2) var(--space-3);
+/* A button among links: the same look. */
+button.rail-link {
+  border: none;
+  background: none;
+  min-height: 0;
+  font: inherit;
+  text-align: left;
+  justify-content: flex-start;
+}
+button.rail-link:hover {
+  background: var(--raise);
 }
 .rail-user {
   position: relative;
@@ -396,6 +405,10 @@
   background: var(--warn-bg);
   color: var(--amber);
 }
+/* Beside the projects that use it already, or after "No project yet". */
+.home-table .add-to {
+  margin-left: var(--space-3);
+}
 a.chip.link-chip {
   text-decoration: none;
   margin: 0 var(--space-1) var(--space-1) 0;
@@ -497,9 +510,6 @@ a.home-link:hover {
 /* A bar over the page: the chip can stand anywhere in it, so the menu opens under the bar, at its right end. */
 :where(:root[data-narrow]) .rail-user {
   position: static;
-}
-:where(:root[data-narrow]) .hub-rail .theme-switch {
-  padding: 0 var(--space-2);
 }
 :where(:root[data-narrow]) .rail-user .user-menu {
   top: 100%;

@@ -25,7 +25,7 @@ import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { DESCRIBE_LINE, pickedNotIn, pickedSum } from "../common/talkText";
-import type { DescribeDraft } from "./describeDraft";
+import { descriptionRoom, type DescribeDraft } from "./describeDraft";
 import { ImportDigests } from "./ImportDigests";
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
@@ -40,8 +40,6 @@ import { addBackAnswer, cardIn, FOLDERS_CARD, leftText, levelsLeft, rejectedText
 import { EmptyNote } from "../common/Empty";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
-const MAX_DESCRIPTION = 60 * 1024;
-const bytesOf = (s: string) => new TextEncoder().encode(s).length;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Whether the manual steps were open when this browser last left them. */
@@ -438,7 +436,7 @@ function ImportHome({
                 </div>
 
                 <div ref={describeAt}>
-                  <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
+                  <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words and get a draft to review.">
                     <Describe box={describeBox} state={state} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
                   </Section>
                 </div>
@@ -992,10 +990,9 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
   };
   const [sheet, setSheet] = useState(false);
   const [own, setOwn] = useState(false);
-  const size = bytesOf(text);
-  const tooBig = size > MAX_DESCRIPTION;
+  const { says: room, tooLong: tooBig } = descriptionRoom(text);
   return (
-    <div data-testid="describe">
+    <div className="describe" data-testid="describe">
       {box.fromTalk && (
         <div className="small" id="describe-from-talk" data-testid="describe-from-talk">
           <p>{DESCRIBE_LINE}</p>
@@ -1005,7 +1002,7 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
       <label className="field">
         <span>Describe the system</span>
         <textarea
-          aria-describedby={box.fromTalk ? "describe-from-talk" : undefined}
+          aria-describedby={box.fromTalk ? "describe-from-talk describe-room" : "describe-room"}
           rows={6}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1013,10 +1010,10 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
           aria-invalid={tooBig ? true : undefined}
           data-testid="describe-text"
         />
-        <span className={tooBig ? "field-error" : "muted small"} data-testid="describe-size">
-          {(size / 1024).toFixed(1)} KB of 60 KB{tooBig ? ": too long" : ""}
-        </span>
       </label>
+      <span id="describe-room" className={tooBig ? "field-error" : "muted small"} data-testid="describe-size">
+        {room}
+      </span>
       <div className="row wrap">
         <button className="primary" onClick={() => setSheet(true)} disabled={!text.trim() || tooBig} data-testid="describe-bmo">
           Ask BMO

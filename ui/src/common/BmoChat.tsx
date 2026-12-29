@@ -1026,6 +1026,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onSelect={syncCaret}
               data-testid="bmo-chat-input"
             />
+          </div>
+          <div className="bmo-chat-do">
             <button
               className={boxPreview && !needed ? "primary" : undefined}
               disabled={!text.trim() || waiting}
@@ -1055,22 +1057,22 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             >
               Ask about dp
             </button>
+            <p id={keysId} className="muted small bmo-chat-keys">
+              {searching && text.trim()
+                ? "Waiting for the search to finish · Shift+Enter: new line"
+                : asCommand
+                  ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
+                  : tooLarge
+                    ? "Too large to send · editing the message discards this preview · Esc discards it"
+                    : needed
+                      ? "Plan the turns in the card above · editing the message discards this preview"
+                      : boxPreview && handoff
+                        ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
+                        : boxPreview
+                          ? "Enter sends · editing the message discards this preview · Esc discards it"
+                          : "Enter previews what will be sent · Shift+Enter: new line"}
+            </p>
           </div>
-          <p id={keysId} className="muted small bmo-chat-keys">
-            {searching && text.trim()
-              ? "Waiting for the search to finish · Shift+Enter: new line"
-              : asCommand
-                ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
-                : tooLarge
-                  ? "Too large to send · editing the message discards this preview · Esc discards it"
-                  : needed
-                    ? "Plan the turns in the card above · editing the message discards this preview"
-                    : boxPreview && handoff
-                      ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
-                      : boxPreview
-                        ? "Enter sends · editing the message discards this preview · Esc discards it"
-                        : "Enter previews what will be sent · Shift+Enter: new line"}
-          </p>
         </div>
       )}
     </section>

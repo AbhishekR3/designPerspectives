@@ -271,6 +271,8 @@ test("a draft with only a planned code edit does not say it changes nothing", as
   // Without the code edits the model has nothing to apply, and the old answers are gone while it checks.
   await page.getByTestId("apply-with-code").uncheck();
   await expect(dialog.getByText("The draft changes nothing.")).toBeVisible();
+  await expect(dialog.getByText(/The draft is then deleted\. Undo can bring it back\./)).toBeVisible();
+  await dialog.getByText("What Undo brings back").click();
   await expect(dialog.getByText(/Undo brings back the model, the draft and the comments/)).toBeVisible();
   await page.getByTestId("apply-with-code").check();
   await expect(dialog.getByText(/Undo brings back the model, the draft, the code files that nobody changed since/)).toBeVisible();

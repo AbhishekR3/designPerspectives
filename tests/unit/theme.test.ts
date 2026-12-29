@@ -79,21 +79,19 @@ const TEXT: [string, string[]][] = [
   ["sticky-text", ["sticky-bg"]],
   ["sticky-tag", ["sticky-bg"]],
 ];
-/** Below 4.5:1 since before there was a light theme. Nothing may join them. */
-const KNOWN: Record<Theme, string[]> = { dark: ["muted on chip-bg", "on-primary on primary-hover", "on-danger on danger", "box-faint on edge-label-bg"], light: [] };
 
 describe.each(THEMES)("in the %s theme", (theme) => {
   const t = tokens[theme];
   const c = COLOURS[theme];
   test("a text can be read on what it stands on", () => {
     const low = TEXT.flatMap(([a, on]) => on.map((b) => [`${a} on ${b}`, contrast(t.get(`--${a}`)!, t.get(`--${b}`)!)!] as const)).filter(([, r]) => !(r >= 4.5));
-    expect(low.map(([pair]) => pair).sort()).toEqual([...KNOWN[theme]].sort());
+    expect(low).toEqual([]);
   });
   test("the texts of a box can be read on its card, with the tint of its kind and without", () => {
     for (const card of [c.card, c.externalCard]) {
       expect(contrast(c.boxText, card)!, card).toBeGreaterThanOrEqual(7);
       expect(contrast(t.get("--box-desc")!, card)!, card).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(t.get("--box-faint")!, card)!, card).toBeGreaterThanOrEqual(theme === "dark" ? 4.3 : 4.5);
+      expect(contrast(t.get("--box-faint")!, card)!, card).toBeGreaterThanOrEqual(4.5);
     }
   });
   test("a line, an icon and the colour of a value can be seen on the canvas and on a card", () => {
@@ -105,7 +103,7 @@ describe.each(THEMES)("in the %s theme", (theme) => {
     };
     for (const [what, list] of Object.entries(drawn))
       for (const colour of list) for (const on of [c.ground, c.card, c.externalCard]) expect(contrast(colour, on)!, `${what}: ${colour} on ${on}`).toBeGreaterThanOrEqual(3);
-    for (const quiet of [c.derivedLine, c.flowPast]) expect(contrast(quiet, c.ground)!, quiet).toBeGreaterThanOrEqual(theme === "dark" ? 2.4 : 3);
+    for (const quiet of [c.derivedLine, c.flowPast]) expect(contrast(quiet, c.ground)!, quiet).toBeGreaterThanOrEqual(3);
   });
   test("the border of a field can be seen on every surface", () => {
     // In the dark theme it is as it was before there was a light one, and too weak.

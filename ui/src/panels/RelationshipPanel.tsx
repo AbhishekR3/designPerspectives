@@ -229,9 +229,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       <DecisionSection id={r.id} name={r.description || "this relationship"} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "relationship", id: r.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={r.id} />
-      <button className="primary" onClick={() => p.onOpen(detailKey)} data-testid="open-connector">
-        Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
-      </button>
+      <div className="row">
+        <button onClick={() => p.onOpen(detailKey)} data-testid="open-connector">
+          Open connector detail{r.stages.length ? ` (${r.stages.length} stages)` : ""}
+        </button>
+      </div>
       <h4>{r.stages.length ? "Data through this connector" : "Example data"}</h4>
       <PipelineData rel={r} state={state} onBacktrack={r.stages.length && p.onBacktrack ? (stage) => p.onBacktrack!({ connector: r.id, stage }) : undefined} />
       {!state.readOnly && (

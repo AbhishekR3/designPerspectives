@@ -1,4 +1,4 @@
-/** The dark and the light theme (MOD-14): it follows the computer, the switch at the foot of the sidebar and of the hub pages keeps a choice in this browser, boxes and pictures take the theme on screen, a colour chosen on the dark canvas shows on the light one, and nothing flashes before the app starts. */
+/** The dark and the light theme (MOD-14): it follows the computer, a choice under Settings is kept in this browser, boxes and pictures take the theme on screen, a colour chosen on the dark canvas shows on the light one, and nothing flashes before the app starts. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -33,19 +33,26 @@ test("the app has the theme of the computer, and changes with it while it is ope
   expect(after.fill).not.toBe(before.fill);
 });
 
-test("a choice in the switch wins over the computer, is kept in this browser, and is the same on the hub pages", async ({ page }) => {
+test("a choice under Settings wins over the computer, is kept in this browser, and is the same on the hub pages", async ({ page }) => {
   await openDiagram(page, "landscape");
-  const choose = page.getByTestId("theme-switch");
-  await expect(choose).toHaveValue("system");
-  await choose.selectOption({ label: "Light" });
+  await page.getByTestId("settings-btn").click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("radio", { name: "Computer" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "Computer" })).toBeFocused();
+  await dialog.getByRole("radio", { name: "Light" }).check();
   await expect.poll(() => theme(page)).toBe("light");
+  // The choice counts at once: closing is all that is left, and the keyboard is back at the button.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("settings-btn")).toBeFocused();
   await page.reload();
   await expect(page.getByTestId("canvas")).toBeVisible();
   expect(await theme(page)).toBe("light");
   await page.getByTestId("go-home").click();
   await expect(page.getByTestId("hub-shell")).toBeVisible();
-  await expect(page.getByTestId("theme-switch")).toHaveValue("light");
-  await page.getByTestId("theme-switch").selectOption({ label: "Computer" });
+  await page.getByTestId("settings-btn").click();
+  await expect(page.getByTestId("theme-light")).toBeChecked();
+  await page.getByTestId("theme-system").check();
   await expect.poll(() => theme(page)).toBe("dark");
   expect(await page.evaluate(() => localStorage.getItem("dp.theme"))).toBeNull();
 });

@@ -174,6 +174,12 @@
   flex-wrap: wrap;
   margin-bottom: var(--space-3);
 }
+/* The buttons of a decision stay together: in a narrow page all of them move to a row of their own. */
+.dec-record-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .dec-title {
   font-size: 20px;
   line-height: 1.3;
@@ -328,6 +334,7 @@
   gap: var(--space-2);
 }
 .dec-kind {
+  align-content: start;
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 2px var(--space-2);
@@ -337,8 +344,12 @@
   cursor: pointer;
 }
 .dec-kind input {
-  grid-row: span 2;
-  margin-top: 2px;
+  width: auto;
+  align-self: center;
+  margin: 0;
+}
+.dec-kind > .muted {
+  grid-column: 2;
 }
 .dec-kind.on {
   border-color: var(--accent-line);
@@ -1499,6 +1510,12 @@ ul.warn-note.stack {
 .bmo-settings {
   max-width: 900px;
 }
+.bmo-settings > p {
+  margin: 0;
+}
+.bmo-settings > div > p {
+  margin: var(--space-1) 0 0;
+}
 .bmo-choice {
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1717,17 +1734,23 @@ ul.warn-note.stack {
 }
 .bmo-chat-input {
   position: relative;
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-end;
 }
 .bmo-chat-input textarea {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  width: 100%;
   min-height: 52px;
   max-height: 30vh;
 }
+/* Under the field: the buttons, and beside them what the keys do now. */
+.bmo-chat-do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
 .bmo-chat-keys {
+  flex: 1 1 200px;
+  min-width: 0;
   margin: 0;
 }
 
@@ -2073,9 +2096,6 @@ button.cl-chip.target:hover {
   flex: none;
   display: inline-flex;
 }
-.cl-menu-btn {
-  padding: 0 var(--space-1);
-}
 .cl-menu button.danger {
   color: var(--danger);
 }
@@ -2222,8 +2242,22 @@ button.cl-chip.target:hover {
 .roles-grid td.center {
   text-align: center;
 }
+/* The columns take no more room than they need: names wrap, and in a small window so do the buttons at the end of a row. */
+.people-grid thead th {
+  white-space: normal;
+}
+.people-grid select {
+  max-width: 200px;
+}
+.people-grid .hub-col {
+  text-align: center;
+}
 .people-grid .row-actions {
   white-space: nowrap;
+}
+:where(:root[data-compact]) .people-grid .row-actions {
+  white-space: normal;
+  min-width: 170px;
 }
 .roles-grid .role-head {
   display: flex;
@@ -2604,6 +2638,21 @@ span.bmo-cite {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+/* "From a description": the box, how much room there is, the button. */
+.describe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.describe > * {
+  margin: 0;
+}
+.access-wrap a {
+  text-decoration: none;
+}
+.access-wrap a:hover {
+  text-decoration: underline;
 }
 .access-bar {
   display: flex;
@@ -3361,6 +3410,11 @@ button.fold[aria-expanded="false"] .fold-mark {
   line-height: 1.5;
   padding: 2px 0;
 }
+/* What a note says of itself: under its name, and set in from it. */
+.dreview-about {
+  display: block;
+  padding-left: var(--space-4);
+}
 .dreview-note {
   display: flex;
   flex-direction: column;
@@ -3397,9 +3451,6 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .dreview-part h2 {
   margin: 0;
-}
-.dreview-says {
-  display: block;
 }
 .dreview .dreview-rules {
   margin-top: var(--space-3);

@@ -280,7 +280,7 @@ export function MergeEditor({
         ))}
       </div>
       {preview && changes && (
-        <div data-testid="update-result">
+        <div className="merge-result" data-testid="update-result">
           <Renames numbers={preview.renumbered} ids={preview.renamed} />
           <Also notes={preview.notes ?? []} />
           <ConsumersToTellList who={preview} partial={partial} onShowLine={(id) => void confirmLeave().then((yes) => yes && onShowLine(id))} />

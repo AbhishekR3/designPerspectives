@@ -651,8 +651,8 @@ export function CharacteristicsEditor({
               <StarsField kind="current" label={`${name}, current stars`} ids={name} value={r.rating} onSave={save && ((rating) => save({ rating }))} />
               <span aria-hidden="true">Needed</span>
               <StarsField kind="needed" label={`${name}, needed stars`} ids={name} value={r.target} inherited={inherited} onSave={save && ((target) => save({ target }))} />
+              <span className="small char-gap">{gap !== null ? `Gap: ${gapText(gap)}` : <span className="muted">{noGapText(r.rating, needed?.target)}</span>}</span>
             </div>
-            <span className="small">{gap !== null ? `Gap: ${gapText(gap)}` : <span className="muted">{noGapText(r.rating, needed?.target)}</span>}</span>
             {save ? (
               <TextField label={`${name}, why`} hideLabel value={r.note ?? ""} placeholder="Why this rating? (optional)" onCommit={(note) => save({ note: note.trim() ? note : null })} />
             ) : (

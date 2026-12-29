@@ -438,7 +438,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Feature Value to this tool: Readers who work in bright rooms or print diagrams get a readable scheme; the static export looks the same as the page.
 - Technical Notes:
   - Links: MOD-14, PRO-18, PRO-25.
-- Non-Technical Notes: A downloaded picture takes the theme on screen. An export follows its reader's computer and has the same switch.
+- Non-Technical Notes: A downloaded picture takes the theme on screen. An export follows its reader's computer. The choice is under Settings, in both.
 
 ---
 

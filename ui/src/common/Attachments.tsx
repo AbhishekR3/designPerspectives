@@ -501,12 +501,15 @@ export function AttachmentsSection({
   canEdit,
   canAttach,
   mutate,
+  footer,
 }: {
   target: { type: "element" | "relationship" | "diagram"; id: string };
   items: readonly AttachmentRef[] | undefined;
   canEdit: boolean;
   canAttach: boolean;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  /** Said at the end of the section: how much room the files of the whole project take. */
+  footer?: ReactNode;
 }) {
   const readOnly = useReadOnly();
   const edits = canEdit && !readOnly;
@@ -524,6 +527,7 @@ export function AttachmentsSection({
             <ReferenceLocalButton onAdd={(l) => change({ add: [l] })} />
           </div>
         )}
+        {footer}
       </div>
     </Section>
   );

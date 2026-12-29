@@ -430,6 +430,9 @@ kbd {
   flex-shrink: 0;
   min-width: 0;
 }
+.modal > p {
+  margin: 0;
+}
 .modal.wide {
   width: min(900px, calc(100vw - 2 * var(--space-5)));
 }
@@ -547,6 +550,17 @@ kbd {
 }
 .modal:focus {
   outline: none;
+}
+.theme-choice {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.theme-choice legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
 }
 .dialog-message {
   margin: 0;
@@ -911,6 +925,17 @@ kbd {
   width: 100%;
 }
 
+/* What becomes of the draft, and the rest behind a fold. */
+.apply-before > * {
+  margin: 0;
+}
+.apply-before > details {
+  margin-top: var(--space-2);
+}
+.apply-before details > p {
+  margin: var(--space-1) 0 0;
+}
+
 /* "Update from main…" (MergeEditor.tsx): one box for each object in conflict, what each side did beside each other, the choices under it. */
 .merge-intro {
   margin: 0;
@@ -934,6 +959,9 @@ kbd {
 }
 .merge-rows:empty {
   display: none;
+}
+.merge-result > details > summary {
+  padding: var(--space-1) 0;
 }
 .merge-row {
   min-width: 0;

@@ -327,8 +327,8 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
         A quality is something that diagrams do not show, such as Extensibility. Qualities are grouped at the end of the table.
       </p>
       {rows.map((r, i) => (
-        <div className="rowed" key={i}>
-          <div className="stack">
+        <div className="stack char-def" key={i}>
+          <div className="row">
             <label className="field">
               <span>Name</span>
               <input
@@ -341,35 +341,35 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
                 data-testid={`char-name-${i}`}
               />
             </label>
-            {tried && nameless(r) && (
-              <span className="error-text small" role="alert">
-                {r.previousName ? `"${r.previousName}" needs a name. To delete it with its ratings, press Remove.` : "This entry needs a name."}
-              </span>
+            {!kept(r) && (
+              <button className="icon" aria-label={`Remove ${r.name || "this entry"}`} title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+                ×
+              </button>
             )}
-            <label className="field">
-              <span>What it means here (optional)</span>
-              <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" />
-            </label>
-            <label className="field">
-              <span>How it is measured (optional)</span>
-              <input value={r.measure ?? ""} onChange={(e) => set(i, { measure: e.target.value })} className="small" maxLength={MEASURE_MAX} data-testid={`char-measure-${i}`} />
-            </label>
-            <label className="char-check">
-              <input
-                type="checkbox"
-                checked={isQuality(r)}
-                onChange={(e) => set(i, { category: e.target.checked ? QUALITY : otherCategory(r.previousName) })}
-                aria-describedby="char-quality-hint"
-                data-testid={`char-quality-${i}`}
-              />
-              Quality
-            </label>
           </div>
-          {!kept(r) && (
-            <button className="icon" aria-label={`Remove ${r.name || "this entry"}`} title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-              ×
-            </button>
+          {tried && nameless(r) && (
+            <span className="error-text small" role="alert">
+              {r.previousName ? `"${r.previousName}" needs a name. To delete it with its ratings, press Remove.` : "This entry needs a name."}
+            </span>
           )}
+          <label className="field">
+            <span>What it means here (optional)</span>
+            <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" />
+          </label>
+          <label className="field">
+            <span>How it is measured (optional)</span>
+            <input value={r.measure ?? ""} onChange={(e) => set(i, { measure: e.target.value })} className="small" maxLength={MEASURE_MAX} data-testid={`char-measure-${i}`} />
+          </label>
+          <label className="char-check">
+            <input
+              type="checkbox"
+              checked={isQuality(r)}
+              onChange={(e) => set(i, { category: e.target.checked ? QUALITY : otherCategory(r.previousName) })}
+              aria-describedby="char-quality-hint"
+              data-testid={`char-quality-${i}`}
+            />
+            Quality
+          </label>
         </div>
       ))}
       {/* Everything is sent: an entry that takes the name of one just removed must not get back what that one said. */}

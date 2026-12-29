@@ -1,10 +1,10 @@
 /** The frame of the hub-level pages: a left rail (pages, projects, the user) and the page (HUB-03). */
 
+import { SettingsButton } from "../common/AppSettings";
 import { DialogHost } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Toasts } from "../common/notify";
 import { NotificationBell } from "../common/Notifications";
-import { ThemeSwitch } from "../common/ThemeSwitch";
 import { UserChip } from "../common/UserChip";
 import type { HubInfo } from "../types";
 import { projectLink } from "../hooks/useNavigation";
@@ -38,7 +38,8 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {hub.mode === "hub" && nav("reference", "#/reference", "document", "Reference notes", "rail-reference")}
         {nav("history", "#/history", "restart", "History", "rail-history")}
         {hub.canManagePeople && nav("people", "#/people", "person", "People and permissions", "rail-people")}
-        {hub.credentials != null && nav("credentials", "#/settings/credentials", "gear", "Credentials", "rail-credentials")}
+        {hub.credentials != null && nav("credentials", "#/settings/credentials", "key", "Credentials", "rail-credentials")}
+        <SettingsButton className="rail-link" />
         <div className="rail-heading">{hub.mode === "hub" ? "Projects" : "Project"}</div>
         <div className="rail-projects">
           {projects.map((p) => (
@@ -55,7 +56,6 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
           )}
         </div>
         <span className="grow" />
-        <ThemeSwitch />
         {hub.me && (
           <div className="rail-user">
             {/* View only on a read-only server, whatever the users file says. */}

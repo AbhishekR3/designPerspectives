@@ -277,7 +277,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
         <VisibleOnly on={!!state.partial} />
         <span className="grow" />
         <button className="ghost" onClick={csv} disabled={shown.entries.length === 0} title="Save what the filters show as a CSV file" data-testid="access-csv">
-          CSV
+          Download CSV
         </button>
       </header>
       <div className="notes-body-wrap access-wrap">

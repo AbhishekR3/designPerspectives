@@ -10,6 +10,9 @@
   min-width: 0;
   max-width: 100%;
 }
+.panel-body > p {
+  margin: 0;
+}
 .panel-kind {
   font-size: 11px;
   text-transform: uppercase;
@@ -28,13 +31,18 @@
 .panel-body label {
   overflow-wrap: anywhere;
 }
-.panel h4,
-.modal h4 {
+.panel h4 {
   margin: var(--space-2) 0 2px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
+}
+/* A heading in a dialog can be a whole sentence: it stands in normal letters. */
+.modal h4 {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 .facts {
   display: grid;
@@ -74,6 +82,15 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+}
+/* The menus of the tags have one width and end where the fields above them end. */
+.tag-fields {
+  display: grid;
+  gap: var(--space-2);
+}
+.tag-fields .field.inline > select {
+  flex: 0 0 60%;
+  min-width: 0;
 }
 /* A check box and its label on one line. */
 .field.row {
@@ -362,6 +379,17 @@ button.key-code-chip:focus-visible {
   min-width: 0;
   flex: 1;
 }
+/* One characteristic in the dialog, with a line before the next. */
+.char-def {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.char-def > .row {
+  align-items: flex-end;
+}
+.char-def > .row > .field {
+  flex: 1;
+}
 .char-row {
   display: flex;
   flex-direction: column;
@@ -391,6 +419,10 @@ button.key-code-chip:focus-visible {
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
   align-items: baseline;
+}
+/* In line with the stars, not with their labels. */
+.char-stars > .char-gap {
+  grid-column: 2;
 }
 .stars-field {
   display: flex;
@@ -523,6 +555,12 @@ button.key-code-chip:focus-visible {
 }
 .step-io-col {
   min-width: 0;
+}
+/* The parts of a step stand as far apart as the sections below them. */
+.step-io-col + .step-io-col,
+.step-files {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
 }
 .step-io-title {
   font-size: 11px;
@@ -1233,7 +1271,6 @@ button.change-item:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin: var(--space-1) 0 var(--space-3);
 }
 .warning-text {
   color: var(--warn-text);
@@ -1291,11 +1328,6 @@ button.change-item:disabled {
 /* Coupling (Wave 7): the figures of one element in its panel. */
 .coupling p {
   margin: var(--space-2) 0;
-}
-.coupling-figures {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .coupling .link {
   min-height: 24px;

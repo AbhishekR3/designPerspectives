@@ -31,7 +31,7 @@ function outsideFolder(): string {
 
 test("adding a credential shows the sealed note and the page never shows any part of the value", async ({ page, server }) => {
   await openCredentials(page, server);
-  await expect(page.getByTestId("credentials-sealed")).toContainText("Values are sealed");
+  await expect(page.getByTestId("credentials-sealed")).toContainText("They are sealed: only the account that runs dp can read them.");
   await addCredential(page);
   const body = page.locator("body");
   for (const part of [VALUE, VALUE.slice(-4), VALUE.slice(-8), VALUE.slice(0, 14), "FAKEVALUE", "••••"]) await expect(body, part).not.toContainText(part);

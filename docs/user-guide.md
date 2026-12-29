@@ -157,7 +157,7 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
 
 From [System Testing](#system-testing-mode) you can also send one observed call to BMO, masked by field name.
 
-BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
+BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text (about 10,000 words),
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
 summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
 file is meant when an import matches several. It can also [review a part of the design](#ask-bmo-to-review-a-part): look for known
@@ -1928,7 +1928,7 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 `dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
 picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
-set, and has the same **Theme** switch.
+set, and has the same **Settings** with the **Theme**.
 
 ```bash
 dp export html . --out ../site                              # the report only: nothing is written
@@ -2000,11 +2000,10 @@ private: read the notes at the top of the file.
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
-  Escape closes a page over the diagram, or goes one step back in it.
-- **Light and dark**: **Theme**, at the foot of the sidebar (on a hub's pages, at the foot of the bar at the left). **Computer**, the start,
-  follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the light theme, a colour that
-  you chose and that would be hardly seen is drawn darker; what is stored does not change.
-  the field you are in, or says that everything is already saved.
+  the field you are in, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
+- **Light and dark**: **Settings**, at the foot of the sidebar (on a hub's pages, in the list at the left), has the **Theme**.
+  **Computer**, the start, follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the
+  light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes

@@ -85,13 +85,18 @@ describe("after a change outside dp", () => {
 
 describe("in the Apply dialog", () => {
   it("says what Undo brings back", () => {
-    expect(undoBefore(false, true)).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running");
-    expect(undoBefore(false, false)).toContain("Undo brings back the model, the draft and the comments deleted with it");
-    expect(undoBefore(true, false)).toContain("The draft is not deleted.");
+    expect(undoBefore(false, true).back).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running");
+    expect(undoBefore(false, false).back).toContain("Undo brings back the model, the draft and the comments deleted with it");
+    expect(undoBefore(true, false).back).toContain("the draft as it was");
+  });
+  it("says first, in a sentence or two, what becomes of the draft", () => {
+    expect(undoBefore(false, false).draft).toBe("The draft is then deleted. Undo can bring it back.");
+    expect(undoBefore(false, true).draft).toBe("The code edits are written to the code folder and the draft is deleted. Undo can bring both back.");
+    expect(undoBefore(true, false).draft).toBe("The draft is not deleted.");
   });
   it("says that only the last applies can bring a draft back that goes", () => {
-    for (const code of [true, false]) expect(undoBefore(false, code)).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
-    expect(undoBefore(true, false)).toMatch(/as long as dp keeps running and no file of the model is changed outside dp\.$/); // it stays
+    for (const code of [true, false]) expect(undoBefore(false, code).back).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
+    expect(undoBefore(true, false).back).toMatch(/as long as dp keeps running and no file of the model is changed outside dp\.$/); // it stays
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");

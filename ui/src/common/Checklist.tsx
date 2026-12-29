@@ -362,12 +362,12 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
               {starters
                 .filter((s) => s.added < s.total)
                 .map((s) => (
-                  <button key={s.id} className="ghost small" onClick={() => void api.addStarter(s.id)} data-testid={`checklist-add-starter-${s.id}`}>
+                  <button key={s.id} className="small" onClick={() => void api.addStarter(s.id)} data-testid={`checklist-add-starter-${s.id}`}>
                     Add the “{s.title}” list
                   </button>
                 ))}
               {doneCount > 0 && (
-                <button className="ghost small" onClick={() => void clearDone()} data-testid="checklist-clear-done">
+                <button className="small" onClick={() => void clearDone()} data-testid="checklist-clear-done">
                   Clear done ({doneCount})
                 </button>
               )}
@@ -742,7 +742,7 @@ function ItemMenu({
     <span className="cl-menu-wrap" ref={ref}>
       <button
         ref={button}
-        className="ghost tiny cl-menu-btn"
+        className="ghost icon cl-menu-btn"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Actions for: ${item.text}`}
@@ -765,7 +765,7 @@ function ItemMenu({
         }}
         data-testid={`checklist-menu-${item.id}`}
       >
-        <Icon name="dots" size={14} />
+        ⋯
       </button>
       {open && (
         <div className="pop-menu wide cl-menu" style={place!} role="menu" aria-label="Item actions" data-testid="checklist-menu">

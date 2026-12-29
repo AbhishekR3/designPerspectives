@@ -41,6 +41,13 @@ const P: Record<string, string> = {
   cloud: "M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5Z",
   book: "M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Zm0 13a3 3 0 0 1 3-3h10M9 8h5",
   document: "M6 2h8l5 5v15H6zM14 2v5h5",
+  /* A way that parts in two: a choice was made. */
+  decision: "M12 21v-7M12 14 6 8V3m0 0L3 6m3-3 3 3M12 14l6-6V3m0 0-3 3m3-3 3 3",
+  /* A note with a folded corner. */
+  note: "M4 4h16v10l-6 6H4zM20 14h-6v6M8 8.5h8M8 12h4",
+  /* A table: who, against which data. */
+  table: "M3 4h18v16H3zM3 9h18M9 4v16M3 14.5h18",
+  key: "M12 16a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM10.8 13.2 20 4m-3.5 3.5 3 3M13 11l2 2",
   component: "M7 4h12v16H7zM4 8h6v3H4zM4 13h6v3H4z",
   container: "M3 7l9-4 9 4v10l-9 4-9-4Zm0 0 9 4 9-4M12 11v10",
   file: "M6 2h8l5 5v15H6zM14 2v5h5M9 13h6M9 17h6",

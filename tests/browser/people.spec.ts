@@ -648,7 +648,7 @@ test.describe("a new project with Only people I add", () => {
     const cell = page.getByTestId("cell-engineer-cards");
     await expect(cell).toHaveValue("default");
     await expect(cell.locator("option").first()).toHaveText("Default (no access: only people added)");
-    await expect(page.getByTestId("cell-engineer-payments").locator("option").first()).toContainText("Default (their role everywhere");
+    await expect(page.getByTestId("cell-engineer-payments").locator("option").first()).toHaveText("Default");
     // Giving the engineer a role there, then Default again: the words say they have no access there.
     expect(await chooseCell(page, "engineer", "cards", "Engineer")).toContain("engineer: Engineer in Cards (had no access).");
     await page.getByTestId("people-confirm-apply").click();

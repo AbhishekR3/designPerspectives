@@ -241,6 +241,11 @@ button[aria-busy="true"]::after {
     scroll-behavior: auto !important;
   }
 }
+/* The browser's own grey is too weak on a field. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 textarea {
   resize: vertical;
 }

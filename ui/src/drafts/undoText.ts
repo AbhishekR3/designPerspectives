@@ -65,13 +65,22 @@ export const lostApplyText = ({ what, before, copy }: LostApply): string =>
 /** How long a draft that goes can come back: `APPLIES_KEPT` of core/recovery.ts. */
 const WHILE = "as long as dp keeps running, no file of the model is changed outside dp, and this is one of the last 5 applies.";
 
-/** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */
-export function undoBefore(held: boolean, writesCode: boolean): string {
+/**
+ * Said before an apply: what becomes of the draft, in a sentence, and behind "What Undo brings back" the rest.
+ * `held`: the draft stays, with what is not accepted.
+ */
+export function undoBefore(held: boolean, writesCode: boolean): { draft: string; back: string } {
   if (held)
-    return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.";
+    return {
+      draft: "The draft is not deleted.",
+      back: "Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.",
+    };
   if (writesCode)
-    return `The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`;
-  return `The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, ${WHILE}`;
+    return {
+      draft: "The code edits are written to the code folder and the draft is deleted. Undo can bring both back.",
+      back: `Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`,
+    };
+  return { draft: "The draft is then deleted. Undo can bring it back.", back: `Undo brings back the model, the draft and the comments deleted with it, ${WHILE}` };
 }
 
 /** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */

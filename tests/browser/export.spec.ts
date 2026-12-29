@@ -542,16 +542,17 @@ test("the window attribute data-narrow follows the width: on at 900px, off at 90
 });
 
 for (const form of FORMS)
-  test(`${form}: the theme is the one of the reader's computer, and the switch changes it, without a style the page policy would stop`, async ({ page, site }) => {
+  test(`${form}: the theme is the one of the reader's computer, and Settings changes it, without a style the page policy would stop`, async ({ page, site }) => {
     const stopped = await watchPolicy(page);
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(form === "one file" ? site.oneFile : site.url);
     await expect(page.getByTestId("snapshot-banner")).toBeVisible();
     const theme = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
     expect(await theme()).toEqual(["light", "rgb(243, 244, 246)"]);
-    await page.getByTestId("theme-switch").selectOption({ label: "Dark" });
+    await page.getByTestId("settings-btn").click();
+    await page.getByTestId("theme-dark").check();
     await expect.poll(theme).toEqual(["dark", "rgb(18, 20, 23)"]);
-    await page.getByTestId("theme-switch").selectOption({ label: "Computer" });
+    await page.getByTestId("theme-system").check();
     await expect.poll(theme).toEqual(["light", "rgb(243, 244, 246)"]);
     expect(await stopped()).toEqual([]);
   });

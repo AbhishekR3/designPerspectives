@@ -273,8 +273,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                       n.slug,
                       <>
                         {n.title}
-                        {n.check && <span className="muted small"> Pre-selected for review.</span>}
-                        {n.summary && <span className="muted small"> {n.summary}</span>}
+                        {(n.check || n.summary) && <span className="muted small dreview-about">{[n.check && "Pre-selected for review.", n.summary].filter(Boolean).join(" ")}</span>}
                       </>,
                     ),
                   )}
@@ -308,8 +307,8 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                       d.id,
                       <>
                         {d.title}
-                        {elsewhere.includes(d) && <span className="muted small"> For BMO only: it names nothing in this part.</span>}
-                        {d.rules.length > 0 && <span className="muted small"> dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
+                        {elsewhere.includes(d) && <span className="muted small dreview-about">For BMO only: it names nothing in this part.</span>}
+                        {d.rules.length > 0 && <span className="muted small dreview-about">dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
                       </>,
                     ),
                   )}
@@ -389,7 +388,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                             <>
                               {r.title}
                               {note && <span className="muted small"> ({note})</span>}
-                              {r.text !== r.title && <span className="muted small dreview-says"> {r.text}</span>}
+                              {r.text !== r.title && <span className="muted small dreview-about">{r.text}</span>}
                             </>,
                           );
                         })}

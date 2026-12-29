@@ -209,6 +209,7 @@ export function ApplyDialog({
   const cs = preview?.changes;
   const empty = cs && cs.summary.added + cs.summary.changed + cs.summary.removed + cs.summary.layout + cs.summary.code === 0;
   const writesCode = withCode && !!preview && preview.code.length > 0;
+  const before = undoBefore(!!held, writesCode);
   const threads = preview?.threads ?? [];
   const others = threads.filter((t) => !t.mayDelete).length;
   // The update is offered for what it can help with; a changed code file is left to the person either way.
@@ -434,7 +435,13 @@ export function ApplyDialog({
         )}
         {cs && conflicts.length === 0 && (
           <>
-            <p>The main model will get these changes; changes made to it since the draft was made are kept. {undoBefore(!!held, writesCode)}</p>
+            <div className="apply-before">
+              <p>The main model will get these changes; changes made to it since the draft was made are kept. {before.draft}</p>
+              <details data-testid="apply-undo">
+                <summary>What Undo brings back</summary>
+                <p>{before.back}</p>
+              </details>
+            </div>
             <SummaryChips s={cs.summary} />
             <ConsumersToTellList who={preview} partial={partial} onShowLine={onShowLine} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}

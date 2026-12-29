@@ -124,7 +124,7 @@ describe("a stored colour", () => {
       for (const how of [{ colourful: true }, { colourful: false }, { colourful: true, overlayColor: "#22c55e" }]) expect(boxLook(box({ ...over, style }), how)).toEqual(boxLook(box(over), how));
     const line = { derived: false, auto: { color: "#c084fc", group: "batch" } };
     expect(lineLook({ ...line, style: { stroke: url } })).toEqual(lineLook({ ...line, style: {} }));
-    expect(lineLook({ derived: true, style: { stroke: url } }).stroke).toBe("#4f565f");
+    expect(lineLook({ derived: true, style: { stroke: url } }).stroke).toBe("#5d656f");
   });
 });
 
@@ -132,7 +132,7 @@ describe("lineLook", () => {
   const plain = { derived: false, style: {} };
   test("a line is grey, darker and dashed when it stands for others", () => {
     expect(lineLook(plain)).toEqual({ stroke: "#6b727c", strokeWidth: 1.6, strokeDasharray: undefined, fill: "none", opacity: 1 });
-    expect(lineLook({ ...plain, derived: true })).toMatchObject({ stroke: "#4f565f", strokeDasharray: "6 5" });
+    expect(lineLook({ ...plain, derived: true })).toMatchObject({ stroke: "#5d656f", strokeDasharray: "6 5" });
   });
   test("its own colour and pattern, and those set by hand before them", () => {
     const auto = { color: "#c084fc", dash: "9 5", group: "async-message" };

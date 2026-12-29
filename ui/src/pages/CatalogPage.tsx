@@ -159,7 +159,6 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                   <tr>
                     <th>Element</th>
                     <th>Used by</th>
-                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -196,13 +195,12 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
                               );
                             })
                           )}
-                        </td>
-                        <td>
                           {free.length > 0 && hub.canAdmin && (
                             <select
                               value=""
                               onChange={(ev) => ev.target.value && void addTo(ev.target.value, e.catalogId)}
                               aria-label={`Add ${e.name} to a project`}
+                              className="add-to"
                               data-testid={`add-to-${e.catalogId}`}
                             >
                               <option value="">Add to…</option>
