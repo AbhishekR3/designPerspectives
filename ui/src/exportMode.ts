@@ -26,11 +26,11 @@ function miss(path: string): Error {
   return new Error(`Not in this snapshot: ${path}`);
 }
 
-/** The block of an export of one file that stands for the file `name`, or null: an export in a folder has none. */
-export function exportBlock(name: string): HTMLScriptElement | null {
-  const el = document.getElementById(name);
-  return el instanceof HTMLScriptElement ? el : null;
-}
+/**
+ * The block of an export of one file that stands for the file `name`, or null: an export in a folder has none. Looked for among the scripts
+ * only: a line is drawn with its own ID on it, and an ID in a model can be any text, the name of a block too.
+ */
+export const exportBlock = (name: string): HTMLScriptElement | null => document.scripts.namedItem(name);
 
 /** The snapshot's answer for an API path (the part after `/api`). Rejects when the snapshot does not hold it. */
 export function snapshotAnswer(path: string): Promise<unknown> {

@@ -23,7 +23,8 @@ architecture-pages:
     #   - dp roles accept
     #   - dp export html --model ref:HEAD --as viewer --out public --yes
     - dp export html --model ref:HEAD --out public --yes
-  pages: true # GitLab publishes the folder public/ of this job
+  # GitLab publishes the folder public/ of this job. This line needs GitLab 17.6 or later: on an older one, leave it out and name the job `pages`.
+  pages: true
   artifacts:
     paths:
       - public

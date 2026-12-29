@@ -7,11 +7,16 @@ import path from "node:path";
 import { initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport, type ExportOptions, type ExportResult } from "../../src/export/exportHtml.js";
 import { readAnswers } from "../../src/export/exportReport.js";
-import type { AppState } from "../../src/shared/types.js";
+import { readLazy } from "../../src/export/snapshot.js";
+import type { AppState, ExportData, ExportedFile } from "../../src/shared/types.js";
+import { docx, PDF, PNG } from "./attachmentFiles.js";
 import { client, ok, tmpDir, type Client } from "./helpers.js";
 
 /** Run the export in process (nothing is written). */
 export const runExport = (root: string, o: Partial<ExportOptions> = {}): Promise<ExportResult> => exportHtml({ root, out: path.join(tmpDir(), "out"), date: "2026-12-01", ...o });
+
+/** The same export as one file (nothing is written). */
+export const runOneFile = (root: string, o: Partial<ExportOptions> = {}): Promise<ExportResult> => runExport(root, { out: path.join(tmpDir(), "snapshot.html"), singleFile: true, ...o });
 
 /** Run the export and write it; returns the folder. */
 export async function writeOut(root: string, o: Partial<ExportOptions> = {}): Promise<{ out: string; result: ExportResult }> {
@@ -42,6 +47,62 @@ export const snapshotOfFolder = (dir: string): Record<string, string> => Object.
 export const filesWith = (files: ReadonlyMap<string, Buffer>, needle: string): string[] => [...files].filter(([, b]) => b.toString("utf8").includes(needle)).map(([k]) => k);
 
 export const stateOf = (files: ReadonlyMap<string, Buffer>): AppState => readAnswers(files).answers.get("/state") as AppState;
+
+/** `window.__DP_EXPORT__` as the text of data/index.js sets it. */
+const dataIn = (index: string): ExportData => JSON.parse(/^window\.__DP_EXPORT__ = ([\s\S]*);\n$/.exec(index)![1]!) as ExportData;
+
+/** An export as one file, taken apart. */
+export interface OnePage {
+  /** The Content-Security-Policy: each directive with what it allows, sorted. */
+  policy: Record<string, string[]>;
+  style: string;
+  scripts: { id: string | null; type: string | null; text: string }[];
+  /** The page without what stands in its style and its scripts. */
+  rest: string;
+  data: ExportData;
+}
+
+/** Take a page apart the way a browser reads HTML: a CR becomes a line feed, a NUL a replacement character, and the first `</script` or `</style` ends the element, whatever its letters. */
+export function readOnePage(page: Buffer): OnePage {
+  const html = page.toString("utf8").replace(/\r\n?/g, "\n").replace(/\0/g, "\ufffd");
+  const styles: string[] = [];
+  const scripts: OnePage["scripts"] = [];
+  const attribute = (of: string, name: string): string | null => new RegExp(`\\s${name}="([^"]*)"`).exec(of)?.[1] ?? null;
+  const rest = html.replace(/<(script|style)((?:\s[^>]*)?)>([\s\S]*?)<\/\1[\s/>]/gi, (_all, tag: string, of: string, text: string) => {
+    if (tag === "style") styles.push(text);
+    else scripts.push({ id: attribute(of, "id"), type: attribute(of, "type"), text });
+    return `<${tag}>`;
+  });
+  if (styles.length !== 1) throw new Error(`The page has ${styles.length} styles.`);
+  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(rest)![1]!;
+  const running = scripts.filter((s) => s.type === null);
+  return {
+    policy: Object.fromEntries(policy.split("; ").map((d) => [d.split(" ")[0]!, d.split(" ").slice(1).sort()])),
+    style: styles[0]!,
+    scripts,
+    rest,
+    data: dataIn(running[0]!.text),
+  };
+}
+
+/** The attached files that an export holds, by their hash: from the data files of a folder, or from the blocks of its one page. */
+export function heldFiles({ files, single }: ExportResult): Map<string, { mime: string; bytes: Buffer }> {
+  const out = new Map<string, { mime: string; bytes: Buffer }>();
+  const add = (apiPath: string, json: string) => {
+    if (!apiPath.startsWith("/attachments/")) return;
+    const { mime, base64 } = JSON.parse(json) as ExportedFile;
+    out.set(apiPath.slice("/attachments/".length), { mime, bytes: Buffer.from(base64, "base64") });
+  };
+  if (single) {
+    const { data, scripts } = readOnePage(single.page);
+    for (const [apiPath, name] of Object.entries(data.lazy)) add(apiPath, scripts.find((s) => s.id === name)!.text);
+  } else
+    for (const [name, bytes] of files) {
+      const lazy = name.startsWith("data/") ? readLazy(bytes) : null;
+      if (lazy) add(lazy.apiPath, lazy.json.toString("utf8"));
+    }
+  return out;
+}
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
 /** Run `dp` from source. */
@@ -119,4 +180,31 @@ export async function richProject(): Promise<{ dir: string; c: Client; ids: Reco
   await ok(c.post(`/api/comments/${t.id}/replies`, { text: "Agreed", author: PLANT.replier }));
   await ok(c.post("/api/checklist", { text: PLANT.checklist, kind: "task" }));
   return p;
+}
+
+/** The files of `filesProject`: one of each way to open a file. */
+export const FILES = {
+  "board.png": Buffer.concat([PNG, Buffer.from("board")]),
+  "spec.pdf": PDF,
+  "plan.docx": docx(),
+  "runbook.md": Buffer.from("# Runbook\n\nPlantedrunbook: restart the web part first. Grüße, \u4f60\u597d.\n"),
+};
+
+/**
+ * `smallProject` with FILES attached: the picture to Web, to the comment and to the decision, the PDF to the line Web -> Api, the Word file to the
+ * container diagram of Shop, the text file to the decision and to the reply. `hashes`: by file name.
+ */
+export async function filesProject(): Promise<{ dir: string; c: Client; ids: Record<string, string>; hashes: Record<keyof typeof FILES, string> }> {
+  const p = await smallProject();
+  const { c, ids } = p;
+  const hashes = {} as Record<keyof typeof FILES, string>;
+  for (const [name, bytes] of Object.entries(FILES)) hashes[name as keyof typeof FILES] = (await ok(c.upload(bytes, name))).hash;
+  const add = (...names: (keyof typeof FILES)[]) => ({ add: names.map((name) => ({ hash: hashes[name], name })) });
+  await ok(c.post(`/api/elements/${ids.web}/attachments`, add("board.png")));
+  await ok(c.post(`/api/relationships/${ids.r2}/attachments`, add("spec.pdf")));
+  await ok(c.post(`/api/diagrams/containers-${ids.shop}/attachments`, add("plan.docx")));
+  await ok(c.post("/api/decisions", { title: "Keep a runbook", attachments: add("board.png", "runbook.md") }));
+  const t = await ok(c.post("/api/comments", { kind: "comment", target: { type: "element", id: ids.api }, text: "See the photo.", author: "Dana", attachments: add("board.png") }));
+  await ok(c.post(`/api/comments/${t.id}/replies`, { text: "And the runbook.", author: "Eli", attachments: add("runbook.md") }));
+  return { ...p, hashes };
 }

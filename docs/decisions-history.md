@@ -187,6 +187,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): rows of design reviews about a decision are left out with `--without decisions`. Whether a decision is followed, and BMO's answers, are not in an export. |
 | 2026-12-26 | Built (Wave 19): `--as ROLE` makes the export for one role, without what it cannot see. It is required, for the owner too, when a role of the project or of the exported commit has a "Cannot see" list; such a project was refused before. The report says who it is for and how much was left out. |
 | 2026-12-27 | Built (Wave 13): `--without contracts` leaves the contracts out; before, the name changed nothing. The marks of who checked what are never in an export. |
+| 2026-12-28 | Built (Wave 21b): `--single-file`, `--with attachments`, and example jobs for GitHub Pages and GitLab Pages. New with it: the `--out` rules for one file, the limits (100 MB for one file, 200 MB of attached files), the secret check of attached text files, and what the report says of each file. Decided by the owner on this day: `--with code`, `import-review` and `bmo-runs` stay refused and are planned work (A47). |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -1273,6 +1274,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-19 | Decided and built (Wave 16a): attachments on elements, relationships, diagrams, decisions, notes, sticky notes and comments; a store named by SHA-256 in `architecture/attachments/`, the type worked out from the bytes, 10 MB per file and 500 MB per project, a raw upload route with its own cross-site rule, and the permission `attach`. |
 | 2026-12-19 | Changed (Wave 16b): a reference to a file on this computer (a `{local}` attachment) can be added with a Reference button on elements, relationships, diagrams, comments and decisions, needing only the right to change the thing; it opens where dp runs on this computer (SEC-03), and BMO can read one picked text file (COD-03). Notes and sticky notes take no local references. |
+| 2026-12-28 | Changed (Wave 21b): the stored files can go into a static export, with `--with attachments` (PRO-18), where a PDF is a download. Fixed: attached files open in a read-only panel too; before, their buttons were disabled together with the fields. |
 
 ## MOD-17 - Data access letters, people as roles, conditions on lines, variant flows
 

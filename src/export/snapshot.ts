@@ -47,7 +47,7 @@
  * decision's link. The file itself is never read.
  *
  * The stored files (Wave 21b): only with `--with attachments` (`attachments`). What is asked for is what the cleaned answers name, in an
- * `attachments` list or as `attachment:<sha256>` in a Markdown text (`storedFilesNamed`), so a file that only something left out or hidden
+ * `attachments` list or as `attachment:<sha256>` in a Markdown text (`storedFilesNamed`, `filesSeen` in core/attachmentRefs.ts), so a file that only something left out or hidden
  * names is not in the export, and nothing of it is. The app gives the bytes after checking them against the hash. One that it does not have is
  * `missing`, one that is not what its name says is `changed`; the export goes on without them and the report names them. The files are given
  * apart from the answers (`AttachedFiles`), because the checks of the answers' texts are not for them: base64 looks like a secret and can
@@ -100,6 +100,7 @@ import type {
   ReferenceListResponse,
 } from "../shared/types.js";
 import { attachmentRefsIn } from "../shared/markdown.js";
+import { filesSeen } from "../core/attachmentRefs.js";
 import { ATTACHMENT_TYPE_INFO, ATTACHMENT_TYPES, isAttachmentHash } from "../core/attachments.js";
 import { isObj } from "../core/util.js";
 import type { SeenVersion } from "./materialise.js";
@@ -346,14 +347,23 @@ const STORED_PATH = "/attachments/";
 /** Whether a path of `lazy` is a stored file (`ExportedFile`) and no answer. */
 export const isStoredFilePath = (apiPath: string): boolean => apiPath.startsWith(STORED_PATH);
 
-/** Add the stored files that an answer names: those in its `attachments` lists, and those its Markdown texts show or link to. */
-export function storedFilesNamed(value: unknown, into: Set<string>): void {
-  if (typeof value === "string") for (const hash of attachmentRefsIn(value)) into.add(hash);
-  else if (Array.isArray(value)) for (const x of value) storedFilesNamed(x, into);
+/** What every text that names a stored file holds. */
+const NAMES_FILE = /attachment:[0-9a-f]{64}/;
+
+/**
+ * Add the stored files that an answer names: those in its `attachments` lists, and those its Markdown texts show or link to. `read`: the texts
+ * read so far. The same note stands in several answers, and reading a long one as Markdown takes time.
+ */
+export function storedFilesNamed(value: unknown, into: Set<string>, read = new Set<string>()): void {
+  if (typeof value === "string") {
+    if (read.has(value) || !NAMES_FILE.test(value)) return;
+    read.add(value);
+    for (const hash of attachmentRefsIn(value)) into.add(hash);
+  } else if (Array.isArray(value)) for (const x of value) storedFilesNamed(x, into, read);
   else if (isObj(value))
     for (const [k, x] of Object.entries(value)) {
       if (k === "attachments" && Array.isArray(x)) for (const a of x) if (isObj(a) && isAttachmentHash(a.hash)) into.add(a.hash);
-      storedFilesNamed(x, into);
+      storedFilesNamed(x, into, read);
     }
 }
 
@@ -480,7 +490,7 @@ function checksOf({ sight, view, whole }: SeenVersion, options: ServerOptions): 
 export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions): Promise<Snapshot> {
   const { seen } = opts;
   const options = { ...APP, noLinesExpected: opts.noLinesExpected };
-  const { app } = buildApp(dir, { ...options, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
+  const { app, ctx } = buildApp(dir, { ...options, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
   const checks = seen && checksOf(seen, options);
   const get = async (apiPath: string): Promise<{ status: number; body: unknown }> => {
     const from = checks && FROM_WHOLE.has(apiPath) ? checks : app;
@@ -559,9 +569,12 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
 
   let attached: AttachedFiles | null = null;
   if (opts.attachments) {
-    const named = new Set<string>();
-    for (const v of [...Object.values(answers), ...lazyAnswers.values()]) storedFilesNamed(v, named);
-    attached = await attachedFiles(app, named);
+    const [named, read] = [new Set<string>(), new Set<string>()];
+    for (const v of [...Object.values(answers), ...lazyAnswers.values()]) storedFilesNamed(v, named, read);
+    // A text that no page reads as Markdown, such as a description, can hold the same words and shows no file. The app's own rule says what refers to one.
+    const checklist = answers["/checklist"] as ChecklistResponse;
+    const refers = filesSeen([ctx.project], ctx, () => checklist.items.flatMap((i) => [i.text, i.answer ?? ""]));
+    attached = await attachedFiles(app, new Set([...named].filter(refers)));
   }
 
   const files = new Map<string, string>();

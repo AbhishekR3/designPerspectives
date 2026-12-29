@@ -1,21 +1,34 @@
-/** The exported page opened from a file: address: every diagram and flow of the demo opens, nothing is requested from outside, nothing is written, no control for writing is shown; the Data access page and its CSV work, and the help card has no link to People and permissions. */
+/** The exported page opened from a file: address, as a folder and as one file: every diagram and flow of the demo opens, nothing is requested from outside, nothing is written, no control for writing is shown; the Data access page and its CSV work, and the help card has no link to People and permissions; attached files open or download when they are in it, and a damaged page says what it cannot show. */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as base, expect, type Page } from "@playwright/test";
+import { pathToFileURL } from "node:url";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
 import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/dataAccess.js";
-import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
+import { elementsCsv } from "../../src/shared/elementsCsv.js";
+import { exportHtml, writeResult } from "../../src/export/exportHtml.js";
 import { readAnswers } from "../../src/export/exportReport.js";
-import type { Diagram } from "../../src/shared/types.js";
+import { lazyFile } from "../../src/export/snapshot.js";
+import type { AppState, Diagram } from "../../src/shared/types.js";
+import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
 import { sizeTo } from "./fixtures.js";
 import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
+
+/** The two forms of an export, by the name a test gives them. */
+const FORMS = ["a folder", "one file"] as const;
+type Form = (typeof FORMS)[number];
+/** The `file:` address of the page of each form. */
+type Addresses = Record<Form, string>;
 
 interface Site {
   /** The `file:` address of index.html. */
   url: string;
+  /** The same export as one file. */
+  oneFile: string;
+  state: AppState;
   project: string;
   /** Each diagram and flow key with how many boxes it has. */
   keys: { key: string; nodes: number; first: string | null; last: string | null }[];
@@ -25,10 +38,76 @@ declare global {
   interface Window {
     __DP_EXPORT__?: { answers: Record<string, unknown> };
     __DP_EXPORT_MISSES__?: string[];
+    /** What the page's policy stopped (`watchPolicy`). */
+    __stopped?: string[];
   }
 }
 
-const test = base.extend<{ site: Site }, { siteFolder: Site | null }>({
+/** Export the project at `root` in both forms into the folder `to`. */
+async function bothForms(root: string, to: string, choice: { with?: string[] } = {}) {
+  const o = { root, date: "2026-12-01", ...choice };
+  const folder = await exportHtml({ ...o, out: path.join(to, "site") });
+  const one = await exportHtml({ ...o, out: path.join(to, "snapshot.html"), singleFile: true });
+  for (const r of [folder, one]) writeResult(r);
+  const urls: Addresses = { "a folder": pathToFileURL(path.join(to, "site", "index.html")).href, "one file": pathToFileURL(path.join(to, "snapshot.html")).href };
+  return { urls, folder, one };
+}
+
+/** The files of `filedProject`, by name. `gone.txt` is attached, and is not in the store when the project is exported. */
+const FILES = {
+  "board.png": PNG,
+  "spec.pdf": PDF,
+  "plan.docx": docx(),
+  "runbook.md": Buffer.from("# Runbook\n\nRestart with <b>care</b> </script><!--\u2028 and Gr\u00fc\u00dfe.\n"),
+  "gone.txt": Buffer.from("Not here any more.\n"),
+};
+type FileName = keyof typeof FILES;
+
+interface Filed {
+  urls: Addresses;
+  hashes: Record<FileName, string>;
+}
+
+/** Calls of the app of the project at `root`, in process. */
+function calls(root: string) {
+  const app = createApp(root);
+  return async (method: string, at: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }): Promise<{ id: string; hash: string }> => {
+    const r = await app.request(`/api${at}`, { method, headers, body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) });
+    if (r.status !== 200) throw new Error(`${method} ${at}: ${r.status} ${await r.text()}`);
+    return (await r.json()) as { id: string; hash: string };
+  };
+}
+
+/** A shop of two containers, exported with its files: all of FILES on Web, and on the note of Api, a decision and a comment. No box has a place. */
+async function filedProject(base: string): Promise<Filed> {
+  const root = path.join(base, "project");
+  initProject(root, { name: "Shop" });
+  const call = calls(root);
+  for (const e of [{ kind: "softwareSystem", name: "Shop" }, ...["Web", "Api"].map((name) => ({ kind: "container", name, parentId: "shop" }))]) await call("POST", "/elements", e);
+  await call("POST", "/relationships", { sourceId: "web", destinationId: "api", description: "Calls" });
+  const hashes = {} as Record<FileName, string>;
+  for (const [name, bytes] of Object.entries(FILES))
+    hashes[name as FileName] = (await call("POST", "/attachments", bytes, { "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": name })).hash;
+  const add = (...names: FileName[]) => ({ add: names.map((name) => ({ hash: hashes[name], name })) });
+  await call("POST", "/elements/web/attachments", add("board.png", "spec.pdf", "plan.docx", "runbook.md", "gone.txt"));
+  await call("PATCH", "/elements/api", {
+    notes: `The board: ![the board](attachment:${hashes["board.png"]}) and [the book](attachment:${hashes["runbook.md"]}), not ![lost](attachment:${hashes["gone.txt"]}).`,
+  });
+  await call("POST", "/decisions", { title: "Keep a runbook", attachments: add("board.png", "runbook.md") });
+  await call("POST", "/comments", {
+    kind: "comment",
+    target: { type: "element", id: "web" },
+    diagram: "containers-shop",
+    text: "See the board.",
+    author: "Dana",
+    attachments: add("board.png", "runbook.md"),
+  });
+  fs.rmSync(path.join(root, "architecture", "attachments", `${hashes["gone.txt"]}.txt`));
+  const { urls } = await bothForms(root, base, { with: ["attachments"] });
+  return { urls, hashes };
+}
+
+const test = base.extend<{ site: Site; filed: Filed }, { siteFolder: Site | null; filedFolder: Filed | null }>({
   siteFolder: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
@@ -37,22 +116,33 @@ const test = base.extend<{ site: Site }, { siteFolder: Site | null }>({
       const root = path.join(base, "project");
       initProject(root, { demo: true });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
-      const out = path.join(base, "site");
-      const result = await exportHtml({ root, out, date: "2026-12-01" });
-      writeExport(result.outDir, result.files);
-      const files = new Map([...result.files]);
-      const { answers } = readAnswers(files);
+      const { urls, folder: result } = await bothForms(root, base);
+      const { answers } = readAnswers(result.files);
       const keys = [...answers.keys()]
         .filter((k) => k.startsWith("/diagrams/"))
         .map((k) => {
           const nodes = (answers.get(k) as Diagram).nodes ?? [];
           return { key: decodeURIComponent(k.slice("/diagrams/".length)), nodes: nodes.length, first: nodes[0]?.id ?? null, last: nodes[nodes.length - 1]?.id ?? null };
         });
-      await use({ url: `file://${out}/index.html`, project: result.report.project, keys });
+      await use({ url: urls["a folder"], oneFile: urls["one file"], state: answers.get("/state") as AppState, project: result.report.project, keys });
       fs.rmSync(base, { recursive: true, force: true });
     },
     { scope: "worker" },
   ],
+  filedFolder: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      if (!exportAssetsDir()) return use(null);
+      const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-files-"));
+      await use(await filedProject(base));
+      fs.rmSync(base, { recursive: true, force: true });
+    },
+    { scope: "worker" },
+  ],
+  filed: async ({ filedFolder }, use, testInfo) => {
+    testInfo.skip(!filedFolder, "The export UI is not built (static-export/)");
+    await use(filedFolder!);
+  },
   site: async ({ siteFolder }, use, testInfo) => {
     testInfo.skip(!siteFolder, "The export UI is not built (static-export/)");
     await use(siteFolder!);
@@ -73,6 +163,75 @@ function watch(page: Page) {
     if (!/^ResizeObserver loop/.test(String(e.message))) errors.push(String(e));
   });
   return { seen, bad, errors };
+}
+
+/** Keep what the page's policy stops, by the event of the browser and by what it says on the console. */
+async function watchPolicy(page: Page): Promise<() => Promise<string[]>> {
+  const said: string[] = [];
+  page.on("console", (m) => (m.type() === "error" || /security policy/i.test(m.text())) && said.push(m.text()));
+  await page.addInitScript(() => {
+    window.__stopped = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.__stopped!.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+  return async () => [...said, ...(await page.evaluate(() => window.__stopped!))];
+}
+
+const misses = (page: Page) => page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? []);
+
+/** Whether the page has started elkjs, which lays a diagram out. */
+const hasLayout = (page: Page) => page.evaluate(() => typeof (window as { ELK?: unknown }).ELK === "function");
+
+/** The page shows this diagram: its answer was read, and the last part of the breadcrumb is made from it. It can be in the page with no width, where the diagram lies deep. */
+const shown = (page: Page, key: string): Locator => page.locator(`[data-testid="crumb-${key}"].active`);
+
+/** Close the dialog of an attached file with Escape, which it takes from when it has the focus. */
+async function closeFile(page: Page): Promise<void> {
+  const dialog = page.getByTestId("attachment-dialog");
+  await expect.poll(() => dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
+/** Go to each diagram by its address; what was not drawn, with why. */
+async function notDrawn(page: Page, keys: Site["keys"], browserName: string): Promise<string[]> {
+  const failures: string[] = [];
+  for (const { key, nodes, first, last } of keys) {
+    // WebKit refuses more than 100 history.replaceState calls in 10 seconds (the app writes the address on every move): pace the moves there.
+    if (browserName === "webkit") await page.waitForTimeout(250);
+    await page.evaluate((k) => (window.location.hash = `#/d/${encodeURIComponent(k)}`), key);
+    try {
+      await shown(page, key).waitFor({ state: "attached", timeout: 8000 });
+      if (nodes > 0) {
+        await page.getByTestId(`node-${first}`).waitFor({ timeout: 8000 });
+        await page.getByTestId(`node-${last}`).waitFor({ timeout: 8000 });
+      } else await page.getByTestId("canvas").waitFor({ timeout: 8000 });
+    } catch (e) {
+      failures.push(`${key}: ${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  return failures;
+}
+
+const WRITING = [
+  "palette",
+  "undo",
+  "redo",
+  "testing-toggle",
+  "bmo-menu",
+  "new-draft",
+  "draft-list",
+  "open-import",
+  "add-comment",
+  "role-start-draft",
+  "attach-button",
+  "reference-new",
+  "decision-new",
+];
+/** No control for writing is on the page. */
+async function writesNothing(page: Page): Promise<void> {
+  for (const id of WRITING) await expect(page.getByTestId(id), id).toHaveCount(0);
+  await expect(page.locator("[data-testid^=attachment-remove-]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(add|new|delete|import)/i })).toHaveCount(0);
 }
 
 const open = async (page: Page, site: Site) => {
@@ -99,23 +258,7 @@ test.describe("an exported page", () => {
     const w = watch(page);
     await open(page, site);
     expect(site.keys.length).toBeGreaterThan(100);
-    const failures: string[] = [];
-    for (const { key, nodes, first, last } of site.keys) {
-      // WebKit refuses more than 100 history.replaceState calls in 10 seconds (the app writes the address on every move): pace the moves there.
-      if (browserName === "webkit") await page.waitForTimeout(250);
-      await page.evaluate((k) => (window.location.hash = `#/d/${encodeURIComponent(k)}`), key);
-      try {
-        // The page asked for this diagram (its data file was loaded), then it drew its first and last box.
-        await page.waitForFunction((p) => Boolean(window.__DP_EXPORT__?.answers[p]), `/diagrams/${encodeURIComponent(key)}`, { timeout: 8000 });
-        if (nodes > 0) {
-          await page.getByTestId(`node-${first}`).waitFor({ timeout: 8000 });
-          await page.getByTestId(`node-${last}`).waitFor({ timeout: 8000 });
-        } else await page.getByTestId("canvas").waitFor({ timeout: 8000 });
-      } catch (e) {
-        failures.push(`${key}: ${(e as Error).message.split("\n")[0]}`);
-      }
-    }
-    expect(failures).toEqual([]);
+    expect(await notDrawn(page, site.keys, browserName)).toEqual([]);
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
@@ -168,10 +311,7 @@ test.describe("an exported page", () => {
   test("shows no control for writing", async ({ page, site }) => {
     await open(page, site);
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
-    for (const id of ["palette", "undo", "redo", "testing-toggle", "bmo-menu", "new-draft", "draft-list", "open-import", "add-comment", "role-start-draft"]) {
-      await expect(page.getByTestId(id), id).toHaveCount(0);
-    }
-    await expect(page.getByRole("button", { name: /^(add|new|delete|import)/i })).toHaveCount(0);
+    await writesNothing(page);
   });
 
   test('the bell has no "Since you looked" section and the page asks for no notices (they are per person and per browser)', async ({ page, site }) => {
@@ -289,7 +429,7 @@ test.describe("an exported page", () => {
       fs.writeFileSync(file, `${text.trimEnd()}\n- [design.pdf](local:~/specs/design.pdf)\n`);
       const out = path.join(base, "site");
       const result = await exportHtml({ root, out, date: "2026-12-01", with: ["checklist"], without: ["local-paths"] });
-      writeExport(result.outDir, result.files);
+      writeResult(result);
       const w = watch(page);
       await page.goto(`file://${out}/index.html#/d/landscape?p=decisions/0006`);
       await expect(page.getByTestId("decision-assumption-k-0de0000001")).toBeVisible();
@@ -399,4 +539,260 @@ test("the window attribute data-narrow follows the width: on at 900px, off at 90
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(true);
   await sizeTo(page, 901, 800);
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(false);
+});
+
+test.describe("an export as one file", () => {
+  /** Requests for something that is not already in the page: its pictures have data: and blob: addresses. */
+  const outside = (seen: readonly string[]) => seen.filter((r) => !/^GET (data|blob):/.test(r));
+
+  test("every diagram and flow of the demo draws from the one file, which asks for nothing else, and its policy stops nothing", async ({ page, site, browserName }) => {
+    test.setTimeout(240_000);
+    const w = watch(page);
+    const stopped = await watchPolicy(page);
+    await page.goto(site.oneFile);
+    await expect(page.getByTestId("snapshot-banner")).toContainText(site.project);
+    expect(await notDrawn(page, site.keys, browserName)).toEqual([]);
+    expect(outside(w.seen)).toEqual([`GET ${site.oneFile}`]);
+    expect(await stopped()).toEqual([]);
+    expect(await misses(page)).toEqual([]);
+    expect(w.errors).toEqual([]);
+    await writesNothing(page);
+  });
+
+  test("a note, a decision, a picture, the elements as CSV and an address that is loaded again work as in the folder, and there is no control for writing", async ({ page, site }) => {
+    const w = watch(page);
+    const stopped = await watchPolicy(page);
+    await page.goto(`${site.oneFile}#/d/containers-internet-banking-system`);
+    await page.getByTestId("node-api-application").waitFor();
+    const svg = await readSvg(page, await take(page, "svg"));
+    expect(svg.title).toBe("Container diagram of Internet Banking System");
+    expect(svg.key).toEqual(await keyOnScreen(page));
+    const png = await readPng(page, await take(page, "png"), [svg.titleArea!]);
+    expect([png.w, png.h]).toEqual([svg.w * 2, svg.h * 2]);
+    await page.getByTestId("export").click();
+    const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-csv").click()]);
+    expect(csv.suggestedFilename()).toBe("elements.csv");
+    expect(fs.readFileSync((await csv.path())!, "utf-8")).toBe(elementsCsv(site.state.elements, site.state.tagGroups, { bom: true }));
+    await writesNothing(page);
+
+    // A move inside the page, then the address that it left is loaded again.
+    await page.getByTestId("crumb-landscape").click();
+    await expect(shown(page, "landscape")).toBeAttached();
+    await page.getByTestId("reference-btn").click();
+    await page.getByTestId("reference-project-entity-trap").click();
+    await expect(page.getByTestId("reference-entry")).toContainText("Entity Trap");
+    await page.reload();
+    await expect(page.getByTestId("reference-entry")).toContainText("Entity Trap");
+    await writesNothing(page);
+    await page.goto(`${site.oneFile}#/d/landscape?p=decisions/0006`);
+    await expect(page.getByTestId("decision-links")).toContainText("Security review notes");
+    await writesNothing(page);
+
+    // The page itself, once for each time it was loaded.
+    expect([...new Set(outside(w.seen).map((r) => r.split("#")[0]))]).toEqual([`GET ${site.oneFile}`]);
+    expect(await stopped()).toEqual([]);
+    expect(await misses(page)).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  test("the block of a diagram that was damaged: the page says that the copy is damaged and stays there, and the others open", async ({ page, filed }, testInfo) => {
+    const html = fs.readFileSync(new URL(filed.urls["one file"]), "utf-8");
+    /** The page with the data of this diagram made unreadable. */
+    const damaged = (key: string) => {
+      const start = `<script type="application/json" id="${lazyFile(`/diagrams/${key}`)}">`;
+      expect(html.split(`${start}{`)).toHaveLength(2);
+      const file = testInfo.outputPath(`${key}.html`);
+      fs.writeFileSync(file, html.replace(`${start}{`, `${start}{{`));
+      return pathToFileURL(file).href;
+    };
+    const w = watch(page);
+    const others = async () => {
+      await page.evaluate(() => (window.location.hash = "#/d/context-shop"));
+      await expect(shown(page, "context-shop")).toBeAttached();
+      await expect(page.getByTestId("node-shop")).toBeVisible();
+    };
+    await page.goto(`${damaged("containers-shop")}#/d/containers-shop`);
+    const says = /Could not load the diagram: This copy is damaged or not complete\. Ask for a new one\./;
+    await expect(page.getByTestId("error")).toHaveText(says);
+    expect(new URL(page.url()).hash).toBe("#/d/containers-shop");
+    await others();
+    await page.goto(`${damaged("landscape")}#/d/landscape`);
+    await expect(page.getByTestId("error")).toHaveText(says);
+    await others();
+    expect(w.errors).toEqual([]);
+  });
+
+  test("a line whose ID is the name of a part of the page is in the way of nothing: that diagram opens, and boxes without a place are laid out", async ({ page }) => {
+    test.skip(!exportAssetsDir(), "The export UI is not built (static-export/)");
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-ids-"));
+    try {
+      const root = path.join(base, "project");
+      initProject(root, { name: "Shop" });
+      const call = calls(root);
+      for (const e of [
+        { kind: "person", name: "Ana" },
+        { kind: "person", name: "Ben" },
+        { kind: "softwareSystem", name: "Shop" },
+        ...["Web", "Api"].map((name) => ({ kind: "container", name, parentId: "shop" })),
+      ])
+        await call("POST", "/elements", e);
+      for (const [sourceId, destinationId] of [
+        ["ana", "shop"],
+        ["ben", "shop"],
+        ["web", "api"],
+      ])
+        await call("POST", "/relationships", { sourceId, destinationId, description: "Uses" });
+      // Boxes with a place on the landscape: the layout is not needed before its lines are on the page.
+      await call("PUT", "/diagrams/landscape/positions", { positions: { ana: { x: 0, y: 0 }, ben: { x: 0, y: 300 }, shop: { x: 500, y: 100 } } });
+      const file = path.join(root, "architecture", "workspace.json");
+      const ids = { "ana--shop": lazyFile("/diagrams/containers-shop"), "ben--shop": "assets/diagram-layout.js" };
+      let text = fs.readFileSync(file, "utf-8");
+      for (const [id, name] of Object.entries(ids)) text = text.replaceAll(`"${id}"`, JSON.stringify(name));
+      fs.writeFileSync(file, text);
+      const { urls } = await bothForms(root, base);
+      for (const form of FORMS) {
+        await page.goto(`${urls[form]}#/d/landscape`);
+        // The two lines of the landscape have those IDs in the page.
+        for (const name of Object.values(ids)) await expect(page.locator(`path[id="${name}"]`), form).toHaveCount(1);
+        await page.evaluate(() => (window.location.hash = "#/d/containers-shop"));
+        await expect(shown(page, "containers-shop"), form).toBeAttached();
+        for (const id of ["web", "api"]) await expect(page.getByTestId(`node-${id}`), form).toBeVisible();
+        await expect(page.getByTestId("error"), form).toHaveCount(0);
+        expect(await hasLayout(page), form).toBe(true);
+        expect(await misses(page), form).toEqual([]);
+      }
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
+test.describe("attached files in an exported page", () => {
+  /** Open the panel of a box of the shop's containers. */
+  const panelOf = async (page: Page, id: string) => {
+    await page.getByTestId(`node-${id}`).click();
+    await expect(page.getByTestId("object-panel")).toBeVisible();
+  };
+  const openShop = async (page: Page, url: string) => {
+    await page.goto(`${url}#/d/containers-shop`);
+    await expect(page.getByTestId("node-web")).toBeVisible();
+  };
+
+  for (const form of FORMS) {
+    test(`${form}: a picture and a text open in a dialog, a PDF and a Word file are saved as they are, and one that is not in the export stays shut`, async ({ page, context, filed }) => {
+      const w = watch(page);
+      const stopped = await watchPolicy(page);
+      const tabs: string[] = [];
+      context.on("page", (p) => tabs.push(p.url()));
+      await openShop(page, filed.urls[form]);
+      expect(await hasLayout(page)).toBe(true); // no box has a place: the page laid them out itself
+      await panelOf(page, "web");
+      const section = page.getByTestId("section-attachments");
+      const file = (name: FileName) => section.getByTestId(`attachment-${filed.hashes[name]}`);
+      const dialog = page.getByTestId("attachment-dialog");
+      const drawn = (img: Locator) => expect.poll(() => img.evaluate((e: HTMLImageElement) => [e.complete, e.naturalWidth, e.naturalHeight])).toEqual([true, 1, 1]);
+
+      await drawn(file("board.png").locator("img"));
+      await file("board.png").click();
+      await drawn(dialog.locator("img"));
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toHaveCount(0);
+      // Twice: a file is not kept after it was shown.
+      for (let i = 0; i < 2; i++) {
+        await file("runbook.md").click();
+        await expect(page.getByTestId("attachment-text")).toBeVisible();
+        expect(await page.getByTestId("attachment-text").textContent()).toBe(FILES["runbook.md"].toString("utf-8"));
+        await closeFile(page);
+      }
+      for (const [name, size] of [
+        ["spec.pdf", `${PDF.length} B`],
+        ["plan.docx", `${FILES["plan.docx"].length} B`],
+      ] as const) {
+        await expect(file(name)).toHaveAccessibleName(`Download ${name}, ${size}`);
+        for (let i = 0; i < 2; i++) {
+          const [dl] = await Promise.all([page.waitForEvent("download"), file(name).click()]);
+          expect(dl.suggestedFilename()).toBe(name);
+          expect(fs.readFileSync((await dl.path())!).equals(FILES[name]), name).toBe(true);
+        }
+      }
+      await expect(dialog).toHaveCount(0);
+
+      await expect(file("gone.txt")).toBeDisabled();
+      await expect(file("gone.txt")).toContainText("Not in this snapshot");
+      expect(tabs).toEqual([]);
+      await writesNothing(page);
+      expect(w.bad.filter((r) => !/^GET (data|blob):/.test(r))).toEqual([]);
+      expect(await stopped()).toEqual([]);
+      expect(await misses(page)).toEqual([]);
+      expect(w.errors).toEqual([]);
+    });
+
+    test(`${form}: the files of a note, a decision and a comment open too, and a note shows the name of one that is not in the export`, async ({ page, filed }) => {
+      const stopped = await watchPolicy(page);
+      await openShop(page, filed.urls[form]);
+      const dialog = page.getByTestId("attachment-dialog");
+      const [board, runbook] = [`attachment-${filed.hashes["board.png"]}`, `attachment-${filed.hashes["runbook.md"]}`];
+      const both = async (where: Locator) => {
+        await expect
+          .poll(() =>
+            where
+              .getByTestId(board)
+              .locator("img")
+              .evaluate((e: HTMLImageElement) => e.naturalWidth),
+          )
+          .toBe(1);
+        await where.getByTestId(board).click();
+        await expect(dialog.locator("img")).toBeVisible();
+        await closeFile(page);
+        await where.getByTestId(runbook).click();
+        await expect(page.getByTestId("attachment-text")).toContainText("Restart with <b>care</b>");
+        await closeFile(page);
+      };
+      await page.getByTestId("notes-btn").click();
+      const note = page.getByTestId("notes-row-api");
+      await both(note);
+      await expect(note).toContainText("not [lost].");
+      await page.getByTestId("notes-close").click();
+
+      await page.getByTestId("comments-open").click();
+      const thread = page.locator("[data-testid^=thread-]").first();
+      await expect(thread).toContainText("See the board.");
+      await both(thread);
+
+      await page.goto(`${filed.urls[form]}#/d/containers-shop?p=decisions/0001`);
+      const record = page.getByTestId("decision-record");
+      await expect(record).toContainText("Keep a runbook");
+      await both(record);
+      expect(await stopped()).toEqual([]);
+      expect(await misses(page)).toEqual([]);
+    });
+  }
+
+  test("the keyboard reaches a file in the panel, which changes nothing: Tab, Enter opens it, Escape closes it and gives the focus back", async ({ page, filed, browserName }) => {
+    await openShop(page, filed.urls["one file"]);
+    await panelOf(page, "web");
+    const section = page.getByTestId("section-attachments");
+    await section.locator(".p-section-head").focus();
+    const file = (name: FileName) => section.getByTestId(`attachment-${filed.hashes[name]}`);
+    // WebKit on macOS goes to every control with Option+Tab, as Safari does.
+    const tab = browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    for (const name of ["board.png", "spec.pdf", "plan.docx", "runbook.md"] as const) {
+      await page.keyboard.press(tab);
+      await expect(file(name)).toBeFocused();
+    }
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("attachment-text")).toBeVisible();
+    await closeFile(page);
+    await expect(file("runbook.md")).toBeFocused();
+  });
+
+  test("without the files in the export each stays shut, with its name", async ({ page, site }) => {
+    for (const url of [site.url, site.oneFile]) {
+      await page.goto(`${url}#/d/containers-internet-banking-system`);
+      await page.getByTestId("node-payments-service").click();
+      const chip = page.getByTestId("section-attachments").locator("[data-testid^=attachment-]").getByRole("button");
+      await expect(chip).toHaveText(/payments-runbook\.md\s*Not in this snapshot/);
+      await expect(chip).toBeDisabled();
+    }
+  });
 });

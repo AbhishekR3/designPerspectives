@@ -78,7 +78,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
         noContracts: "A static export does not hold who checked a contract, so contracts were not compared.",
         scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
-        attachments: { problem: `${EXPORTED} attached files were not checked.` },
+        attachments: { problem: "A static export does not say whether attached files are missing or changed: they were not checked." },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
         review: { problem: `${EXPORTED} the form, the scan, the final levels and the review of the code import were not checked.` },
         noDecisions: "This static export holds no decisions, and it can have left them out, so whether the project has any was not checked.",

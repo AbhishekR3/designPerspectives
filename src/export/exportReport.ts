@@ -13,8 +13,9 @@
  * never the value.
  *
  * With `--with attachments` (Wave 21b) the list of attached files says of each whether it is in the export, and why not. What a text file
- * says goes through the same check, by itself: its field is named by what is in it (`attachment:<the first 12 letters of its sha256>`), so an
- * allowed name lets exactly those contents through, and an allowed file explains no hit anywhere else. A text file that holds a folder of
+ * says goes through the same check, by itself: its field is named by what is in it (`attachment:<the first 12 letters of its sha256>`), so a
+ * file that changes has to be allowed again, and an allowed file explains no hit anywhere else. (12 letters guard against a mistake, not
+ * against a person who makes two files with the same start.) A text file that holds a folder of
  * this computer is listed under "Local paths" and does not refuse the export. dp cannot look inside images, PDF files and Office files,
  * and the report says so.
  */
@@ -126,7 +127,7 @@ export interface ReportInput {
   seen: SeenVersion | null;
   /** The field names given with --allow-secret-looking. */
   allow: readonly string[];
-  /** The folder the export is written to, as shown to the person. */
+  /** The folder, or with `--single-file` the file, that is written, as shown to the person. */
   out: string;
   /** What of the design reviews was left out (materialise.ts). */
   leftOutRows: LeftOutRows;
@@ -176,18 +177,20 @@ interface Named {
 
 /** Every string inside `value`, with its path: an array item with a string `id` or `key` is named by it, else by its index. */
 function walkStrings(value: unknown, at: string, visit: (at: string, text: string) => void): void {
-  if (typeof value === "string") {
-    if (value) visit(at, value);
-    return;
+  // With a list of its own, not by calling itself: a JSON text can be nested deeper than calls can be. The last one added is next.
+  const todo = [{ value, at }];
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    const { value, at } = next;
+    if (typeof value === "string") {
+      if (value) visit(at, value);
+    } else if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) {
+        const x: unknown = value[i];
+        const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
+        todo.push({ value: x, at: `${at}[${id ?? i}]` });
+      }
+    } else if (isObj(value)) for (const [k, x] of Object.entries(value).reverse()) todo.push({ value: x, at: `${at}.${k}` });
   }
-  if (Array.isArray(value)) {
-    value.forEach((x, i) => {
-      const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
-      walkStrings(x, `${at}[${id ?? i}]`, visit);
-    });
-    return;
-  }
-  if (isObj(value)) for (const [k, x] of Object.entries(value)) walkStrings(x, `${at}.${k}`, visit);
 }
 
 /** The strings of a field's text: the text, and the string leaves when it holds JSON (a dp.* property). */

@@ -1506,13 +1506,14 @@ function exportCommands(p: Command): void {
         });
       } catch (e) {
         if (e instanceof NotFound || e instanceof GitError) {
-          console.error(e.message);
+          console.error(terminalSafe(e.message));
           process.exit(EXPORT_EXIT.noModel);
         }
-        console.error((e as Error).message);
+        console.error(terminalSafe((e as Error).message));
         process.exit(EXPORT_EXIT.refused);
       }
       const { report } = result;
+      const out = terminalLine(report.out);
       process.stdout.write(terminalSafe(formatReport(report)));
       console.log();
       if (report.secrets.refused.length) {
@@ -1520,17 +1521,17 @@ function exportCommands(p: Command): void {
         process.exit(EXPORT_EXIT.refused);
       }
       if (!o.yes) {
-        console.log(`Nothing was written. Run again with --yes to write ${report.out}.`);
+        console.log(`Nothing was written. Run again with --yes to write ${out}.`);
         return;
       }
       try {
         writeResult(result);
       } catch (e) {
-        console.error(`Could not write the export: ${(e as Error).message}`);
+        console.error(terminalSafe(`Could not write the export: ${(e as Error).message}`));
         process.exit(EXPORT_EXIT.refused);
       }
       const what = report.form === "file" ? "one file" : `${report.files} files`;
-      console.log(`Wrote ${what} to ${report.out} (hash ${report.hash.slice(0, 12)}).`);
+      console.log(`Wrote ${what} to ${out} (hash ${report.hash.slice(0, 12)}).`);
     });
   exp
     .command("csv")

@@ -118,7 +118,7 @@ _An example._
 A web browser on a computer is enough if a colleague has the app. They can:
 
 - **Send you a picture.** Its key says what colours and lines mean.
-- **Send you a read-only copy.** It is a folder: open its `index.html`. You can break nothing.
+- **Send you a read-only copy.** Open it in your browser. You can break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can comment.
 
 Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
@@ -142,7 +142,7 @@ Your browser opens your copy of the bank:
 
 **Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 
-**A read-only copy for a colleague:** run `dp export html --out ../for-colleagues`. It lists what the copy would hold and writes nothing until you add `--yes`.
+**A read-only copy for an e-mail:** run `dp export html --single-file --out ../model.html`. It lists what the copy would hold; only `--yes` writes the file. Or publish [a website](docs/user-guide.md#static-export).
 
 **For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
 

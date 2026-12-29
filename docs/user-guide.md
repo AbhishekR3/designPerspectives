@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts) · [Static export](#static-export)
 
 ## At a glance
 
@@ -18,7 +18,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
 - **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look, a contract that changed for somebody who uses it, and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
-- **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
+- **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. Click one to open it, also where you may only read: an image or a text file opens in dp, a PDF in a new tab, and an Office file is downloaded. BMO gets the text of text files only.
 - **Files on your computer.** Reference a file on this computer from a box, a line, a diagram, a comment or a decision: dp keeps only the path. Where dp runs on your computer, one click opens it in its default app, within fixed limits (documents and images only, never programs or scripts). BMO can read one picked text file for one run.
 - **Find by words.** `find` in the BMO chat, or `dp find`, searches the model, the notes, the records and dp's own docs, and then the files: the code, the documents in the code folder and the attached files, best match first, each with the line that fits best. No LLM and nothing sent.
 - **Code search and key code.** Find a function, class or file name in the code (`dp find NAME --code`, or `where NAME` in the BMO chat): the files and lines that hold it, in three labelled tiers, the lines that look like its definition marked and their files first, with secret-looking values masked, no LLM and nothing sent. A component keeps **Key code**: the main files and named things in them that you pin (at most 12), checked against the code each time, with a warning in `dp check` when one is gone. **Suggest files** lists files dp thinks may matter, and BMO can propose rows that dp checks before you pin them.
@@ -334,7 +334,7 @@ In a terminal: `dp digest build --component payment-orchestrator --summary` buil
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies, and a section **Consumers to tell** when a change reaches somebody who uses a contract.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp commit [PATH]`                    | Commit the `architecture/` folder to git, and nothing else ([Committing the model](#committing-the-model)). Exit code 0 committed or set, 1 refused, failed or nothing to commit, 2 no model. | `-m TEXT` (`--message`); `--on-apply on\|off` (set commit on apply, and stop); `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
-| `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
+| `dp export html [PATH]`               | Write a read-only snapshot of one project that opens in a browser with no server: a folder, or one file ([Static export](#static-export)). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required), or `--single-file --out FILE.html`; `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--out FILE` (with a byte order mark; without it the text goes to standard output) |
 | `dp push [PATH]`                      | Push the project's commits to its remote ([Pushing to a remote](#pushing-to-a-remote)). Exit code 0 pushed, set or nothing to push, 1 refused or failed, 2 no model. | `--set-remote ADDRESS` (set and accept the address, and stop); `--token NAME` (with `--set-remote`); `--yes`; `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
@@ -384,6 +384,7 @@ dp checklist                           # what is still open on the checklist
 dp contracts --fail-on breaking        # exit 1 when a contract changed in a way that can break someone who uses it
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
 dp export html --as partner --out site # the report of a snapshot for the role partner; --yes writes it
+dp export html --single-file --out ../model.html --yes  # one file, to pass on
 dp plan tell-customers-when-a-payment-is-held --check
 dp users add sam --role engineer --password-stdin < password.txt
 dp users role sam viewer --project payments
@@ -1262,7 +1263,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
   dp says so.
-- Your browser makes the picture, and nothing is sent anywhere. A [static export](#using-the-app) has the key and the
+- Your browser makes the picture, and nothing is sent anywhere. A [static export](#static-export) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
 
@@ -1585,7 +1586,7 @@ review** removes its rows for everyone and keeps the comments and follow-ups. **
 `comment` too, and the page offers it only to people who can also answer the review. Everyone else reads. On a read-only server
 nothing can be changed. Asking BMO needs `bmo.run`.
 
-**Static export.** There is no Review page. With `--with checklist` the checklist card lists each review and its rows as
+**In a [static export](#static-export)** there is no Review page. With `--with checklist` the checklist card lists each review and its rows as
 text. Reviews of drafts are left out, and so are rows that repeat something you left out with `--without`, with their
 follow-ups. The report says how many. Comments made from such rows stay in every export, and the report counts them;
 `--without comments` leaves all comments out. BMO's answers are never in an export. A task or a comment that you made from one is,
@@ -1720,32 +1721,85 @@ BMO's own sentences that name it, or that come from it, are not told again.
 with `--yes-send` it sends it and prints what BMO sees and asks. By hand-off it writes the prompt for your own agent instead, and `--read-result` prints the answer. It stores no talk: to answer, open the page.
 When the hand-off folder holds an answer to another prompt that nobody has read, `dp bmo run` writes nothing and says so (exit code 1): read that answer first, or delete the file. It does the same for an answer to the same prompt when it cannot tell that it wrote that prompt here, for example after you moved the project: `--read-result` reads it.
 
+### Static export
+
+`dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
+request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
+picture downloads work. A banner says that it is a snapshot, and no control writes.
+
+```bash
+dp export html . --out ../site                              # the report only: nothing is written
+dp export html . --out ../site --yes                        # a folder
+dp export html . --single-file --out ../model.html --yes    # one file
+dp export html . --model ref:HEAD --out ../site --yes       # the last commit instead of the files on disk
+```
+
+It is one project in one version: the model on disk, or a git commit. A draft is never exported.
+
+**A folder or one file.**
+
+- **A folder** is right for a web host, and for opening `index.html` from disk. Name a new or empty folder, or an earlier export, which is
+  replaced whole.
+- **One file** (`--single-file`) is right for a mail or a chat. It holds the same as the folder. Name a new file that ends in `.html`, or an
+  earlier export as one file. The demo gives about 4 MB. From 20 MB on the report says that many mail servers refuse such a message, and
+  above 100 MB dp refuses to make the file. When a mail program shows only "This page needs JavaScript", save the file and open it in a browser.
+- An export of one kind never replaces one of the other. `--out` can be in the project (such as `./public`), but not in `architecture/` or
+  `.dp/`, not the project or code folder or a folder above them, and not a link.
+
+**The report comes first.** Each run prints what the export holds, what usually should not leave the team (names of people, costs, sensitive
+data, addresses, links, local paths, attached files), who it is for, what was left out, the size and a content hash. Only `--yes` writes.
+For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. A value that looks like a
+secret refuses the export (exit code 1): change it, or name the field as the report does, with `--allow-secret-looking FIELD`. The same model
+and options give the same bytes.
+
+**What is in it.**
+
+| How | What |
+| --- | --- |
+| In, until you take it out with `--without` | `notes`, `decisions`, `comments`, `costs`, `links`, `owners`, `addresses`, `local-paths` (the file names stay), `library` (the reference notes), `keycode`, `findings`, `contracts` |
+| Out, until you ask for it with `--with` | `attachments` (below), `checklist` (with the [design reviews](#design-review-by-hand), as text), `metrics` (never the figures from the code scan) |
+| Always in | The model and its diagrams, and the [characteristics table](#drafts-and-review) as text, compared with nothing. It carries who set the stars, and the report lists those names. |
+| Never in | Drafts, sign-in data, `.dp/`, code files, the digests of the code, BMO and its answers, the Rules page, and whether a decision is followed |
+
+- The findings are those of the project's own rules.
+- Contracts are text: the file, the operation and the direction, with no state, no mark and no name of who checked one. The Findings page says
+  that contracts were not compared. `--without contracts` leaves them out, with their file names.
+- The page shows the date you give with `--date YYYY-MM-DD`, else the date of the commit. Without a date the ages in Vitality are not counted.
+- `--with code`, `--with import-review` and `--with bmo-runs` are not available yet ([planned](planned_features.md), A47).
+
+**Attached files.** The export lists them by name and size. `--with attachments` puts the files in too: the ones that something in the export
+names, and no other.
+
+- The report says of each file whether it is in the export. A file that is missing or was changed outside dp is named and left out.
+- A text file that looks as if it holds a secret refuses the export, like any other text. The report names it by the start of its hash, such
+  as `attachment:ed1f7739364f`, and that is the name for `--allow-secret-looking`. A text file that holds the path of
+  your project, code or home folder is listed under **Local paths**; `--without local-paths` changes nothing inside a file.
+- dp cannot look inside images, PDF files and Office files. Open them yourself before you pass the export on. A photo can carry where and when
+  it was taken.
+- In the page an image or a text file opens in a dialog. A PDF or an Office file is downloaded.
+- More than 200 MB of files is refused. A file that is only referenced on somebody's computer is never in an export.
+
+**For one role.** When a role of the project has a "Cannot see" list, `--as ROLE` says [for which role](#for-one-role) the snapshot is, and
+the export is refused without it. Under **Who it is for** the report names the role, its list and how much was left out. The banner of the
+page names the role too. The files of the parts that this role cannot see are not in the export, and the report does not name them. A file on
+a comment stays, because comments stay.
+
+**From CI.** [`demo/ci-examples/`](../demo/ci-examples/) has a job for GitHub Pages and one for GitLab Pages that publish the model at each
+push to the default branch. They have not been run yet, so check them first. Such a site can be open to everybody although your repository is
+private: read the notes at the top of the file.
+
 ### Using the app
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
   the field you are in, or says that everything is already saved.
-- **Static export**: `dp export html PATH --out DIR` writes one project (the model on disk, or a git commit with
-  `--model ref:HEAD`) as a read-only folder: `index.html` and its files, with no server and no request to another site.
-  It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
-  writes only with `--yes`. A secret-looking value refuses the export (exit 1). When a role of the project has a "Cannot see" list, `--as ROLE` says
-  [for which role](#for-one-role) the snapshot is, and it is refused without. The report then has **Who it is for**: the role, its list and how
-  much was left out, and the banner of the page names the role. The page
-  shows a banner that it is a snapshot, and no control writes. The [key](#the-key-and-downloaded-pictures) and the picture downloads work there too. Drafts, sign-in data, `.dp/`, code files and the digests of the code are never in it.
-  Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO. Contracts are in it as text (the file, the operation and the direction), with no state and no mark and no name of who checked one. Its Findings page says that contracts were not compared. `--without contracts` leaves them out, with their file names.
-  The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
-  lists those names. The export has no date unless you give one with `--date` (or export a git commit), and without it the ages in Vitality are not
-  counted.
-  The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. With the checklist come the
-  [design reviews](#design-review-by-hand), as text. The figures from the
-  code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes
   nothing. Put the file right in a text editor or with git, and reload.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
   with the error shown.
-- **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations, your talk among them, are still stored under `.dp/` and can be deleted.
+- **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Attached files open as usual. Your own BMO conversations, your talk among them, are still stored under `.dp/` and can be deleted.
 - **Request log**: `dp serve --log-requests` writes one JSON line per request to standard error (time, person,
   project, method, route, status, milliseconds). It holds no value from the path, query string, headers or body.
 - **Catalog links**: in a hub, a linked copy's panel has **Open in catalog**, and the Catalog page names the

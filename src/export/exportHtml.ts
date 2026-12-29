@@ -26,7 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import { exportAssetsDir, NotFound, Project, version as dpVersion, ARCH_DIR, WORKSPACE_FILE } from "../core/project.js";
 import { USERS_DIR } from "../core/users.js";
-import { realLoose } from "../core/util.js";
+import { atomicWrite, realLoose } from "../core/util.js";
 import { noLinesIn } from "../server/hub.js";
 import type { ExportMeta } from "../shared/types.js";
 import { asRole, ExportRefused } from "./asRole.js";
@@ -270,17 +270,10 @@ const beside = (target: string, what = ""): string => path.join(path.dirname(tar
  * and the earlier one stays as it was.
  */
 export function writeSingleFile(file: string, page: Buffer): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = beside(file);
-  try {
-    fs.writeFileSync(tmp, page, { flag: "wx" });
+  atomicWrite(file, page, undefined, () => {
     // Checked again just before the swap: only an earlier export is ever replaced.
     if (lookAt(file) && !isEarlierFile(file)) throw new ExportRefused(`${file} changed and is no longer an earlier export as one file; nothing was written.`);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  });
 }
 
 /** Write what `exportHtml` made: the folder or the one file. */

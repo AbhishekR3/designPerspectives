@@ -17,8 +17,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -41,7 +39,6 @@ jobs:
       #   dp export html --model ref:HEAD --as viewer --out public --yes
       - name: Export the committed model
         run: dp export html --model ref:HEAD --out public --yes
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: public
@@ -49,6 +46,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions: # to publish, and only for this job, which runs nothing but the deployment
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
