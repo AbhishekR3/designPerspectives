@@ -1,7 +1,8 @@
 /**
  * Blob URLs of stored files (Wave 16a). A file is fetched once per hash and shown from a blob URL; each user (a thumbnail,
  * a dialog) takes a use and gives it back when it unmounts, and the URL is freed when the last use ends. A URL handed to
- * a new tab is freed 60 seconds later. The files are the project's own store: a snapshot has none, so nothing is fetched there.
+ * a new tab or to a download is freed 60 seconds later. The files are the project's own store; in a static export the blob is
+ * made from the snapshot, which holds the files only when it was written with them (`api.attachmentBlob`).
  */
 
 import { api } from "../api";

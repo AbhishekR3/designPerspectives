@@ -755,9 +755,13 @@
           "value": "required"
         },
         {
-          "flags": "--out <folder>",
+          "flags": "--out <path>",
           "mandatory": true,
           "value": "required"
+        },
+        {
+          "flags": "--single-file",
+          "value": "none"
         },
         {
           "flags": "--with <list>",

@@ -1,0 +1,57 @@
+# Sample GitHub Actions workflow: publish the architecture model as a read-only site on GitHub Pages, on each push to `main`.
+# Copy to .github/workflows/architecture-pages.yml, then choose Settings > Pages > Source: "GitHub Actions".
+#
+# NOT RUN: this file was written from GitHub's documentation and has not been run in a repository; check it before relying on it.
+#
+# WHO CAN READ IT: a GitHub Pages site is open to anyone on the internet, even when its repository is private, unless your
+# plan and your settings limit it. Run `dp export html . --out FOLDER` on your computer first: without `--yes` it writes
+# nothing and lists what the site would hold (owners, contacts, comments, web addresses). Leave parts out with `--without`.
+# The same list is in the log of each run of this job, and the log of a public repository is public too.
+#
+# Assumes the model is in architecture/ at the repository root (give dp the path of its folder otherwise).
+name: architecture-pages
+
+on:
+  push:
+    branches: [main] # your default branch, and no other: a change nobody reviewed must not be published
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # with attached files in Git LFS and `--with attachments`, add `with: { lfs: true }`
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
+      - run: npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
+      # When a role of your project has a "Cannot see" list, dp exports only for a named role. Use these two lines in place of the
+      # export below, with a role that may be shown to everybody who can open the site. `dp roles accept` takes the roles as this
+      # commit has them, which is why this workflow runs on the default branch only.
+      #   dp roles accept
+      #   dp export html --model ref:HEAD --as viewer --out public --yes
+      - name: Export the committed model
+        run: dp export html --model ref:HEAD --out public --yes
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: # to publish, and only for this job, which runs nothing but the deployment
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

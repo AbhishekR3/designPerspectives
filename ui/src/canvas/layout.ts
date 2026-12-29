@@ -1,3 +1,5 @@
+import { exportBlock } from "../exportMode";
+
 export const NODE_W = 225;
 export const NODE_H = 120;
 export const SMALL_W = 200;
@@ -15,17 +17,30 @@ export function defaultSize(kind: string): Size {
 
 // elkjs is large; load it only when a diagram needs laying out.
 let elkPromise: Promise<{ layout(g: object): Promise<unknown> }> | null = null;
-// In the static export build elkjs is a separate classic script (assets/diagram-layout.js, sets window.ELK), because a page opened from disk cannot load modules.
-function loadElkScript(): Promise<{ layout(g: object): Promise<unknown> }> {
+// In the static export build elkjs is a separate classic script that sets window.ELK, because a page opened from disk cannot load
+// modules: the file assets/diagram-layout.js, or in an export of one file the text of the block with that name.
+type ElkEngine = { layout(g: object): Promise<unknown> };
+const LAYOUT_SCRIPT = "assets/diagram-layout.js";
+function loadElkScript(): Promise<ElkEngine> {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "assets/diagram-layout.js";
-    script.onload = () => {
-      const Elk = (window as unknown as { ELK?: new () => { layout(g: object): Promise<unknown> } }).ELK;
+    const done = (problem: string) => {
+      script.remove();
+      const Elk = (window as unknown as { ELK?: new () => ElkEngine }).ELK;
       if (Elk) resolve(new Elk());
-      else reject(new Error("The layout script loaded but did not provide ELK."));
+      else reject(new Error(problem));
     };
-    script.onerror = () => reject(new Error("Could not load assets/diagram-layout.js (the diagram layout). Keep the assets folder next to the page."));
+    const block = exportBlock(LAYOUT_SCRIPT);
+    if (block) {
+      // The page's policy allows this text by its hash, so it must be exactly the block's. It runs at once and fires no load event.
+      script.textContent = block.textContent;
+      document.head.appendChild(script);
+      done("The diagram layout in this page did not start. The file may be incomplete or changed.");
+      return;
+    }
+    script.src = LAYOUT_SCRIPT;
+    script.onload = () => done("The layout script loaded but did not provide ELK.");
+    script.onerror = () => reject(new Error(`Could not load ${LAYOUT_SCRIPT} (the diagram layout). Keep the assets folder next to the page.`));
     document.head.appendChild(script);
   });
 }

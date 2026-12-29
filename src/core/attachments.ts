@@ -87,6 +87,14 @@ const PART_RE = /^tmp-[0-9a-f]{16}\.part$/;
 export const isAttachmentHash = (v: unknown): v is string => typeof v === "string" && HASH_RE.test(v);
 
 const TYPE_BY_EXT: ReadonlyMap<string, AttachmentType> = new Map(ATTACHMENT_TYPES.map((t) => [ATTACHMENT_TYPE_INFO[t].ext, t]));
+
+/** What the name of a stored file says it is; null for a name dp does not give. */
+export function storedFileName(name: string): { hash: string; ext: string; type: AttachmentType } | null {
+  const [, hash, ext] = STORED_RE.exec(name) ?? [];
+  const type = ext === undefined ? undefined : TYPE_BY_EXT.get(ext);
+  return hash !== undefined && ext !== undefined && type ? { hash, ext, type } : null;
+}
+
 const OFFICE_TYPES: readonly AttachmentType[] = ["docx", "xlsx", "pptx"];
 const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
 
@@ -596,9 +604,8 @@ export class AttachmentStore {
     const byHash = new Map<string, AttachmentInfo>();
     let total = 0;
     for (const name of names) {
-      const m = STORED_RE.exec(name);
-      const type = m ? TYPE_BY_EXT.get(m[2]!) : undefined;
-      if (!m || !type) continue;
+      const says = storedFileName(name);
+      if (!says) continue;
       let size: number;
       try {
         const s = fs.lstatSync(path.join(this.dir, name));
@@ -608,7 +615,7 @@ export class AttachmentStore {
         continue;
       }
       total += size;
-      if (!byHash.has(m[1]!)) byHash.set(m[1]!, { hash: m[1]!, type, size, ext: m[2]! });
+      if (!byHash.has(says.hash)) byHash.set(says.hash, { ...says, size });
     }
     this.listing = { stamp, byHash, total };
     return this.listing;

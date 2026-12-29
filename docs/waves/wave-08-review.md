@@ -118,7 +118,7 @@ BMO was available. Both runs were on scratch copies of the demo with every prese
 6. **"Too many services" counts containers with the symbol Service** in one system, not every container.
 7. **More candidates: none taken.** A label that ends in a preposition is good C4 style ("Sends e-mail using"). Acronyms, deployment words and technologies that cannot share a process would mostly find things that are fine. Lines between containers that scale differently wait for the ratings of Wave 9. MOD-20 has the list.
 8. **The add dialogs did not change.** None of them refused an empty field, so tests were enough.
-9. **The Rules page is not in the static export.** The findings are, as [Wave 21](wave-21-static-export.md) plans.
+9. **The Rules page is not in the static export.** The findings are ([Wave 21](wave-21-review.md)).
 
 ## Limits and not verified
 

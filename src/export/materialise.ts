@@ -1,5 +1,5 @@
 /**
- * The model version a static export shows, copied into a temporary project folder (PRO-18, Wave 21a).
+ * The model version a static export shows, copied into a temporary project folder (PRO-18, Wave 21).
  *
  * The copy is the export's input: the `--without` choices are applied to it (as model edits, so the written model
  * keeps the canonical format), and then the real app answers every read from it (snapshot.ts). Nothing of the
@@ -12,9 +12,18 @@
  *   checklist/*.json (and an earlier checklist.json) only with `--with checklist`, without the rows of design reviews that repeat
  *                                                what is not exported, and without the follow-ups made from them (`withoutRows`)
  *   reference/<slug>.md                          the reference notes (the library), unless `--without library`
+ *   attachments/<sha256>.<ext>                   only with `--with attachments`: the stored files whose hash stands in one of the files above,
+ *                                                as they are after the choices and without what the role cannot see
  * Never drafts/, import/, roles.json, .dp/ or anything else. In the record folders only plain files are copied
  * (a link could point at any file on the machine). An earlier dp's single `comments.json` / `checklist.json` is
  * copied as it is (but for those rows): the read-only store of the temporary project reads it the way `dp serve --read-only` does, never splitting it.
+ *
+ * The stored files are copied last and only named ones are looked at (`copyStored`). Their sizes are added up before a byte is read: more than
+ * MAX_ATTACHED_BYTES refuses the export. One that is larger than the store takes is not read either: an empty file stands in for it, of which
+ * the app says what it says of any file that is not what its name says. One that is not there is left out. Git may keep a file in another form
+ * than it was attached in (Git LFS, line endings), and dp starts no program of a repository to turn it back: the copy on disk is taken then,
+ * when its bytes are those of its name. snapshot.ts takes the files from the app, which checks the bytes of each against its name, so a wrong
+ * copy cannot get into an export.
  *
  * `main` is read from the project's `architecture/` on disk; `ref:<git ref>` from that commit, through git.ts.
  * The temporary project has no code folder of its own: the snapshot is built with `noCode`, so no code is read.
@@ -22,17 +31,21 @@
  * For a role with a "Cannot see" list (`--as`, Wave 19) there are two such folders. `dir`, which everything of the export is made from, holds
  * the model and the decisions without the hidden parts. `seen.whole` is the copy as it was: what says that something is wrong, missing or
  * unused is worked out there with the hidden set beside it (snapshot.ts), since it would be untrue of the parts that are left. The comments
- * and the checklist are the same in both: what they are about is filtered in the answers.
+ * and the checklist are the same in both: what they are about is filtered in the answers. Stored files go into `dir` only: those of a hidden part
+ * are not there. A file that a hidden checklist item names can be; no answer for the role names it, so snapshot.ts does not ask for it.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { hashesIn } from "../core/attachmentRefs.js";
+import { AttachmentError, ATTACHMENTS_DIR, attachmentsPath, AttachmentStore, MAX_FILE_BYTES, storedFileName } from "../core/attachments.js";
 import { CHECKLIST_DIR, takenFromBmo } from "../core/checklist.js";
 import { COMMENTS_DIR } from "../core/comments.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
-import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
+import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, storedBytesAt, storedFilesAt, type Repo } from "../core/git.js";
 import { CONTRACT_SEEN_KEY } from "../core/contractData.js";
 import { withoutProperties } from "../core/modelEdits.js";
 import { isObj, stableJson, type Obj } from "../core/util.js";
@@ -43,7 +56,8 @@ import type { Sight, VisibleModel } from "../core/visibleModel.js";
 import { BMO_SUGGESTED } from "../shared/bmoReview.js";
 import type { RoleDef } from "../shared/permissions.js";
 import type { ChecklistItem } from "../shared/types.js";
-import { sightFrom, versionFor } from "./asRole.js";
+import { ExportRefused, sightFrom, versionFor } from "./asRole.js";
+import { MAX_ATTACHED_BYTES, sizeWords } from "./limits.js";
 import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices, type WithoutName } from "./options.js";
 
 export interface MaterialiseOptions {
@@ -233,7 +247,13 @@ function fromDisk(root: string, choices: ExportChoices): Copied[] {
   return out;
 }
 
-function fromGit(root: string, ref: string, choices: ExportChoices): { files: Copied[]; sha: string; date: string | null; roles: RoleDef[] | null | undefined } {
+/** A commit, and the repository to read it from. */
+interface Commit {
+  repo: Repo;
+  sha: string;
+}
+
+function fromGit(root: string, ref: string, choices: ExportChoices): { files: Copied[]; commit: Commit; date: string | null; roles: RoleDef[] | null | undefined } {
   const found = findRepo(root);
   if (!found) throw new GitError(`${path.basename(root)}/ is not in a git repository (or git is not installed).`);
   const repo: Repo = { cwd: found.cwd, prefix: `${found.prefix}${ARCH_DIR}/` };
@@ -252,7 +272,83 @@ function fromGit(root: string, ref: string, choices: ExportChoices): { files: Co
     const legacy = f.legacy ? top.get(f.legacy) : undefined;
     if (f.legacy && legacy) files.push({ rel: f.legacy, data: legacy });
   }
-  return { files, sha, date: commitDay(repo, sha), roles: snap.roles };
+  return { files, commit: { repo, sha }, date: commitDay(repo, sha), roles: snap.roles };
+}
+
+/** The stored files that a folder of `materialise` names: every hash in a file of its `architecture/`. */
+function storedNamed(dir: string): Set<string> {
+  const hashes = new Set<string>();
+  const arch = path.join(dir, ARCH_DIR);
+  for (const name of fs.readdirSync(arch, { encoding: "utf8", recursive: true })) {
+    const file = path.join(arch, name);
+    // A hash is plain letters and digits in all of these files, and latin1 reads any bytes.
+    if (fs.lstatSync(file).isFile()) for (const hash of hashesIn(fs.readFileSync(file, "latin1"))) hashes.add(hash);
+  }
+  return hashes;
+}
+
+/** Refuse stored files that take more than an export holds. */
+function refuseOver(bytes: number): void {
+  if (bytes > MAX_ATTACHED_BYTES)
+    throw new ExportRefused(
+      `The attached files take ${sizeWords(bytes)} together, and an export holds at most ${sizeWords(MAX_ATTACHED_BYTES)} of them. Leave out --with attachments, or attach less. Nothing was written.`,
+    );
+}
+
+/** Those of `found` whose bytes are copied into the new folder `to`; each one too large to be a stored file gets its stand-in there. Refused: more than MAX_ATTACHED_BYTES. */
+function toCopy<F extends { name: string; size: number }>(found: readonly F[], to: string): F[] {
+  const files = found.filter((f) => f.size <= MAX_FILE_BYTES);
+  refuseOver(files.reduce((n, f) => n + f.size, 0));
+  fs.mkdirSync(to);
+  for (const f of found) if (f.size > MAX_FILE_BYTES) fs.writeFileSync(path.join(to, f.name), "", { flag: "wx" });
+  return files;
+}
+
+/** The bytes of a stored file, or null when the store has none whose bytes are those of its name. */
+function readWhole(store: AttachmentStore, hash: string): Buffer | null {
+  try {
+    return store.read(hash)?.bytes ?? null;
+  } catch (e) {
+    if (e instanceof AttachmentError) return null;
+    throw e;
+  }
+}
+
+/** Copy the stored files that `dir` names into its `architecture/attachments/` (see the header): from the commit, or for main from the project on disk. */
+function copyStored(root: string, commit: Commit | null, dir: string): void {
+  const hashes = storedNamed(dir);
+  const to = path.join(dir, ARCH_DIR, ATTACHMENTS_DIR);
+  // The store lists the plain files of a real folder only, by their names and sizes.
+  const store = new AttachmentStore(attachmentsPath(root), { readOnly: true });
+  if (commit) {
+    const { repo, sha } = commit;
+    /** Those the commit holds in another form than they were attached in: name → hash. */
+    const otherForm = new Map<string, string>();
+    let bytes = 0;
+    for (const { name, data } of storedBytesAt(repo, sha, toCopy(storedFilesAt(repo, sha, hashes), to))) {
+      fs.writeFileSync(path.join(to, name), data, { flag: "wx" });
+      const { hash } = storedFileName(name)!;
+      if (crypto.createHash("sha256").update(data).digest("hex") === hash) bytes += data.length;
+      else otherForm.set(name, hash);
+    }
+    // Added up again: what stands in for a file in the commit can be much smaller than the file. One that is too large to be a stored file is never read.
+    const onDisk = [...otherForm.values()].map((hash) => store.info(hash)?.size ?? 0);
+    refuseOver(onDisk.reduce((n, size) => n + (size > MAX_FILE_BYTES ? 0 : size), bytes));
+    for (const [name, hash] of otherForm) {
+      const whole = readWhole(store, hash);
+      if (whole) fs.writeFileSync(path.join(to, name), whole);
+    }
+    return;
+  }
+  const found = [...hashes].sort().flatMap((hash) => store.info(hash) ?? []);
+  for (const { name } of toCopy(
+    found.map(({ hash, ext, size }) => ({ name: `${hash}.${ext}`, size })),
+    to,
+  )) {
+    const from = path.join(store.dir, name);
+    // Looked at once more, because a copy follows a link.
+    if (fs.lstatSync(from, { throwIfNoEntry: false })?.isFile()) fs.copyFileSync(from, path.join(to, name), fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+  }
 }
 
 /** Whether a copied file is of the model: the workspace, the sidecar or a decision. */
@@ -267,7 +363,7 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
   const ref = isRef ? opts.version.slice("ref:".length) : "main";
   if (isRef && !ref.trim()) throw new GitError('"ref:" needs a git ref, e.g. ref:HEAD.');
   // Read first: a version that cannot be read leaves nothing behind.
-  const read = isRef ? fromGit(root, ref, opts.choices) : { files: fromDisk(root, opts.choices), sha: null, date: null, roles: null };
+  const read = isRef ? fromGit(root, ref, opts.choices) : { files: fromDisk(root, opts.choices), commit: null, date: null, roles: null };
 
   const { files, leftOut } = withoutRows(read.files, opts.choices);
 
@@ -305,9 +401,10 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
       const model = [...modelFilesFor(view)].map(([rel, data]): Copied => ({ rel: rel.split(path.sep).join("/"), data }));
       dir = folder([...model, ...files.filter((f) => !isOfModel(f.rel))]);
     }
+    if (opts.choices.with.has("attachments")) copyStored(root, read.commit, dir);
   } catch (e) {
     cleanup();
     throw e;
   }
-  return { dir, seen, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, leftOutRows: leftOut, cleanup };
+  return { dir, seen, source: { ref, sha: read.commit?.sha ?? null, commitDate: read.date, roles: read.roles }, leftOutRows: leftOut, cleanup };
 }

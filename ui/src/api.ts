@@ -1,10 +1,11 @@
 import { notify } from "./common/notify";
 import { plainPermissions } from "./common/permissionText";
-import { isExport, snapshotAnswer } from "./exportMode";
+import { forgetAnswer, inSnapshot, isExport, snapshotAnswer } from "./exportMode";
 import type { RulesChange } from "../../src/shared/rules";
 import type { CodeFolderBody } from "./common/projectSettingsText";
 import type { NewProjectBody } from "./startChoice";
 import type {
+  ExportedFile,
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
@@ -241,6 +242,9 @@ function noticeQuery(since: string | null, me: string | null): string {
   return t ? `?${t}` : "";
 }
 
+/** Why an export gives no answer for a path: it was made without it, or it has it and the copy is damaged (a data file lost, a mail that was cut). */
+const noAnswer = (path: string): ApiError => (inSnapshot(path) ? new ApiError("This copy is damaged or not complete. Ask for a new one.", 500) : new ApiError("Not in this snapshot", 404));
+
 /** A static export answers reads from its snapshot and refuses everything else, without a request. */
 async function exportRequest<T>(method: string, path: string, opts: { main?: boolean; hubLevel?: boolean }): Promise<T> {
   if (method !== "GET") throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
@@ -249,7 +253,7 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   try {
     return structuredClone(await snapshotAnswer(path)) as T;
   } catch {
-    throw new ApiError("Not in this snapshot", 404);
+    throw noAnswer(path);
   }
 }
 
@@ -340,9 +344,23 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   return (await res.json()) as UploadAnswer;
 }
 
-/** A stored file's bytes, with the type the server worked out. Never fetched in a snapshot (the files are not in it). */
+/** A stored file of an export, from the snapshot (`--with attachments`). Decoded here: the page's policy refuses a fetch of a data: address. */
+async function exportedBlob(hash: string): Promise<Blob> {
+  const path = `/attachments/${hash}`;
+  if (!inSnapshot(path)) throw noAnswer(path);
+  try {
+    const file = (await snapshotAnswer(path)) as ExportedFile;
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    forgetAnswer(path);
+    return new Blob([bytes], { type: file.mime });
+  } catch {
+    throw noAnswer(path);
+  }
+}
+
+/** A stored file's bytes, with the type the server worked out. In an export nothing is fetched. */
 async function attachmentBlob(hash: string): Promise<Blob> {
-  if (isExport()) throw new ApiError("Not in this snapshot", 404);
+  if (isExport()) return exportedBlob(hash);
   const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: fileHeaders() });
   if (!res.ok) throw await failure(res, "GET");
   return res.blob();

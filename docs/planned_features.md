@@ -31,7 +31,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 | Topic                                   | Subtopic                           | Entries                        |
 | --------------------------------------- | ---------------------------------- | ------------------------------ |
-| PRO - Project, releases and sharing     | Sharing                            | A9, A26                        |
+| PRO - Project, releases and sharing     | Sharing                            | A9, A26, A47                   |
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42, A44        |
@@ -215,8 +215,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: One run of the static export writes a site for a hub: an index page that lists the projects the person chose, and one read-only snapshot per project, each made the way PRO-18 makes a project export.
 - Feature Value to this tool: A team with several projects shares them as one site instead of one export per project.
-- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, Wave 21a): one project, one version, a folder with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
-- Proposal: [interpretation] After Wave 21 (one project per export; a project where a role has a "Cannot see" list needs `--as ROLE`, and roles are defined per project), run the project export once per project the person names, with the role for each; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
+- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`): one project, one version, a folder or one file, with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
+- Proposal: [interpretation] On top of that export (one project per export; a project where a role has a "Cannot see" list needs `--as ROLE`, and roles are defined per project), run the project export once per project the person names, with the role for each; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
 - Technical Notes:
   - Size: M.
   - Links: PRO-18, HUB-04, HUB-07, SEC-05.
@@ -842,3 +842,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: COD-10, COD-13, MOD-08; one of the ways to more right answers before 1.0.0 (OQ-COD-5).
   - Open: whether the question of a talk may also be about such a line ("about" takes an element or a relationship of the material).
 - Non-Technical Notes: Until then a statement that is held back for this reason stands under the claims without a valid citation, with the reason, and a person can still read it.
+
+---
+
+# A47 - Code, the import review and BMO's runs in a static export
+
+## A47 - 01
+
+- Status: Proposed, no release version
+- Feature Information: Three more things that a person can add to a static export by name: `--with code` (the code files that the exported parts point to, so that the code diagrams and the code viewer work there), `--with import-review` (how sure each imported item was, on what evidence, and what a person decided) and `--with bmo-runs` (which runs BMO made for the project, with which model and how they ended).
+- Feature Value to this tool: A reviewer or an auditor who cannot run dp could follow a design down to the code, and see how an imported model was checked and where BMO was used.
+- Current Implementation: The export takes `--with attachments`, `--with checklist` and `--with metrics` (PRO-18). The three names above are known and refused with "not available yet" (`NOT_AVAILABLE_YET` in `src/export/options.ts`). They are not there because this data is the team's own work material: source code, answers and notes from an import, and a log with the names of people. An export is made to be passed on, so such data must not go out by accident. The app that builds the snapshot reads no code at all (`noCode` in `src/export/snapshot.ts`), so the code diagrams of an export are empty. The review data is in `architecture/import/reviews/` (`src/import/review.ts`), the record of each direct run in `.dp/bmo/runs/` (`src/assistant/providerBackend.ts`), and the export never reads `.dp/`.
+- Proposal: [interpretation] Build the three apart, each as a choice that is off until someone names it. For code: only the files that an exported part names, read through the gate that BMO's file reads use (`src/assistant/fileGate.ts`), listed one by one in the report. For the review: the level and the checks of each item, and no answer of the guided import. For the runs: task, model, date and result, never a prompt or an answer. Validate with an export whose report names every file that leaves, with a planted key in a code file that refuses the export, and with a role that cannot see the part a file belongs to.
+- Technical Notes:
+  - Size: M for the code, S each for the other two.
+  - Trade-off: code makes an export much larger and more sensitive. A folder that is on a web host by mistake then shows the source, not only the picture of it.
+  - Links: PRO-18, COD-03, COD-08, SEC-02, SEC-04.
+  - Open, and to be decided first: whether the secret check that stops an export is good enough for whole code files, or whether secret values are masked as in BMO's prompts; who may export code (the command reads files, so it asks for no permission today); how large such an export may be, as a folder and as one file.
+- Non-Technical Notes: The owner decided on 2026-12-28 that the three names stay refused and that this is planned work. Until it is built, share code through the repository, whose own access rules hold there.

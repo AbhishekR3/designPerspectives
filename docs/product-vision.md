@@ -12,7 +12,7 @@ designPerspectives is for the **software architect**, and for the people who wor
 
 - **Software architecture.** Detailed data architecture, infrastructure, and other architectures such as security come after 1.0.0.
 - Everything built or planned that falls outside software architecture was reviewed item by item. The result is in "The line, item by item" below.
-- **The static HTML export is in 1.0.0** [Owner] (PRO-18). It is not a thirteenth feature: it is how a model reaches people who cannot run Node. Planned as [Wave 21](waves/wave-21-static-export.md): the folder, snapshot and report early (21a), the single file late (21b).
+- **The static HTML export is in 1.0.0** [Owner] (PRO-18). It is not a thirteenth feature: it is how a model reaches people who cannot run Node. Built in [Wave 21](waves/wave-21-review.md): a folder, or one file to pass on, and a report of what it holds before anything is written.
 - **Many people can use each project** (feature E). They share changes through git commits, with optional sign-in and per-project roles (SEC-04). Working together online through a hosted service comes after 1.0.0 ([planned_features.md](planned_features.md) A6).
 - **The LLM assistant (BMO) is a core feature** [Owner] (PRO-01, COD-08). It is on by default: dp asks for an LLM only when a feature that needs one is used, shows a quiet line on the home page, and keeps working without one. Every BMO task can also run through the person's own agent or chat app (Wave 25).
 - **An MCP server is in 1.0.0** [Owner] (PRO-12). A person's coding agent reads the model and proposes changes as drafts. Planned as [Wave 36](waves/wave-36-mcp.md).

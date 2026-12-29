@@ -4,14 +4,15 @@
  * (`attachmentBlobs.ts`); a local file reference (Wave 16b) is shown as text with a Copy path button.
  *
  * The UI refuses nothing about a file itself: the server decides (type, size, count) and its sentence is shown.
- * In a static export the files are not in the snapshot: nothing is fetched and each file is shown as its name,
- * "Not in this snapshot".
+ * A static export holds the files only when it was written with them. A file it holds is shown and opens as in the app,
+ * except that a PDF is a download (a tab of a blob would inherit the page's policy). A file it does not hold is shown as
+ * its name, "Not in this snapshot", and nothing is read for it. `fileHere` says which of the two a file is.
  */
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactNode } from "react";
 import { api } from "../api";
-import { isExport } from "../exportMode";
-import { Modal, Section } from "../panels/formParts";
+import { inSnapshot, isExport } from "../exportMode";
+import { Modal, Section, useReadOnly } from "../panels/formParts";
 import {
   ATTACHMENT_TYPE_INFO,
   ATTACHMENT_PROJECT_MAX_BYTES,
@@ -34,6 +35,8 @@ import { VisibleOnly } from "./Visibility";
 
 export const isStored = (a: AttachmentRef): a is StoredAttachment => "hash" in a;
 export const attachmentKey = (a: AttachmentRef): string => (isStored(a) ? a.hash : a.local);
+/** Whether a stored file can be read: always in the app, in a static export only when the snapshot holds it. */
+const fileHere = (hash: string): boolean => !isExport() || inSnapshot(`/attachments/${hash}`);
 
 /** A file just uploaded, not attached yet. */
 export interface Uploaded {
@@ -185,10 +188,10 @@ function download(url: string, name: string, type: AttachmentType | undefined) {
 }
 
 /**
- * Open a stored file: an image or a text file in a dialog, a PDF in a new tab (a download when the browser blocks the tab),
- * an Office file as a download. The type the server sent decides how the file opens and the name a download is saved
- * under; `type` (the reference's, model data) counts only when the server sent none, and a file of no known type is a
- * download. Render `dialog` once where the opener lives.
+ * Open a stored file: an image or a text file in a dialog, a PDF in a new tab (a download when the browser blocks the tab,
+ * and always in a static export), an Office file as a download. The type the server sent decides how the file opens and the
+ * name a download is saved under; `type` (the reference's, model data) counts only when the server sent none, and a file of
+ * no known type is a download. Render `dialog` once where the opener lives.
  */
 export function useAttachmentOpener(): { open(a: { hash: string; name: string; type?: AttachmentType }): Promise<void>; dialog: ReactNode } {
   const [viewing, setViewing] = useState<Viewing | null>(null);
@@ -196,8 +199,8 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
   viewingRef.current = viewing;
   useEffect(() => () => viewingRef.current?.release(), []);
   const open = useCallback(async (a: { hash: string; name: string; type?: AttachmentType }) => {
-    if (isExport()) {
-      notify.info("Not in this snapshot");
+    if (!fileHere(a.hash)) {
+      notify.info(SNAPSHOT);
       return;
     }
     let got;
@@ -225,7 +228,7 @@ export function useAttachmentOpener(): { open(a: { hash: string; name: string; t
         text: text.length > TEXT_SHOWN ? `${text.slice(0, TEXT_SHOWN)}\n… (the file goes on; download it to read the rest)` : text,
         release: got.release,
       });
-    } else if (kind === "pdf") {
+    } else if (kind === "pdf" && !isExport()) {
       const w = window.open(got.url, "_blank");
       if (w) w.opener = null;
       else download(got.url, a.name, type);
@@ -270,8 +273,9 @@ const SNAPSHOT = "Not in this snapshot";
 function Thumb({ a, onOpen }: { a: StoredAttachment; onOpen(): void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const here = fileHere(a.hash);
   useEffect(() => {
-    if (isExport()) return;
+    if (!here) return;
     let release: (() => void) | null = null;
     let gone = false;
     acquireAttachment(a.hash).then(
@@ -288,8 +292,8 @@ function Thumb({ a, onOpen }: { a: StoredAttachment; onOpen(): void }) {
       gone = true;
       release?.();
     };
-  }, [a.hash]);
-  if (failed || isExport()) return <FileChip a={a} onOpen={onOpen} note={isExport() ? SNAPSHOT : "Missing"} />;
+  }, [a.hash, here]);
+  if (failed || !here) return <FileChip a={a} onOpen={onOpen} note={!here ? SNAPSHOT : isExport() ? "Cannot be read" : "Missing"} />;
   return (
     <button type="button" className="att-thumb" onClick={onOpen} title={a.name} aria-label={`Open ${a.name}`} data-testid={`attachment-${a.hash}`}>
       {url ? <img src={url} alt={a.name} /> : <span className="muted small">…</span>}
@@ -298,11 +302,24 @@ function Thumb({ a, onOpen }: { a: StoredAttachment; onOpen(): void }) {
 }
 
 function FileChip({ a, onOpen, note }: { a: StoredAttachment; onOpen(): void; note?: string }) {
+  const here = fileHere(a.hash);
+  const opens = ATTACHMENT_TYPE_INFO[a.type].opens;
+  // In an export these are saved, not shown: the chip says so before it is pressed.
+  const saves = isExport() && here && (opens === "pdf" || opens === "download");
+  const size = note ?? formatSize(a.size);
   return (
-    <button type="button" className="att-chip" onClick={onOpen} title={a.name} data-testid={`attachment-${a.hash}`} disabled={isExport()}>
-      <Icon name="file" size={12} />
+    <button
+      type="button"
+      className="att-chip"
+      onClick={onOpen}
+      title={saves ? `Download ${a.name}` : a.name}
+      aria-label={saves ? `Download ${a.name}, ${size}` : undefined}
+      data-testid={`attachment-${a.hash}`}
+      disabled={!here}
+    >
+      <Icon name={saves ? "download" : "file"} size={12} />
       <span className="att-name">{a.name}</span>
-      <span className="muted small">{note ?? formatSize(a.size)}</span>
+      <span className="muted small">{size}</span>
     </button>
   );
 }
@@ -348,7 +365,7 @@ export function AttachmentStrip({
               ATTACHMENT_TYPE_INFO[a.type].opens === "image" ? (
                 <Thumb a={a} onOpen={() => void open(a)} />
               ) : (
-                <FileChip a={a} onOpen={() => void open(a)} note={isExport() ? SNAPSHOT : undefined} />
+                <FileChip a={a} onOpen={() => void open(a)} note={fileHere(a.hash) ? undefined : SNAPSHOT} />
               )
             ) : (
               <LocalChip a={a} noOpen={noOpen} />
@@ -374,8 +391,9 @@ export function MarkdownImage({ hash, alt }: { hash: string; alt: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const name = alt || "image";
+  const here = fileHere(hash);
   useEffect(() => {
-    if (isExport()) return;
+    if (!here) return;
     let release: (() => void) | null = null;
     let gone = false;
     acquireAttachment(hash).then(
@@ -392,9 +410,14 @@ export function MarkdownImage({ hash, alt }: { hash: string; alt: string }) {
       gone = true;
       release?.();
     };
-  }, [hash]);
-  if (isExport()) return <span className="att-missing">[{name}]</span>;
-  if (failed) return <span className="att-missing">[{name}: missing]</span>;
+  }, [hash, here]);
+  if (!here) return <span className="att-missing">[{name}]</span>;
+  if (failed)
+    return (
+      <span className="att-missing">
+        [{name}: {isExport() ? "cannot be read" : "missing"}]
+      </span>
+    );
   return (
     <>
       <button type="button" className="att-md-image" onClick={() => void open({ hash, name })} aria-label={`Open ${name}`} title={name} data-testid={`attachment-${hash}`}>
@@ -405,10 +428,10 @@ export function MarkdownImage({ hash, alt }: { hash: string; alt: string }) {
   );
 }
 
-/** A stored file named in a note: a link-like button that opens it. A snapshot shows the name in brackets. */
+/** A stored file named in a note: a link-like button that opens it. A file a snapshot does not hold is its name in brackets. */
 export function MarkdownAttachment({ hash, children, name }: { hash: string; children: ReactNode; name: string }) {
   const { open, dialog } = useAttachmentOpener();
-  if (isExport()) return <span className="att-missing">[{children}]</span>;
+  if (!fileHere(hash)) return <span className="att-missing">[{children}]</span>;
   return (
     <>
       <button type="button" className="link att-md-link" onClick={() => void open({ hash, name })} data-testid={`attachment-${hash}`}>
@@ -469,7 +492,8 @@ export function ProjectFiles({ canClean, version }: { canClean: boolean; version
 /**
  * The "Attachments" section of an element, relationship or diagram panel. `canEdit`: the thing can be changed here
  * (removing needs only this); `canAttach` adds the attach button (the `attach` permission as well).
- * Not in a snapshot's page unless something is attached.
+ * Not there when nothing is attached and nothing can be. A read-only panel disables every control in a section, and a file
+ * must still open there, so this section leaves out its own changing controls instead (`plain`).
  */
 export function AttachmentsSection({
   target,
@@ -484,19 +508,23 @@ export function AttachmentsSection({
   canAttach: boolean;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
 }) {
+  const readOnly = useReadOnly();
+  const edits = canEdit && !readOnly;
   const change = (c: AttachmentChange) => mutate(() => api.setAttachments(target, c));
   const count = items?.length ?? 0;
-  if (!count && !canEdit) return null;
+  if (!count && !edits) return null;
   return (
-    <Section title="Attachments" count={count} testId="section-attachments">
-      <AttachmentStrip items={items} onRemove={canEdit ? (a) => change({ remove: [attachmentKey(a)] }) : undefined} />
-      {count === 0 && <p className="muted small">Nothing attached.</p>}
-      {canEdit && (
-        <div className="att-actions">
-          {canAttach && <AttachButton onUploaded={(files) => change({ add: files.map((f) => ({ hash: f.hash, name: f.name })) })} />}
-          <ReferenceLocalButton onAdd={(l) => change({ add: [l] })} />
-        </div>
-      )}
+    <Section title="Attachments" count={count} testId="section-attachments" plain>
+      <div className="fields">
+        <AttachmentStrip items={items} onRemove={edits ? (a) => change({ remove: [attachmentKey(a)] }) : undefined} />
+        {count === 0 && <p className="muted small">Nothing attached.</p>}
+        {edits && (
+          <div className="att-actions">
+            {canAttach && <AttachButton onUploaded={(files) => change({ add: files.map((f) => ({ hash: f.hash, name: f.name })) })} />}
+            <ReferenceLocalButton onAdd={(l) => change({ add: [l] })} />
+          </div>
+        )}
+      </div>
     </Section>
   );
 }

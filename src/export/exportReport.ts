@@ -1,15 +1,23 @@
 /**
- * The review report of a static export (PRO-18, Wave 21a): what will leave the machine, shown before anything is
+ * The review report of a static export (PRO-18, Wave 21): what will leave the machine, shown before anything is
  * written, and the secret check that refuses an export.
  *
  * Everything is computed from what will actually be exported: the temporary project that materialise.ts made (with
  * the `--without` choices already applied) and the files the export would write. The answers are read back from the
- * data files themselves, so the counts and the lists describe the bytes, not the project on disk.
+ * data files themselves, so the counts and the lists describe the bytes, not the project on disk. An export as one file is made
+ * from the same files, so all of this is the same for both forms; only the last line differs (`forOneFile`).
  *
  * The secret check runs `secretIn` (COD-03's rules, src/assistant/redact.ts) over every text field of the exported
  * model, each named stably, then over every string inside the data files as a backstop. Any hit refuses the export
  * unless the person names that field with `--allow-secret-looking`. Only field names and reasons are ever shown,
  * never the value.
+ *
+ * With `--with attachments` (Wave 21b) the list of attached files says of each whether it is in the export, and why not. What a text file
+ * says goes through the same check, by itself: its field is named by what is in it (`attachment:<the first 12 letters of its sha256>`), so a
+ * file that changes has to be allowed again, and an allowed file explains no hit anywhere else. (12 letters guard against a mistake, not
+ * against a person who makes two files with the same start.) A text file that holds a folder of
+ * this computer is listed under "Local paths" and does not refuse the export. dp cannot look inside images, PDF files and Office files,
+ * and the report says so.
  */
 
 import crypto from "node:crypto";
@@ -25,9 +33,24 @@ import { isObj } from "../core/util.js";
 import { matchesNothing } from "../core/visibility.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { isRuleId, ruleDef } from "../shared/rules.js";
-import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
+import {
+  ATTACHMENT_TYPE_INFO,
+  type AppState,
+  type AttachmentRef,
+  type ChecklistResponse,
+  type CommentList,
+  type Decision,
+  type ExportData,
+  type ExportMeta,
+  type FindingsResponse,
+  type LocalAttachment,
+  type MetricsResponse,
+  type ReferenceListResponse,
+  type StoredAttachment,
+} from "../shared/types.js";
 import type { AsRole } from "./asRole.js";
-import { localPathsInExtra } from "./snapshot.js";
+import { MAIL_BYTES, sizeWords } from "./limits.js";
+import { folderFinder, isStoredFilePath, localPathsInExtra, readLazy, type AttachedFiles, type LocalFolder } from "./snapshot.js";
 import type { LeftOutRows, SeenVersion } from "./materialise.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
@@ -44,7 +67,7 @@ export interface MayNotLeave {
   heading: string;
   /** How many there are. */
   count: number;
-  /** The first five, as "object: value" with the value shortened. */
+  /** The first five (of the attached files, when they are in the export: the first ATTACHED_SHOWN), as "object: value" with the value shortened. */
   examples: string[];
   /** A sentence after the list: how to leave them out, or that there is no switch. */
   note: string;
@@ -68,9 +91,11 @@ export interface ExportReport {
     commentReplies: number;
     /** The reference notes (the library); 0 with `--without library`. */
     referenceNotes: number;
-    /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path);
-     *  only their names, sizes and paths are in the export, never the files (Wave 16a). */
+    /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path), and with
+     *  `--with attachments` also the stored files that are only shown or linked in a text (listed by the start of their hash). */
     attachments: number;
+    /** With `--with attachments`: how many of these are in the export, with their size, and why the others are not. Null without it: none is. */
+    attachedFiles: { held: number; bytes: number; missing: number; changed: number; local: number } | null;
     /** Null when the checklist is not in the export (no `--with checklist`). */
     checklistItems: number | null;
     /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
@@ -82,9 +107,11 @@ export interface ExportReport {
   audience: { role: string | null; lines: string[] };
   leftOut: { byChoice: string[]; byDefault: string[]; never: string[] };
   secrets: { refused: SecretHit[]; allowed: SecretHit[]; allowNotFound: string[] };
+  /** A folder, or one file (`--single-file`). */
+  form: "folder" | "file";
   files: number;
   bytes: number;
-  /** SHA-256 over the sorted lines `<relPath>\0<sha256 hex of the bytes>\n` of every file the export writes. */
+  /** For a folder: SHA-256 over the sorted lines `<relPath>\0<sha256 hex of the bytes>\n` of every file the export writes. For one file: the SHA-256 of its bytes. */
   hash: string;
 }
 
@@ -100,18 +127,21 @@ export interface ReportInput {
   seen: SeenVersion | null;
   /** The field names given with --allow-secret-looking. */
   allow: readonly string[];
-  /** The folder the export is written to, as shown to the person. */
+  /** The folder, or with `--single-file` the file, that is written, as shown to the person. */
   out: string;
   /** What of the design reviews was left out (materialise.ts). */
   leftOutRows: LeftOutRows;
+  /** The stored files (`--with attachments`); null without them. */
+  attached: AttachedFiles | null;
+  /** The folders of this computer to look for in the text files. */
+  folders: readonly LocalFolder[];
 }
 
 // ---------------------------------------------------------------- reading the data files back
 
 const INDEX_RE = /^window\.__DP_EXPORT__ = ([\s\S]*);\n$/;
-const LAZY_RE = /^window\.__DP_EXPORT__\.answers\[("(?:[^"\\]|\\.)*")\] = ([\s\S]*);\n$/;
 
-/** The answers the data files hold, by API path (`/state`, `/diagrams/<key>`), and the meta of `data/index.js`. */
+/** The answers the data files hold, by API path (`/state`, `/diagrams/<key>`), and the meta of `data/index.js`. A stored file is no answer: it is left out unread. */
 export function readAnswers(files: ReadonlyMap<string, Buffer>): { meta: ExportMeta; answers: Map<string, unknown> } {
   const index = files.get("data/index.js");
   const m = index ? INDEX_RE.exec(index.toString("utf8")) : null;
@@ -120,9 +150,9 @@ export function readAnswers(files: ReadonlyMap<string, Buffer>): { meta: ExportM
   const answers = new Map<string, unknown>(Object.entries(data.answers));
   for (const [rel, buf] of files) {
     if (!rel.startsWith("data/") || rel === "data/index.js") continue;
-    const lm = LAZY_RE.exec(buf.toString("utf8"));
-    if (!lm) throw new Error(`The export's ${rel} is not a data file it can read.`);
-    answers.set(JSON.parse(lm[1]!) as string, JSON.parse(lm[2]!));
+    const lazy = readLazy(buf);
+    if (!lazy) throw new Error(`The export's ${rel} is not a data file it can read.`);
+    if (!isStoredFilePath(lazy.apiPath)) answers.set(lazy.apiPath, JSON.parse(lazy.json.toString("utf8")));
   }
   return { meta: data.meta, answers };
 }
@@ -147,18 +177,20 @@ interface Named {
 
 /** Every string inside `value`, with its path: an array item with a string `id` or `key` is named by it, else by its index. */
 function walkStrings(value: unknown, at: string, visit: (at: string, text: string) => void): void {
-  if (typeof value === "string") {
-    if (value) visit(at, value);
-    return;
+  // With a list of its own, not by calling itself: a JSON text can be nested deeper than calls can be. The last one added is next.
+  const todo = [{ value, at }];
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    const { value, at } = next;
+    if (typeof value === "string") {
+      if (value) visit(at, value);
+    } else if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) {
+        const x: unknown = value[i];
+        const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
+        todo.push({ value: x, at: `${at}[${id ?? i}]` });
+      }
+    } else if (isObj(value)) for (const [k, x] of Object.entries(value).reverse()) todo.push({ value: x, at: `${at}.${k}` });
   }
-  if (Array.isArray(value)) {
-    value.forEach((x, i) => {
-      const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
-      walkStrings(x, `${at}[${id ?? i}]`, visit);
-    });
-    return;
-  }
-  if (isObj(value)) for (const [k, x] of Object.entries(value)) walkStrings(x, `${at}.${k}`, visit);
 }
 
 /** The strings of a field's text: the text, and the string leaves when it holds JSON (a dp.* property). */
@@ -272,6 +304,24 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
   return [...hits].map(([field, reason]) => ({ field, reason }));
 }
 
+/** The start of the field name of a text file. */
+const FILE_FIELD = "attachment:";
+/** How much of a hash names a file in the report. */
+const HASH_SHOWN = 12;
+
+/** The secret-looking text files among the stored ones. `called`: what the reason calls the file. */
+function secretFiles(held: AttachedFiles["held"], called: (hash: string) => string): SecretHit[] {
+  const starts = new Map<string, number>();
+  for (const { hash } of held) starts.set(hash.slice(0, HASH_SHOWN), (starts.get(hash.slice(0, HASH_SHOWN)) ?? 0) + 1);
+  return held.flatMap(({ hash, text }) => {
+    const piece = text === null ? undefined : piecesOf(text).find((p) => secretIn(p) !== null);
+    if (piece === undefined) return [];
+    // Two files whose hashes start alike get their whole hash: a name never lets two files through.
+    const start = hash.slice(0, HASH_SHOWN);
+    return [{ field: `${FILE_FIELD}${starts.get(start) === 1 ? start : hash}`, reason: `the attached file ${called(hash)} ${secretIn(piece)}` }];
+  });
+}
+
 // ---------------------------------------------------------------- counts and lists
 
 /** The order the answers are read in for the attached files: the model, its diagrams, the decisions, the comments, the rest. */
@@ -318,8 +368,65 @@ function shown(value: string): string {
 
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
-function list(heading: string, items: string[], note: string): MayNotLeave {
-  return { heading, count: items.length, examples: items.slice(0, 5), note };
+function list(heading: string, items: string[], note: string, most = 5): MayNotLeave {
+  return { heading, count: items.length, examples: items.slice(0, most), note };
+}
+
+/** How many attached files are listed when they are in the export: whoever passes it on should see which files go with it. */
+const ATTACHED_SHOWN = 50;
+
+const isStored = (a: AttachmentRef): a is StoredAttachment => "hash" in a;
+
+const onSomeonesComputer = (a: LocalAttachment): string => `${shown(a.name)}: on someone's computer, ${a.pathRemoved ? `file name ${shown(a.local)} only` : shown(a.local)}`;
+
+/** What the report says of the attached files. `listed`: those the answers list (`attachmentsIn`); `attached`: null when none is in the export. */
+function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles | null) {
+  const refs = new Map(listed.filter(isStored).map((a) => [a.hash, a]));
+  const held = new Map((attached?.held ?? []).map((f) => [f.hash, f]));
+  /** A file by its name; one that is only shown or linked in a text has none, so by the start of its hash. */
+  const called = (hash: string): string => {
+    const ref = refs.get(hash);
+    return ref ? shown(ref.name) : hash.slice(0, HASH_SHOWN);
+  };
+  const withSize = (hash: string): string => {
+    const [ref, file] = [refs.get(hash), held.get(hash)];
+    const what = ref || !file ? "" : `${file.type === "text" ? "a text file" : ATTACHMENT_TYPE_INFO[file.type].label} shown or linked in a text, `;
+    const bytes = file?.size ?? ref?.size;
+    return `${called(hash)} (${bytes === undefined ? "shown or linked in a text" : what + sizeWords(bytes)})`;
+  };
+  const keepNames = "Keep only the file names of paths on someone's computer with --without local-paths";
+  if (!attached) {
+    const rows = listed.map((a) => (isStored(a) ? withSize(a.hash) : onSomeonesComputer(a)));
+    return { called, count: rows.length, figures: null, list: list("Attached files", rows, `Listed by name and size: the files themselves are not in the export. ${keepNames}.`) };
+  }
+  // In the order of the answers, then those that are only shown or linked in a text.
+  const all = [...new Set([...refs.keys(), ...held.keys(), ...attached.missing, ...attached.changed])];
+  const changed = new Set(attached.changed);
+  const missing = all.filter((hash) => !held.has(hash) && !changed.has(hash));
+  const rowsOf = (hashes: readonly string[], says: string): string[] => hashes.map((hash) => `${withSize(hash)}: ${says}`);
+  const local = listed.flatMap((a) => (isStored(a) ? [] : [`${onSomeonesComputer(a)}: not in the export`]));
+  // What is not in the export although it was asked for comes first.
+  const rows = [
+    ...rowsOf(missing, "NOT in the export, this version does not hold it (missing)"),
+    ...rowsOf(
+      all.filter((hash) => changed.has(hash)),
+      "NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
+    ),
+    ...rowsOf(
+      all.filter((hash) => held.has(hash)),
+      "in the export",
+    ),
+    ...local,
+  ];
+  const note = held.size
+    ? `The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken. ${keepNames}; it does not change what is inside a file.`
+    : `None of the files is in the export. ${keepNames}.`;
+  return {
+    called,
+    count: rows.length,
+    figures: { held: held.size, bytes: attached.held.reduce((n, f) => n + f.size, 0), missing: missing.length, changed: changed.size, local: local.length },
+    list: list("Attached files", rows, note, ATTACHED_SHOWN),
+  };
 }
 
 const WITHOUT_WORDS: Record<WithoutName, string> = {
@@ -338,7 +445,7 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
 };
 
 const WITH_WORDS: Record<WithName, string> = {
-  attachments: "the attached files themselves: the export lists them by name and size only (add the files with --with attachments: not available yet, it comes in a later version)",
+  attachments: "the attached files themselves: the export lists them by name and size only (add with --with attachments)",
   code: "code files from the code folder (add with --with code: not available yet)",
   checklist: "the checklist (add with --with checklist)",
   "import-review": "the import review data (add with --with import-review: not available yet)",
@@ -445,19 +552,22 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
-  const attached = attachmentsIn(answers);
+  const listed = attachmentsIn(answers);
+  const files = attachedPart(listed, input.attached);
+  const folderIn = folderFinder(input.folders);
+  const pathsInFiles = (input.attached?.held ?? []).flatMap(({ hash, text }) => {
+    const folder = text === null ? null : folderIn(text);
+    return folder ? [`Attached file ${files.called(hash)}: its text holds the path of ${folder}`] : [];
+  });
   const localPaths = [
     ...decisions.flatMap((d) => [
       ...(d.links ?? []).filter((l) => l.kind === "local" && !l.pathRemoved).map((l) => `Decision ${d.id}: ${shown(l.target)}`),
       // Written as text in a section dp does not parse (kept as text; not cut when the file name only is chosen, so it is listed as it is)
       ...localPathsInExtra(d).map((t) => `Decision ${d.id}: ${shown(t.slice(6))}`),
     ]),
-    ...attached.flatMap((a) => ("local" in a && !a.pathRemoved ? [`Attached file ${shown(a.name)}: ${shown(a.local)}`] : [])),
+    ...listed.flatMap((a) => ("local" in a && !a.pathRemoved ? [`Attached file ${shown(a.name)}: ${shown(a.local)}`] : [])),
+    ...pathsInFiles,
   ];
-  // Names and sizes; a file on someone's computer by its path (or its file name only, with --without local-paths).
-  const attachedRows = attached.map((a) =>
-    "hash" in a ? `${shown(a.name)} (${size(a.size)})` : `${shown(a.name)}: on someone's computer, ${a.pathRemoved ? `file name ${shown(a.local)} only` : shown(a.local)}`,
-  );
   // Who acknowledged a finding, and why: what the findings answer holds (nothing with --without findings).
   const findings = answers.get("/findings") as FindingsResponse | undefined;
   const acknowledgements = (findings?.findings ?? []).flatMap((f) => {
@@ -494,8 +604,12 @@ export function buildReport(input: ReportInput): ExportReport {
     list("Run addresses", addresses, "Leave them out with --without addresses."),
     list("Links", links, "Leave them out with --without links."),
     list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
-    list("Local paths", localPaths, "A path can hold a user name. Keep only the file names with --without local-paths."),
-    list("Attached files", attachedRows, "Listed by name and size: the files themselves are not in the export. Keep only the file names of paths on someone's computer with --without local-paths."),
+    list(
+      "Local paths",
+      localPaths,
+      `A path can hold a user name. Keep only the file names with --without local-paths${pathsInFiles.length ? "; it does not change the text of an attached file" : ""}.`,
+    ),
+    files.list,
   ];
 
   const audience = { role: input.role?.name ?? null, lines: audienceLines(input) };
@@ -506,8 +620,8 @@ export function buildReport(input: ReportInput): ExportReport {
   if (state.relationships.some((r) => r.contracts.length)) byDefault.push("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
   byDefault.push(...leftOutOfReviews(input.leftOutRows));
 
-  // The secret check: named fields, then every string of the data files.
-  const hits = findSecrets(namedTexts(input.project, answers), answers, meta);
+  // The secret check: named fields, then every string of the data files, then the text files by themselves.
+  const hits = [...findSecrets(namedTexts(input.project, answers), answers, meta), ...secretFiles(input.attached?.held ?? [], files.called)];
   const allow = new Set(input.allow);
   const refused = hits.filter((h) => !allow.has(h.field));
   const allowed = hits.filter((h) => allow.has(h.field));
@@ -531,7 +645,8 @@ export function buildReport(input: ReportInput): ExportReport {
       commentThreads: comments.length,
       commentReplies: comments.reduce((a, t) => a + (t.replies?.length ?? 0), 0),
       referenceNotes: reference?.entries.length ?? 0,
-      attachments: attached.length,
+      attachments: files.count,
+      attachedFiles: files.figures,
       checklistItems: input.choices.with.has("checklist") ? (checklist?.summary.total ?? 0) : null,
       designReviews: input.choices.with.has("checklist") ? { reviews: checklist?.reviews.length ?? 0, rows: checklist ? checklist.items.length - checklist.summary.total : 0 } : null,
       measuredElements: metrics ? Object.values(metrics.levels).reduce((n, l) => n + l.rows.length, 0) : null,
@@ -540,20 +655,26 @@ export function buildReport(input: ReportInput): ExportReport {
     audience,
     leftOut: { byChoice, byDefault, never: [...NEVER_EXPORTED] },
     secrets: { refused, allowed, allowNotFound },
+    form: "folder",
     files: input.files.size,
     bytes,
     hash: contentHash(input.files),
   };
 }
 
+/** The report of an export as one file, made from the report of the files that `page` holds. */
+export const forOneFile = (report: ExportReport, page: Buffer): ExportReport => ({ ...report, form: "file", files: 1, bytes: page.length, hash: sha256(page) });
+
 // ---------------------------------------------------------------- as text
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+/** The line of the attached files under "In the export". */
+function attachedLine({ attachments, attachedFiles: f }: ExportReport["counts"]): string {
+  if (!attachments) return "0";
+  if (!f) return `${attachments} (listed by name; the files themselves are not in the export)`;
+  const others = [f.missing && `${f.missing} missing`, f.changed && `${f.changed} changed`, f.local && `${f.local} on someone's computer`].filter(Boolean);
+  return `${attachments} (${plural(f.held, "file")} in the export, ${sizeWords(f.bytes)}${others.length ? `; not in it: ${others.join(", ")}` : ""})`;
 }
 
 /** The report as plain text for the terminal. */
@@ -574,7 +695,7 @@ export function formatReport(r: ExportReport): string {
   line(`  Notes: ${c.notes}`);
   line(`  Comment threads: ${c.commentThreads} (${plural(c.commentReplies, "reply", "replies")})`);
   line(`  Reference notes: ${c.referenceNotes}`);
-  line(`  Attached files: ${c.attachments}${c.attachments ? " (listed by name; the files themselves are not in the export)" : ""}`);
+  line(`  Attached files: ${attachedLine(c)}`);
   if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
   if (c.designReviews?.reviews) line(`  Design reviews: ${c.designReviews.reviews} (${plural(c.designReviews.rows, "row")})`);
   if (c.measuredElements !== null) line(`  Metrics: the figures of ${plural(c.measuredElements, "element")}`);
@@ -608,8 +729,13 @@ export function formatReport(r: ExportReport): string {
   for (const f of r.secrets.allowNotFound) line(`  ! --allow-secret-looking ${f}: no secret-looking value has that name`);
   if (r.secrets.refused.length) {
     line(`  The export is refused: change ${r.secrets.refused.length === 1 ? "that field" : "those fields"}, or name each one with --allow-secret-looking FIELD to export it as it is.`);
+    if (r.secrets.refused.some((h) => h.field.startsWith(FILE_FIELD))) line("  An attached file is changed by attaching a new one in its place. Without --with attachments none is in the export.");
   }
   line();
-  line(`Files: ${r.files} (${size(r.bytes)}); content hash ${r.hash}`);
+  if (r.form === "folder") line(`Files: ${r.files} (${sizeWords(r.bytes)}); content hash ${r.hash}`);
+  else {
+    line(`One file (${sizeWords(r.bytes)}); SHA-256 of the file, as \`shasum -a 256\` gives it: ${r.hash}`);
+    if (r.bytes >= MAIL_BYTES) line("Many mail servers refuse a message this large: pass the file on in another way.");
+  }
   return out.join("\n") + "\n";
 }

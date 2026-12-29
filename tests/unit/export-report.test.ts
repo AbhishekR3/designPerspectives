@@ -1,4 +1,4 @@
-/** The report of `dp export html`: counts, what commonly should not leave the team, the --without and --with choices, the content hash and the secret refusal. */
+/** The report of `dp export html`: counts, what commonly should not leave the team, the --without and --with choices, the content hash, and the secret refusal with the names of the fields. */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -330,5 +330,54 @@ describe("findings in an export", () => {
     expect([...run.files.values()].some((b) => b.toString("utf8").includes(reason))).toBe(false);
     expect(heading(run.report, "Acknowledgements").count).toBe(0);
     expect(run.report.leftOut.byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
+  });
+});
+
+describe("the names of the fields that look like a secret", () => {
+  it("say where each stands, by ID or key where there is one, and come in the order of the file, lists in their order", async () => {
+    const { dir } = await smallProject();
+    // Keys that differ, so that none explains another. In two pieces: whole, a push of this file would be refused.
+    const key = (n: number) => "sk_live_" + `${n}`.padStart(4, "0") + "aB3dE5fG7hJ2";
+    const file = path.join(dir, "architecture", "designperspectives.json");
+    const sidecar = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+    sidecar.tagGroups = [
+      {
+        name: "Plain",
+        values: [
+          { name: "One", color: "#aabbcc" },
+          { name: key(1), color: "#aabbcc" },
+        ],
+        description: key(2),
+      },
+      {
+        name: key(3),
+        values: [
+          { name: key(4), color: "#aabbcc" },
+          { name: key(5), color: "#aabbcc" },
+        ],
+      },
+    ];
+    sidecar.characteristics = [
+      { name: "Speed", description: key(6) },
+      { name: "Safety", description: "", measure: key(7) },
+    ];
+    const lens = { visibleLevels: ["container"], defaultOverlay: null, hiddenTagGroups: [], visibleSections: [], showTechnology: true, showDescriptions: true };
+    sidecar.lenses = [
+      { id: "ours", name: key(8), ...lens },
+      { id: "theirs", name: "Theirs", ...lens, hiddenTagGroups: ["Plain", key(9)] },
+    ];
+    fs.writeFileSync(file, JSON.stringify(sidecar, null, 2));
+    const { refused } = (await runExport(dir)).report.secrets;
+    expect(refused.map((h) => h.field)).toEqual([
+      "sidecar.tagGroups[0].values[1].name",
+      "sidecar.tagGroups[0].description",
+      "sidecar.tagGroups[1].name",
+      "sidecar.tagGroups[1].values[0].name",
+      "sidecar.tagGroups[1].values[1].name",
+      "sidecar.characteristics[0].description",
+      "sidecar.characteristics[1].measure",
+      "sidecar.lenses[ours].name",
+      "sidecar.lenses[theirs].hiddenTagGroups[1]",
+    ]);
   });
 });

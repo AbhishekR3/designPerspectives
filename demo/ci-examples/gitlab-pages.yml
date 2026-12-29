@@ -1,0 +1,30 @@
+# Sample GitLab CI job: publish the architecture model as a read-only site on GitLab Pages, on each push to the default branch.
+# Add this job to your .gitlab-ci.yml.
+#
+# NOT RUN: this file was written from GitLab's documentation, without access to a GitLab instance; check it before relying on it.
+#
+# WHO CAN READ IT: look at Settings > General > Visibility > Pages before the first run. "Only project members" works only where the
+# instance has Pages access control turned on; without it, anyone who can reach the address can read the site, even when the project
+# is private. Run `dp export html . --out FOLDER` on your computer first: without `--yes` it writes nothing and lists what the site
+# would hold (owners, contacts, comments, web addresses). Leave parts out with `--without`. The same list is in the job's log.
+#
+# Assumes the model is in architecture/ at the repository root (give dp the path of its folder otherwise).
+architecture-pages:
+  image: node:20
+  rules:
+    # The default branch and no other: a change nobody reviewed must not be published.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
+    - npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz
+    # When a role of your project has a "Cannot see" list, dp exports only for a named role. Use these two lines in place of the
+    # export below, with a role that may be shown to everybody who can open the site. `dp roles accept` takes the roles as this
+    # commit has them, which is why this job runs on the default branch only.
+    #   - dp roles accept
+    #   - dp export html --model ref:HEAD --as viewer --out public --yes
+    - dp export html --model ref:HEAD --out public --yes
+  # GitLab publishes the folder public/ of this job. This line needs GitLab 17.6 or later: on an older one, leave it out and name the job `pages`.
+  pages: true
+  artifacts:
+    paths:
+      - public

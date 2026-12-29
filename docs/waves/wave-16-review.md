@@ -231,6 +231,6 @@ _The owner's words as written. Every question here is answered and applied. When
 - **At the start of the run (2026-12-19):**
   - **Parts.** The wave runs in two parts, each its own branch, PR, code review and security review: **16a** builds the store, upload, references, the UI, Markdown images, BMO and the export listing; **16b** builds local-file references with "open in the default app" (item 12) and code files (item 14). Only 16b closes the wave.
   - **Added open types** (item 12) are kept in `.dp/open-types.json` on the reader's machine, outside git, so a repository from someone else can never widen what opens there.
-  - **Static export** (item 11): names and paths only. `--with attachments` stays "not available yet" and moves to [Wave 21b](wave-21-static-export.md).
+  - **Static export** (item 11): names and paths only. `--with attachments` stays "not available yet" and moves to [Wave 21b](wave-21-review.md).
   - **Roles files already accepted** do not gain `attach` by themselves (the accept step of SEC-04 stays). The presets and projects without a role file get it at once; `dp check` and the People page say when no role of a project holds `attach`, and how to add it.
 - **C5:** up to 10 MB per file. Files are stored locally in the project and open directly from it. This needed a raw upload route with its own cross-site rule (item 3); that design and the PDF-inline choice go to the security review.

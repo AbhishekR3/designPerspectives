@@ -21,6 +21,12 @@ body,
 html {
   overscroll-behavior-y: none;
 }
+/* The one-file export's sentence for a page whose script does not run. Fixed, because #root is as high as the window and would push it out of view. */
+body > noscript {
+  position: fixed;
+  inset: 0 0 auto;
+  padding: var(--space-5);
+}
 .icon-svg {
   flex: none;
   vertical-align: middle;

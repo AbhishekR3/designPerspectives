@@ -22,7 +22,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `roles-example.json`                        | An example role file: the three presets and a role that does not see what is planned (stop 34)                        |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
 | `bmo-example/`                              | Example prompts with replies to try BMO without a key: an explanation, a review and a talk in two rounds (stop 37)    |
-| `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests (GitHub Actions and GitLab CI)             |
+| `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests, and a read-only site of the model on GitHub Pages or GitLab Pages |
 | `LICENSE-APACHE-2.0`                        | The licence of the example that the demo model started from (see [Credits](#credits))                                 |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
@@ -317,8 +317,19 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
 3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
 4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
+5. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The last line of the report gives the size (4.3 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder.
+6. The export lists the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because the runbook of **Payments Service** has a made-up key in it:
 
-The export is one project in one version, never a draft. Its folder holds no `.dp/` data, no credentials and no sign-in data. See [PRO-18](../docs/decisions.md) for the rules.
+   ```text
+   Secret-looking values
+     - attachment:ed1f7739364f: the attached file payments-runbook.md looks like it holds a secret value (a password, key, token or connection string)
+     The export is refused: change that field, or name each one with --allow-secret-looking FIELD to export it as it is.
+     An attached file is changed by attaching a new one in its place. Without --with attachments none is in the export.
+   ```
+
+   This key is invented, so allow this one file by its name: `dp export html bank-export --with attachments --allow-secret-looking attachment:ed1f7739364f --out bank-files --yes`. In `bank-files/index.html` open the containers of **Internet Banking System**, select **Payments Service** and press the runbook. It opens, with the key in it as it is: an export masks nothing.
+
+The export is one project in one version, never a draft. It holds no `.dp/` data, no credentials and no sign-in data. The [user guide](../docs/user-guide.md#static-export) has the rest: what goes in, exports for one role, and publishing from CI.
 
 ### 20. Sticky notes, comments and the Notes page
 

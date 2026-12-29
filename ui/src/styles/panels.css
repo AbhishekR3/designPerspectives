@@ -1078,6 +1078,12 @@ button.change-item:disabled {
   background: var(--raise);
   font-size: 12px;
 }
+/* A file that is not in a snapshot: its chip says so, and that sentence has to be read, so it is marked by its edge and not faded. */
+.att-chip:disabled {
+  opacity: 1;
+  color: var(--muted);
+  border-style: dashed;
+}
 .att-chip .att-name {
   min-width: 0;
   overflow: hidden;

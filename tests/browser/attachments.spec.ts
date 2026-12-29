@@ -1,4 +1,4 @@
-/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision (a file removed in the editor while another uploads stays removed), the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, a download saved under a name that fits the type the server sends whatever name the model holds, the demo's runbook in the element panel, a person with only open, comment and attach, and the keyboard. */
+/** Attached files in the browser (Wave 16a): a PNG on a new comment and on a decision (a file removed in the editor while another uploads stays removed), the thumbnail and its dialog, a PDF in a new tab, a text file read as plain text, a Word file downloaded, a download saved under a name that fits the type the server sends whatever name the model holds, the demo's runbook in the element panel, a person with only open, comment and attach, a panel where nothing can be changed (a read-only server, System Testing), and the keyboard. */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -319,5 +319,50 @@ test.describe("a person with only open, comment and attach", () => {
     expect(up.status).toBe(200);
     const refused = await callAs(server, "pat", "POST", `/elements/${API}/attachments`, { body: { add: [{ hash: up.json.hash, name: "a.png" }] } });
     expect(refused.status).toBe(403);
+  });
+});
+
+test.describe("a panel where nothing can be changed", () => {
+  /** The runbook of the demo opens from the panel of Payments Service, by mouse and by keyboard, and nothing there attaches or removes a file. */
+  const opensOnly = async (page: Page) => {
+    await node(page, "payments-service").click();
+    const section = page.getByTestId("section-attachments");
+    const file = section.getByRole("button", { name: /payments-runbook\.md/ });
+    await expect(file).toBeEnabled();
+    const dialog = page.getByTestId("attachment-dialog");
+    await file.click();
+    await expect(page.getByTestId("attachment-text")).toContainText("Payments");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
+    await section.locator(".p-section-head").focus();
+    await page.keyboard.press("Tab");
+    await expect(file).toBeFocused();
+    await page.keyboard.press("Enter");
+    // The dialog takes Escape from when it has the focus.
+    await expect.poll(() => dialog.evaluateAll((all) => all.some((d) => d.contains(document.activeElement)))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(file).toBeFocused();
+    // The two that fold the section and open the file.
+    await expect(section.getByRole("button")).toHaveCount(2);
+  };
+
+  test.describe("a read-only server", () => {
+    test.use({ readOnly: true });
+
+    test("an attached file opens from the panel of an element, and there is no control that attaches or removes one", async ({ page }) => {
+      await openDiagram(page, KEY);
+      await opensOnly(page);
+    });
+  });
+
+  test("with System Testing on, an attached file opens from the panel of an element, and there is no control that attaches or removes one until it is off again", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("testing-toggle").click();
+    await expect(page.getByTestId("testing-strip")).toBeVisible();
+    await opensOnly(page);
+    await page.getByTestId("testing-toggle").click();
+    await expect(page.getByTestId("testing-strip")).toHaveCount(0);
+    await expect(page.getByTestId("section-attachments").getByTestId("attach-button")).toBeVisible();
   });
 });
