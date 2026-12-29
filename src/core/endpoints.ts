@@ -26,12 +26,14 @@ function segments(p: string): string[] {
   return p.split("/").filter(Boolean);
 }
 
-/** A path without the parameters of its segments: "/cart;jsessionid=1/items" is "/cart/items". */
+/** A path without the parameters of its segments: "/cart;jsessionid=1/items" is "/cart/items", and so is "/cart/;jsessionid=1/items". */
 const plainOf = (path: string): string => path.replace(/;[^/]*/g, "");
 
 function pathMatches(pattern: string, path: string): boolean {
   const ps = segments(pattern);
-  const xs = segments(path);
+  // A segment that is only parameters is none, unless the endpoint names it.
+  const named = ps.some((p) => p.startsWith(";"));
+  const xs = segments(path).filter((x) => named || !x.startsWith(";"));
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i]!;
     if (p === "*" && i === ps.length - 1) return true;

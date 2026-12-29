@@ -175,7 +175,7 @@ describe("what became of the call", () => {
     ["dropped", false, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call: it never reached the service."]],
     ["dropped at its reply", true, { state: "dropped", acts: acts("paused", "dropped") }, ["A person dropped this call at its reply: the caller never got it."]],
     ["sent again", true, { state: "done", acts: acts("resent") }, ["A person sent this call again from System Testing."]],
-    ["sent again with changes", true, { state: "done", acts: acts("resent request") }, ["A person changed the request by hand and sent the call again from System Testing."]],
+    ["sent again with changes", true, { state: "done", acts: acts("resent request") }, ["The request was changed by hand, and a person sent the call again from System Testing."]],
   ])("%s: dp says that, and never who", (_what, replied, o, said) => {
     const p = shownBy(envOf(demoDir(), seen("{}", replied ? "{}" : null, o)), CALL);
     expect(saidOf(p.user)).toEqual(said);

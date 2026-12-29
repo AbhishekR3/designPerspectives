@@ -32,6 +32,16 @@ describe("endpoints", () => {
     expect(suggestEndpoint("POST", u("http://h/api/payments"))).toEqual(ep("POST", "/api/payments"));
   });
 
+  test("the endpoint suggested for a call matches that call, also when a segment is only parameters", () => {
+    for (const p of ["/;jsessionid=1", "/cart/;jsessionid=1", "/cart/;v=1/items", "/cart;jsessionid=1/items/42;v=2", "/", "/a//b"]) {
+      const url = u("http://h" + p);
+      expect(endpointMatches(suggestEndpoint("GET", url), "GET", url), p).toBe(true);
+    }
+    // Parameters alone are no ID, and an endpoint that names them is still met.
+    expect(endpointMatches(ep("GET", "/cart/:id"), "GET", u("http://h/cart/;v=1"))).toBe(false);
+    expect(endpointMatches(ep("GET", "/cart/;v=1"), "GET", u("http://h/cart/;v=1"))).toBe(true);
+  });
+
   test("the address something runs at is http(s), a host and a port only", () => {
     expect(ops.cleanRunUrl(" http://localhost:4200 ")).toBe("http://localhost:4200/");
     expect(() => ops.cleanRunUrl("ftp://x")).toThrow(/http/);

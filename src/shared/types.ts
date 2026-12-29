@@ -5360,7 +5360,7 @@ export interface TestCallAct {
   by?: string;
   /** "paused" only: a breakpoint did it, and `by` is who set that. Else `by` asked for this pause ("Pause next", Step, "pause on reply"). */
   breakpoint?: true;
-  /** The message that was changed: with "changed", and with "resent" when the request is not as it was. */
+  /** The message that was changed: with "changed", and with "resent" when the request is not as the program sent it, also when an earlier call had the change. */
   message?: "request" | "reply";
 }
 

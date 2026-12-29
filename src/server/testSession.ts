@@ -1074,8 +1074,10 @@ export class TestSession {
     const target = checkTarget(p.group.target, this.allowHosts);
     const { message, edited } = mergeMasked(orig.request.raw, cleanEdit(edit));
     const rec = this.add(p, target, message, orig.call.id);
-    rec.call.edited = edited;
-    this.act(rec, "resent", named(by), edited ? "request" : undefined);
+    // A request that a person typed stays one when it is sent again without a new change.
+    const typed = edited || orig.call.acts.some((a) => a.message === "request");
+    rec.call.edited = typed;
+    this.act(rec, "resent", named(by), typed ? "request" : undefined);
     void this.guard(rec, null, this.run(rec, null, false));
     return rec.call.id;
   }

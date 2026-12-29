@@ -108,8 +108,19 @@ describe("who did what", () => {
 
     const again = (await ok(engineer.post(`/api/testing/calls/${id}/resend`, { by: "mallory" }))).id;
     await until(architect, (s) => s.calls.find((x) => x.id === again)?.state === "done");
-    expect(acts(await callOf(architect, again))).toEqual(["resent by engineer"]);
+    // What was typed is sent again as it is: the request is still not the program's own.
+    const typed = await callOf(architect, again);
+    expect(acts(typed)).toEqual(["resent the request by engineer"]);
+    expect(typed.edited).toBe(true);
     expect(target.received).toHaveLength(2);
+    const twice = (await ok(engineer.post(`/api/testing/calls/${again}/resend`, {}))).id;
+    await until(architect, (s) => s.calls.find((x) => x.id === twice)?.state === "done");
+    expect(acts(await callOf(architect, twice))).toEqual(["resent the request by engineer"]);
+    // A call nobody changed is sent again as the program sent it, also when its reply was typed by hand.
+    const plain = (await ok(engineer.post(`/api/testing/calls/${answered}/resend`, {}))).id;
+    await until(architect, (s) => s.calls.find((x) => x.id === plain)?.state === "done");
+    expect(await callOf(architect, plain)).toMatchObject({ edited: false, acts: [{ do: "resent", by: "engineer" }] });
+    expect((await callOf(architect, plain)).acts[0]).not.toHaveProperty("message");
   });
 
   test("two people who release the same call at once: one gets 409 and there is one act", async () => {

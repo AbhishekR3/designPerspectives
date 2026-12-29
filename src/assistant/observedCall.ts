@@ -60,7 +60,7 @@ export const STALE_PIECES =
 /** What dp says of a call beside its lines, by the key that `call.json` keeps. Only what the run log can tell, and never who. */
 const FACTS = {
   resent: "A person sent this call again from System Testing.",
-  "resent-changed": "A person changed the request by hand and sent the call again from System Testing.",
+  "resent-changed": "The request was changed by hand, and a person sent the call again from System Testing.",
   "request-changed": "A person changed the request by hand while the call was paused.",
   "reply-changed": "A person changed the reply by hand while the call was paused.",
   answered: "A person answered this call by hand: the reply did not come from the service.",
