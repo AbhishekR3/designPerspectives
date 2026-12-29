@@ -23,7 +23,26 @@ describe("the room for a description", () => {
     expect([tooLong, says]).toEqual([true, "8,000 words: too long. Take out about 320 words."]);
     expect(descriptionRoom("service ".repeat(8_000 - 320)).tooLong).toBe(false);
   });
-  it("a text with no words to take out is only too long", () => {
-    expect(descriptionRoom("x".repeat(MAX_DESCRIPTION + 1))).toEqual({ says: "Too long: shorten it.", tooLong: true });
+  it("goes by the words of the text itself, once there are some: long ones, and those of another alphabet", () => {
+    const room = (text: string) => Number(/room for about ([\d,]+)/.exec(descriptionRoom(text).says)?.[1]?.replaceAll(",", ""));
+    for (const [word, fits] of [
+      ["service ", 7_600],
+      ["authentication ", 4_000],
+      ["платёж ", 4_700],
+    ] as const) {
+      expect(room(word.repeat(100)), word).toBe(fits);
+      expect(descriptionRoom(word.repeat(fits)).tooLong, word).toBe(false);
+      // Nearly full, the room it says is still the room there is.
+      expect(room(word.repeat(fits - 1)), word).toBe(fits);
+      expect(descriptionRoom(word.repeat(Math.ceil(fits * 1.05))).tooLong, word).toBe(true);
+    }
+  });
+  it("a text without spaces is counted in characters", () => {
+    expect(descriptionRoom("支付".repeat(50)).says).toBe("100 characters. There is room for about 20,000.");
+    expect(descriptionRoom(`${"支付服务".repeat(30)}\n`.repeat(200))).toEqual({ says: "24,200 characters: too long. Take out about 3,610 characters.", tooLong: true });
+    expect(descriptionRoom("x".repeat(MAX_DESCRIPTION + 1))).toEqual({ says: "61,441 characters: too long. Take out about 10 characters.", tooLong: true });
+  });
+  it("blanks alone are no text", () => {
+    expect(descriptionRoom("\n".repeat(MAX_DESCRIPTION + 1))).toEqual({ says: "Too long: shorten it.", tooLong: true });
   });
 });

@@ -32,6 +32,8 @@ export interface Colours {
   cardStroke: string;
   externalCard: string;
   boxText: string;
+  /** Its quietest text (the technology), as the stylesheet draws it: --box-faint. */
+  boxFaint: string;
   /** The badge on a person's box, and its icon. */
   personBadge: string;
   personIcon: string;
@@ -74,6 +76,7 @@ const dark: Colours = {
   cardStroke: "#3a3f47",
   externalCard: "#17191d",
   boxText: "#e8eaed",
+  boxFaint: "#8a929c",
   personBadge: "#e8eaed",
   personIcon: "#111111",
   symbolFill: "#24282e",
@@ -128,6 +131,7 @@ const light: Colours = {
   cardStroke: "#aeb5bf",
   externalCard: "#eceef1",
   boxText: "#1b1f24",
+  boxFaint: "#646d78",
   personBadge: "#475569",
   personIcon: "#ffffff",
   symbolFill: "#ffffff",

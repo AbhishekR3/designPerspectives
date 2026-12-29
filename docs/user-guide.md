@@ -1127,7 +1127,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - **Details**, the panel at the right: name, description, technology, owner, links, tags, details tables, incoming
   and outgoing connections, and decisions about the object. A diagram opens with this panel folded, so that it has the
   room. Click a box or a line, then press **Details** at the right edge of the window; a dot there says that something is
-  selected. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
+  selected, or that the list of a draft's changes is in it. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
   selected it is about the diagram.
 - **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
   to it. It is shown only, never stored.
@@ -1146,7 +1146,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   your model, or of the containers, against the data. Each cell shows the letters on the row's own
   lines and, greyed, the letters it **can reach** through the containers it uses. A cell's detail shows
   the path behind each letter and **Show on the diagram**. Filters: **Sensitive data only** and **Held by**.
-  **CSV** downloads what the filters show; arrow keys move between cells.
+  **Download CSV** has what the filters show; arrow keys move between cells.
   - The people are the roles of the model, not dp's own sign-in roles (those are on the People and
     permissions page). "Can reach" says what a path allows, not what a role may do, and it stops at a
     software system: draw the line to a container to see further.

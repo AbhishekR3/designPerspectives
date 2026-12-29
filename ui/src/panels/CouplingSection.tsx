@@ -82,7 +82,7 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
                   <>
                     <dt>Cycle</dt>
                     <dd data-testid="coupling-cycle">
-                      {!cycle ? "In none" : size === 1 ? cycleText(size) : `${size} in it`}
+                      {cycle ? cycleText(size) : "In none"}
                       {was("cycle")}
                     </dd>
                   </>

@@ -167,8 +167,12 @@ interface BmoOpen {
   review?: string;
 }
 
-/** Why there is a dot on the rail of a folded details panel. */
-const RAIL_SELECTED = "Something is selected: open the details panel to see it";
+/** Why there is a dot on the rail of a folded details panel: what is only in it. */
+const RAIL_SAYS = {
+  selected: "Something is selected: open the details panel to see it",
+  review: "This draft is an import to review: open the details panel to see it",
+  changes: "The list of changes is in the details panel: open it to see them",
+};
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
 
@@ -1253,6 +1257,13 @@ export default function App({
     showRight();
   };
 
+  /** The same for a page that sends a person to what is only in the details panel: a note, the data letters of a line. */
+  const revealDetails = (id: string): Promise<boolean> =>
+    revealFromPage(id).then((ok) => {
+      if (ok) showRight();
+      return ok;
+    });
+
   /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
   const revealFromPage = (id: string): Promise<boolean> => {
     if (!inVersion(id) && !diagram?.nodes.some((n) => n.id === id)) {
@@ -1512,6 +1523,8 @@ export default function App({
         }
       />
     ) : null;
+  /** With changes to see, `changes` is the list; an import draft has its review above it. */
+  const railSays = selection || callSel ? RAIL_SAYS.selected : reviewBlock ? RAIL_SAYS.review : changes && reviewInDefault ? RAIL_SAYS.changes : null;
   const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   const findingsToLook = findings.data ? toLookAt(findings.data) : 0;
@@ -1869,7 +1882,11 @@ export default function App({
                 actions={tx.actions}
                 traces={recentTraces.list}
                 traceId={traceId}
-                onPickTrace={setTraceId}
+                onPickTrace={(id) => {
+                  setTraceId(id);
+                  // What the trace holds, and that a trace is not there, is said in the panel only.
+                  if (id) showRight();
+                }}
                 onRefreshTraces={recentTraces.refresh}
                 onOpenPoints={() => setPointsOpen(true)}
                 onExit={() => {
@@ -2268,7 +2285,7 @@ export default function App({
               {referenceOpen && (
                 <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} at={noteOpen ?? null} onAt={goToNote} onOpenRule={rulesShown ? openRule : undefined} />
               )}
-              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
+              {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealDetails} />}
               {findingsOpen && (
                 <FindingsPage
                   state={panelState}
@@ -2391,7 +2408,7 @@ export default function App({
                   />
                 </SettledContext.Provider>
               )}
-              {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
+              {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealDetails} onOpenSticky={openSticky} />}
               {decisionsOpen && (
                 <DecisionsPage
                   state={panelState}
@@ -2453,14 +2470,14 @@ export default function App({
                 className="ghost rail-open"
                 onClick={pressPanelButton}
                 aria-label="Show the details panel"
-                aria-describedby={selection || callSel ? "rail-selected" : undefined}
+                aria-describedby={railSays ? "rail-selected" : undefined}
                 title="Show the details panel"
                 aria-expanded={false}
                 data-testid="panel-open"
               >
                 <Icon name="panel" className="flip" />
                 <span className="rail-word">Details</span>
-                {(selection || callSel) && <span id="rail-selected" className="rail-dot" role="img" aria-label={RAIL_SELECTED} title={RAIL_SELECTED} data-testid="panel-selected" />}
+                {railSays && <span id="rail-selected" className="rail-dot" role="img" aria-label={railSays} title={railSays} data-testid="panel-selected" />}
               </button>
             </aside>
           )}

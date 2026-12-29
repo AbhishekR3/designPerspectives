@@ -233,11 +233,14 @@ export function accessChange(person: string, from: string, to: string, roles: re
   return { line, gained, lost, lines };
 }
 
-/** A change of the hub permissions a person holds, in words: "Sam gains the hub permission `hub.admin`." (empty: no change). */
+/** What a hub permission is called on the People page. */
+export const HUB_LABEL: Readonly<Record<HubPermission, string>> = { "hub.admin": "Runs the hub", credentials: "Credentials", "bmo.settings": "BMO settings" };
+
+/** A change of the hub permissions a person holds, in words: "Sam gains the hub permission Runs the hub (`hub.admin`)." (empty: no change). */
 export function hubChangeLines(person: string, before: readonly HubPermission[], after: readonly HubPermission[]): string[] {
   const out: string[] = [];
   const say = (verb: string, list: readonly HubPermission[]) => {
-    if (list.length) out.push(`${person} ${verb} the hub permission${list.length === 1 ? "" : "s"} ${ticks(list)}.`);
+    if (list.length) out.push(`${person} ${verb} the hub permission${list.length === 1 ? "" : "s"} ${list.map((h) => `${HUB_LABEL[h]} (${ticks([h])})`).join(", ")}.`);
   };
   const inOrder = (list: readonly HubPermission[]) => PERMISSION_INFO.map((i) => i.name).filter((p): p is HubPermission => isHubPermission(p) && list.includes(p));
   say("gains", inOrder(minus(after, before)));

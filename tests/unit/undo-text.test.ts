@@ -91,8 +91,9 @@ describe("in the Apply dialog", () => {
   });
   it("says first, in a sentence or two, what becomes of the draft", () => {
     expect(undoBefore(false, false).draft).toBe("The draft is then deleted. Undo can bring it back.");
-    expect(undoBefore(false, true).draft).toBe("The code edits are written to the code folder and the draft is deleted. Undo can bring both back.");
+    expect(undoBefore(false, true).draft).toBe("The code edits are written to the code folder and the draft is deleted. Undo can bring back the draft, and the code files that nobody changed since.");
     expect(undoBefore(true, false).draft).toBe("The draft is not deleted.");
+    expect(undoBefore(true, true).draft).toBe("The code edits are written to the code folder. The draft is not deleted.");
   });
   it("says that only the last applies can bring a draft back that goes", () => {
     for (const code of [true, false]) expect(undoBefore(false, code).back).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));

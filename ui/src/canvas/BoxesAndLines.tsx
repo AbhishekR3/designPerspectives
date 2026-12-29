@@ -322,7 +322,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     el.external ? "external" : "",
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
-    look.quiet ? "on-own-fill" : "",
+    look.byHand ? "on-own-fill" : "",
   ]
     .filter(Boolean)
     .join(" ");

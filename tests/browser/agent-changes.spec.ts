@@ -663,15 +663,16 @@ test("a draft whose copies are not on this computer says why nothing can be take
 
 test.describe("with the details panel folded, as it starts", () => {
   test.use({ newPerson: true });
-  test("at a small window the mark adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
+  test("at a small window the mark stands beside the counts and adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
     const id = await newDraft(server);
     agent(server, id, WORK);
-    await sizeTo(page, 900, 600);
+    await sizeTo(page, 840, 600);
     await showDraft(page, id);
-    // The details panel is folded: the button stands beside the others, and the words of the mark are for a screen reader only.
+    // The details panel is folded: the button stands beside the counts, and the words of the mark are for a screen reader only.
     const strip = page.getByTestId("draft-banner");
-    const [top, height] = [async (testId: string) => (await page.getByTestId(testId).boundingBox())!.y, async () => (await strip.boundingBox())!.height];
-    await expect.poll(async () => (await top("strip-agent-open")) - (await top("draft-apply"))).toBe(0);
+    const middle = (testId: string) => strip.getByTestId(testId).evaluate((el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2);
+    const height = async () => (await strip.boundingBox())!.height;
+    await expect.poll(async () => Math.abs((await middle("strip-agent-open")) - (await middle("change-summary")))).toBeLessThan(2);
     await expect(page.getByTestId("strip-agent")).toHaveText("Changed by an agent, just now");
     const show = (display: string) => strip.locator(".strip-agent").evaluate((el, d) => void ((el as HTMLElement).style.display = d), display);
     await expect(async () => {
@@ -679,7 +680,8 @@ test.describe("with the details panel folded, as it starts", () => {
       await show("none");
       const without = await height();
       await show("");
-      expect(withIt).toBe(without);
+      // A button is higher than the counts by a few pixels; a row more would be about 30.
+      expect(withIt - without).toBeLessThan(12);
     }).toPass();
 
     // Opening the changes opens the panel, which takes room from the strip.

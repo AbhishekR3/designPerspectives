@@ -106,6 +106,8 @@ export function AuthGate() {
       <SignIn
         note={phase.note}
         onSignedIn={() => {
+          // Also what came in since: the answer to a push or a save of the person before.
+          notify.forget();
           notify.suspend(false);
           setRound((r) => r + 1);
           setPhase({ kind: "app" });

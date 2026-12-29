@@ -87,8 +87,10 @@ export interface BoxLook {
   text: string;
   /** The colour of the icon beside the name. */
   icon?: string;
-  /** The quieter text on a fill set by hand (description, type, technology, an external name), where dp's own colours were made for its own cards. */
+  /** The quieter text (description, type, technology, an external name) where the colours of the stylesheet, made for dp's own cards, cannot be read on this fill. */
   quiet?: string;
+  /** The fill was set by hand and `quiet` belongs to it: the step of a flow leaves the fill as it is. */
+  byHand?: true;
 }
 
 /** The text on a fill set by hand. In the light theme the first of these that can be read there (one always can); a fill that is no hex number cannot be measured. */
@@ -102,6 +104,14 @@ function boxText(set: string | undefined, fill: string, ownFill: boolean, c: Col
   // A text colour and a fill set by hand belong together; one chosen for dp's own card was chosen for a dark one.
   if (set) return ownFill ? set : shownColour(set, c, fill, 4.5);
   return ownFill ? textOnFill(fill, c) : c.boxText;
+}
+
+/** On a card that an overlay or a pipeline's hue colours: the quiet texts and the icon keep their own colours where they can be read, else they come nearer to the box's text. */
+function onStrongFill(look: BoxLook, c: Colours): BoxLook {
+  const seen = (color: string, ratio: number): boolean => (contrast(color, look.fill) ?? Infinity) >= ratio;
+  const icon = look.icon && !seen(look.icon, 3) ? look.text : look.icon;
+  if (seen(c.boxFaint, 4.5)) return { ...look, icon };
+  return { ...look, icon, quiet: [0.6, 0.7, 0.8, 0.9].map((share) => mix(look.text, look.fill, share)).find((q) => seen(q, 4.5)) ?? look.text };
 }
 
 /** A box's look. `colourful`: the diagram has its own colours; `overlayColor`: the colour of the box's value in the overlay (null: it has none, or no overlay is on). */
@@ -134,13 +144,14 @@ export function boxLook(
   const ownText = colourOf(st.text);
   const text = boxText(ownText, fill, !!own.fill, c);
   const look: BoxLook = { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? c.kindHue : c.kindIcon)[el.kind] };
-  if (!own.fill || c.theme !== "light") return look;
+  if (!own.fill) return onStrongFill(look, c);
+  if (c.theme !== "light") return look;
   // Most fills were chosen on the dark canvas, and dp's quiet text of the light theme is dark too: it follows the box's own text instead.
   // Where a colour is no hex number, nothing can be worked out: only a text that was chosen for this fill is taken for the quiet ones too.
-  if (!rgbOf(fill)) return ownText ? { ...look, quiet: text } : look;
+  if (!rgbOf(fill)) return ownText ? { ...look, quiet: text, byHand: true } : look;
   const seen = (color: string | undefined, ratio: number): boolean => !!color && contrast(color, fill)! >= ratio;
   const quiet = rgbOf(text) && mix(text, fill, 0.8);
-  return { ...look, quiet: quiet && seen(quiet, 4.5) ? quiet : text, icon: seen(look.icon, 3) ? look.icon : text };
+  return { ...look, quiet: quiet && seen(quiet, 4.5) ? quiet : text, byHand: true, icon: seen(look.icon, 3) ? look.icon : text };
 }
 
 export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }, c: Colours): string {

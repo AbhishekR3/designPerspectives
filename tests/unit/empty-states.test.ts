@@ -67,7 +67,7 @@ describe("why Data access shows no grid", () => {
   it("no data in the model: how to list some, whatever tab is open", () => {
     expect(accessEmpty("person", { rows: [], columns: [] }, false)).toEqual({
       title: "No data in this model",
-      next: "List the data of a database, topic or bucket in its panel, then tick C, R, U or D on the lines that use it.",
+      next: "List the data of a database, topic or bucket under Details, then tick C, R, U or D on the lines that use it.",
     });
     expect(accessEmpty("container", { rows: rows("container"), columns: [] }, false).title).toBe("No data in this model");
   });

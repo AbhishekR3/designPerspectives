@@ -33,8 +33,11 @@ export function usePanels() {
 
   const { leftOpen, rightOpen, left, right, fitsBoth, gridTemplateColumns } = panelLayout({ vw, leftPref, rightPref, leftWant, rightWant }, limits);
 
+  /** The sidebar gave way to a panel that opened for now (`showRight`): it comes back when that panel is folded. */
+  const [leftGaveWay, setLeftGaveWay] = useState(false);
   const toggleLeft = () => {
     const next = !leftOpen;
+    setLeftGaveWay(false);
     storage.set(LEFT_OPEN_KEY, next ? "1" : "0");
     setLeftPref(next);
     if (next && rightOpen && !fitsBoth) {
@@ -46,6 +49,8 @@ export function usePanels() {
     const next = !rightOpen;
     storage.set(RIGHT_OPEN_KEY, next ? "1" : "0");
     setRightPref(next);
+    setLeftGaveWay(false);
+    if (!next && leftGaveWay) setLeftPref(true);
     if (next && leftOpen && !fitsBoth) {
       storage.set(LEFT_OPEN_KEY, "0");
       setLeftPref(false);
@@ -57,7 +62,9 @@ export function usePanels() {
    */
   const showRight = () => {
     setRightPref(true);
-    if (leftOpen && !fitsBoth) setLeftPref(false);
+    if (!leftOpen || fitsBoth) return;
+    setLeftPref(false);
+    setLeftGaveWay(true);
   };
 
   const startDrag = (side: "left" | "right") => (e: React.PointerEvent) => {

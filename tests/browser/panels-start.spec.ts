@@ -171,6 +171,21 @@ test.describe("what is only in the panel opens it for now", () => {
           await id(page, "characteristics-page").getByTitle("Show on the diagram").first().click();
         },
       ],
+      [
+        "a note on the Notes page",
+        async () => {
+          await page.evaluate((k) => (window.location.hash = `#/d/${k}?p=notes`), KEY);
+          await id(page, "notes-page").locator('[data-testid^="notes-group-"]:not([data-testid="notes-group-stickies"]) .notes-show').first().click();
+        },
+      ],
+      [
+        "a line on the Data access page",
+        async () => {
+          await page.evaluate((k) => (window.location.hash = `#/d/${k}?p=access`), KEY);
+          await id(page, "access-cell-personal-banking-customer-users-database").click();
+          await id(page, "access-detail").locator('[data-testid^="access-show-"]').first().click();
+        },
+      ],
     ];
     for (const [what, go] of ways) {
       await openDiagram(page, KEY);
@@ -195,6 +210,51 @@ test.describe("what is only in the panel opens it for now", () => {
     await id(page, "strip-agent-open").click();
     await expect(id(page, "agent-title")).toBeFocused();
     await expectOpenForNow(page, "what the agent changed");
+  });
+
+  test("a trace that is picked in System Testing", async ({ page }) => {
+    await openDiagram(page, "components-payments-service");
+    await id(page, "testing-toggle").click();
+    await expectFolded(page, "testing itself opens nothing");
+    const pick = id(page, "testing-trace");
+    await expect.poll(() => pick.locator("option").count()).toBeGreaterThan(1);
+    await pick.selectOption({ index: 1 });
+    await expect(id(page, "observed-trace")).toBeVisible();
+    await expectOpen(page);
+    expect(await stored(page, "dp.rightOpen")).toBeNull();
+  });
+
+  test("the list of what a draft changes does not open the panel: a dot on the rail leads to it", async ({ page, server }) => {
+    const draft = await newDraft(server);
+    await showDraft(page, draft);
+    await expect(id(page, "panel-open")).toBeVisible();
+    agent(server, draft, WORK);
+    await showDraft(page, draft);
+    await expectFolded(page);
+    await expect(id(page, "panel-open")).toHaveAccessibleDescription("The list of changes is in the details panel: open it to see them");
+    await node(page, BOX).click();
+    await expect(id(page, "panel-open")).toHaveAccessibleDescription("Something is selected: open the details panel to see it");
+    await page.keyboard.press("Escape");
+    await expect(id(page, "panel-open")).toHaveAccessibleDescription("The list of changes is in the details panel: open it to see them");
+    await id(page, "panel-open").click();
+    await expect(id(page, "change-list")).toBeVisible();
+  });
+
+  test("a sidebar that gave way comes back when the panel is folded, and one that was folded by hand stays folded", async ({ page }) => {
+    await sizeTo(page, 840, 800);
+    await openDiagram(page, KEY);
+    const sidebar = page.locator(".sidebar");
+    await id(page, "comments-open").click();
+    await expect(sidebar).toHaveCount(0);
+    await id(page, "panel-close").click();
+    await expect(sidebar).toBeVisible();
+    await expectFolded(page);
+    expect(await stored(page, "dp.leftOpen")).toBeNull();
+    // With the button of the panel the sidebar is folded for good: folding the panel does not bring it back.
+    await id(page, "panel-open").click();
+    await expect(sidebar).toHaveCount(0);
+    await id(page, "panel-close").click();
+    await expect(sidebar).toHaveCount(0);
   });
 
   test("in a window with no room for both, the sidebar gives way for now and is back after a reload", async ({ page }) => {

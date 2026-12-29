@@ -475,19 +475,19 @@ export function VersionStrip({
             Update from main…
           </button>
         )}
+        {draft?.agent && (
+          <div className="strip-agent">
+            <span className="small" title={markTitle(draft.agent)} data-testid="strip-agent">
+              {markText(draft.agent)}
+            </span>
+            {onAgent && (
+              <button className="small" onClick={onAgent} aria-expanded={agentOpen} title="Go through the agent's changes, take some out, or put the draft back" data-testid="strip-agent-open">
+                What the agent changed
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      {draft?.agent && (
-        <div className="strip-agent">
-          <span className="small" title={markTitle(draft.agent)} data-testid="strip-agent">
-            {markText(draft.agent)}
-          </span>
-          {onAgent && (
-            <button className="small" onClick={onAgent} aria-expanded={agentOpen} title="Go through the agent's changes, take some out, or put the draft back" data-testid="strip-agent-open">
-              What the agent changed
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

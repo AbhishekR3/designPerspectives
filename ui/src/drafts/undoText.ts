@@ -72,12 +72,12 @@ const WHILE = "as long as dp keeps running, no file of the model is changed outs
 export function undoBefore(held: boolean, writesCode: boolean): { draft: string; back: string } {
   if (held)
     return {
-      draft: "The draft is not deleted.",
-      back: "Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.",
+      draft: `${writesCode ? "The code edits are written to the code folder. " : ""}The draft is not deleted.`,
+      back: "Undo brings back the model, the draft as it was, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.",
     };
   if (writesCode)
     return {
-      draft: "The code edits are written to the code folder and the draft is deleted. Undo can bring both back.",
+      draft: "The code edits are written to the code folder and the draft is deleted. Undo can bring back the draft, and the code files that nobody changed since.",
       back: `Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`,
     };
   return { draft: "The draft is then deleted. Undo can bring it back.", back: `Undo brings back the model, the draft and the comments deleted with it, ${WHILE}` };

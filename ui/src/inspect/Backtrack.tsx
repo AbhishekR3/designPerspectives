@@ -311,7 +311,7 @@ export function Backtrack({
 
               <h4>Code</h4>
               {result.codeOff && <EmptyNote testId="backtrack-code-off">{result.codeOff}</EmptyNote>}
-              {!result.codeOff && step.files.length === 0 && <EmptyNote>No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</EmptyNote>}
+              {!result.codeOff && step.files.length === 0 && <EmptyNote>No code is mapped to {name(step.elementId) ?? "this step"}. Map files under Details, in the section Code.</EmptyNote>}
               {(result.codeOff ? [] : step.files).map((f) => (
                 <CodeFileView
                   key={`${step.index}:${f.path}`}

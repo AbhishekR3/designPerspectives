@@ -39,26 +39,35 @@ export function StarsPick({ onSave, ...props }: Omit<Props, "onSave"> & { onSave
 function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props) {
   const colours = useColours();
   const { value: own, choose } = useChosen(value);
-  /** The value that shows and is not set. */
-  const [preview, setPreview] = useState<number | null>(null);
+  /** The value that shows and is not set, and whether an arrow key asked for it: Enter sets only that one, never what the pointer is over. */
+  const [asked, setAsked] = useState<{ value: number; byKey: boolean } | null>(null);
   const stars = useRef<HTMLSpanElement>(null);
   /** The value under the pointer. A click sets this one: the place it reports itself can be rounded into another quarter. */
   const under = useRef<number | null>(null);
 
-  const shown = preview ?? own ?? inherited;
-  const pending = preview !== null && preview !== own;
+  const shown = asked?.value ?? own ?? inherited;
+  const pending = asked !== null && asked.value !== own;
   const fromSystem = !pending && own === undefined && inherited !== undefined;
+  // For the keyboard and a screen reader the stars have the value that is set, or the one the keys chose: never the pointer's.
+  const chosen = asked?.byKey ? asked.value : undefined;
+  const said = chosen ?? own ?? inherited;
+  const unsaved = chosen !== undefined && chosen !== own;
   const color = kind === "current" && isStars(shown) ? colours.rating[nearestRating(shown)] : undefined;
   const testId = kind === "current" ? { stars: "rate", number: "rating-value", clear: "rating-clear" } : { stars: "need", number: "need-value", clear: "need-clear" };
 
   const save = (v: number | null) => {
-    setPreview(null);
+    setAsked(null);
     // Stars that are the system's have no `own`: a click on the same number makes them the part's.
     if ((v ?? undefined) !== own) choose(v ?? undefined, onSave(v));
   };
-  /** Enter, Space, or a click that a screen reader makes, which has no place: what shows is set. */
+  /** Enter, Space, or a click that a screen reader makes, which has no place: what the keys chose is set, else the system's stars become the part's. */
   const apply = () => {
-    if (shown !== undefined) save(shown);
+    if (said !== undefined) save(said);
+  };
+  const askByKey = (value: number) => {
+    // The pointer may still be here: a click without a move sets what shows now.
+    under.current = value;
+    setAsked({ value, byKey: true });
   };
   const at = (e: MouseEvent) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -68,23 +77,23 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
     // A finger does not point: it scrolls the table, or it taps.
     if (e.pointerType === "touch") return;
     under.current = at(e);
-    setPreview(under.current);
+    setAsked({ value: under.current, byKey: false });
   };
   const onLeave = () => {
     under.current = null;
-    setPreview(null);
+    setAsked(null);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     // With nothing to take back the key is the page's.
-    if (e.key === "Escape" && !pending) return;
+    if (e.key === "Escape" && !unsaved) return;
     const steps = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 4, PageDown: -4 }[e.key];
-    if (steps) setPreview(stepStars(shown, steps));
-    else if (e.key === "Home") setPreview(STARS_MIN);
-    else if (e.key === "End") setPreview(STARS_MAX);
+    if (steps) askByKey(stepStars(said, steps));
+    else if (e.key === "Home") askByKey(STARS_MIN);
+    else if (e.key === "End") askByKey(STARS_MAX);
     else if (e.key === "Enter" || e.key === " ") apply();
     else if (e.key === "Delete" || e.key === "Backspace") save(null);
-    else if (e.key === "Escape") setPreview(null);
+    else if (e.key === "Escape") setAsked(null);
     else return;
     // Else the key also moves or deletes the box that is selected on the diagram.
     e.preventDefault();
@@ -99,19 +108,20 @@ function SettableStars({ kind, label, of, ids, value, inherited, onSave }: Props
         role="slider"
         tabIndex={0}
         aria-label={label}
-        aria-valuemin={STARS_MIN}
+        // A slider has to have a value: 0 is "not rated", which its text says.
+        aria-valuemin={0}
         aria-valuemax={STARS_MAX}
         // A value on disk can be off the scale: what is said here has to be on it.
-        aria-valuenow={isStars(shown) ? Math.min(shown, STARS_MAX) : undefined}
-        aria-valuetext={starsText(kind, shown, { pending, fromSystem })}
+        aria-valuenow={isStars(said) ? Math.min(said, STARS_MAX) : 0}
+        aria-valuetext={starsText(kind, said, { pending: unsaved, fromSystem: !unsaved && own === undefined && inherited !== undefined })}
         // Then Escape takes the value back and leaves the page open (`usePageEscape`).
-        data-unsaved={pending ? "true" : undefined}
+        data-unsaved={unsaved ? "true" : undefined}
         data-testid={`${testId.stars}-${ids}`}
         onPointerMove={onMove}
         onPointerLeave={onLeave}
         onClick={(e) => (e.detail === 0 ? apply() : save(under.current ?? at(e)))}
         onKeyDown={onKey}
-        onBlur={() => setPreview(null)}
+        onBlur={() => setAsked(null)}
       >
         <svg viewBox="0 0 105 21" aria-hidden="true">
           <path d={STARS} />

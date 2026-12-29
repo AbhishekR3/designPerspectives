@@ -121,7 +121,7 @@ test("data access on a line, and credentials that never show their value", async
   await page.getByTestId("credential-value").fill("tracker-secret-value-0000wxyz");
   await page.getByTestId("credential-save").click();
   await expect(page.getByTestId("credential-tracker")).toBeVisible();
-  await expect(page.getByTestId("credentials-sealed")).toContainText("They are sealed: only the account that runs dp can read them.");
+  await expect(page.getByTestId("credentials-sealed")).toContainText("They are sealed: only the account that runs dp can read them, with the key from DP_SECRET_KEY.");
   await expect(page.locator("body")).not.toContainText("tracker-secret-value");
   await expect(page.locator("body")).not.toContainText("wxyz");
 });

@@ -94,6 +94,8 @@ export function ApplyDialog({
   // An import draft with items that are not accepted: how many are accepted (read from its review).
   const [review, setReview] = useState<ReviewState | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // Held here: what it stands in goes while the draft is looked at again.
+  const [undoOpen, setUndoOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [busy, setBusy] = useState(false);
@@ -437,7 +439,7 @@ export function ApplyDialog({
           <>
             <div className="apply-before">
               <p>The main model will get these changes; changes made to it since the draft was made are kept. {before.draft}</p>
-              <details data-testid="apply-undo">
+              <details open={undoOpen} onToggle={(e) => setUndoOpen(e.currentTarget.open)} data-testid="apply-undo">
                 <summary>What Undo brings back</summary>
                 <p>{before.back}</p>
               </details>

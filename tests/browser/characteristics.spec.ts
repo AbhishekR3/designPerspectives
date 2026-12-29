@@ -145,7 +145,9 @@ test.describe("stars", () => {
     await pointAt(page, "rate-Scalability", 4.5);
     await expect(number(page, "Scalability")).toHaveText("4.5");
     await expect(control).toHaveClass(/pending/);
-    await expect(stars).toHaveAttribute("aria-valuetext", "4.5 of 5, not set yet: Enter sets it");
+    // A pointer that happens to lie there says nothing to a screen reader, and is not what the keys work on.
+    await expect(stars).toHaveAttribute("aria-valuetext", "3 of 5");
+    await expect(stars).toHaveAttribute("aria-valuenow", "3");
     await expect.poll(() => filled(page, "rate-Scalability")).toBeGreaterThan(4.4 / 5);
     // On the value it has there is nothing to set.
     await pointAt(page, "rate-Scalability", 3);
@@ -160,6 +162,38 @@ test.describe("stars", () => {
     await quiet(page);
     expect(sent).toBe(0);
     expect(workspace(server)).toBe(before);
+  });
+
+  test("a pointer that lies on the stars does not decide what the keys set, and a click without a move sets what shows", async ({ page, server }) => {
+    await openTable(page, APP);
+    const stars = page.getByTestId("rate-Scalability");
+    const before = workspace(server);
+    await stars.focus();
+    await pointAt(page, "rate-Scalability", 1.25);
+    await expect(number(page, "Scalability")).toHaveText("1.25");
+    for (const key of ["Enter", "Space"]) await page.keyboard.press(key);
+    await expect(number(page, "Scalability")).toHaveText("3");
+    await quiet(page);
+    expect(workspace(server)).toBe(before);
+    await pointAt(page, "rate-Scalability", 1.5);
+    await page.keyboard.press("ArrowRight");
+    await expect(number(page, "Scalability")).toHaveText("3.25");
+    await page.mouse.down();
+    await page.mouse.up();
+    await rated(server, APP, "Scalability", 3.25);
+  });
+
+  test("Ctrl+S on stars that the keys chose says that they are not set, not that everything is saved", async ({ page, server }) => {
+    await openTable(page, APP);
+    const before = workspace(server);
+    await page.getByTestId("rate-Scalability").focus();
+    await page.keyboard.press("PageUp");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.getByTestId("toast-info")).toContainText("These stars are not set yet. Press Enter to set them.");
+    await expect(number(page, "Scalability")).toHaveText("4");
+    expect(workspace(server)).toBe(before);
+    await page.keyboard.press("Enter");
+    await rated(server, APP, "Scalability", 4);
   });
 
   test("a click on the value it has sends nothing", async ({ page, server }) => {
@@ -217,10 +251,10 @@ test.describe("stars", () => {
     await openTable(page, APP);
     const stars = page.getByRole("slider", { name: "Elasticity, current stars" });
     await expect(page.getByTestId("char-row-Elasticity").getByRole("slider")).toHaveCount(2);
-    await expect(stars).toHaveAttribute("aria-valuemin", "1");
+    await expect(stars).toHaveAttribute("aria-valuemin", "0");
     await expect(stars).toHaveAttribute("aria-valuemax", "5");
     await expect(stars).toHaveAttribute("aria-valuetext", "not rated");
-    expect(await stars.getAttribute("aria-valuenow")).toBeNull();
+    await expect(stars).toHaveAttribute("aria-valuenow", "0");
     let sent = 0;
     page.on("request", (r) => void (r.method() === "PATCH" && sent++));
     await stars.focus();
@@ -546,7 +580,7 @@ test.describe("needed stars and the gap", () => {
     const row = page.getByTestId("char-row-Security");
     await expect(row).toContainText("from the system");
     await pointAt(page, "need-Security", 4.5);
-    await expect(page.getByTestId("need-Security")).toHaveAttribute("aria-valuetext", /not set yet/);
+    await expect(row.locator(".stars-pick.needed")).toHaveClass(/pending/);
     await setStars(page, "need-Security", 4.5);
     await waitUntil(async () => storedRow(server, APP, "Security")?.target === 4.5);
     await expect(row).not.toContainText("from the system");

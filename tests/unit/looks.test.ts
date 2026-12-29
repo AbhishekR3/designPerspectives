@@ -64,6 +64,26 @@ describe("boxLook", () => {
     expect(boxLook(box(), { colourful: true }, light).quiet).toBeUndefined();
     expect(boxLook(box({ style: { fill: "#08427b" } }), { colourful: true }, dark).quiet).toBeUndefined();
   });
+  test("in both themes, on dp's own cards: every text and the icon can be read with an overlay on and on the stage of a pipeline", () => {
+    for (const c of [dark, light]) {
+      const values = [...Object.values(c.change), ...Object.values(c.severity), ...Object.values(c.rating), ...Object.values(c.gap), ...c.technology, ...c.metric, ...SWATCHES];
+      const looks = [
+        ...values.flatMap((overlayColor) => [false, true].map((external) => boxLook(box({ external }), { colourful: true, overlayColor }, c))),
+        ...c.pipelines.flatMap((color) => [0.4, 0.7, 1].map((strength) => boxLook(box({ kind: "stage" }), { colourful: true, accent: { color, strength } }, c))),
+        ...(["person", "softwareSystem", "container", "component"] as const).flatMap((kind) => [false, true].map((external) => boxLook(box({ kind, external }), { colourful: true }, c))),
+      ];
+      for (const look of looks) {
+        const at = `${c.theme}: ${look.fill}`;
+        expect(contrast(look.text, look.fill), at).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(look.quiet ?? c.boxFaint, look.fill), at).toBeGreaterThanOrEqual(4.5);
+        if (look.icon) expect(contrast(look.icon, look.fill), at).toBeGreaterThanOrEqual(3);
+        // Only a fill set by hand stays under the light of a flow's step.
+        expect(look.byHand, at).toBeUndefined();
+      }
+      // A quiet tint changes nothing.
+      expect(boxLook(box(), { colourful: true }, c).quiet).toBeUndefined();
+    }
+  });
   test("in the light theme: its own cards, and a colour chosen on the dark canvas drawn so that it shows", () => {
     expect(boxLook(box(), { colourful: false }, light)).toMatchObject({ fill: "#ffffff", stroke: light.cardStroke, text: light.boxText, icon: light.kindIcon.container });
     const pale = boxLook(box({ style: { stroke: "#fef9c3", text: "#e8eaed" } }), { colourful: true }, light);

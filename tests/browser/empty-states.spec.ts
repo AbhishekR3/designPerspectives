@@ -14,7 +14,7 @@ test.describe("in an empty project", () => {
     await page.getByTestId("breadcrumb").waitFor();
     for (const [at, testId, title, next] of [
       ["notes", "notes-empty", "No notes yet", "Click a box or a line on a diagram and write its note under Details"],
-      ["access", "access-empty", "No data in this model", "List the data of a database, topic or bucket in its panel"],
+      ["access", "access-empty", "No data in this model", "List the data of a database, topic or bucket under Details"],
       ["metrics", "metrics-empty", "Nothing to measure yet", "Add software systems and the lines between them."],
       ["metrics/scan", "metrics-no-scan", "No code scan yet", "Import code"],
       ["characteristics", "characteristics-empty", "No part to rate yet", "Add a software system to the model."],

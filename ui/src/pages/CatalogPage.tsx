@@ -245,7 +245,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
           <EmptyNote>{none.data}</EmptyNote>
         ) : u.assets.length === 0 ? (
           <EmptyPage title="No data listed yet" testId="catalog-no-data">
-            Select a database, broker or store and add its tables or topics under <strong>Data</strong> in its panel; then say on each line which ones it reads or writes.
+            Select a database, broker or store, open <strong>Details</strong> and add its tables or topics under <strong>Data</strong>; then say on each line which ones it reads or writes.
           </EmptyPage>
         ) : assets.length === 0 ? (
           <EmptyNote testId="catalog-no-match">No data matches this filter. Choose All to see the rest.</EmptyNote>

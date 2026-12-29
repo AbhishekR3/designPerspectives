@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { roleCannotSee } from "../../../src/shared/hidingWords";
 import { PERMISSION_INFO } from "../../../src/shared/permissions";
-import { accessChange, hubChangeLines, whatCanDo, type RoleLabel } from "../../../src/shared/roleWords";
+import { accessChange, HUB_LABEL, hubChangeLines, whatCanDo, type RoleLabel } from "../../../src/shared/roleWords";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
 import { CopyButton } from "../common/CopyButton";
@@ -87,8 +87,6 @@ export function ConfirmChange({
 const roleLabel = (id: string, col: PeopleProject): string => (id === NONE ? "No access" : (col.roles.find((r) => r.id === id)?.name ?? `"${id}"`));
 const colKey = (col: PeopleProject) => col.id ?? "";
 
-/** What a hub permission is called on this page; its own name is in the title of the column. */
-const HUB_LABEL: Readonly<Record<HubPermission, string>> = { "hub.admin": "Runs the hub", credentials: "Credentials", "bmo.settings": "BMO settings" };
 const hubText = (h: HubPermission): string => PERMISSION_INFO.find((p) => p.name === h)?.text ?? "";
 
 /** The role ids and names the columns define, each id once (for the column "Role"). */
@@ -155,7 +153,7 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
       (choice === DEFAULT && col.onlyPeopleIAdd
         ? [`${p.name}: no role of their own${where ? ` in ${where}` : ""}, where only people added have access (no change in what they can do).`]
         : choice === DEFAULT
-          ? [`${p.name}: ${where ? `in ${where} ` : ""}the role they have on the hub${to === null ? "." : " (no change in what they can do)."}`]
+          ? [`${p.name}: Default${where ? ` in ${where}` : ""}, which is the role they have on the hub${to === null ? "." : " (no change in what they can do)."}`]
           : [`${p.name}: ${roleLabel(choice, col)}${where ? ` in ${where}` : ""} (no change in what they can do).`]);
     setPending({
       title: "Change access",
@@ -172,7 +170,9 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
     const roleName = (id: string | null) => allRoles(list.projects).find((r) => r.id === id)?.name ?? `"${id}"`;
     setPending({
       title: "Change the role",
-      lines: [`${p.name}: ${roleName(p.role)} to ${roleName(role)} in every project where they have no role of their own.`],
+      lines: [
+        `${p.name}: ${roleName(p.role)} to ${roleName(role)} in every project where they have no role of their own${list.projects.some((c) => c.onlyPeopleIAdd) ? ", except where only people added have access" : ""}.`,
+      ],
       apply: async () => {
         await api.changePersonRole(p.name, { everywhere: role });
         await done(`${p.name}: role changed.`);
@@ -294,7 +294,15 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
                 )}
                 {list.projects.map((col, i) => (
                   <td key={colKey(col)}>
-                    <Cell person={p} col={col} access={p.access[i]} single={single} editable={canChange && col.canManage} onChange={(c) => void changeCell(p, col, c)} />
+                    <Cell
+                      person={p}
+                      col={col}
+                      access={p.access[i]}
+                      single={single}
+                      shownRole={hubCols && !single ? (allRoles(list.projects).find((r) => r.id === p.role)?.name ?? null) : null}
+                      editable={canChange && col.canManage}
+                      onChange={(c) => void changeCell(p, col, c)}
+                    />
                   </td>
                 ))}
                 {hubCols &&
@@ -352,11 +360,21 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
   );
 }
 
+/** "Default" in the menu of a project: with the role's name only where the column "Role" does not say it, or this project calls it by another. */
+function defaultText(person: Person, col: PeopleProject, access: Person["access"][number], shownRole: string | null): string {
+  if (col.onlyPeopleIAdd) return ONLY_ADDED_DEFAULT;
+  if (person.role && !col.roles.some((r) => r.id === person.role)) return `Default (no access: ${roleLabel(person.role, col)} is no role here)`;
+  // Somebody who does not run the hub is not told the role of a person who has another one here.
+  const here = person.role ? roleLabel(person.role, col) : access.own ? null : access.roleName;
+  return here && here !== shownRole ? `Default (${here})` : "Default";
+}
+
 function Cell({
   person,
   col,
   access,
   single,
+  shownRole,
   editable,
   onChange,
 }: {
@@ -364,6 +382,8 @@ function Cell({
   col: PeopleProject;
   access: Person["access"][number];
   single: boolean;
+  /** The name that the column "Role" shows for this person; null without that column. */
+  shownRole: string | null;
   editable: boolean;
   onChange(choice: string): void;
 }) {
@@ -383,12 +403,7 @@ function Cell({
   return (
     <>
       <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={unknown || undefined} data-testid={testId}>
-        {!single && (
-          <option value={DEFAULT}>
-            {/* The column "Role" says which one it is, so the menu stays small. */}
-            {col.onlyPeopleIAdd ? ONLY_ADDED_DEFAULT : person.role && !col.roles.some((r) => r.id === person.role) ? `Default (no access: ${roleLabel(person.role, col)} is no role here)` : "Default"}
-          </option>
-        )}
+        {!single && <option value={DEFAULT}>{defaultText(person, col, access, shownRole)}</option>}
         {col.roles.map((r) => (
           <option key={r.id} value={r.id}>
             {r.name}
@@ -463,13 +478,18 @@ function AddPersonDialog({ list, single, onClose, onAdded }: { list: PeopleList;
         </label>
         <label className="field">
           <span>{single ? "Role in this project" : "Role"}</span>
-          <select value={role} onChange={(e) => setRole(e.target.value)} data-testid="person-add-role">
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-describedby={single ? undefined : "person-add-role-hint"} data-testid="person-add-role">
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>
             ))}
           </select>
+          {!single && (
+            <span className="muted small" id="person-add-role-hint">
+              For every project that says Default below.
+            </span>
+          )}
         </label>
         {!single &&
           list.projects.map((c) => (

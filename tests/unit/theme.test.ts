@@ -87,7 +87,9 @@ describe.each(THEMES)("in the %s theme", (theme) => {
     const low = TEXT.flatMap(([a, on]) => on.map((b) => [`${a} on ${b}`, contrast(t.get(`--${a}`)!, t.get(`--${b}`)!)!] as const)).filter(([, r]) => !(r >= 4.5));
     expect(low).toEqual([]);
   });
-  test("the texts of a box can be read on its card, with the tint of its kind and without", () => {
+  test("the texts of a box can be read on its card, and the code knows the quietest one", () => {
+    // On a tint, an overlay or a fill set by hand: looks.test.ts.
+    expect(c.boxFaint).toBe(t.get("--box-faint"));
     for (const card of [c.card, c.externalCard]) {
       expect(contrast(c.boxText, card)!, card).toBeGreaterThanOrEqual(7);
       expect(contrast(t.get("--box-desc")!, card)!, card).toBeGreaterThanOrEqual(4.5);
