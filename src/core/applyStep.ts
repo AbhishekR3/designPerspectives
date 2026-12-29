@@ -771,7 +771,8 @@ function commentFiles(dir: string): Map<string, string> {
 
 /**
  * At a start, and before a new draft: delete what a process that was stopped left in the folder `drafts` under a name for the time being (`hiddenName`): an applied
- * draft, which is in main, or a new one that nobody was told of. Only real folders with exactly such a name, and nothing behind a link. Never throws.
+ * draft, which is in main, or a new one that nobody was told of. Only real folders with exactly such a name, and nothing behind a link. Where there can be
+ * no lock it stays: another dp could be at work on it. Never throws.
  */
 export function removeHalfDrafts(drafts: string): void {
   try {
@@ -784,9 +785,10 @@ export function removeHalfDrafts(drafts: string): void {
         .filter(realFolder);
     if (!left().length) return;
     // Another dp process can be in the middle of an apply, and still move its draft back, or of making one: what is there when nobody saves was left.
-    withModelLock(path.dirname(path.dirname(drafts)), () => {
+    const remove = (): void => {
       for (const dir of left()) fs.rmSync(dir, { recursive: true, force: true });
-    });
+    };
+    withModelLock(path.dirname(path.dirname(drafts)), remove, { needed: true });
   } catch (e) {
     logError(`Could not delete what a stopped dp left in ${drafts}:`, e);
   }

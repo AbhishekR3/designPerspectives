@@ -632,6 +632,7 @@ export class Drafts {
       dropPending(this.main.dir, id);
       dropReview(this.main.dir, id);
       this.copies.remove(id); // and so would what an agent changed in it
+      this.forget(id); // and what was read of a draft with this ID that another dp discarded or applied, with the steps of its undo
       const first = !present(this.dir);
       const at = path.join(this.dir, hiddenName(id, "new"));
       try {

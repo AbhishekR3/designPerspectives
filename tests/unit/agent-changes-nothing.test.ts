@@ -51,6 +51,7 @@ function place(list: Ops, since: EditFn<unknown> = () => {}) {
   return {
     steps,
     look: (key: string) => agentChanges(drafts, id, { take: key }).take!,
+    stateOf: (key: string) => agentChanges(drafts, id).rows.find((r) => r.key === key)!.state,
     take: (...keys: string[]) => takeOut(drafts, id, { run: 1, keys, version: versionOf(drafts.get(id)) }),
     /** Every file, and how many steps can be undone. */
     now: () => [filesOf(main.root), drafts.get(id).undoStack.length] as const,
@@ -102,5 +103,13 @@ describe("whatever was worked out", () => {
     const r = p.take("el:web", "el:bank");
     expect([r.taken, r.left]).toEqual([["el:web"], [{ key: "el:bank", name: "The bank", why: SAME }]]);
     expect([p.descriptionOf("web"), p.descriptionOf("bank")]).toEqual(["", "Bigger"]);
+  });
+
+  it("a line that gets the rest of it back with the part it named was taken out, and nothing is said to be left", () => {
+    const p = place([remove("page--orders"), remove("keys")]);
+    expect(p.take("rel:page--orders").taken).toEqual(["rel:page--orders"]); // without the link of its stage to "keys", which is away
+    const r = p.take("el:keys", "rel:page--orders");
+    expect([r.taken, r.left]).toEqual([["el:keys", "rel:page--orders"], []]);
+    expect(p.stateOf("rel:page--orders")).toBe("out");
   });
 });

@@ -151,7 +151,7 @@ function objectsOf(changes: ChangeSet, before: Units, after: Units): Map<string,
 function tookOut(draft: Project, c: Compared, keys: readonly string[]): TakenOut {
   const undo = undoFor(c, keys);
   try {
-    return told(draft, c, undo, draft.dryEdit(undo.edit));
+    return told(draft, c, keys, undo, draft.dryEdit(undo.edit));
   } catch (e) {
     if (!(e instanceof ModelError)) throw e;
     return { taken: [], left: keys.map((key) => ({ key, name: c.objects.get(key)!.name, why: e.message })), gone: NOTHING, back: NOTHING, changed: [] }; // `undoFor` knows each of them
@@ -164,10 +164,10 @@ function undoFor(c: Compared, keys: readonly string[]): Undo {
 }
 
 /**
- * What an undo did, in words. `after`: the draft with it. Whatever was worked out before (`undoOf`), an object that is in `after` as it is now was
+ * What undoing the changes `keys` did, in words. `after`: the draft with it. Whatever was worked out before (`undoOf`), an object that is in `after` as it is now was
  * not undone: a person is never told so, and a take-out that would do nothing is refused in place of leaving an undo step that does nothing.
  */
-function told(draft: Project, c: Compared, undo: Undo, after: ModelParts): TakenOut {
+function told(draft: Project, c: Compared, keys: readonly string[], undo: Undo, after: ModelParts): TakenOut {
   const now = inStep({ workspace: draft.workspace, sidecar: draft.sidecar, decisions: draft.decisions });
   const { elements, relationships, flows, decisions, settings, stickies, acks, marks } = diffModels(now, after, "now");
   const nameOf = (key: string): string => {
@@ -176,8 +176,10 @@ function told(draft: Project, c: Compared, undo: Undo, after: ModelParts): Taken
   };
   const units = unitsAsStored(after);
   const undone = (key: string): boolean => !alike(c.units.now.get(key), units.get(key));
-  const taken = undo.taken.filter(undone);
-  const left = undo.left.map(({ key, why }) => ({ key, name: nameOf(key), why }));
+  // One that nothing could be done about by itself can be back all the same: a line gets the part that a stage of it stands for back with the part.
+  const isBack = new Set(undo.left.map((l) => l.key).filter((key) => undone(key) && alike(units.get(key), c.units.before.get(key))));
+  const taken = [...undo.taken.filter(undone), ...keys.filter((key) => isBack.has(key) && !undo.taken.includes(key))];
+  const left = undo.left.filter((l) => !isBack.has(l.key)).map(({ key, why }) => ({ key, name: nameOf(key), why }));
   if (undo.stays.size) {
     const since = diffModels(c.before, after, "before the agent's changes");
     const still = new Map([...since.elements, ...since.relationships, ...since.flows].map((o) => [`${o.type}:${o.id}`, new Set(o.fields.map((f) => f.field))]));
@@ -207,7 +209,7 @@ export function takeOut(drafts: Drafts, id: string, { run: n, keys, version }: {
     const c = compare(drafts, id, usableRun(drafts, id, n), draft);
     const undo = undoFor(c, keys);
     const { result: _none, ...after } = draft.dryEdit(undo.edit);
-    const done = told(draft, c, undo, after);
+    const done = told(draft, c, keys, undo, after);
     if (!done.taken.length) throw new ModelError(`Nothing was changed. ${[...new Set(done.left.map((l) => l.why))].join(" ")}`.trim());
     draft.put(after);
     return { ok: true, ...done, version: versionOf(draft) };
