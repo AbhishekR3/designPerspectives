@@ -151,6 +151,11 @@ function drawnLength(text: Text, box: DOMRect, lines: boolean): number {
 
 type Size = Pick<CSSStyleDeclaration, "width" | "height">;
 
+/** Takes the empty `style` away that an element had not. It is read first: a browser writes the attribute only when somebody asks for it, and would write it again. */
+function dropStyle(el: HTMLElement): void {
+  if (el.getAttribute("style") === "") el.removeAttribute("style");
+}
+
 /** The element around a text that has a size of its own (one in the middle of a line has none). */
 function sizedAround(text: Text, within: HTMLElement): HTMLElement | null {
   let el = text.parentElement;
@@ -204,7 +209,7 @@ function cutTexts(viewport: HTMLElement): () => void {
     // Not by writing the attribute: the page policy of a static export does not let a page do that.
     for (const [el, { bare, was }] of sized) {
       Object.assign(el.style, was);
-      if (bare) el.removeAttribute("style");
+      if (bare) dropStyle(el);
     }
   };
 }
@@ -240,7 +245,7 @@ function holdTexts(viewport: HTMLElement): () => void {
   return () => {
     for (const { el, bare, was } of held) {
       Object.assign(el.style, was);
-      if (bare) el.removeAttribute("style");
+      if (bare) dropStyle(el);
     }
   };
 }

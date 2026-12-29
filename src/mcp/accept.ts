@@ -169,10 +169,12 @@ export function revokeAgent(o: { dir: string; hub: boolean }, projects: readonly
     const places = o.hub ? chosen(servedProjects(dir), projects) : [{ id: null, root: dir }];
     for (const { id, root } of places) {
       const n = revokeMcp(root);
-      // "There was no OK" would be taken for an answer about the projects of the hub, whose OKs still count.
-      if (!n && !o.hub && fs.existsSync(path.join(dir, HUB_FILE))) throw new CannotServe(texts.isHub(texts.commandLine(["dp", "mcp", "revoke", "--hub", dir])));
+      // What is said of this folder would be taken for an answer about the projects of the hub, whose OKs still count.
+      const hub = !o.hub && fs.existsSync(path.join(dir, HUB_FILE)) ? texts.isHub(texts.commandLine(["dp", "mcp", "revoke", "--hub", dir])) : null;
+      if (hub && !n) throw new CannotServe(hub);
       const what = terminalLine(id ?? root);
       t.say(n ? `${what}: took back ${n === 1 ? "one OK" : `${n} OKs`}. No agent gets anything here until a person accepts one again.` : `${what}: there was no OK to take back.`);
+      if (hub) t.say(terminalLine(hub));
     }
     return true;
   } catch (e) {

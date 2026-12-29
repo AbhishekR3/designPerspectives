@@ -60,8 +60,11 @@ function logged(kind: LogEntry["kind"], message: string): Pick<Snapshot, "log" |
 }
 
 let reported = 0;
-const setError = (message: string | null, action: ErrorAction | null = null) => {
+/** The button that copies a text which was not saved (`offerTyped`). */
+let typedOffer: ErrorAction | null = null;
+const setError = (message: string | null, next: ErrorAction | null = null) => {
   if (suspended && message !== null) return;
+  const action = next ?? (message !== null && snap.errorAction === typedOffer ? typedOffer : null);
   if (message !== null) reported++;
   if (snap.error !== message || snap.errorAction !== action)
     set({ error: message, errorAction: message === null ? null : action, ...(message !== null && snap.error !== message ? logged("error", message) : {}) });
@@ -83,16 +86,21 @@ export const notify = {
   clearShort: () => snap.successes.length > 0 && set({ successes: [] }),
   /** `only`: when it is this one. Another report may stand there by now. */
   clearReport: (only?: string) => snap.report && (only === undefined || snap.report.message === only) && set({ report: null }),
-  clearError: () => setError(null),
-  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. */
+  /** `only`: when it is this one. Another error may stand there by now. */
+  clearError: (only?: string) => (only === undefined || snap.error === only) && setError(null),
+  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. It stays when another error takes the place of this one. */
   offerTyped: (text: string) => {
-    if (snap.error === null || snap.errorAction) return;
-    const run = () =>
-      void navigator.clipboard.writeText(text).then(
-        () => notify.success("Copied what you typed"),
-        () => notify.report(`Copying is not allowed here. What you typed:\n${text}`),
-      );
-    set({ errorAction: { label: "Copy what you typed", run } });
+    if (snap.error === null || (snap.errorAction && snap.errorAction !== typedOffer)) return;
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(text); // there is no clipboard over plain http to another computer
+        notify.success("Copied what you typed");
+      } catch {
+        notify.report(`Copying is not allowed here. What you typed:\n${text}`);
+      }
+    };
+    typedOffer = { label: "Copy what you typed", run: () => void copy() };
+    set({ errorAction: typedOffer });
   },
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */

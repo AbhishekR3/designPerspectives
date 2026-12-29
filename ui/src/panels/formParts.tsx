@@ -223,6 +223,13 @@ const FOCUSABLE =
 /** Open dialogs, oldest first; only the last one reacts to Escape and Tab. */
 const modalStack: object[] = [];
 
+/** Told when a dialog has closed. The focus does not say it: the button that opened the dialog may be gone, and Safari sends no event then. */
+const closeWatchers = new Set<() => void>();
+export function watchDialogs(onClosed: () => void): () => void {
+  closeWatchers.add(onClosed);
+  return () => void closeWatchers.delete(onClosed);
+}
+
 /**
  * The behaviour every modal dialog shares; attach the returned ref to the element that has role="dialog": focus
  * moves in on open (to the element marked data-autofocus or autoFocus, else the first control) and back to the
@@ -281,6 +288,7 @@ export function useModalBehavior(onClose: () => void) {
       window.removeEventListener("keydown", onKey, true);
       modalStack.splice(modalStack.indexOf(token), 1);
       if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+      closeWatchers.forEach((w) => w());
     };
   }, [opener]);
   return box;

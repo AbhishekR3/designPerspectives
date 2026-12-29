@@ -347,9 +347,10 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
   // A step that dp cannot look up is not done as far as it knows: "0 to do" beside it read as "finished".
   const unknown = manual + unchecked;
   const states = [`${n("done")} done`, `${n("open")} to do`, ...(unknown ? [`${unknown} that dp cannot tell: look into the code for ${unknown === 1 ? "it" : "each"}`] : [])].join(", ");
-  const rest = "Build the first ones, then ask again.";
-  // What dp cannot look up is not done as far as it knows, whatever the agent builds: asking again gives the same ones.
-  const sameAgain = "Asking again gives the same ones. A person sees all of them in the coding plan of the draft in dp: ask the person for the others.";
+  // What dp cannot look up is not done as far as it knows, whatever the agent builds: asking again gives the same ones. So it is for a call that has no import.
+  const askPerson = "A person sees all of them in the coding plan of the draft in dp: ask the person for the others";
+  const rest = `Build the first ones, then ask again. ${askPerson} when the same ones come back.`;
+  const sameAgain = `Asking again gives the same ones. ${askPerson}.`;
   return answer(
     [
       work

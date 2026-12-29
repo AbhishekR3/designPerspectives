@@ -7,7 +7,7 @@ import { draftWith } from "../../src/core/batchEdit.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { agent, call, comeBack, newDraft, panel, places, row, said, SERVICE, showDraft, STORE, tabTo, WORDS, WORK, worked } from "./agentChangesHelpers.js";
-import { api, callAs, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
+import { api, callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
 
 async function part(server: Server, id: string, draft: string): Promise<any> {
   const state = await call(server, "GET", "/state", { draft });
@@ -421,12 +421,108 @@ test("a new comment that is not posted stays when the agent removes the part it 
 
   agent(server, id, [{ op: "remove", id: SERVICE }]);
   await comeBack(page);
-  await expect(page.getByTestId("error")).toContainText("What you typed is still here: save, post or discard it");
+  await expect(page.getByTestId("error")).toContainText("What you typed is still here, but it has nothing to be saved to: copy it if you need it");
   await expect(text).toHaveValue("Is this behind the gateway?");
   await text.fill("");
   await page.getByTestId("new-comment-text").blur();
   await expect(page.getByTestId("strip-agent")).toBeVisible();
   await expect(page.getByTestId("object-panel")).toHaveCount(0);
+  await expect(page.getByTestId("error")).toHaveCount(0); // it is not true any more
+});
+
+test("a draft that is discarded elsewhere takes no typed text with it: a comment holds the page, and the text of a field can be copied", async ({ page, server }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click({ button: "right" });
+  await page.getByTestId("ctx-comment").click();
+  await page.getByTestId("new-comment-text").fill("Is this behind the gateway?");
+  await page.getByTestId("new-comment-submit").focus();
+  await call(server, "DELETE", `/drafts/${id}`);
+  await comeBack(page);
+  await expect(page.getByTestId("error")).toContainText("What you typed is still here, but it cannot be saved: copy it, then discard it.");
+  await expect(page.getByTestId("new-comment-text")).toHaveValue("Is this behind the gateway?");
+  await page.getByTestId("new-comment-text").fill("");
+  await page.getByTestId("new-comment-text").blur();
+  await expect(page.getByTestId("draft-banner")).toHaveCount(0);
+
+  const other = await newDraft(server, "Fees");
+  await showDraft(page, other);
+  await node(page, SERVICE).click();
+  await page.getByTestId("field-description").fill("Holds what looks wrong");
+  await call(server, "DELETE", `/drafts/${other}`);
+  await comeBack(page);
+  // Leaving the field saves, and lets the page look: the second message takes the place of the first.
+  await clickEmptyCanvas(page);
+  await expect(page.getByTestId("error")).toContainText("Showing the main model.");
+  await page.getByTestId("error-action").click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Holds what looks wrong");
+});
+
+test("where the browser gives no clipboard, the text that was not saved is shown to be copied by hand", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  // As over plain http to another computer.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await node(page, SERVICE).click();
+  await page.getByTestId("field-description").fill("Holds what looks wrong");
+  agent(server, id, [{ op: "remove", id: SERVICE }]);
+  await page.keyboard.press("Tab");
+  await page.getByTestId("error-action").click();
+  await expect(page.getByTestId("toast-report")).toContainText("Copying is not allowed here. What you typed:");
+  await expect(page.getByTestId("toast-report")).toContainText("Holds what looks wrong");
+});
+
+test("another box that is refused keeps its own reason, also when the part that is open is gone", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  agent(server, id, [{ op: "remove", id: SERVICE }]);
+  const busy = "Another dp is saving this project at the moment, so this was not saved. Try again.";
+  await page.route("**/api/diagrams/**", (r) => (r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 422, json: { detail: busy } })));
+  const box = (await node(page, "session-cache").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByTestId("error")).toContainText(busy);
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+  await expect(page.getByTestId("error")).toContainText(busy);
+});
+
+test("the page does not look for changes while a box is being dragged, and does when the mouse is let go", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click();
+  await page.getByTestId("field-owner").focus();
+  agent(server, id, [{ op: "change", id: "session-cache", set: { owner: "Cache team" } }]);
+  await comeBack(page); // the cursor is in a field: later
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/state") && asked.push(r.url()));
+  const box = (await node(page, "session-cache").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 40, { steps: 8 });
+  await page.waitForTimeout(400);
+  expect(asked).toEqual([]);
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
+});
+
+test("a dialog that closes lets the page look, also when the button that opened it is gone", async ({ page, server }) => {
+  const id = await newDraft(server);
+  await showDraft(page, id);
+  await node(page, SERVICE).click({ button: "right" });
+  await page.getByTestId("ctx-delete").click();
+  const dialog = page.locator('[aria-modal="true"]');
+  await expect(dialog).toBeVisible();
+  agent(server, id, [{ op: "change", id: "session-cache", set: { owner: "Cache team" } }]);
+  await comeBack(page);
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("strip-agent")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("strip-agent")).toBeVisible();
 });
 
 test("a text that was typed into a part which the agent removed can be copied from the message that says so", async ({ page, server }) => {

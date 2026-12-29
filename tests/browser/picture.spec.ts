@@ -599,11 +599,14 @@ test.describe("the PNG and the screen", () => {
     await node(page, "api-application").click();
     await expect(page.getByTestId("qb-rename")).toBeVisible();
     const withBox = await onScreen(page);
+    const styles = () => page.evaluate(() => [...document.querySelectorAll(".react-flow__viewport *")].map((e) => e.getAttribute("style")));
+    const styled = await styles();
     const placesSince = await watchPlaces(page);
     const sent: string[] = [];
     page.on("request", (r) => sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
     await take(page, "svg");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
+    expect(await styles()).toEqual(styled);
     await take(page, "png");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
     expect(sent).toEqual([]);
