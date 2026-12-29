@@ -445,7 +445,7 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
 };
 
 const WITH_WORDS: Record<WithName, string> = {
-  attachments: "the attached files themselves: the export lists them by name and size only (add with --with attachments)",
+  attachments: "the attached files themselves: the page lists them by name only (add with --with attachments)",
   code: "code files from the code folder (add with --with code: not available yet)",
   checklist: "the checklist (add with --with checklist)",
   "import-review": "the import review data (add with --with import-review: not available yet)",

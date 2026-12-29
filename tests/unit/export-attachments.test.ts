@@ -80,8 +80,34 @@ describe("attached files in a static export", () => {
     expect(heading(report, "Local paths").count).toBe(5);
     const text = formatReport(report);
     expect(text).toContain("Attached files: 6 (listed by name; the files themselves are not in the export)");
-    expect(report.leftOut.byDefault.join("\n")).toContain("the attached files themselves: the export lists them by name and size only (add with --with attachments)");
+    expect(report.leftOut.byDefault.join("\n")).toContain("the attached files themselves: the page lists them by name only (add with --with attachments)");
     expect(report.secrets.refused).toEqual([]);
+  });
+
+  it("say nowhere who attached them: the page does not show it, so the report would have to", async () => {
+    const p = await attachedProject();
+    const attached = (await ok(p.c.get("/api/state"))).elements.find((e: { id: string }) => e.id === p.ids.web).attachments as AttachmentRef[];
+    expect(attached.map((a) => a.by)).toEqual([expect.stringMatching(/./), expect.stringMatching(/./), expect.stringMatching(/./)]);
+    const answers = readAnswers((await runExport(p.dir)).files).answers;
+    const lists: AttachmentRef[][] = [];
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (typeof v === "object" && v !== null)
+        for (const [k, x] of Object.entries(v)) {
+          if (k === "attachments" && Array.isArray(x)) lists.push(x);
+          else walk(x);
+        }
+    };
+    for (const v of answers.values()) walk(v);
+    // The element twice (the model and a diagram), the diagram, the decision, the comment and its reply; `at` stays.
+    expect(lists.flat().length).toBeGreaterThanOrEqual(10);
+    expect(lists.flat().filter((a) => a.by !== "" || !a.at)).toEqual([]);
+
+    // The person of the demo who only attached a file and did nothing else.
+    const demo = demoDir({ withSampleAttachments: true });
+    const who = "Alex (payments engineer)";
+    expect(fs.readFileSync(path.join(demo, "architecture", "workspace.json"), "utf-8")).toContain(who);
+    expect(filesWith((await runExport(demo)).files, who)).toEqual([]);
   });
 
   it("--without local-paths keeps only the file name of a file on someone's computer, marked, everywhere; same input, same bytes", async () => {
