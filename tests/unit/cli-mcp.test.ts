@@ -1,6 +1,6 @@
 /** `dp mcp` as an AI app starts it (Wave 36, PRO-12): both versions of the protocol over standard output and nothing else there, the end of the process, and what does not start; `dp mcp accept`, which shows a person what they allow and asks them, and `dp mcp revoke`. */
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,7 +14,7 @@ import { CannotServe, type DeskOptions } from "../../src/mcp/desk.js";
 import * as texts from "../../src/mcp/texts.js";
 import { agentNoAccess, agentNoRole } from "../../src/server/agentAuth.js";
 import { demoDir, tmpDir, writeTestUsers } from "./helpers.js";
-import { allow, ARCHITECT, deskOf, GUEST, optionsOf, READER, setLlm, twoShops, vaultShop } from "./mcpFixture.js";
+import { allow, ARCHITECT, CLIENT, deskOf, endChildren, GUEST, modern, optionsOf, READER, setLlm, start, twoShops, vaultShop } from "./mcpFixture.js";
 import { shop } from "./visibleFixture.js";
 
 beforeEach(() => {
@@ -22,11 +22,7 @@ beforeEach(() => {
   return () => vi.unstubAllEnvs();
 });
 
-const children = new Set<ChildProcess>();
-afterEach(() => {
-  for (const c of children) c.kill("SIGKILL");
-  children.clear();
-});
+afterEach(endChildren);
 
 /** `dp` with these arguments and no terminal, until it ends. */
 const dp = (...args: string[]) => spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], { encoding: "utf-8", input: "", env: process.env });
@@ -50,35 +46,6 @@ setInterval(() => {
   );
   return pathToFileURL(file).href;
 }
-
-/** `dp mcp` as an AI app starts it, with what came out on each side. */
-function start(args: string[], preload: string[] = []) {
-  const child = spawn(process.execPath, [...["tsx", ...preload].flatMap((m) => ["--import", m]), "src/cli.ts", "mcp", ...args], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
-  children.add(child);
-  const said = { out: "", err: "" };
-  child.stdout.on("data", (d) => (said.out += d));
-  child.stderr.on("data", (d) => (said.err += d));
-  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
-  /** Every line of standard output, which has to be a message of the protocol. */
-  const messages = (): any[] =>
-    said.out
-      .split("\n")
-      .slice(0, -1)
-      .map((line) => JSON.parse(line));
-  const send = (message: object): void => void child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  const answer = async (id: number): Promise<any> => {
-    await vi.waitFor(() => expect(messages().some((m) => m.id === id)).toBe(true), { timeout: 15_000, interval: 20 });
-    return messages().find((m) => m.id === id);
-  };
-  return { child, said, ended, messages, send, answer };
-}
-
-const CLIENT = { name: "test", version: "1" };
-/** The parameters that each request of the protocol of 2026-07-28 carries. */
-const modern = (params: object): object => ({
-  ...params,
-  _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": CLIENT, "io.modelcontextprotocol/clientCapabilities": {} },
-});
 
 describe("dp mcp", () => {
   it.each(["2025-06-18", "2026-07-28"])("speaks the protocol of %s, with nothing else on standard output whatever dp writes, and ends with its input", async (era) => {

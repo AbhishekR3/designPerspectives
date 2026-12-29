@@ -92,6 +92,8 @@ export interface CommandContext {
   reference?: readonly ReferenceEntry[];
   /** What a person may not see; default: nothing hidden. */
   hidden?: VisibilityRule;
+  /** `find` for a coding agent: a comment does not say who wrote it, because the answer goes to an LLM. */
+  noNames?: boolean;
   /** What `show` prints for an object or diagram (the context pack, Markdown); without it `show` says it is not available here. */
   show?: (target: ResolvedTarget) => string;
   /** `where`: the code search of the version shown (no LLM, no prompt); `problem` says in words why no file may be searched. Without it `where` says it is not available here. */
@@ -264,7 +266,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
     add(
       "comment",
       t.id,
-      `${t.kind} by ${t.author} about ${about}`,
+      `${t.kind}${c.noNames ? "" : ` by ${t.author}`} about ${about}`,
       [
         { name: "text", text: all },
         { name: "status", text: t.status },

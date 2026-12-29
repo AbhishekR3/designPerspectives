@@ -15,8 +15,10 @@ import { KIND_WORDS } from "../shared/elementsCsv.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { isGap, isRuleId, ruleDef, ruleTitle } from "../shared/rules.js";
 import { DECISION_KIND_INFO } from "../shared/types.js";
+import * as texts from "./texts.js";
 import type {
   AppState,
+  BatchAnswer,
   BmoFindHit,
   ChangesResponse,
   CodingPlan,
@@ -30,6 +32,9 @@ import type {
   FindResponse,
   ObjectTarget,
   PlanItem,
+  PlanMoved,
+  PlanSteps,
+  Removed,
 } from "../shared/types.js";
 
 // ------------------------------------------------------------------ an answer made of blocks
@@ -74,6 +79,21 @@ const refOf = (draft: DraftInfo | null): string => (draft ? `draft:${draft.id}` 
 /** What is said of a version before its texts: which one it is, and for whom it was made. */
 const about = (state: AppState, draft: DraftInfo | null): string[] => [versionWords(refOf(draft)), ...(state.partial ? [clean(builtFor(state.partial.role))] : [])];
 
+// ------------------------------------------------------------------ a refusal
+
+/** The most of what a route said. The longest that dp makes by itself are the mistakes in a list of operations, ten with a line each. */
+const REASON_MAX = 8_000;
+
+/** Why dp refused something: a sentence of dp's that is always the same, then what the route said, with a row for each of its lines. That can quote names and IDs of the model, and a piece of a file. */
+export function reasonText(sentence: string, said: string): string {
+  const { rows, left } = fitting(
+    said.split("\n").map((l) => entry([l])),
+    REASON_MAX,
+    inCharacters,
+  );
+  return [`${sentence} ${texts.REASON}`, block(rows).trimEnd(), ...(left.length ? [texts.REASON_CUT] : [])].join("\n\n");
+}
+
 // ------------------------------------------------------------------ projects and drafts
 
 /** The projects of a hub that an agent can use, as a block. */
@@ -102,9 +122,8 @@ export function draftsText(state: AppState, counts: DraftCounts): string {
     `${d.id}: ${d.title}`,
     ...under(
       d.description,
-      [`started ${d.created}`, d.author && `by ${d.author}`, d.changed && `last changed by ${d.changed.by} on ${d.changed.at.slice(0, 10)}`, d.imported && "made by an import"]
-        .filter(Boolean)
-        .join(", "),
+      // Not by whom: an LLM has no use for the names of accounts.
+      [`started ${d.created}`, d.changed && `last changed ${d.changed.at.slice(0, 10)}`, d.imported && "made by an import"].filter(Boolean).join(", "),
       d.agent && "an agent changed it",
       countsText(counts.get(d.id)),
       d.plannedFiles ? count(d.plannedFiles, "planned code edit") : "",
@@ -221,7 +240,7 @@ export function searchText(found: FindResponse, state: AppState, draft: DraftInf
 // ------------------------------------------------------------------ the plan of a draft
 
 /** The ID of the part or the relationship that a step is about, as `get_context` takes it. */
-const partOf = (item: PlanItem): string => /^(?:el|rel):(.+):[a-z]+$/.exec(item.id)?.[1] ?? "";
+const partOf = (item: Pick<PlanItem, "id">): string => /^(?:el|rel):(.+):[a-z]+$/.exec(item.id)?.[1] ?? "";
 
 const STEP_WORDS: Record<Exclude<PlanItem["kind"], "file">, string> = {
   build: "Build",
@@ -243,6 +262,9 @@ function stepOf(item: PlanItem): Entry {
 /** What dp does with the planned code edits of a draft (`Drafts.codeConflicts`): an apply writes each, and is refused when a file is neither what the edit was made from nor what it makes. */
 const FILE_EDITS =
   "A person wrote these edits into the draft. dp writes them into the code folder when a person applies the draft, so do not make them yourself, and leave these files as they are until then. When one of them is neither as it was when the edit was planned nor as the edit makes it, dp refuses to apply the draft with its code edits. Their text is not here: ask the person when your code depends on it.";
+
+/** dp makes the version, so it stands outside the blocks. */
+const versionOfDraft = (version: string): string => `The version of the draft is \`${version}\`. To change something in it, call \`propose_draft\` with \`draft\` and this \`version\`.`;
 
 /** A decision that a draft adds, changes or takes out, and what it is there; `status` is null for one that is gone. */
 export interface PlannedDecision {
@@ -272,6 +294,7 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
         : plan.items.length
           ? `The plan of a draft: it has no code for you to write.${edits.length ? "" : " It changes only what the model says."}`
           : "The plan of a draft: nothing is planned in it yet.",
+      versionOfDraft(plan.version),
       ...(edits.length ? [`It holds ${count(edits.length, "code edit")} that dp makes itself.`] : []),
       ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
       ...(work + edits.length && plan.checkedAgainst ? ["What is done was looked up in the code folder as it is now. dp sees files and imports there, not whether the code does what it should."] : []),
@@ -282,7 +305,7 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
     [
       {
         title: "The draft",
-        entries: [entry([`${plan.draftId}: ${plan.title}`, ...under(plan.description, plan.author && `by ${plan.author}`, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
+        entries: [entry([`${plan.draftId}: ${plan.title}`, ...under(plan.description, plan.branch && `branch ${plan.branch}`, plan.link && `link ${plan.link}`)])],
         rest: "",
       },
       {
@@ -298,6 +321,81 @@ export function planText(plan: CodingPlan, state: AppState, draft: DraftInfo, de
       { title: "Changes of the model alone, with no code work", entries: of("info"), rest: "`get_context` with the draft has the parts as they will be." },
       { title: "Done", entries: of("done"), rest: "They need no work." },
     ].map((l) => ({ ...l, title: draft.partial && l.title === "The draft" ? "The draft, of which this role sees only a part" : l.title })),
+  );
+}
+
+// ------------------------------------------------------------------ what a proposal did
+
+/** The steps of a plan that are work: not the edits that dp makes itself, nor what only the model says. */
+const workIn = (n: PlanMoved["before"]): number => n.build + n.change + n.remove + n.connect + n.disconnect;
+
+function movedOf({ added, changed, removed }: PlanMoved): Entry[] {
+  const steps = (how: string, { steps, more }: PlanSteps): Entry[] => [
+    ...steps.map((s) => entry([`${how}: ${s.kind === "file" ? "" : `[${STEP_WORDS[s.kind]}] `}${s.title}`, ...under(partOf(s) && `ID: ${partOf(s)}`)])),
+    ...(more ? [entry([`${how}: ${more} more`])] : []),
+  ];
+  return [...steps("new", added), ...steps("changed", changed), ...steps("gone", removed)];
+}
+
+/** What went that is no line of its own, or that has no room among the lines. */
+const alsoGone = ({ leftOut, diagrams, looks }: Removed): string => {
+  const more = [
+    ...(leftOut ? [`${leftOut} more that dp does not name here`] : []),
+    ...(diagrams ? [count(diagrams, "diagram")] : []),
+    ...(looks ? [`${looks} stored ${looks === 1 ? "place or style" : "places and styles"} of boxes and lines`] : []),
+  ];
+  return more.length ? ` Also gone: ${more.join(", ")}.` : "";
+};
+
+/** The answer of `POST /api/edits`, or of `POST /api/drafts` with a list (`isNew`). `state`: the main model as the agent sees it, from before. */
+export function proposedText(done: BatchAnswer, state: AppState, draft: { id: string; title: string }, isNew: boolean): string {
+  const { added, changed, removed, unchanged, gone, plan } = done;
+  const didSomething = added.length + changed.length + removed.length + gone.lines.length > 0;
+  const list = (title: string, entries: readonly string[], about?: string): List => ({ title, about, entries: entries.map((e) => entry([e])), rest: "A person sees all of it in the draft in dp." });
+  return answer(
+    [
+      didSomething
+        ? isNew
+          ? "A new draft has these changes."
+          : "The draft has these changes now."
+        : isNew
+          ? "A new draft was made, and it has no change in it: the main model says all of this already."
+          : "The draft says all of this already, so nothing was changed.",
+      "Nothing of it is in the main model. A person looks at the draft in dp, and applies it or takes single changes out.",
+      versionOfDraft(done.version),
+      ...(didSomething ? ["Call `check` with the draft now: it says what the change breaks and what is still missing."] : []),
+      ...(state.partial ? [clean(builtFor(state.partial.role))] : []),
+    ],
+    [
+      list("The draft", [`${draft.id}: ${draft.title}`]),
+      list(
+        "Added",
+        added.map((a) => `${a.id} (${a.type}, operation ${a.place}${a.ref ? `, ${a.ref} in the list` : ""})`),
+        "Each with the ID that it has from now on.",
+      ),
+      list("Changed", changed),
+      list("Removed", removed),
+      list(
+        "The same already",
+        unchanged.map((u) => `${u.id} (operation ${u.place})`),
+        "The draft said this before, so nothing was done.",
+      ),
+      list(
+        "Everything that is gone",
+        gone.lines.map((g) => g.line),
+        `What you removed and what went with it, also what people had set on it. Tell the person when it is more than you meant.${alsoGone(gone)}`,
+      ),
+      ...(plan
+        ? [
+            {
+              title: "How the plan of the draft moved",
+              about: `It has ${count(workIn(plan.after), "step")} for the code now, and had ${workIn(plan.before)} before. Changes of the model alone are listed too.`,
+              entries: movedOf(plan),
+              rest: "`get_plan` with the draft has the whole plan.",
+            },
+          ]
+        : []),
+    ],
   );
 }
 

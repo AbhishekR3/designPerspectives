@@ -11,13 +11,16 @@
  *
  * `openDesk` refuses only what no later change can heal, because an AI app says no more of a server that ends than that it failed. All else
  * is said by the tools (`Refused`), the app that cannot be built included: it is built at the first call, and tried again at the next.
+ *
+ * A change (`Seat.write`) is stopped before it is sent, or not at all. When the AI app takes its call back before that, or the server is told to
+ * end, nothing is written. After that nobody stops it. dp makes the change and writes it in one go, without letting anything else in this process
+ * run, so the end of the process (serve.ts) comes before it or after it and never in the middle.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Hono } from "hono";
-import { clean } from "../assistant/dataBlocks.js";
 import { LLM_OFF, requireLlmOn } from "../assistant/settings.js";
 import { codeAnswer, lookOnce } from "../core/codeFolder.js";
 import { keyDir } from "../core/credentials.js";
@@ -30,12 +33,22 @@ import { buildApp } from "../server/app.js";
 import type { Auth } from "../server/auth.js";
 import { codeFromHub, createHubApp, HUB_FILE, HubError, hubFolderOf, idInHub, readHubFile, type Hub } from "../server/hub.js";
 import type { RoleDef } from "../shared/permissions.js";
-import type { AppState, ChangesResponse, CodingPlan, Decision, FindingsResponse, FindResponse } from "../shared/types.js";
-import { projectsText } from "./answers.js";
+import type { AppState, BatchAnswer, ChangesResponse, CodingPlan, Decision, FindingsResponse, FindResponse } from "../shared/types.js";
+import { projectsText, reasonText } from "./answers.js";
 import * as texts from "./texts.js";
 
 /** Why the agent does not get what it asked for. The message is for the agent, which tells the person. */
 export class Refused extends Error {}
+/** dp's app did not do what it was asked. `said`: what the route said, with a line for each reason; null when something broke in dp. */
+export class NoAnswer extends Refused {
+  constructor(
+    readonly status: number,
+    readonly said: string | null,
+    sentence: string = texts.NOT_ANSWERED,
+  ) {
+    super(said === null ? texts.UNEXPECTED : reasonText(sentence, said));
+  }
+}
 /** `dp mcp` cannot run like this, whatever changes later. The message is for the person at the terminal. */
 export class CannotServe extends Error {}
 /** dp's app could not be built. `cause`: why, for the log and for the person at the terminal; it can name folders and hold a piece of a file. */
@@ -74,6 +87,14 @@ interface Answers {
   "GET /api/changes": ChangesResponse;
   "GET /api/decisions/:id": Omit<Decision, "raw">;
   "GET /api/drafts/:id/plan": CodingPlan;
+}
+
+/** What the tool that proposes sends, and what dp answers. Both only ever change a draft. */
+interface Changes {
+  /** Always with `operations`, so the answer says what they did. */
+  "POST /api/drafts": { id: string } & BatchAnswer;
+  /** Only with a draft (`Question.draft`). */
+  "POST /api/edits": BatchAnswer;
 }
 
 export interface Question {
@@ -174,6 +195,16 @@ export class Desk {
   /** Whether the tools take the ID of a project. */
   get isHub(): boolean {
     return this.options.hub;
+  }
+
+  /** Whether the agent only reads, whatever a role allows: it was started without one. */
+  get onlyReads(): boolean {
+    return "reader" in this.options.agent;
+  }
+
+  /** What a person types to let the agent act as a role. */
+  get asRole(): string {
+    return `${commandFor({ ...this.options, agent: { reader: true } }, ["accept"])} --as ROLE`;
   }
 
   /** Something that nobody should have to look for in an answer. */
@@ -281,7 +312,7 @@ export class Desk {
       // One that a person cannot open reads as one that is not there. An agent that works for nobody hears why.
       const found = ("user" in agent ? open : all).find(({ place }) => place.id === project);
       if (found) return found.place;
-      throw new Refused([texts.noProject(project), ...(usable.length ? [texts.CAN_USE, projectsText(usable)] : [])].join("\n\n"));
+      throw new Refused([texts.NO_SUCH_PROJECT, ...(usable.length ? [texts.CAN_USE, projectsText(usable)] : [])].join("\n\n"));
     }
     const [first] = usable;
     if (!first) throw new Refused(open.length ? texts.noOkInHub(open.length, this.acceptCommand()) : texts.NO_PROJECT_OPEN);
@@ -290,8 +321,9 @@ export class Desk {
     throw new Refused([texts.WHICH_PROJECT, projectsText(usable), ...(more ? [texts.moreInHub(more, this.acceptCommand())] : [])].join("\n\n"));
   }
 
-  /** One request to dp's app. */
-  async request(place: Place, route: string, q: Question, signal?: AbortSignal): Promise<Response> {
+  /** One request to dp's app. With `body` it is a change, which nothing stops once it is sent (see above). */
+  async request(place: Place, route: string, q: Question & { body?: object }, signal?: AbortSignal): Promise<Response> {
+    if (signal?.aborted) throw new Refused(texts.STOPPED);
     this.need(place);
     const [method = "GET", pattern = ""] = route.split(" ");
     const query = new URLSearchParams(Object.entries(q.query ?? {}).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
@@ -299,20 +331,20 @@ export class Desk {
       ...(place.id === null ? {} : { "X-DP-Project": place.id }),
       ...(q.draft === undefined ? {} : { "X-DP-Model": `draft:${q.draft}` }),
       ...(q.compare === undefined ? {} : { "X-DP-Compare": q.compare }),
+      ...(q.body === undefined ? {} : { "Content-Type": "application/json" }),
     };
-    const res = await this.open().app.request(`${pattern.replace(":id", encodeURIComponent(q.id ?? ""))}?${query}`, { method, headers, signal });
-    if (signal?.aborted) throw new Refused(texts.STOPPED);
+    const sent = q.body === undefined ? { signal } : { body: JSON.stringify(q.body) };
+    const res = await this.open().app.request(`${pattern.replace(":id", encodeURIComponent(q.id ?? ""))}?${query}`, { method, headers, ...sent });
+    if (signal?.aborted && q.body === undefined) throw new Refused(texts.STOPPED);
     if (res.ok) return res;
     // What broke in dp is in the log already, with its stack.
-    if (res.status >= 500 && res.status !== 503) throw new Refused(texts.UNEXPECTED);
-    throw new Refused(await this.detailOf(res, place));
+    throw new NoAnswer(res.status, res.status >= 500 && res.status !== 503 ? null : await this.detailOf(res, place));
   }
 
   /** dp's own sentence, without a place on this computer in it. */
-  private async detailOf(res: Response, place: Place): Promise<string> {
+  private async detailOf(res: Response, place: Place): Promise<string | null> {
     const body: unknown = await res.json().catch(() => null);
-    const detail = typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string" ? body.detail : texts.UNEXPECTED;
-    return clean(this.withoutPlaces(detail, place));
+    return typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string" ? this.withoutPlaces(body.detail, place) : null;
   }
 
   private withoutPlaces(text: string, place: Place): string {
@@ -346,6 +378,13 @@ export class Seat {
     const res = await this.desk.request(this.place, route, q, this.signal);
     // dp's own answer, made in this process: `Answers` has the type that its route is checked against.
     return (await res.json()) as Answers[R];
+  }
+
+  /** Let dp change a draft, and hear what that did. A `NoAnswer` when it refuses: nothing was changed then. */
+  async write<R extends keyof Changes>(route: R, body: object, q: Question = {}): Promise<Changes[R]> {
+    const res = await this.desk.request(this.place, route, { ...q, body }, this.signal);
+    // As in `ask`: the routes check their answers against these types.
+    return (await res.json()) as Changes[R];
   }
 
   /** The answer of `GET /api/context` as the text that it is made as. */

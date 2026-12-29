@@ -1,8 +1,10 @@
 /** Fixtures of the tests of `dp mcp`: its desk for a folder, the OK of a person, the switch "Use an LLM", a hub of two shops, and an MCP connection in this process. */
 
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { expect, vi } from "vitest";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { defaultSettings, writeSettings } from "../../src/assistant/settings.js";
 import { acceptMcp, type AgentIdentity } from "../../src/core/mcpAccept.js";
@@ -119,3 +121,57 @@ export const EACH_TOOL: readonly [string, object][] = [
   ["get_plan", {}],
   ["check", {}],
 ];
+
+// ------------------------------------------------------------------ dp as a process of its own
+
+const children = new Set<ChildProcess>();
+/** To run after each test that starts one. */
+export function endChildren(): void {
+  for (const c of children) c.kill("SIGKILL");
+  children.clear();
+}
+
+/** `dp mcp` as an AI app starts it, with what came out on each side. */
+export function start(args: string[], preload: string[] = []) {
+  const child = spawn(process.execPath, [...["tsx", ...preload].flatMap((m) => ["--import", m]), "src/cli.ts", "mcp", ...args], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
+  children.add(child);
+  const said = { out: "", err: "" };
+  child.stdout.on("data", (d) => (said.out += d));
+  child.stderr.on("data", (d) => (said.err += d));
+  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
+  /** Every line of standard output, which has to be a message of the protocol. */
+  const messages = (): any[] =>
+    said.out
+      .split("\n")
+      .slice(0, -1)
+      .map((line) => JSON.parse(line));
+  const send = (message: object): void => void child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const answer = async (id: number): Promise<any> => {
+    await vi.waitFor(() => expect(messages().some((m) => m.id === id)).toBe(true), { timeout: 15_000, interval: 20 });
+    return messages().find((m) => m.id === id);
+  };
+  return { child, said, ended, messages, send, answer };
+}
+
+export const CLIENT = { name: "test", version: "1" };
+/** The parameters that each request of the protocol of 2026-07-28 carries. */
+export const modern = (params: object): object => ({
+  ...params,
+  _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": CLIENT, "io.modelcontextprotocol/clientCapabilities": {} },
+});
+
+// ------------------------------------------------------------------ reading an answer
+
+/** The parts of a text outside its blocks and in them, by the rule of Markdown: a block ends at a fence as long as the one it started with. */
+export function split(text: string): { outside: string; inside: string } {
+  const [outside, inside]: [string[], string[]] = [[], []];
+  let fence: string | null = null;
+  for (const line of text.split("\n")) {
+    const at = /^(`{3,})/.exec(line)?.[1];
+    if (fence === null && at) fence = at;
+    else if (fence !== null && line.startsWith(fence)) fence = null;
+    else (fence === null ? outside : inside).push(line);
+  }
+  expect(fence).toBeNull();
+  return { outside: outside.join("\n"), inside: inside.join("\n") };
+}

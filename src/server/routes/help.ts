@@ -189,7 +189,8 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     const q = queryOf(c);
     const { limit, kinds } = hitsOf(c);
     const files = await inFiles(c, q);
-    return c.json({ query: q, hits: findAll(commandContext(), q, limit, kinds), files } satisfies FindResponse);
+    const context = { ...commandContext(), noNames: ctx.who(c).agent !== undefined };
+    return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse);
   });
 
   /** What the person sees, asked again after something waited: 409 when it is something else by now. */

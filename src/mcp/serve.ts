@@ -14,11 +14,14 @@ import { z } from "zod";
 import { version } from "../core/project.js";
 import { FIND_KINDS } from "../shared/types.js";
 import { CannotOpen, Refused, type Desk } from "./desk.js";
-import { check, getContext, getPlan, search } from "./tools.js";
-import { INPUTS, INSTRUCTIONS, TOOLS, UNEXPECTED } from "./texts.js";
+import { OPERATIONS } from "./operations.js";
+import { check, getContext, getPlan, proposeDraft, search } from "./tools.js";
+import { INPUTS, INSTRUCTIONS, mustBeText, noInput, NOT_FOR_YOU, TOOLS, UNEXPECTED } from "./texts.js";
 
 /** What a tool that only reads says of itself to the AI app, which can ask the person less often then. */
 const READS: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** The same of the one that proposes. "Destructive" is the protocol's word for a tool that does more than add: this one changes and removes parts of a draft, which can be a person's own. (dp keeps a copy of it from before, core/draftCopies.ts.) */
+const PROPOSES: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
 /** The answer of a tool, whatever happens in it. */
 async function resultOf(desk: Desk, make: () => Promise<string>): Promise<CallToolResult> {
@@ -70,10 +73,35 @@ export function mcpServer(desk: Desk): McpServer {
   server.registerTool("check", { ...TOOLS.check, inputSchema: z.object({ draft, ...project }).strict(), annotations: READS }, (asked, { mcpReq }) =>
     resultOf(desk, () => check(desk, asked, mcpReq.signal)),
   );
+
+  const said = (most: number, what: string) =>
+    z
+      .string({ error: mustBeText(most) })
+      .max(most, { error: mustBeText(most) })
+      .optional()
+      .describe(what);
+  const proposal = {
+    title: said(200, INPUTS.title),
+    description: said(4000, INPUTS.description),
+    draft: said(4000, INPUTS.into),
+    version: said(64, INPUTS.version),
+    // Told in full and let through as it is: what is wrong in a list is for dp's own reader to say (operations.ts).
+    operations: z
+      .unknown()
+      .optional()
+      .meta({ ...OPERATIONS }),
+    ...project,
+  };
+  const inputSchema = z.strictObject(proposal, { error: (issue) => (issue.code === "unrecognized_keys" ? noInput(issue.keys, Object.keys(proposal)) : undefined) }).meta({ required: ["operations"] });
+  // Always listed, because what a role may do can change while the server runs. An agent without a role never gets one.
+  const description = `${desk.onlyReads ? `${NOT_FOR_YOU} ` : ""}${TOOLS.propose_draft.description}`;
+  server.registerTool("propose_draft", { ...TOOLS.propose_draft, description, inputSchema, annotations: PROPOSES }, (asked, { mcpReq }) =>
+    resultOf(desk, () => proposeDraft(desk, asked, mcpReq.signal)),
+  );
   return server;
 }
 
-/** How long a call that still runs is waited for at the end, in ms. */
+/** How long a call that still runs is waited for at the end, in ms. It never cuts a change in two: dp writes one without letting a timer run (desk.ts). */
 const LAST_WAIT = 2000;
 
 /** Serve until standard input ends or the process is told to stop. `out`: where the protocol goes (`takeStdout`). */

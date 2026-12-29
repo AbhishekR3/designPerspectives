@@ -505,8 +505,9 @@ function draftRight(who: Who, has: (p: ProjectPermission) => boolean, base: "dra
   if (who.agent && "as" in who.agent) return null;
   if (who.user && sameName(author, who.user.name)) return null;
   const verb = base === "draft.edit" ? "change" : "discard";
+  // What an agent reads goes to an LLM, which has no use for the name of an account.
   return author
-    ? `This draft belongs to ${author}: to ${verb} another person's draft you need \`${any}\`. Start your own draft, or ask someone who holds it.`
+    ? `This draft belongs to ${who.agent ? "somebody else" : author}: to ${verb} another person's draft you need \`${any}\`. Start your own draft, or ask someone who holds it.`
     : `This draft has no recorded author, so to ${verb} it you need \`${any}\`. Start your own draft, or ask someone who holds it.`;
 }
 

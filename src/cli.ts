@@ -1343,7 +1343,7 @@ function mcpCommands(p: Command): void {
   const mcp = p
     .command("mcp")
     .description(
-      "Let a coding agent read the model over the Model Context Protocol (MCP): an AI app starts this and talks to it over standard input and output. It opens no port, and changes nothing in the main model. A person has to allow it first (dp mcp accept).",
+      "Let a coding agent read the model, and propose changes in drafts, over the Model Context Protocol (MCP): an AI app starts this and talks to it over standard input and output. It opens no port, and changes nothing in the main model. A person has to allow it first (dp mcp accept).",
     )
     // The options after `accept` and `revoke` are theirs, although `dp mcp` has the same ones.
     .enablePositionalOptions()

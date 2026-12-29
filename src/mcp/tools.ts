@@ -3,9 +3,10 @@
  * who may see what (desk.ts and dp's routes), and no wording (texts.ts, answers.ts). A tool gives the text of its answer, or throws a `Refused`.
  */
 
-import type { AppState, ChangesResponse, DraftInfo, FindKind } from "../shared/types.js";
-import { checkText, decisionText, draftNames, draftsText, newestFirst, planText, searchText, type PlannedDecision } from "./answers.js";
-import { Refused, type Desk, type Seat } from "./desk.js";
+import { ONE_LINE_BAD, UNSEEN } from "../core/util.js";
+import type { AppState, BatchAnswer, ChangesResponse, DraftInfo, FindKind } from "../shared/types.js";
+import { checkText, decisionText, draftNames, draftsText, newestFirst, planText, proposedText, searchText, type PlannedDecision } from "./answers.js";
+import { NoAnswer, Refused, type Desk, type Seat } from "./desk.js";
 import * as texts from "./texts.js";
 
 /** What every tool can be given: the project of a hub, and which version. */
@@ -31,8 +32,8 @@ export function draftIn(state: AppState, said: string): DraftInfo {
     .map((is) => drafts.filter(is))
     .find((found) => found.length);
   const [draft, ...others] = named ?? [];
-  if (!draft) throw new Refused(drafts.length ? [texts.noDraft(said), texts.THESE_DRAFTS, draftNames(drafts)].join("\n\n") : `${texts.noDraft(said)} ${texts.NO_DRAFTS}`);
-  if (others.length) throw new Refused([texts.severalDrafts(said), draftNames([draft, ...others])].join("\n\n"));
+  if (!draft) throw new Refused(drafts.length ? [texts.NO_SUCH_DRAFT, texts.THESE_DRAFTS, draftNames(drafts)].join("\n\n") : `${texts.NO_SUCH_DRAFT} ${texts.NO_DRAFTS}`);
+  if (others.length) throw new Refused([texts.SEVERAL_DRAFTS, draftNames([draft, ...others])].join("\n\n"));
   if (!isPlainId(draft.id)) throw new Refused(texts.ODD_DRAFT_ID);
   return draft;
 }
@@ -68,9 +69,16 @@ export function decisionIn(state: AppState, id: string): string | null {
 }
 
 export async function getContext(desk: Desk, asked: About & { id?: string | undefined; file?: string | undefined }, signal?: AbortSignal): Promise<string> {
+  if (asked.id !== undefined && asked.file !== undefined) throw new Refused(texts.ID_OR_FILE);
+  try {
+    return await contextOf(desk.seat(asked.project, signal), asked);
+  } catch (e) {
+    throw e instanceof NoAnswer && e.status === 404 && e.said !== null ? new NoAnswer(e.status, e.said, texts.NOT_FOUND) : e;
+  }
+}
+
+async function contextOf(seat: Seat, asked: About & { id?: string | undefined; file?: string | undefined }): Promise<string> {
   const { id, file } = asked;
-  if (id !== undefined && file !== undefined) throw new Refused(texts.ID_OR_FILE);
-  const seat = desk.seat(asked.project, signal);
   if (id !== undefined && DECISION.test(id.trim())) {
     const { draft, shown } = await versionOf(seat, asked.draft);
     const number = decisionIn(shown, id);
@@ -118,4 +126,68 @@ export async function check(desk: Desk, asked: About, signal?: AbortSignal): Pro
   const { main, draft, shown } = await versionOf(seat, asked.draft);
   const found = await seat.ask("GET /api/findings", { draft: draft?.id });
   return checkText(found, shown, draft, draft && { state: main, findings: await seat.ask("GET /api/findings") });
+}
+
+// ------------------------------------------------------------------ proposing a change
+
+export interface Proposal {
+  project?: string | undefined;
+  title?: string | undefined;
+  description?: string | undefined;
+  draft?: string | undefined;
+  version?: string | undefined;
+  /** As it was sent: `parseBatch` reads it. */
+  operations?: unknown;
+}
+
+/** Whether a text has a character that a person who reads it would not see. */
+const isOdd = (text: string): boolean => [ONE_LINE_BAD, UNSEEN].some((bad) => text.search(bad) >= 0);
+
+/** Where the changes go: into a new draft, or into one that is there, as it was read. */
+function goesTo({ title, description, draft, version }: Proposal): { title: string; description: string } | { draft: string; version: string } {
+  // What is sent empty is not meant: some apps send every input.
+  const [name, why = "", into, at] = [title, description, draft, version].map((x) => x?.trim());
+  if ((name || why) && (into || at)) throw new Refused(texts.NOT_BOTH);
+  if (name) {
+    if (isOdd(name)) throw new Refused(texts.oddText("title"));
+    if (isOdd(why.replace(/\r\n?|[\n\t]/g, " "))) throw new Refused(texts.oddText("description"));
+    return { title: name, description: why };
+  }
+  if (!into) throw new Refused(texts.NEW_OR_THERE);
+  if (!at) throw new Refused(texts.NEEDS_VERSION);
+  return { draft: into, version: at };
+}
+
+/** Why dp did not make a change, so that the agent can put its list right or tell the person. */
+const whyNot = ({ status, said }: NoAnswer): Refused =>
+  said === null ? new Refused(texts.MAY_BE_THERE) : new NoAnswer(status, said, status === 403 ? texts.MAY_NOT : status === 409 ? texts.MOVED_ON : texts.NOT_TAKEN);
+
+export async function proposeDraft(desk: Desk, asked: Proposal, signal?: AbortSignal): Promise<string> {
+  const seat = desk.seat(asked.project, signal);
+  if (desk.onlyReads) throw new Refused(texts.onlyReads(desk.asRole));
+  const to = goesTo(asked);
+  const { operations } = asked;
+  if (operations === undefined) throw new Refused(texts.NO_OPERATIONS);
+  const state = await seat.ask("GET /api/state");
+  // The route refuses it too, and does not know what an agent can do then.
+  if ("title" in to && state.drafts.some((d) => d.title === to.title)) throw new Refused(texts.TITLE_TAKEN);
+
+  const send = async (): Promise<{ draft: { id: string; title: string }; done: BatchAnswer }> => {
+    if ("title" in to) {
+      const done = await seat.write("POST /api/drafts", { ...to, operations });
+      return { draft: { id: done.id, title: to.title }, done };
+    }
+    const draft = draftIn(state, to.draft);
+    return { draft, done: await seat.write("POST /api/edits", { operations, version: to.version }, { draft: draft.id }) };
+  };
+  const { draft, done } = await send().catch((e: unknown) => {
+    throw e instanceof NoAnswer ? whyNot(e) : e;
+  });
+  try {
+    return proposedText(done, state, draft, "title" in to);
+  } catch (e) {
+    // The change is made, so nothing may read as if it was not: the agent would send it again.
+    desk.report(e);
+    return texts.madeUnseen(done.version);
+  }
 }

@@ -235,7 +235,7 @@ describe("the projects of a hub", () => {
     expect(which).toContain("till: The till\nbank: The bank\n");
     expect(which).toContain(texts.moreInHub(1, `dp mcp accept --hub ${dir} --as architect`));
     expect(which).not.toContain("third");
-    expect(await ask(desk, "nope")).toContain(texts.noProject("nope"));
+    expect(await ask(desk, "nope")).toContain(texts.NO_SUCH_PROJECT);
   });
 
   it("that a person cannot open are never named to their agent, and read as if they were not there", async () => {
@@ -251,7 +251,7 @@ describe("the projects of a hub", () => {
     allow(desk);
     expect(await ask(desk)).toBe("ok");
     const [closed, none] = [await ask(desk, "bank"), await ask(desk, "nope")];
-    expect(closed.replaceAll("bank", "nope")).toBe(none);
+    expect(closed).toBe(none);
     expect(none).not.toContain("bank");
     // Their agent gets what they get from now on, with an OK of its own, and loses it with them.
     setRole(usersPath(dir), "Ann", "viewer", "bank", ids);
@@ -265,7 +265,7 @@ describe("the projects of a hub", () => {
     expect(which).toContain(texts.WHICH_PROJECT);
     expect(which).toMatch(/bank: The bank\n```$/);
     setRole(usersPath(dir), "Ann", "none", "till", ids);
-    expect(await ask(desk, "till")).toContain(texts.noProject("till"));
+    expect(await ask(desk, "till")).toContain(texts.NO_SUCH_PROJECT);
     expect(agentNoAccess("Ann")).toContain("Ann");
   });
 
