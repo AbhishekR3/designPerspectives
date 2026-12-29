@@ -9,6 +9,12 @@ body,
   height: 100%;
   background: var(--bg);
 }
+/* Until the script has said which theme is on: the computer's own background, so that a light page does not open dark. */
+:where(:root:not([data-theme])),
+:where(:root:not([data-theme])) body,
+:where(:root:not([data-theme])) #root {
+  background: Canvas;
+}
 /* The app never scrolls as a page: every screen scrolls inside itself. A box that scrolls is positioned, so that what is placed absolutely in it
    (the texts for screen readers) scrolls with it. Where that is missing, this cuts it off, so it cannot make the page longer than the window:
    clip, because the focus and scrollIntoView still scroll a box that is hidden. flow-root: a margin at its top stays inside. */
@@ -48,8 +54,8 @@ button {
   gap: 5px;
 }
 button:hover:not(:disabled, [aria-disabled="true"]) {
-  border-color: #555c66;
-  background: #2b3037;
+  border-color: var(--line-hover);
+  background: var(--raise-hover);
 }
 button:disabled,
 button[aria-disabled="true"] {
@@ -57,16 +63,16 @@ button[aria-disabled="true"] {
   cursor: default;
 }
 button.primary {
-  background: #0e7490;
-  border-color: #0e7490;
-  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
 }
 button.primary:hover:not(:disabled, [aria-disabled="true"]) {
-  background: #0891b2;
+  background: var(--primary-hover);
 }
 button.danger {
   color: var(--danger);
-  border-color: #6b2c2c;
+  border-color: var(--danger-line);
 }
 button.ghost {
   background: transparent;
@@ -118,8 +124,8 @@ button.tiny {
   color: var(--muted);
 }
 button.tiny.on {
-  background: #142a31;
-  border-color: #1e5670;
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
   color: var(--accent);
 }
 input,
@@ -140,7 +146,7 @@ select {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: #0e7490;
+  border-color: var(--primary);
 }
 /* One focus ring for every control, native or custom (tree rows, chips, palette items, menu rows). */
 :focus-visible {

@@ -1,11 +1,12 @@
 /** A downloaded picture of a diagram: where the title, the diagram and the key go, the text that XML allows, the arrowheads' IDs, the one SVG file and the sizes of a PNG (ui/src/canvas/picture.ts). */
 
 import { describe, expect, test } from "vitest";
+import { COLOURS } from "../../ui/src/colours.js";
 import {
   canvasSize,
   cleanDeep,
   cleanXml,
-  composeSvg,
+  composeSvg as compose,
   joinBounds,
   PICTURE_TEXT,
   pictureHeadId,
@@ -229,6 +230,7 @@ describe("arrowheads", () => {
 });
 
 describe("one SVG file", () => {
+  const composeSvg = (parts: Omit<Parameters<typeof compose>[0], "colours">, colours = COLOURS.dark) => compose({ ...parts, colours });
   const capture = (inner: string) =>
     `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><foreignObject>${inner}</foreignObject></svg>`)}`;
 
@@ -238,6 +240,11 @@ describe("one SVG file", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" role="graphics-document document"><title>Shop &lt;1&gt; &amp; Co</title><defs/><rect width="100%" height="100%" fill="#121417"/>' +
         "<g>title</g><foreignObject><div>,A &amp; B</div></foreignObject><g>key</g></svg>",
     );
+  });
+
+  test("the background is the one of the theme on screen", () => {
+    const parts = { capture: capture("<p/>"), title: "x", defs: "", before: "", after: "" };
+    expect(composeSvg(parts, COLOURS.light)).toContain('<rect width="100%" height="100%" fill="#f3f4f6"/>');
   });
 
   test("an <svg> inside the diagram is not taken for the end of the picture", () => {

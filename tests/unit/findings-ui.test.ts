@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppState, Diagram, ElementSummary, Finding, FindingSeverity, ObjectTarget } from "../../src/shared/types.js";
 import { emptyFields, findingMarks, findingsSummary, groupFindings, leftText, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, specExists, specLabel, type Filter } from "../../ui/src/colourOverlays.js";
 
 let n = 0;
@@ -163,10 +164,10 @@ describe("the findings overlay", () => {
     expect(specLabel(spec)).toBe("Findings");
     expect(specExists(spec, state, [])).toBe(true);
     expect(specExists(spec, state, [], false)).toBe(false);
-    expect(legendItems(spec, state, {} as Diagram).map((i) => i.label)).toEqual(["Problem", "Warning", "Suggestion"]);
-    expect(overlayOf(spec, elements[2]!, state, none, marks).chip).toBe("Warning");
-    expect(overlayOf(spec, elements[1]!, state, none, marks).chip).toBe("Warning inside");
-    expect(overlayOf(spec, elements[3]!, state, none, marks)).toEqual({ key: null, chip: "No finding", color: null });
+    expect(legendItems(spec, state, {} as Diagram, COLOURS.dark).map((i) => i.label)).toEqual(["Problem", "Warning", "Suggestion"]);
+    expect(overlayOf(spec, elements[2]!, state, none, COLOURS.dark, marks).chip).toBe("Warning");
+    expect(overlayOf(spec, elements[1]!, state, none, COLOURS.dark, marks).chip).toBe("Warning inside");
+    expect(overlayOf(spec, elements[3]!, state, none, COLOURS.dark, marks)).toEqual({ key: null, chip: "No finding", color: null });
     const c = counts(spec, { nodes: elements } as unknown as Diagram, state, none, marks);
     expect([c.byKey.get("warning"), c.none]).toEqual([3, 1]);
   });

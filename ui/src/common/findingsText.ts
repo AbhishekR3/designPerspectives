@@ -8,8 +8,6 @@ export const SEVERITIES: readonly FindingSeverity[] = ["error", "warning", "info
 
 export const SEVERITY_WORD: Record<FindingSeverity, string> = { error: "Problem", warning: "Warning", info: "Suggestion" };
 export const SEVERITY_PLURAL: Record<FindingSeverity, string> = { error: "Problems", warning: "Warnings", info: "Suggestions" };
-/** The --danger, --amber and --link tokens as values: a box mixes its overlay colour into its fill, which needs one. */
-export const SEVERITY_COLOR: Record<FindingSeverity, string> = { error: "#f87171", warning: "#f59e0b", info: "#7cc4fa" };
 
 const RANK: Record<FindingSeverity, number> = { info: 1, warning: 2, error: 3 };
 

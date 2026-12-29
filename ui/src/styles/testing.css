@@ -5,9 +5,9 @@
   color: var(--accent);
 }
 .testing-strip {
-  background: #132b22;
-  border-bottom-color: #1f6a47;
-  color: #cdeede;
+  background: var(--test-bg);
+  border-bottom-color: var(--test-line);
+  color: var(--test-text);
 }
 .testing-strip .strip-title {
   flex: 0 0 auto;
@@ -17,8 +17,8 @@
   font-weight: 600;
 }
 .testing-strip button.active {
-  background: #1f6a47;
-  color: #fff;
+  background: var(--test-fill);
+  color: var(--on-primary);
 }
 .testing-trace-pick {
   display: inline-flex;
@@ -61,13 +61,13 @@
 }
 .paused-badge {
   background: var(--amber);
-  color: #1a1203;
+  color: var(--on-amber);
   border-color: var(--amber);
   font-weight: 600;
 }
 .watched-badge {
   color: var(--accent);
-  border-color: #1e5670;
+  border-color: var(--accent-line);
 }
 .watched-badge.failed {
   color: var(--danger);
@@ -91,7 +91,7 @@
   pointer-events: none;
 }
 .node-testing .badge {
-  background: #111316;
+  background: var(--tag-bg);
 }
 
 /* Flow steps while testing. */
@@ -109,7 +109,7 @@
 }
 .live-word.watched {
   color: var(--accent);
-  border-color: #1e5670;
+  border-color: var(--accent-line);
 }
 .step-testing {
   display: inline-flex;

@@ -89,7 +89,7 @@
   border-left: 3px solid var(--accent);
   border-radius: 6px;
   padding: 8px 10px;
-  background: #191c20;
+  background: var(--step-bg);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -99,10 +99,10 @@
   align-self: stretch;
 }
 .flow-step.intro {
-  border-left-color: #34d399;
+  border-left-color: var(--ok-mark);
 }
 .flow-step.end {
-  border-left-color: #f87171;
+  border-left-color: var(--danger);
 }
 .flow-step p {
   margin: 0;
@@ -121,18 +121,18 @@
   border: 1px solid;
 }
 .pill.intro {
-  color: #6ee7b7;
-  border-color: #1f5a46;
-  background: #10261f;
+  color: var(--ok);
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
 }
 .pill.msg {
   color: var(--text);
   border-color: var(--line-strong);
 }
 .pill.end {
-  color: #fca5a5;
-  border-color: #6b2c2c;
-  background: #2a1414;
+  color: var(--bad);
+  border-color: var(--danger-line);
+  background: var(--bad-bg);
 }
 .flow-route {
   display: flex;
@@ -199,8 +199,8 @@
 }
 .dock-group.on {
   color: var(--accent);
-  background: #142a31;
-  border-color: #1e5670;
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
 }
 .dock-group.on .n {
   color: var(--accent);
@@ -217,12 +217,12 @@
   position: relative;
 }
 .dock-chip {
-  --chip: #8b929b;
+  --chip: var(--muted);
   border-radius: 6px;
   padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--chip) 45%, transparent);
   background: color-mix(in srgb, var(--chip) 14%, var(--float));
-  color: color-mix(in srgb, var(--chip) 55%, #ffffff);
+  color: color-mix(in srgb, var(--chip) 55%, var(--chip-ink));
 }
 /* The count and an empty value stay readable (4.5:1): an empty one has a dashed edge and no ground, not less opacity. */
 .dock-chip .n {
@@ -268,8 +268,8 @@
   border-left: 1px solid var(--line-strong);
 }
 .dock-reading button.active {
-  background: #1e5670;
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-primary);
 }
 .dock-note {
   padding: 0 4px;
@@ -293,7 +293,7 @@
   box-shadow: var(--shadow);
 }
 .filter-pill.focus {
-  border-color: #1e5670;
+  border-color: var(--accent-line);
   color: var(--accent);
 }
 .filter-row > button {

@@ -241,7 +241,7 @@ describe("layout limits: the CSS", () => {
     expect(allSource).not.toContain("@container");
   });
 
-  test("window attributes appear only as :where(:root[data-X]) <selector> or exactly :root:where([data-short])", () => {
+  test("window attributes appear only as :where(:root[data-X]) <selector> or exactly :root:where([data-short]), and data-theme only on the two blocks of tokens", () => {
     const attrs = windowRules(L).map((r) => r[0]);
     const attrRe = "data-(?:compact|narrow|tiny|short)";
     let used = "";
@@ -250,7 +250,8 @@ describe("layout limits: the CSS", () => {
         .replace(new RegExp(`:where\\(:root\\[(${attrRe})\\]\\)(?=\\s+[^\\s{,])`, "g"), (_m, a: string) => ((used += ` ${a}`), ""))
         .replace(/:root:where\(\[data-short\]\)/g, () => ((used += " data-short"), ""));
       expect(rest, file).not.toMatch(new RegExp(attrRe));
-      expect(rest, file).not.toMatch(/:root\[data-/);
+      // The two themes are the only other ones (MOD-14, theme.test.ts): a block of tokens each.
+      expect(file === "tokens.css" ? rest.replace(/^:root\[data-theme="(?:dark|light)"\] \{/gm, "") : rest, file).not.toMatch(/:root\[data-/);
       expect(rest, file).not.toMatch(/:root:where/);
     }
     for (const a of attrs) expect(used, a).toContain(a);

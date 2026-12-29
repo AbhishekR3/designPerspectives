@@ -4,7 +4,8 @@ import { impactWords } from "../common/impactText";
 import { plural } from "../common/plural";
 import { CHANGE_GROUPS, GROUP_LABEL, kindLabel, stepsChangeText } from "./changeWords";
 import { lineOffDiagram, onlyOffDiagram } from "./ghostText";
-import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { CHANGE_LABEL } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import { fileChangeWords } from "../../../src/shared/codeChangeWords";
 import { conditionText } from "../../../src/shared/conditions";
 import { contractListText } from "../../../src/shared/contractText";
@@ -18,6 +19,7 @@ import { KIND_LABEL, type AppState, type ChangeSet, type Condition, type Contrac
  * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
  */
 export function ChangeList({ changes, onPick, partial = false }: { changes: ChangeSet; onPick?(c: ObjectChange): void; partial?: boolean }) {
+  const colours = useColours();
   const groups = CHANGE_GROUPS.filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length)
     return (
@@ -43,7 +45,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                   title={c.fields.map((f) => f.label).join(", ") || undefined}
                   data-testid={`change-${c.id}`}
                 >
-                  <span className="dot" style={{ background: CHANGE_COLORS[c.change] }} />
+                  <span className="dot" style={{ background: colours.change[c.change] }} />
                   <span className="change-name">{c.name}</span>
                   <span className="muted small">
                     {kindLabel(c)} · {CHANGE_LABEL[c.change].toLowerCase()}
@@ -77,7 +79,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                   onClick={() => onPick?.({ id: c.ownerId, type: "setting", kind: "code", name: c.ownerName, change: "changed", fields: [], homeKey: c.homeKey })}
                   data-testid={`code-change-${c.ownerId || "none"}`}
                 >
-                  <span className="dot" style={{ background: CHANGE_COLORS.inner }} />
+                  <span className="dot" style={{ background: colours.change.inner }} />
                   <span className="change-name">{c.ownerName}</span>
                   <span className="muted small">
                     {c.files.map((f) => `${f.path.split("/").pop()} ${fileChangeWords(f)}`).join(", ")}
@@ -95,10 +97,11 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
 
 /** Field-by-field changes of one object, shown at the top of its panel. */
 export function ChangeDetails({ change, against }: { change: ObjectChange; against: string }) {
+  const colours = useColours();
   return (
-    <div className={`change-box ${change.change}`} data-testid="change-details" style={{ ["--chip" as string]: CHANGE_COLORS[change.change] }}>
+    <div className={`change-box ${change.change}`} data-testid="change-details" style={{ ["--chip" as string]: colours.change[change.change] }}>
       <div className="change-box-head">
-        <span className="dot" style={{ background: CHANGE_COLORS[change.change] }} />
+        <span className="dot" style={{ background: colours.change[change.change] }} />
         {CHANGE_LABEL[change.change]} <span className="muted">compared with {against}</span>
       </div>
       {change.fields.map((f) => (

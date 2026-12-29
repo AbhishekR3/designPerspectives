@@ -5,6 +5,7 @@ import type { MetricMarks } from "../common/metricsText";
 import { OFF_DIAGRAM, onlyOffDiagram } from "../drafts/ghostText";
 import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
+import { useColours } from "./useTheme";
 import { lensKey, LENS_KEY, storage } from "../preferences";
 import type { AppState, Diagram, DiagramLevel, DiagramNode, Lens, Level } from "../types";
 
@@ -69,8 +70,9 @@ export function useLens(p: {
     }
   };
 
+  const colours = useColours();
   // Overlay colour, Focus/Hide filters and cost label of each element on the canvas.
-  const techs = useMemo(() => (diagram ? techColors(diagram) : new Map<string, string>()), [diagram]);
+  const techs = useMemo(() => (diagram ? techColors(diagram, colours) : new Map<string, string>()), [diagram, colours]);
   const activeOverlay = useMemo(() => {
     if (!state || !lens || !overlay) return null;
     const groups = state.tagGroups.filter((g) => !lens.hiddenTagGroups.includes(g.name));
@@ -82,7 +84,7 @@ export function useLens(p: {
       if (!state || !isEl) return { overlay: null, hidden: hiddenFiles.has(n.id), focused: false, outOfFocus: false, costLabel: null };
       let ov: NodeDecor["overlay"] = null;
       if (activeOverlay) {
-        const o = overlayOf(activeOverlay, n, state, techs, findingMarks, metricMarks);
+        const o = overlayOf(activeOverlay, n, state, techs, colours, findingMarks, metricMarks);
         const off = activeOverlay.kind === "changes" && onlyOffDiagram(n, state);
         ov = {
           group: specLabel(activeOverlay),
@@ -103,7 +105,7 @@ export function useLens(p: {
         costLabel: n.cost?.length || n.costRollup > 0 ? `${formatMoney(n.costRollup, state.costSettings.currency)}/mo` : null,
       };
     },
-    [state, activeOverlay, filters, techs, hiddenFiles, findingMarks, metricMarks],
+    [state, activeOverlay, filters, techs, colours, hiddenFiles, findingMarks, metricMarks],
   );
 
   function chooseLensAfterSave(id: string) {

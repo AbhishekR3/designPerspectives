@@ -35,7 +35,8 @@ export default defineConfig({
   fullyParallel: true,
   workers: process.env.CI ? 2 : undefined,
   reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : "list",
-  use: { viewport: { width: 1500, height: 950 } },
+  // The app follows the theme of the computer (MOD-14): the tests are of the dark one, and theme.spec.ts is about both.
+  use: { viewport: { width: 1500, height: 950 }, colorScheme: "dark" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1500, height: 950 }, launchOptions: exe ? { executablePath: exe } : {} } },
     ...(firefoxHere ? [{ name: "firefox", testMatch: exportOnly, use: { ...devices["Desktop Firefox"], viewport: { width: 1500, height: 950 } } }] : []),

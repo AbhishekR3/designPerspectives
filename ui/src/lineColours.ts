@@ -6,29 +6,26 @@
  */
 import { kindOfLine } from "../../src/shared/lineKinds.js";
 import type { Diagram, DiagramEdge } from "../../src/shared/types.js";
+import type { Colours } from "./colours.js";
 
 export interface ConnectionLook {
   label: string;
-  color: string;
   /** Besides the colour, a pattern, so kinds can be told apart without colour (SVG stroke-dasharray). */
   dash?: string;
 }
 
-/** Hues are spread around the wheel and chosen to read on the dark cards (#1c1f24) and on each other. */
+/** The colours are `connection` in colours.ts: hues spread around the wheel, chosen to read on the cards of each theme and on each other. */
 export const CONNECTION_LOOK: Record<string, ConnectionLook> = {
-  "sync-api": { label: "Synchronous API", color: "#60a5fa" },
-  "async-message": { label: "Message / event", color: "#c084fc", dash: "9 5" },
-  stream: { label: "Streaming", color: "#22d3ee", dash: "2 5" },
-  "data-pipeline": { label: "Data pipeline", color: "#fb923c" },
-  batch: { label: "Batch job", color: "#facc15", dash: "12 5 3 5" },
-  "db-connection": { label: "Database connection", color: "#4ade80" },
-  "file-transfer": { label: "File transfer", color: "#f472b6", dash: "5 4" },
-  "cloud-service": { label: "Cloud service call", color: "#2dd4bf" },
-  other: { label: "Other", color: "#94a3b8" },
+  "sync-api": { label: "Synchronous API" },
+  "async-message": { label: "Message / event", dash: "9 5" },
+  stream: { label: "Streaming", dash: "2 5" },
+  "data-pipeline": { label: "Data pipeline" },
+  batch: { label: "Batch job", dash: "12 5 3 5" },
+  "db-connection": { label: "Database connection" },
+  "file-transfer": { label: "File transfer", dash: "5 4" },
+  "cloud-service": { label: "Cloud service call" },
+  other: { label: "Other" },
 };
-
-/** One hue per pipeline (a connection with stages). Warm and cool hues alternate so neighbours differ. */
-export const PIPELINE_HUES = ["#fb923c", "#38bdf8", "#f472b6", "#a3e635", "#a78bfa", "#facc15", "#2dd4bf", "#f87171"];
 
 /** The same text always gives the same number, so a pipeline keeps its colour when others are added or removed. */
 function hash(s: string): number {
@@ -46,7 +43,7 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-export const pipelineColor = (relationshipId: string): string => PIPELINE_HUES[hash(relationshipId) % PIPELINE_HUES.length]!;
+export const pipelineColor = (relationshipId: string, c: Colours): string => c.pipelines[hash(relationshipId) % c.pipelines.length]!;
 
 /** The kind each relationship's lines get (its own, or the one its technology names), by relationship ID. */
 export function relationshipKinds(rels: { id: string; kind: string; technologies: string[] }[]): Map<string, string> {
@@ -68,13 +65,14 @@ export interface AutoLine {
 export function autoLine(
   e: Pick<DiagramEdge, "id" | "kind" | "technologies" | "stageCount" | "derived" | "relationshipIds">,
   diagram: { level: Diagram["level"]; connector?: Diagram["connector"] },
+  c: Colours,
   relKinds?: ReadonlyMap<string, string>,
 ): AutoLine | null {
   if (diagram.level === "connector" && diagram.connector) {
     const stages = e.relationshipIds[0] === diagram.connector.relationshipId;
     return stages
       ? {
-          color: pipelineColor(diagram.connector.relationshipId),
+          color: pipelineColor(diagram.connector.relationshipId, c),
           group: "pipeline",
         }
       : null;
@@ -84,31 +82,21 @@ export function autoLine(
     const kinds = new Set(e.relationshipIds.map((id) => relKinds?.get(id) ?? ""));
     const only = kinds.size === 1 ? ([...kinds][0] ?? "") : "";
     const look = CONNECTION_LOOK[only];
-    return look ? { color: look.color, group: only } : null;
+    return look ? { color: c.connection[only]!, group: only } : null;
   }
-  if (e.stageCount > 0) return { color: pipelineColor(e.id), group: "pipeline" };
+  if (e.stageCount > 0) return { color: pipelineColor(e.id, c), group: "pipeline" };
   const kind = kindOfLine(e.kind, e.technologies);
   const look = CONNECTION_LOOK[kind];
-  return look ? { color: look.color, dash: look.dash, group: kind } : null;
+  return look ? { color: c.connection[kind]!, dash: look.dash, group: kind } : null;
 }
-
-/** The accent of a kind of box (icon, and the tint of its card). */
-export const KIND_HUE: Record<string, string> = {
-  person: "#f0abfc",
-  softwareSystem: "#60a5fa",
-  container: "#2dd4bf",
-  component: "#a78bfa",
-  stage: "#c4b5fd",
-  file: "#86efac",
-};
 
 /**
  * The pipeline colour of the stages of a connection's inside view, getting stronger along the pipeline so the
  * order can be seen: the first stage is the palest, the last the fullest.
  */
-export function stageAccent(relationshipId: string, index: number, count: number): { color: string; strength: number } {
+export function stageAccent(relationshipId: string, index: number, count: number, c: Colours): { color: string; strength: number } {
   return {
-    color: pipelineColor(relationshipId),
+    color: pipelineColor(relationshipId, c),
     strength: count <= 1 ? 1 : 0.55 + (0.45 * index) / (count - 1),
   };
 }

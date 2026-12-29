@@ -10,7 +10,7 @@ import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/c
 import { pageDoes, seenInPart } from "../common/historyText";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
-import { CHANGE_COLORS } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
 import { VISIBLE_ONLY } from "../../../src/shared/hidingWords";
 import { VisibleOnly } from "../common/Visibility";
@@ -24,7 +24,8 @@ import { RemoteDialog } from "./RemoteDialog";
 
 /** `partial`: the commit touches parts this person cannot see, so nothing to show is not the same as no change to the model. */
 function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }) {
-  const parts: [number, string, string][] = [
+  const colours = useColours();
+  const parts: [number, "added" | "changed" | "removed", string][] = [
     [s.added, "added", `+${s.added}`],
     [s.changed, "changed", `~${s.changed}`],
     [s.removed, "removed", `−${s.removed}`],
@@ -33,7 +34,7 @@ function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }
   return (
     <span className="hist-sum">
       {shown.map(([, kind, text]) => (
-        <span key={kind} style={{ color: CHANGE_COLORS[kind as keyof typeof CHANGE_COLORS] }}>
+        <span key={kind} style={{ color: colours.change[kind] }}>
           {text}
         </span>
       ))}
@@ -46,6 +47,7 @@ function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }
 const leftOut = (ch: HistoryChange): number => Math.max(0, ch.summary.added + ch.summary.changed + ch.summary.removed - ch.items.length);
 
 export function HistoryPage({ hub }: { hub: HubInfo }) {
+  const colours = useColours();
   const [only, setOnly] = useState<string | null>(null);
   const [data, setData] = useState<HistoryList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -232,7 +234,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                           <ul>
                             {ch.items.map((it, i) => (
                               <li key={i}>
-                                <span className="dot" style={{ background: CHANGE_COLORS[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
+                                <span className="dot" style={{ background: colours.change[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
                               </li>
                             ))}
                             {leftOut(ch) > 0 && (

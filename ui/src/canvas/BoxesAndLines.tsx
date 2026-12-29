@@ -40,6 +40,8 @@ import {
 import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
+import { shownColour } from "../colours";
+import { useColours } from "../hooks/useTheme";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
@@ -253,6 +255,7 @@ const LATE_DOUBLE = 1500;
 
 export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4NodeType>) {
   const { el, overlay, w, h } = data;
+  const colours = useColours();
   const resizeFrom = useRef<Rect4>({ x: 0, y: 0, width: w, height: h });
   const [renaming, setRenaming] = useState(false);
   const renameTimer = useRef<number | undefined>(undefined);
@@ -275,7 +278,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.renameNow]);
-  const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color });
+  const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color }, colours);
   const { type, outline, stroke } = look;
   const inset = outline ? shapeInset(type, w, h) : { top: 10, bottom: 10, left: 12, right: 12 };
   const fs = el.style?.fontSize ?? 14;
@@ -806,6 +809,7 @@ function nearestPiece(pts: Poly, q: Pt): number {
 }
 
 export function C4Edge({ id, source, target, data, selected, markerEnd, markerStart }: EdgeProps & { data?: C4EdgeData }) {
+  const colours = useColours();
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const rf = useReactFlow();
@@ -1072,6 +1076,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     if (JSON.stringify(next) !== JSON.stringify(data.layout)) data.onGeom(id, next);
   };
   const editing = !!selected && data.editable && !data.highlight;
+  const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
   const handleStyle = (p: Pt): React.CSSProperties => ({ transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)` });
@@ -1089,7 +1094,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 
   return (
     <>
-      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, colours, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1124,7 +1129,11 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
       <EdgeLabelRenderer>
         <div
           className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
-          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined, color: colourOf(data.style.text) }}
+          style={{
+            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
+            fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined,
+            color: ownText && shownColour(ownText, colours, colours.card, 4.5),
+          }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
           ref={measureLabel}
@@ -1268,7 +1277,7 @@ export function MarkerDefs() {
           <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "context-stroke", stroke: "context-stroke" }} />
         </marker>
         <marker id="dp-head-diamond-open" refX="19" refY="10" {...common}>
-          <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "#121417", stroke: "context-stroke", strokeWidth: 1.5 }} />
+          <path d="M1 10 L10 4 L19 10 L10 16 Z" style={{ fill: "var(--bg)", stroke: "context-stroke", strokeWidth: 1.5 }} />
         </marker>
         <marker id="dp-head-circle" refX="17" refY="10" {...common}>
           <circle cx="10" cy="10" r="6" style={{ fill: "context-stroke", stroke: "context-stroke" }} />

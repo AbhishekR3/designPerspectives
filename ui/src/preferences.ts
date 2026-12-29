@@ -227,6 +227,9 @@ export const PICTURE_KEY = "dp.pictureKey";
 /** How the home page lists projects: "grid" (cards) or "list". */
 export const HOME_VIEW_KEY = "dp.homeView";
 
+/** The theme a person chose in this browser: "light" or "dark"; not there: as the computer has it. */
+export const THEME_KEY = "dp.theme";
+
 /** Wave 29: the notice about the first intercept point was shown in this browser. */
 export const TESTING_NOTICE_KEY = "dp.testingNotice";
 

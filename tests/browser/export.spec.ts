@@ -541,6 +541,21 @@ test("the window attribute data-narrow follows the width: on at 900px, off at 90
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-narrow"))).toBe(false);
 });
 
+for (const form of FORMS)
+  test(`${form}: the theme is the one of the reader's computer, and the switch changes it, without a style the page policy would stop`, async ({ page, site }) => {
+    const stopped = await watchPolicy(page);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(form === "one file" ? site.oneFile : site.url);
+    await expect(page.getByTestId("snapshot-banner")).toBeVisible();
+    const theme = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    expect(await theme()).toEqual(["light", "rgb(243, 244, 246)"]);
+    await page.getByTestId("theme-switch").selectOption({ label: "Dark" });
+    await expect.poll(theme).toEqual(["dark", "rgb(18, 20, 23)"]);
+    await page.getByTestId("theme-switch").selectOption({ label: "Computer" });
+    await expect.poll(theme).toEqual(["light", "rgb(243, 244, 246)"]);
+    expect(await stopped()).toEqual([]);
+  });
+
 test.describe("an export as one file", () => {
   /** Requests for something that is not already in the page: its pictures have data: and blob: addresses. */
   const outside = (seen: readonly string[]) => seen.filter((r) => !/^GET (data|blob):/.test(r));

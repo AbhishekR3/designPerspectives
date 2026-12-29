@@ -8,7 +8,8 @@ import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
-import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
+import { CHANGE_LABEL } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import { recentLabel, type RecentVersion } from "../preferences";
 import { needsText } from "../pages/importPermissions";
 import type { AppState, DraftInfo } from "../types";
@@ -488,11 +489,12 @@ const SIGN: Record<string, string> = { added: "+", changed: "~", removed: "−" 
 
 /** Counts of added / changed / removed objects; `compact` (the banner) shows "+1 ~0 −5". */
 export function SummaryChips({ s, compact = false }: { s: { added: number; changed: number; removed: number; layout: number; code?: number }; compact?: boolean }) {
+  const colours = useColours();
   return (
     <span className="change-summary small" data-testid="change-summary">
       {(["added", "changed", "removed"] as const).map((k) => (
         <span key={k} className="change-count" title={`${s[k]} ${CHANGE_LABEL[k].toLowerCase()}`} data-count={k}>
-          <span className="dot" style={{ background: CHANGE_COLORS[k] }} />
+          <span className="dot" style={{ background: colours.change[k] }} />
           {compact ? `${SIGN[k]}${s[k]}` : `${s[k]} ${CHANGE_LABEL[k].toLowerCase()}`}
         </span>
       ))}

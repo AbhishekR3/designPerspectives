@@ -5,6 +5,7 @@ import { metricsResponse } from "../../src/core/metrics.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { METRIC_FIGURES } from "../../src/shared/metricFigures.js";
 import type { MetricRow } from "../../src/shared/types.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { filterKnown, type Filter } from "../../ui/src/colourOverlays.js";
 import {
   bandOf,
@@ -47,12 +48,12 @@ describe("the overlay", () => {
   });
 
   it("has a colour of its own for each band, all of one hue", () => {
-    for (const f of METRIC_FIGURES) {
-      const colours = metricBands(f).map((b) => b.color);
+    for (const [f, c] of METRIC_FIGURES.flatMap((f) => [[f, COLOURS.dark] as const, [f, COLOURS.light] as const])) {
+      const colours = metricBands(f).map((b) => c.metric[b.step]);
       expect(new Set(colours).size, f).toBe(colours.length);
-      for (const c of colours) {
-        const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
-        expect(b > g && g > r, `${f} ${c} is a blue`).toBe(true);
+      for (const hex of colours) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+        expect(b > g && g > r, `${f} ${hex} is a blue`).toBe(true);
       }
     }
   });

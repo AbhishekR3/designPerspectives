@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppState, CharacteristicRow, CharacteristicsResponse, Diagram, DiagramNode, ElementSummary, Finding, FindingsResponse, NodeKind, ObjectTarget, Rating } from "../../src/shared/types.js";
 import type { VitalityInput } from "../../src/shared/characteristics.js";
+import { COLOURS } from "../../ui/src/colours.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, sameSpec, specExists, specLabel } from "../../ui/src/colourOverlays.js";
 
 /*
@@ -506,7 +507,7 @@ const own = node("c2", "container", "sys", [{ name: "Security", rating: 4, targe
 const component = node("k", "component", "c2", [{ name: "Security", rating: 4 }]);
 const bare = node("c3", "container", "sys", []);
 const overlayState = { elements: [system, inherits, own, component, bare], characteristics: DEFS, compare: null } as unknown as AppState;
-const gapOfBox = (el: ElementSummary, name = "Security") => overlayOf({ kind: "gap", name }, el, overlayState, new Map());
+const gapOfBox = (el: ElementSummary, name = "Security") => overlayOf({ kind: "gap", name }, el, overlayState, new Map(), COLOURS.dark);
 
 describe("the gap overlay", () => {
   it("is written and read as @gap:<name>, also for a name with a colon, and is not the rating overlay", () => {
@@ -524,7 +525,7 @@ describe("the gap overlay", () => {
   });
 
   it("has four bands in the legend, each with a colour of its own that is not one of another", () => {
-    const items = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram);
+    const items = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram, COLOURS.dark);
     expect(items.map((i) => i.key)).toEqual(["met", "short-1", "short-2", "short-more"]);
     expect(new Set(items.map((i) => i.color)).size).toBe(4);
   });
@@ -542,7 +543,7 @@ describe("the gap overlay", () => {
   });
 
   it("colours a box as its band in the legend, and says the gap in words", () => {
-    const [short] = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram).filter((i) => i.key === "short-more");
+    const [short] = legendItems({ kind: "gap", name: "Security" }, overlayState, {} as Diagram, COLOURS.dark).filter((i) => i.key === "short-more");
     expect(gapOfBox(system)).toEqual({ key: "short-more", chip: "3 short", color: short!.color, title: "3 short", spoken: "Security gap: 3 short" });
   });
 

@@ -5,7 +5,8 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { FROM_SYSTEM } from "../../../src/shared/characteristics";
-import { isRated, nearestRating, RATING_COLORS } from "../colourOverlays";
+import { isRated, nearestRating } from "../colourOverlays";
+import { useColours } from "../hooks/useTheme";
 import { arrowStar, clickedStars, noNumber } from "./characteristicsText";
 import { useChosen } from "./chosen";
 import { forgetTyped, useSavedHere } from "./leaveField";
@@ -41,6 +42,7 @@ export function StarsField({
   /** Null clears the value. Absent: the person cannot change it. */
   onSave?(v: number | null): Promise<boolean>;
 }) {
+  const colours = useColours();
   const { value: own, choose } = useChosen(value);
   const [typed, setTyped] = useState<string | null>(null);
   // Text that the browser could not read as a number (a number field then reports an empty value).
@@ -65,7 +67,7 @@ export function StarsField({
   const fromSystem = own === undefined && inherited !== undefined;
   // The star that shows as chosen: a quarter shows as its nearest whole one.
   const near = isRated(shown) ? nearestRating(shown) : undefined;
-  const color = kind === "current" && near !== undefined ? RATING_COLORS[near] : undefined;
+  const color = kind === "current" && near !== undefined ? colours.rating[near] : undefined;
   const testId = kind === "current" ? { star: "rate", field: "rating-value", bad: "rating-bad" } : { star: "need", field: "need-value", bad: "need-bad" };
   const note = fromSystem && <span className="muted small">{FROM_SYSTEM}</span>;
 

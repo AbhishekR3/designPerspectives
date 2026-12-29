@@ -1,23 +1,13 @@
 /**
  * How a box and a line of a diagram look: fill, border, dash and text colour, worked out from the kind, the hand-set style, the overlay
- * and the step of a flow. One place for the canvas (BoxesAndLines.tsx, Canvas.tsx) and for the key that explains it (common/diagramKey.ts),
+ * and the step of a flow, in the colours of a theme (`Colours`, ../colours.ts). One place for the canvas (BoxesAndLines.tsx, Canvas.tsx) and for the key that explains it (common/diagramKey.ts),
  * so that the key can never show a look the diagram does not have (MOD-15). Pure: no React and no DOM.
  */
-import { KIND_HUE } from "../lineColours.js";
+import { shownColour, type Colours, type MarkLook } from "../colours.js";
 import type { DiagramNode, Style } from "../../../src/shared/types.js";
 
-// Accent colour per C4 kind (icon colour on the dark cards).
-export const KIND_COLOR: Record<string, string> = {
-  person: "#cbd5e1",
-  softwareSystem: "#60a5fa",
-  container: "#38bdf8",
-  component: "#7dd3fc",
-  stage: "#c4b5fd",
-  file: "#86efac",
-};
-export const CARD_FILL = "#1c1f24";
-export const CARD_STROKE = "#3a3f47";
-export const EXTERNAL_FILL = "#17191d";
+export type { MarkLook };
+
 /** The border of a box that is external, unless one was set by hand. */
 const EXTERNAL_DASH = "6 4";
 /** Symbols drawn as their own outline; every other type is a card with an icon. */
@@ -26,33 +16,9 @@ export const OUTLINE_SHAPES: ReadonlySet<string> = new Set(["database", "cache",
 /** Arrowheads beyond the two built into the canvas library. They take the colour of their line. */
 export const CUSTOM_HEADS = ["diamond", "diamond-open", "circle", "bar"] as const;
 
-export const FLOW_CURRENT = "#5ee1f5";
-export const FLOW_PAST = "#2a7f8f";
-
 /** How much of a box is left when it is faded: out of focus or not in the step of a flow, without a value of the overlay, of the compared version, or
  *  outside the code shown. Written in canvas.css too (`.dimmed`, `.no-value`, `.ghost`, `.outside`); a unit test compares the two. */
 export const FADED = { dimmed: 0.25, noValue: 0.5, ghost: 0.5, outside: 0.7 } as const;
-
-export interface MarkLook {
-  color: string;
-  border: string;
-  fill?: string;
-  dashed?: boolean;
-}
-/** The marks on boxes and lines as canvas.css draws them, in plain colours: a downloaded picture has no stylesheet. A unit test compares the two. */
-export const MARK_LOOK = {
-  subtle: { color: "#8b929b", border: "#3d424a" },
-  cost: { color: "#fde68a", border: "#5c4a17", fill: "#2a2e34" },
-  "sens-public": { color: "#6ee7b7", border: "#1f5a46", fill: "#10261f" },
-  "sens-internal": { color: "#7dd3fc", border: "#1e4a66", fill: "#0f2433" },
-  "sens-confidential": { color: "#fcd34d", border: "#6b5420", fill: "#2c2412" },
-  "sens-restricted": { color: "#fca5a5", border: "#7f1d1d", fill: "#2a1414" },
-  changed: { color: "#fde68a", border: "#f59e0b", fill: "#2a2e34" },
-  breaking: { color: "#fecaca", border: "#f87171", fill: "#2a2e34" },
-  condition: { color: "#5ee1f5", border: "#3d424a" },
-  "hidden-links": { color: "#e6e8eb", border: "#8b929b", fill: "#111316", dashed: true },
-  "variant-only": { color: "#c4cad1", border: "#f59e0b", fill: "#1a1d21", dashed: true },
-} satisfies Record<string, MarkLook>;
 
 const COLOUR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+|(?:rgb|hsl)a?\((?:[0-9 .,%/]|deg)*\))$/i;
 
@@ -128,37 +94,47 @@ export interface BoxLook {
   icon?: string;
 }
 
+/** The text on a box: what was set by hand, else what can be read on its card. */
+function boxText(set: string | undefined, fill: string, ownFill: boolean, c: Colours): string {
+  // A text colour and a fill set by hand belong together; one chosen for dp's own card was chosen for a dark one.
+  if (set) return ownFill ? set : shownColour(set, c, fill, 4.5);
+  return ownFill ? textColorFor(fill) : c.boxText;
+}
+
 /** A box's look. `colourful`: the diagram has its own colours; `overlayColor`: the colour of the box's value in the overlay (null: it has none, or no overlay is on). */
 export function boxLook(
   el: Pick<DiagramNode, "kind" | "external" | "archType"> & { style?: Style },
   { colourful, accent = null, overlayColor = null }: { colourful: boolean; accent?: Accent | null; overlayColor?: string | null },
+  c: Colours,
 ): BoxLook {
   const st = el.style ?? {};
-  const own = { fill: colourOf(st.fill), stroke: colourOf(st.stroke) };
+  const ownStroke = colourOf(st.stroke);
+  const own = { fill: colourOf(st.fill), stroke: ownStroke && shownColour(ownStroke, c) };
   const type = el.kind === "person" ? "person" : el.archType || "box";
-  let fill = own.fill ?? (el.external ? EXTERNAL_FILL : CARD_FILL);
-  let stroke = own.stroke ?? CARD_STROKE;
+  let fill = own.fill ?? (el.external ? c.externalCard : c.card);
+  let stroke = own.stroke ?? c.cardStroke;
   const dash = dashFor(st.strokeStyle) ?? (el.external && !own.stroke ? EXTERNAL_DASH : undefined);
   let strokeWidth = st.strokeWidth ?? 1.2;
   if (overlayColor) {
-    fill = mix(overlayColor, own.fill ?? CARD_FILL, 0.2);
+    fill = mix(overlayColor, own.fill ?? c.card, 0.2);
     stroke = overlayColor;
     strokeWidth = Math.max(strokeWidth, 1.6);
   }
   // Colour of its own: a pipeline's hue on a stage, else a quiet tint of the kind. A fill or line colour set by hand and an overlay come first.
-  const hue = colourful && !overlayColor ? (accent?.color ?? KIND_HUE[el.kind] ?? null) : null;
+  const hue = colourful && !overlayColor ? (accent?.color ?? c.kindHue[el.kind] ?? null) : null;
   if (hue) {
     const k = accent ? accent.strength : 1;
     const [bgShare, lineShare] = accent ? [0.16 * k, 0.75 * k] : el.external ? [0.04, 0.35] : [0.08, 0.45];
     if (!own.fill) fill = mix(hue, fill, bgShare);
-    if (!own.stroke) stroke = mix(hue, CARD_STROKE, lineShare);
+    if (!own.stroke) stroke = mix(hue, c.cardStroke, lineShare);
   }
-  const text = colourOf(st.text) ?? (own.fill && !overlayColor ? textColorFor(fill) : "#e8eaed");
-  return { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? KIND_HUE : KIND_COLOR)[el.kind] };
+  const text = boxText(colourOf(st.text), fill, !!own.fill, c);
+  return { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? c.kindHue : c.kindIcon)[el.kind] };
 }
 
-export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }): string {
-  return colourOf(d.style.stroke) ?? d.auto?.color ?? (d.derived ? "#4f565f" : "#6b727c");
+export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }, c: Colours): string {
+  const own = colourOf(d.style.stroke);
+  return own ? shownColour(own, c) : (d.auto?.color ?? (d.derived ? c.derivedLine : c.line));
 }
 
 /** What the look of a line depends on (a part of `C4EdgeData`). */
@@ -185,14 +161,14 @@ export interface LineLook {
 }
 
 /** A line's look, as the style of its path: inline (not only CSS), so that a picture of the diagram keeps its lines. */
-export function lineLook(d: LineState, selected = false): LineLook {
-  let stroke = edgeColor(d);
+export function lineLook(d: LineState, c: Colours, selected = false): LineLook {
+  let stroke = edgeColor(d, c);
   let strokeWidth = d.style.strokeWidth ?? (d.auto?.group === "pipeline" ? 2.2 : 1.6);
   let strokeDasharray: string | undefined = dashFor(d.style.strokeStyle) ?? (d.derived ? "6 5" : d.auto?.dash);
   if (d.changeColor) [stroke, strokeWidth] = [d.changeColor, Math.max(2.2, strokeWidth)];
   if (d.ghost) strokeDasharray = "3 5";
-  if (d.highlight === "past") [stroke, strokeWidth] = [FLOW_PAST, 2];
-  if (d.highlight === "current") [stroke, strokeWidth, strokeDasharray] = [FLOW_CURRENT, 2.6, undefined];
-  if (selected) [stroke, strokeWidth] = ["#f59e0b", Math.max(3, strokeWidth)];
+  if (d.highlight === "past") [stroke, strokeWidth] = [c.flowPast, 2];
+  if (d.highlight === "current") [stroke, strokeWidth, strokeDasharray] = [c.flowCurrent, 2.6, undefined];
+  if (selected) [stroke, strokeWidth] = [c.selected, Math.max(3, strokeWidth)];
   return { stroke, strokeWidth, strokeDasharray, fill: "none", opacity: d.dimmed ? 0.2 : d.ghost ? 0.6 : 1 };
 }

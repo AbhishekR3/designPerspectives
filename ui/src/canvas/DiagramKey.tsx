@@ -3,6 +3,7 @@ import { keyDots } from "../common/diagramKey";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyRow } from "../common/keyTypes";
 import { othersOpen, useDismiss } from "../common/useDismiss";
 import { typingNow } from "../panels/formParts";
+import { useColours } from "../hooks/useTheme";
 import { KeySample } from "./KeySample";
 
 /** The keys that scroll the rows. They stay here: a selected box would move with the arrows. */
@@ -39,7 +40,8 @@ export function DiagramKey({ rows, colourful, setColourful }: { rows: readonly K
     },
   );
   const id = useId();
-  const dots = colourful ? keyDots(rows).slice(0, 4) : [];
+  const colours = useColours();
+  const dots = colourful ? keyDots(rows, colours).slice(0, 4) : [];
   const groups = KEY_GROUPS.map((g) => ({ g, rows: rows.filter((r) => r.group === g) })).filter((x) => x.rows.length > 0);
   const keepArrows = (e: KeyboardEvent) => {
     if (SCROLLS.has(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) e.stopPropagation();
@@ -81,7 +83,7 @@ export function DiagramKey({ rows, colourful, setColourful }: { rows: readonly K
                 <ul className="diagram-key-list" role="list" aria-labelledby={`${id}-${g}`}>
                   {list.map((r) => (
                     <li className="diagram-key-row" key={r.id} data-testid={`key-row-${r.id}`}>
-                      <KeySample sample={r.sample} />
+                      <KeySample sample={r.sample} colours={colours} />
                       <span>
                         {r.label}{" "}
                         {r.n !== undefined && (

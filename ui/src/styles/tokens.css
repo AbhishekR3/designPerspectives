@@ -1,4 +1,7 @@
-/* designPerspectives — dark theme with floating controls over the canvas. */
+/*
+ * designPerspectives: floating controls over the canvas, in a dark and a light theme. `data-theme` on the root element says which one is on
+ * (common/theme.ts); every colour of the app is one of the tokens below, so a rule in another file names a token and never a colour.
+ */
 :root {
   --bg: #121417; /* canvas */
   --panel: #181a1e; /* sidebars */
@@ -16,6 +19,111 @@
   --warn-bg: #2c2412;
   --warn-line: #6b5420;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  /* the controls */
+  --raise-hover: #2b3037;
+  --line-hover: #555c66;
+  --primary: #0e7490;
+  --primary-hover: #0891b2;
+  --on-primary: #fff;
+  --accent-bg: #142a31;
+  --accent-line: #1e5670;
+  --accent-fill: #1e5670;
+  --accent-soft: rgba(94, 225, 245, 0.18);
+  --current-bg: #102328;
+  --info: #c7d2fe;
+  --link-line: #2b4b66;
+  --wash-1: rgba(255, 255, 255, 0.04);
+  --wash-2: rgba(255, 255, 255, 0.06);
+  --wash-3: rgba(255, 255, 255, 0.08);
+  --shade: rgba(0, 0, 0, 0.18);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --chip-bg: #1e3a4a;
+  --chip-text: #cfe8f5;
+  --chip-hover: #24506a;
+  --well: #0b0d10;
+  --well-text: #e2e8f0;
+  --step-bg: #191c20;
+  /* good, bad and in between */
+  --warn: #fbbf24;
+  --warn-text: #e0b04a;
+  --on-amber: #1a1203;
+  --on-danger: #fff;
+  --danger-line: #6b2c2c;
+  --bad: #fca5a5;
+  --bad-bg: #2a1414;
+  --bad-strong: #fecaca;
+  --good: #86efac;
+  --good-line: #23573a;
+  --good-bg: #13261b;
+  --good-strong: #bbf7d0;
+  --good-strong-line: #1f5a3a;
+  --ok: #6ee7b7;
+  --ok-line: #1f5a46;
+  --ok-bg: #10261f;
+  --ok-mark: #34d399;
+  --done: #22c55e;
+  --violet: #a78bfa;
+  /* the levels, C1 to C4 */
+  --c1: #93c5fd;
+  --c1-line: #31507a;
+  --c2: #7dd3fc;
+  --c2-line: #1e5670;
+  --c3: #a5f3fc;
+  --c3-line: #1f5a63;
+  --c4: #86efac;
+  --c4-line: #25573a;
+  /* the diagram (the same values as COLOURS in ui/src/colours.ts, for what code draws too) */
+  --dots: #262a30;
+  --card-shade: rgba(0, 0, 0, 0.35);
+  --symbol-shade: rgba(0, 0, 0, 0.4);
+  --drag-shade: rgba(0, 0, 0, 0.6);
+  --glow: rgba(94, 225, 245, 0.35);
+  --glow-mid: rgba(94, 225, 245, 0.6);
+  --glow-strong: rgba(94, 225, 245, 0.7);
+  --box-desc: #a8afb8;
+  --box-faint: #7b838d;
+  --external-name: #c2c8cf;
+  --person-badge: #e8eaed;
+  --person-icon: #111;
+  --tag-bg: #111316;
+  --tag-text: #e8eaed;
+  --chip-ink: #ffffff;
+  --badge-bg: #2a2e34;
+  --badge-text: #d1d5db;
+  --cost: #fde68a;
+  --cost-line: #5c4a17;
+  --internal: #7dd3fc;
+  --internal-line: #1e4a66;
+  --internal-bg: #0f2433;
+  --confidential: #fcd34d;
+  --restricted-line: #7f1d1d;
+  --boundary-line: #353a41;
+  --boundary-bg: rgba(255, 255, 255, 0.022);
+  --boundary-text: #b6bdc6;
+  --edge: #6b727c;
+  --edge-derived: #4f565f;
+  --edge-past: #2a7f8f;
+  --edge-label-bg: #1a1d21;
+  --edge-label-line: #30353c;
+  --edge-label-text: #c4cad1;
+  --edge-label-current: #e8fbff;
+  --sticky-text: #2b2410;
+  --sticky-bg: #fff3b0;
+  --sticky-line: #d9b83a;
+  --sticky-tag: #6b5a14;
+  /* System Testing */
+  --test-bg: #132b22;
+  --test-line: #1f6a47;
+  --test-text: #cdeede;
+  --test-fill: #1f6a47;
+  /* the small pictures of projects */
+  --thumb-line: #3d4651;
+  --thumb-fill: #1e3a4a;
+  --thumb-stroke: #2f6a86;
+  --thumb-person: #23324a;
+  --thumb-person-stroke: #4a6ea8;
+  --thumb-ext: #2a2e35;
+  --thumb-ext-stroke: #4a515b;
   font-family:
     ui-sans-serif,
     system-ui,
@@ -27,7 +135,6 @@
     sans-serif;
   font-size: 13px;
   color: var(--text);
-  color-scheme: dark;
   /* spacing, radius, control sizes */
   --space-1: 4px;
   --space-2: 6px;
@@ -67,4 +174,134 @@
   --z-toast: 150; /* messages: above pages and dialogs, so a result is never hidden by what caused it */
   --z-ctx-menu: 200;
   --z-tooltip: 300; /* over everything, including menus and dialogs */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The light theme. Text is at least 4.5:1 on what it stands on, lines and icons that say something 3:1 (tests/unit/theme.test.ts). */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f6;
+  --panel: #fbfbfc;
+  --float: #ffffff;
+  --raise: #eceef1;
+  --line: #dcdfe4;
+  --line-strong: #b4bac3;
+  --text: #1b1f24;
+  --muted: #59616b;
+  --accent: #0e7490;
+  --link: #0b62b8;
+  --danger: #c81e1e;
+  --amber: #a84c08;
+  --green: #13763a;
+  --warn-bg: #fdf3d8;
+  --warn-line: #dcb14c;
+  --shadow: 0 6px 24px rgba(27, 31, 36, 0.16);
+  /* the controls */
+  --raise-hover: #dfe3e8;
+  --line-hover: #8d95a1;
+  --primary: #0e7490;
+  --primary-hover: #155e75;
+  --on-primary: #fff;
+  --accent-bg: #e2f3f7;
+  --accent-line: #7cbccd;
+  --accent-fill: #0e7490;
+  --accent-soft: rgba(14, 116, 144, 0.2);
+  --current-bg: #e2f3f7;
+  --info: #1e3a5f;
+  --link-line: #a9c8e6;
+  --wash-1: rgba(27, 31, 36, 0.05);
+  --wash-2: rgba(27, 31, 36, 0.06);
+  --wash-3: rgba(27, 31, 36, 0.09);
+  --shade: rgba(27, 31, 36, 0.07);
+  --backdrop: rgba(27, 31, 36, 0.4);
+  --chip-bg: #dcecf5;
+  --chip-text: #17475e;
+  --chip-hover: #c5dfec;
+  --well: #ffffff;
+  --well-text: #1b1f24;
+  --step-bg: #f6f7f9;
+  /* good, bad and in between */
+  --warn: #92580a;
+  --warn-text: #855400;
+  --on-amber: #ffffff;
+  --on-danger: #fff;
+  --danger-line: #e0a3a3;
+  --bad: #a11616;
+  --bad-bg: #fdeaea;
+  --bad-strong: #991b1b;
+  --good: #166534;
+  --good-line: #9bd0ad;
+  --good-bg: #e6f6ec;
+  --good-strong: #14532d;
+  --good-strong-line: #86c79c;
+  --ok: #04684b;
+  --ok-line: #8fcdb5;
+  --ok-bg: #e2f5ed;
+  --ok-mark: #0f9d6e;
+  --done: #15803d;
+  --violet: #6d28d9;
+  /* the levels, C1 to C4 */
+  --c1: #1d4ed8;
+  --c1-line: #a5c0f0;
+  --c2: #0369a1;
+  --c2-line: #8fc6e0;
+  --c3: #0e7490;
+  --c3-line: #8cc9d4;
+  --c4: #15803d;
+  --c4-line: #9bd0ad;
+  /* the diagram (the same values as COLOURS in ui/src/colours.ts, for what code draws too) */
+  --dots: #d3d8de;
+  --card-shade: rgba(27, 31, 36, 0.14);
+  --symbol-shade: rgba(27, 31, 36, 0.18);
+  --drag-shade: rgba(27, 31, 36, 0.3);
+  --glow: rgba(14, 116, 144, 0.35);
+  --glow-mid: rgba(14, 116, 144, 0.5);
+  --glow-strong: rgba(14, 116, 144, 0.55);
+  --box-desc: #4d5560;
+  --box-faint: #646d78;
+  --external-name: #3b424c;
+  --person-badge: #475569;
+  --person-icon: #ffffff;
+  --tag-bg: #ffffff;
+  --tag-text: #1b1f24;
+  --chip-ink: #000000;
+  --badge-bg: #eceef1;
+  --badge-text: #3b424c;
+  --cost: #7a4d00;
+  --cost-line: #d9b45f;
+  --internal: #075985;
+  --internal-line: #93c5e4;
+  --internal-bg: #e1f0fa;
+  --confidential: #7a4d00;
+  --restricted-line: #d97777;
+  --boundary-line: #c3c9d1;
+  --boundary-bg: rgba(27, 31, 36, 0.022);
+  --boundary-text: #4d5560;
+  --edge: #6f7782;
+  --edge-derived: #7f8894;
+  --edge-past: #438c9e;
+  --edge-label-bg: #ffffff;
+  --edge-label-line: #d3d8de;
+  --edge-label-text: #3b424c;
+  --edge-label-current: #0b4a5c;
+  --sticky-text: #2b2410;
+  --sticky-bg: #fff3b0;
+  --sticky-line: #d9b83a;
+  --sticky-tag: #6b5a14;
+  /* System Testing */
+  --test-bg: #e0f2e9;
+  --test-line: #8cc7a8;
+  --test-text: #14532d;
+  --test-fill: #1f6a47;
+  /* the small pictures of projects */
+  --thumb-line: #a9b1bc;
+  --thumb-fill: #d5eaf4;
+  --thumb-stroke: #5ea3bf;
+  --thumb-person: #dbe6f7;
+  --thumb-person-stroke: #7d9fd6;
+  --thumb-ext: #e4e7eb;
+  --thumb-ext-stroke: #a9b1bc;
 }

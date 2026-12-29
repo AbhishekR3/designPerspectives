@@ -6,11 +6,11 @@
   gap: 8px;
 }
 .toast.error {
-  border-color: #6b2c2c;
-  color: #fecaca;
+  border-color: var(--danger-line);
+  color: var(--bad-strong);
 }
 .toast.info {
-  color: #c7d2fe;
+  color: var(--info);
 }
 .help-card {
   position: absolute;
@@ -171,7 +171,7 @@ kbd {
   right: 1px;
   border-radius: 999px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   pointer-events: none;
 }
 .bell-count {
@@ -186,7 +186,7 @@ kbd {
 .bell-dot {
   width: 7px;
   height: 7px;
-  background: #fbbf24;
+  background: var(--warn);
 }
 .pop-menu.bell-panel {
   width: min(360px, calc(100vw - 2 * var(--gutter)));
@@ -228,7 +228,7 @@ kbd {
   color: var(--danger);
 }
 .bell-item.warn svg {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .bell-row {
   display: flex;
@@ -396,7 +396,7 @@ kbd {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -493,7 +493,7 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px;
-  background: #0b0d10;
+  background: var(--well);
 }
 .search-box {
   width: min(560px, calc(100vw - 2 * var(--space-5)));
@@ -582,8 +582,8 @@ kbd {
   white-space: pre-wrap;
 }
 .toast.success {
-  border-color: #1f5a3a;
-  color: #bbf7d0;
+  border-color: var(--good-strong-line);
+  color: var(--good-strong);
 }
 
 /* "Move to…": the list of possible new parents. */
@@ -620,11 +620,11 @@ kbd {
   overflow-wrap: anywhere;
 }
 .move-target:hover {
-  background: var(--panel-2, rgba(255, 255, 255, 0.06));
+  background: var(--wash-2);
 }
 .move-target.on {
   border-color: var(--accent);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--wash-3);
 }
 
 :where(:root[data-short]) .modal {

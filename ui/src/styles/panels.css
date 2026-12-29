@@ -162,7 +162,7 @@
   border-bottom: 1px solid var(--line);
 }
 .steps li.current {
-  background: #102328;
+  background: var(--current-bg);
 }
 .step-head {
   display: flex;
@@ -194,8 +194,8 @@
   max-width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
-  background: #1e3a4a;
-  color: #cfe8f5;
+  background: var(--chip-bg);
+  color: var(--chip-text);
   border-radius: 5px;
   padding: 1px 2px 1px 8px;
   font-size: 12px;
@@ -453,7 +453,7 @@ button.key-code-chip:focus-visible {
   width: 18px;
   height: 18px;
   padding: 0;
-  border: 1px solid #555c66;
+  border: 1px solid var(--line-hover);
   border-radius: 3px;
 }
 .swatches .sw.on {
@@ -463,7 +463,7 @@ button.key-code-chip:focus-visible {
   width: 28px;
   height: 22px;
   padding: 0;
-  border: 1px solid #555c66;
+  border: 1px solid var(--line-hover);
 }
 .picker {
   list-style: none;
@@ -564,8 +564,8 @@ button.key-code-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 .example {
-  background: #0b0d10;
-  color: #e2e8f0;
+  background: var(--well);
+  color: var(--well-text);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px;
@@ -632,13 +632,13 @@ button.change-item .muted {
   font-weight: 600;
 }
 .field-diff .before {
-  color: #fca5a5;
+  color: var(--bad);
   text-decoration: line-through;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .field-diff .after {
-  color: #86efac;
+  color: var(--good);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -730,7 +730,7 @@ button.change-item .muted {
   /* No see-through border on the others: with the high contrast colours of a system each row would have the bar. */
   border-left: 3px solid var(--accent);
   padding-left: var(--space-3);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--wash-1);
 }
 .agent-row > :not(.change-item) {
   margin-left: 14px;
@@ -777,10 +777,10 @@ button.change-item .muted {
   gap: 8px;
   flex-wrap: wrap;
   padding: 6px 10px;
-  border: 1px solid #1e5670;
-  background: #142a31;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-bg);
   border-radius: 8px;
-  color: #c7d2fe;
+  color: var(--info);
 }
 .draft-note .spacer {
   flex: 1;
@@ -818,14 +818,14 @@ button.change-item .muted {
 }
 .plan-item.done .plan-status,
 .plan-item.done .plan-evidence {
-  color: #22c55e;
+  color: var(--done);
 }
 .plan-item.open .plan-status,
 .plan-item.open .plan-evidence {
-  color: #f59e0b;
+  color: var(--amber);
 }
 .plan-item.manual .plan-status {
-  color: #a78bfa;
+  color: var(--violet);
 }
 .plan-title {
   font-weight: 600;
@@ -892,13 +892,13 @@ button.change-item:disabled {
   overflow: auto;
 }
 .sample-line.added {
-  color: #4ade80;
+  color: var(--green);
 }
 .sample-line.changed {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .sample-line.removed {
-  color: #f87171;
+  color: var(--danger);
   text-decoration: line-through;
 }
 .sample-summary {
@@ -913,13 +913,13 @@ button.change-item:disabled {
   border: 1px solid var(--line);
 }
 .sample-chip.added {
-  color: #4ade80;
+  color: var(--green);
 }
 .sample-chip.changed {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .sample-chip.removed {
-  color: #f87171;
+  color: var(--danger);
 }
 
 /* Comments, ideas and questions: the discussion block and the diagram's list. */
@@ -1215,7 +1215,7 @@ button.change-item:disabled {
   padding: 0 4px;
 }
 .att-missing {
-  color: var(--muted, inherit);
+  color: var(--muted);
   font-style: italic;
 }
 .att-usage {
@@ -1226,7 +1226,7 @@ button.change-item:disabled {
   margin: 4px 0 8px;
 }
 .warning-text {
-  color: var(--warn-text, #e0b04a);
+  color: var(--warn-text);
 }
 .att-dialog-body {
   max-height: 70vh;

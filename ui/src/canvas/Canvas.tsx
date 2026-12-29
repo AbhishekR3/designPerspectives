@@ -24,13 +24,14 @@ import { flushSync } from "react-dom";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
-import { CUSTOM_HEADS, FLOW_CURRENT, edgeColor } from "./looks";
+import { useColours } from "../hooks/useTheme";
+import { CUSTOM_HEADS, edgeColor } from "./looks";
 import { MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
 import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
-import { CHANGE_COLORS } from "../colourOverlays";
+import { changeColour } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
 import { estimateLabelSize } from "./labelSize";
@@ -271,6 +272,9 @@ export function Canvas({
     [onSelect],
   );
 
+  /** The colours of the theme that is on. */
+  const colours = useColours();
+
   const baseSizes = useMemo(() => {
     const m: Record<string, Size> = {};
     for (const n of diagram.nodes) m[n.id] = n.size ?? defaultSize(n.kind);
@@ -477,7 +481,7 @@ export function Canvas({
       const data: C4NodeData = {
         el: n,
         colourful,
-        accent: colourful && stageAt >= 0 ? stageAccent(diagram.connector!.relationshipId, stageAt, stageNodes.length) : null,
+        accent: colourful && stageAt >= 0 ? stageAccent(diagram.connector!.relationshipId, stageAt, stageNodes.length, colours) : null,
         w: sz.w,
         h: sz.h,
         overlay: dec.overlay,
@@ -521,6 +525,7 @@ export function Canvas({
   }, [
     diagram,
     colourful,
+    colours,
     positions,
     decorate,
     actions,
@@ -737,8 +742,8 @@ export function Canvas({
       const offset = offsetOf(e);
       const current = stepRel === e.id || !!mark?.paused;
       const label = labelOf(e);
-      const auto = colourful ? autoLine(e, diagram, relKinds) : null;
-      const color = current ? FLOW_CURRENT : edgeColor({ ...e, auto });
+      const auto = colourful ? autoLine(e, diagram, colours, relKinds) : null;
+      const color = current ? colours.flowCurrent : edgeColor({ ...e, auto }, colours);
       const head = e.style.arrowHead ?? "filled";
       const arrow: Edge["markerEnd"] = (CUSTOM_HEADS as readonly string[]).includes(head)
         ? `dp-head-${head}`
@@ -776,7 +781,7 @@ export function Canvas({
         hasDetail: !!e.detailKey || e.drillTargets.length === 1,
         editable: editable && !flow && !e.ghost,
         ghost: !!e.ghost,
-        changeColor: showChanges && e.change ? CHANGE_COLORS[e.change] : null,
+        changeColor: showChanges ? changeColour(e.change ?? undefined, colours) : null,
         auto,
         onGeom: (id, layout) => onLayout({ edges: { [id]: layout } }),
         onSelect: (id) => onSelect({ type: "edge", id }),
@@ -813,6 +818,7 @@ export function Canvas({
   }, [
     diagram,
     colourful,
+    colours,
     relKinds,
     diagramEdges,
     nodes,
@@ -841,10 +847,10 @@ export function Canvas({
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
   const [capturing, setCapturing] = useState(false);
-  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges) } : null), [capturing, nodes, edges]);
+  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges, colours) } : null), [capturing, nodes, edges, colours]);
   /** What is drawn now, for a picture that waited until it was. */
-  const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame });
-  drawnNow.current = { diagram, version, nodes, pictured, pictureFrame };
+  const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame, colours });
+  drawnNow.current = { diagram, version, nodes, pictured, pictureFrame, colours };
   /** The last picture asked for: the next one waits for it. */
   const lastPicture = useRef<Promise<void>>(Promise.resolve());
 
@@ -1026,6 +1032,7 @@ export function Canvas({
               rows: frame?.rows ?? [],
               heads: now.pictured.heads,
               fallbackTitle: now.diagram.title,
+              colours: now.colours,
               keep: inPicture,
             });
           } finally {
@@ -1192,11 +1199,11 @@ export function Canvas({
         <MarkerDefs />
         {pictured && (
           <svg className="marker-defs" aria-hidden="true">
-            <PictureHeads heads={pictured.heads} />
+            <PictureHeads colours={colours} heads={pictured.heads} />
           </svg>
         )}
         <ZoomVar />
-        <Background gap={22} size={1.2} color="#262a30" />
+        <Background gap={22} size={1.2} color="var(--dots)" />
         <Controls
           showInteractive={false}
           position="bottom-right"

@@ -25,6 +25,7 @@ import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
 import { VisibleOnly } from "../common/Visibility";
 import { removedLabel } from "../drafts/ghostText";
+import { useColours } from "../hooks/useTheme";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -90,6 +91,7 @@ export function Dock({
   /** The metric overlays: their figures. Absent: no tab. */
   metrics?: { marks: MetricMarks; data: MetricsResponse | null; error: string | null; onOpen(): void; onTab(open: boolean): void };
 }) {
+  const colours = useColours();
   const [tab, setTab] = useState<Tab | null>(tabOf(overlay));
   // The Focus / Hide menu of a value chip. It is fixed to the window (placed from the chip), so the dock panel's own scrolling does not clip it.
   const [menu, setMenu] = useState<{ key: string; label: string; style: React.CSSProperties } | null>(null);
@@ -137,7 +139,7 @@ export function Dock({
     };
   }, [menu]);
 
-  const techs = techColors(diagram);
+  const techs = techColors(diagram, colours);
   const els = overlayable(diagram);
 
   const subTabs: { spec: OverlaySpec; label: string; count: number; title?: string; description?: string }[] =
@@ -157,7 +159,7 @@ export function Dock({
               label: c.name,
               title: c.description,
               count: els.filter((n) =>
-                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
+                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs, colours).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
               ).length,
             }))
           : tab === "cost"
@@ -177,7 +179,7 @@ export function Dock({
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
   const c = active ? counts(active, diagram, state, techs, findings?.marks, metrics?.marks) : null;
-  const legend = active ? legendItems(active, state, diagram) : [];
+  const legend = active ? legendItems(active, state, diagram, colours) : [];
   const items = active?.kind === "changes" ? legend.map((it) => (it.key === "removed" ? { ...it, label: removedLabel(diagram.nodes, state) } : it)) : legend;
   const spec = active ? encodeSpec(active) : "";
   // The cost of what the diagram is about, with costly boxes around it (other systems) in their own figure.

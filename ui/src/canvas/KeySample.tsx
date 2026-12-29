@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Colours } from "../colours";
 import { Icon, iconFor } from "../common/icons";
 import type { KeyHead, KeySampleData } from "../common/keyTypes";
 import { OUTLINE_SHAPES } from "./looks";
@@ -11,10 +12,6 @@ export const KEY_SAMPLE_H = 20;
 const W = KEY_SAMPLE_W;
 const H = KEY_SAMPLE_H;
 const MID = H / 2;
-/** What the canvas is drawn on: the inside of an open diamond. */
-const GROUND = "#121417";
-const QUIET = "#8b929b";
-const SYMBOL = "#9aa3ad";
 const FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 /** An icon of `size` with its middle at (x, y). Its colour is set here, because the icon draws with `currentColor`. */
@@ -24,7 +21,7 @@ const IconAt = ({ name, size, x, y, color }: { name: string; size: number; x: nu
   </g>
 );
 
-function Box({ s }: { s: Extract<KeySampleData, { type: "box" }> }) {
+function Box({ s, c }: { s: Extract<KeySampleData, { type: "box" }>; c: Colours }) {
   const person = s.icon === "person";
   // A person's badge stands on the upper edge of the card, as on the diagram.
   const top = person ? 6 : 1;
@@ -41,18 +38,18 @@ function Box({ s }: { s: Extract<KeySampleData, { type: "box" }> }) {
       )}
       {person && (
         <>
-          <rect x={W / 2 - 6} y={0.6} width={12} height={12} rx={3} fill="#e8eaed" stroke={s.stroke} strokeWidth={1} />
-          <IconAt name="person" size={9} x={W / 2} y={6.6} color="#111111" />
+          <rect x={W / 2 - 6} y={0.6} width={12} height={12} rx={3} fill={c.personBadge} stroke={s.stroke} strokeWidth={1} />
+          <IconAt name="person" size={9} x={W / 2} y={6.6} color={c.personIcon} />
         </>
       )}
-      {s.icon && !person && <IconAt name={iconFor(s.icon)} size={11} x={W / 2} y={MID} color={s.iconColor ?? QUIET} />}
-      {s.struck && <path d={`M7 ${MID} H${W - 7}`} fill="none" stroke="#e8eaed" strokeWidth={1.4} />}
+      {s.icon && !person && <IconAt name={iconFor(s.icon)} size={11} x={W / 2} y={MID} color={s.iconColor ?? c.muted} />}
+      {s.struck && <path d={`M7 ${MID} H${W - 7}`} fill="none" stroke={c.boxText} strokeWidth={1.4} />}
     </g>
   );
 }
 
 /** A line end that points to the right with its tip at (0, 0), and how far the line stays back from the tip. */
-function headOf(head: KeyHead, color: string): { shape: ReactNode; back: number } {
+function headOf(head: KeyHead, color: string, ground: string): { shape: ReactNode; back: number } {
   switch (head) {
     case "filled":
       return { shape: <path d="M-8 -4 L0 0 L-8 4 Z" fill={color} stroke={color} strokeWidth={1} strokeLinejoin="round" />, back: 6 };
@@ -60,7 +57,7 @@ function headOf(head: KeyHead, color: string): { shape: ReactNode; back: number 
       return { shape: <path d="M-7 -4 L0 0 L-7 4" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />, back: 0 };
     case "diamond":
     case "diamond-open":
-      return { shape: <path d="M-13 0 L-6.5 -4.5 L0 0 L-6.5 4.5 Z" fill={head === "diamond" ? color : GROUND} stroke={color} strokeWidth={1.3} />, back: 13 };
+      return { shape: <path d="M-13 0 L-6.5 -4.5 L0 0 L-6.5 4.5 Z" fill={head === "diamond" ? color : ground} stroke={color} strokeWidth={1.3} />, back: 13 };
     case "circle":
       return { shape: <circle cx={-4.5} cy={0} r={4.5} fill={color} />, back: 8 };
     case "bar":
@@ -68,14 +65,14 @@ function headOf(head: KeyHead, color: string): { shape: ReactNode; back: number 
   }
 }
 
-function Line({ s }: { s: Extract<KeySampleData, { type: "line" }> }) {
+function Line({ s, c }: { s: Extract<KeySampleData, { type: "line" }>; c: Colours }) {
   const [x0, x1] = [1, W - 1];
-  const head = s.head ? headOf(s.head, s.colors[s.colors.length - 1] ?? QUIET) : null;
+  const head = s.head ? headOf(s.head, s.colors[s.colors.length - 1] ?? c.muted, c.ground) : null;
   const part = (x1 - (head?.back ?? 0) - x0) / Math.max(1, s.colors.length);
   const drawn = (
     <>
-      {s.colors.map((c, i) => (
-        <path key={i} d={`M${x0 + part * i} ${MID} H${x0 + part * (i + 1)}`} fill="none" stroke={c} strokeWidth={s.width} strokeDasharray={s.dash} />
+      {s.colors.map((color, i) => (
+        <path key={i} d={`M${x0 + part * i} ${MID} H${x0 + part * (i + 1)}`} fill="none" stroke={color} strokeWidth={s.width} strokeDasharray={s.dash} />
       ))}
       {head && <g transform={`translate(${x1} ${MID})`}>{head.shape}</g>}
     </>
@@ -84,22 +81,22 @@ function Line({ s }: { s: Extract<KeySampleData, { type: "line" }> }) {
   return <g opacity={s.opacity}>{s.backwards ? <g transform={`translate(${W} 0) scale(-1 1)`}>{drawn}</g> : drawn}</g>;
 }
 
-function drawing(s: KeySampleData): ReactNode {
+function drawing(s: KeySampleData, c: Colours): ReactNode {
   switch (s.type) {
     case "box":
-      return <Box s={s} />;
+      return <Box s={s} c={c} />;
     case "line":
-      return <Line s={s} />;
+      return <Line s={s} c={c} />;
     case "symbol":
       return OUTLINE_SHAPES.has(s.archType) ? (
         <g transform="translate(3 1)">
-          <Shape type={s.archType} w={W - 6} h={H - 2} s={{ fill: "#24282e", stroke: SYMBOL, strokeWidth: 1.2 }} />
+          <Shape type={s.archType} w={W - 6} h={H - 2} s={{ fill: c.symbolFill, stroke: c.symbolStroke, strokeWidth: 1.2 }} />
         </g>
       ) : (
-        <IconAt name={iconFor("softwareSystem", s.archType)} size={16} x={W / 2} y={MID} color={SYMBOL} />
+        <IconAt name={iconFor("softwareSystem", s.archType)} size={16} x={W / 2} y={MID} color={c.symbolStroke} />
       );
     case "dot":
-      return s.color ? <circle cx={W / 2} cy={MID} r={5.5} fill={s.color} /> : <circle cx={W / 2} cy={MID} r={5} fill="none" stroke={QUIET} strokeWidth={1.2} strokeDasharray="2.5 2" />;
+      return s.color ? <circle cx={W / 2} cy={MID} r={5.5} fill={s.color} /> : <circle cx={W / 2} cy={MID} r={5} fill="none" stroke={c.muted} strokeWidth={1.2} strokeDasharray="2.5 2" />;
     case "mark":
       return (
         <>
@@ -116,10 +113,10 @@ function drawing(s: KeySampleData): ReactNode {
 }
 
 /** The small drawing before a row of the key: plain SVG with its colours written on it, because a downloaded picture has no stylesheet. */
-export function KeySample({ sample, x, y }: { sample: KeySampleData; x?: number; y?: number }) {
+export function KeySample({ sample, x, y, colours }: { sample: KeySampleData; x?: number; y?: number; colours: Colours }) {
   return (
     <svg x={x} y={y} width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-      {drawing(sample)}
+      {drawing(sample, colours)}
     </svg>
   );
 }

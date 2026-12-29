@@ -119,6 +119,7 @@ import { useLayoutLimits } from "./hooks/useLayoutLimits";
 import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
+import { useColours } from "./hooks/useTheme";
 import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
 import { TALK_INTRO } from "./common/talkText";
@@ -829,9 +830,11 @@ export default function App({
   // Left out on purpose: in System Testing a paused call and the lines of a trace have colours of their own, which the key does not explain. Those marks belong to the app, and are not in a downloaded picture either.
   const drawn = useMemo(() => (diagram ? drawnParts(diagram, decorate, lineFilter) : null), [diagram, decorate, lineFilter]);
   const shownContracts = testingOn ? null : contractMarks;
+  const colours = useColours();
   const keyRows = useMemo(
-    () => (diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : []),
-    [diagram, drawn, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
+    () =>
+      diagram && drawn && state && lens ? diagramKey({ diagram, drawn, colours, colourful, relKinds, lens, overlay: activeOverlay, state, flowStep, onlyHereSteps, contracts: shownContracts }) : [],
+    [diagram, drawn, colours, colourful, relKinds, lens, activeOverlay, state, flowStep, onlyHereSteps, shownContracts],
   );
   /** What stands around a downloaded picture. Worked out at the download: it says the day. */
   const pictureFrame = () =>

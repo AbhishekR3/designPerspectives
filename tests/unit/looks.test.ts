@@ -1,39 +1,53 @@
 /** How boxes and lines look (ui/src/canvas/looks.ts): fill, border, dash and text colour by kind, hand-set style, overlay and flow step, and the same colours in the stylesheet. */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { boxLook, CARD_FILL, CARD_STROKE, colourOf, EXTERNAL_FILL, FADED, FLOW_CURRENT, FLOW_PAST, KIND_COLOR, lineLook, MARK_LOOK, mix, textColorFor } from "../../ui/src/canvas/looks.js";
-import { KIND_HUE } from "../../ui/src/lineColours.js";
+import { boxLook as boxLookIn, colourOf, FADED, lineLook as lineLookIn, mix, textColorFor } from "../../ui/src/canvas/looks.js";
+import { COLOURS, contrast, type MarkName } from "../../ui/src/colours.js";
 
 const box = (over: Partial<Parameters<typeof boxLook>[0]> = {}) => ({ kind: "container" as const, archType: "", external: false, style: {}, ...over });
+
+const { dark, light } = COLOURS;
+type Rest<F extends (...a: never[]) => unknown, N extends number> = Parameters<F>[N];
+const boxLook = (el: Rest<typeof boxLookIn, 0>, how: Rest<typeof boxLookIn, 1>, c = dark) => boxLookIn(el, how, c);
+const lineLook = (d: Rest<typeof lineLookIn, 0>, selected = false, c = dark) => lineLookIn(d, c, selected);
 
 describe("boxLook", () => {
   test("a box takes a quiet tint of its kind, and is a plain card with the colours off", () => {
     expect(boxLook(box(), { colourful: true })).toMatchObject({
       type: "box",
       outline: false,
-      fill: mix(KIND_HUE.container!, CARD_FILL, 0.08),
-      stroke: mix(KIND_HUE.container!, CARD_STROKE, 0.45),
+      fill: mix(dark.kindHue.container!, dark.card, 0.08),
+      stroke: mix(dark.kindHue.container!, dark.cardStroke, 0.45),
       strokeWidth: 1.2,
       dash: undefined,
       text: "#e8eaed",
-      icon: KIND_HUE.container,
+      icon: dark.kindHue.container,
     });
-    expect(boxLook(box(), { colourful: false })).toMatchObject({ fill: CARD_FILL, stroke: CARD_STROKE, icon: KIND_COLOR.container });
+    expect(boxLook(box(), { colourful: false })).toMatchObject({ fill: dark.card, stroke: dark.cardStroke, icon: dark.kindIcon.container });
   });
   test("an external box is darker and dashed, until a border is set by hand", () => {
     const el = box({ kind: "softwareSystem", external: true });
-    expect(boxLook(el, { colourful: false })).toMatchObject({ fill: EXTERNAL_FILL, stroke: CARD_STROKE, dash: "6 4" });
+    expect(boxLook(el, { colourful: false })).toMatchObject({ fill: dark.externalCard, stroke: dark.cardStroke, dash: "6 4" });
     expect(boxLook({ ...el, style: { stroke: "#ff0000" } }, { colourful: true })).toMatchObject({ stroke: "#ff0000", dash: undefined });
   });
   test("what is set by hand wins over the tint, and an overlay over both", () => {
     const el = box({ style: { fill: "#ffffff", stroke: "#ff0000", strokeStyle: "dotted" } });
     expect(boxLook(el, { colourful: true })).toMatchObject({ fill: "#ffffff", stroke: "#ff0000", dash: "2 4", text: "#111" });
-    expect(boxLook(el, { colourful: true, overlayColor: "#22c55e" })).toMatchObject({ fill: mix("#22c55e", "#ffffff", 0.2), stroke: "#22c55e", strokeWidth: 1.6, text: "#e8eaed" });
+    expect(boxLook(el, { colourful: true, overlayColor: "#22c55e" })).toMatchObject({ fill: mix("#22c55e", "#ffffff", 0.2), stroke: "#22c55e", strokeWidth: 1.6, text: "#111" });
+  });
+  test("in the light theme: its own cards, and a colour chosen on the dark canvas drawn so that it shows", () => {
+    expect(boxLook(box(), { colourful: false }, light)).toMatchObject({ fill: "#ffffff", stroke: light.cardStroke, text: light.boxText, icon: light.kindIcon.container });
+    const pale = boxLook(box({ style: { stroke: "#fef9c3", text: "#e8eaed" } }), { colourful: true }, light);
+    expect(contrast(pale.stroke, light.ground)).toBeGreaterThanOrEqual(3);
+    expect(contrast(pale.text, pale.fill)).toBeGreaterThanOrEqual(4.5);
+    // A fill and a text that were chosen together, and a colour that shows, are drawn as they are.
+    expect(boxLook(box({ style: { fill: "#08427b", stroke: "#1168bd", text: "#ffffff" } }), { colourful: true }, light)).toMatchObject({ fill: "#08427b", stroke: "#1168bd", text: "#ffffff" });
+    expect(boxLook(box({ style: { stroke: "#fef9c3", text: "#777777" } }), { colourful: true }, dark)).toMatchObject({ stroke: "#fef9c3", text: "#777777" });
   });
   test("a stage takes the hue of its pipeline, stronger along it", () => {
     const at = (strength: number) => boxLook(box({ kind: "stage", archType: "pipeline" }), { colourful: true, accent: { color: "#fb923c", strength } });
-    expect(at(1)).toMatchObject({ type: "pipeline", outline: true, stroke: mix("#fb923c", CARD_STROKE, 0.75) });
-    expect(at(0.5).stroke).toBe(mix("#fb923c", CARD_STROKE, 0.375));
+    expect(at(1)).toMatchObject({ type: "pipeline", outline: true, stroke: mix("#fb923c", dark.cardStroke, 0.75) });
+    expect(at(0.5).stroke).toBe(mix("#fb923c", dark.cardStroke, 0.375));
   });
   test("a person is drawn as one, whatever symbol is stored", () => {
     expect(boxLook(box({ kind: "person", archType: "database" }), { colourful: true })).toMatchObject({ type: "person", outline: false });
@@ -99,8 +113,8 @@ describe("lineLook", () => {
     expect(lineLook({ ...plain, auto: { color: "#fb923c", group: "pipeline" } }).strokeWidth).toBe(2.2);
   });
   test("a step of a flow, a change, a line of the other version and the selected line", () => {
-    expect(lineLook({ ...plain, highlight: "current", style: { strokeStyle: "dashed" } })).toMatchObject({ stroke: FLOW_CURRENT, strokeWidth: 2.6, strokeDasharray: undefined });
-    expect(lineLook({ ...plain, highlight: "past" })).toMatchObject({ stroke: FLOW_PAST, strokeWidth: 2 });
+    expect(lineLook({ ...plain, highlight: "current", style: { strokeStyle: "dashed" } })).toMatchObject({ stroke: dark.flowCurrent, strokeWidth: 2.6, strokeDasharray: undefined });
+    expect(lineLook({ ...plain, highlight: "past" })).toMatchObject({ stroke: dark.flowPast, strokeWidth: 2 });
     expect(lineLook({ ...plain, changeColor: "#ef4444", ghost: true })).toMatchObject({ stroke: "#ef4444", strokeWidth: 2.2, strokeDasharray: "3 5", opacity: 0.6 });
     expect(lineLook({ ...plain, dimmed: true }).opacity).toBe(0.2);
     expect(lineLook(plain, true)).toMatchObject({ stroke: "#f59e0b", strokeWidth: 3 });
@@ -116,9 +130,13 @@ test("text on a fill is dark on a light one and light on a dark one", () => {
 describe("the stylesheet draws the same", () => {
   const css = (file: string) => readFileSync(new URL(`../../ui/src/styles/${file}.css`, import.meta.url), "utf-8");
   const canvas = css("canvas");
-  const tokens = new Map([...css("tokens").matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!]));
-  /** A property of the rule with exactly this selector, its token as the token's value. */
-  const value = (selector: string, prop: string): string | undefined => {
+  /** The tokens of a theme: its own block over the first one, which is the dark set. */
+  const blocks = [...css("tokens").matchAll(/^(:root[^{]*)\{([\s\S]*?)^\}/gm)].map(
+    ([, head, body]) => [head!.trim(), [...body!.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!] as const)] as const,
+  );
+  const tokensOf = (theme: string) => new Map(blocks.filter(([head]) => head === ":root" || head.includes(`"${theme}"`)).flatMap(([, list]) => list));
+  /** A property of the rule with exactly this selector, its token as the token's value in a theme. */
+  const value = (selector: string, prop: string, tokens = tokensOf("dark")): string | undefined => {
     for (const [, head, body] of canvas.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const selectors = head!.replace(/\/\*[\s\S]*?\*\//g, "").split(",");
       if (!selectors.some((s) => s.trim() === selector)) continue;
@@ -136,9 +154,11 @@ describe("the stylesheet draws the same", () => {
     ] as const)
       expect(Number(value(selector, "opacity")), selector).toBe(FADED[name]);
   });
-  test("the colours of the marks", () => {
-    const base = value(".badge", "background");
-    const marks: [keyof typeof MARK_LOOK, string, string?][] = [
+  test.each([dark, light])("the colours of the marks in the $theme theme", (c) => {
+    const tokens = tokensOf(c.theme);
+    const of = (selector: string, prop: string) => value(selector, prop, tokens);
+    const base = of(".badge", "background");
+    const marks: [MarkName, string][] = [
       ["subtle", ".badge.subtle"],
       ["cost", ".badge.cost"],
       ["sens-public", ".badge.sens-public"],
@@ -150,13 +170,32 @@ describe("the stylesheet draws the same", () => {
       ["condition", ".edge-cond .cond-chip"],
     ];
     for (const [name, selector] of marks) {
-      const look: { color: string; border: string; fill?: string } = MARK_LOOK[name];
-      expect(value(selector, "color"), selector).toBe(look.color);
-      expect(value(selector, "border-color") ?? value(".badge", "border")!.split(" ").at(-1), selector).toBe(look.border);
-      expect(value(selector, "background") ?? base, selector).toBe(look.fill ?? "transparent");
+      const look = c.marks[name];
+      expect(of(selector, "color"), selector).toBe(look.color);
+      expect(of(selector, "border-color") ?? of(".badge", "border")!.split(" ").at(-1), selector).toBe(look.border);
+      expect(of(selector, "background") ?? base, selector).toBe(look.fill ?? "transparent");
     }
-    expect(value(".hidden-links", "border")).toBe(`1px dashed ${MARK_LOOK["hidden-links"].border}`);
-    expect(value(".hidden-links", "color")).toBe(MARK_LOOK["hidden-links"].color);
-    expect(value(".edge-label.variant-only", "border-color")).toBe(MARK_LOOK["variant-only"].border);
+    expect(of(".hidden-links", "border")).toBe(`1px dashed ${c.marks["hidden-links"].border}`);
+    expect(of(".hidden-links", "color")).toBe(c.marks["hidden-links"].color);
+    expect(of(".hidden-links", "background")).toBe(c.marks["hidden-links"].fill);
+    expect(of(".edge-label.variant-only", "border-color")).toBe(c.marks["variant-only"].border);
+  });
+  test.each([dark, light])("the lines, the badge of a person and the canvas in the $theme theme", (c) => {
+    const tokens = tokensOf(c.theme);
+    const of = (selector: string, prop: string) => value(selector, prop, tokens);
+    expect(of(".react-flow__edge-path.c4-edge", "stroke")).toBe(c.line);
+    expect(of(".react-flow__edge-path.c4-edge.derived", "stroke")).toBe(c.derivedLine);
+    expect(of(".react-flow__edge-path.c4-edge.past", "stroke")).toBe(c.flowPast);
+    expect(of(".person-badge", "background")).toBe(c.personBadge);
+    for (const [token, colour] of [
+      ["--bg", c.ground],
+      ["--text", c.text],
+      ["--muted", c.muted],
+      ["--line-strong", c.rule],
+      ["--accent", c.flowCurrent],
+      ["--amber", c.selected],
+      ["--tag-text", c.boxText],
+    ] as const)
+      expect(tokens.get(token), token).toBe(colour);
   });
 });

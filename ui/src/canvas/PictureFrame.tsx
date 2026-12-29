@@ -2,23 +2,11 @@ import { toSvg } from "html-to-image";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import type { Colours } from "../colours";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
 import { KEY_SAMPLE_H, KEY_SAMPLE_W, KeySample } from "./KeySample";
 import type { Rect } from "./makeRoom";
-import {
-  composeSvg,
-  drawPng,
-  PICTURE_COLORS,
-  PICTURE_FONT,
-  PICTURE_TEXT,
-  pictureHeadId,
-  planPicture,
-  type Measure,
-  type PictureHead,
-  type PicturePlan,
-  type PlannedKey,
-  type PlannedText,
-} from "./picture";
+import { composeSvg, drawPng, PICTURE_FONT, PICTURE_TEXT, pictureHeadId, planPicture, type Measure, type PictureHead, type PicturePlan, type PlannedKey, type PlannedText } from "./picture";
 
 // The title and the key of a downloaded picture, and the run that takes one. Everything is plain SVG with its colours and fonts
 // written on it: a picture has no stylesheet, and no variables.
@@ -36,29 +24,29 @@ function Text({ text, fill }: { text: PlannedText; fill: string }) {
   );
 }
 
-export function PictureTitle({ title, about }: Pick<PicturePlan, "title" | "about">) {
+export function PictureTitle({ title, about, colours }: Pick<PicturePlan, "title" | "about"> & { colours: Colours }) {
   return (
     <g data-picture="title">
-      {title && <Text text={title} fill={PICTURE_COLORS.text} />}
+      {title && <Text text={title} fill={colours.text} />}
       {about.map((l, i) => (
-        <Text key={i} text={l} fill={PICTURE_COLORS.muted} />
+        <Text key={i} text={l} fill={colours.muted} />
       ))}
     </g>
   );
 }
 
-export function PictureKey({ planned, width }: { planned: PlannedKey; width: number }) {
+export function PictureKey({ planned, width, colours }: { planned: PlannedKey; width: number; colours: Colours }) {
   return (
     <g data-picture="key">
-      <path d={`M ${planned.title.x} ${planned.ruleY + 0.5} H ${width - planned.title.x}`} stroke={PICTURE_COLORS.rule} fill="none" />
-      <Text text={planned.title} fill={PICTURE_COLORS.text} />
+      <path d={`M ${planned.title.x} ${planned.ruleY + 0.5} H ${width - planned.title.x}`} stroke={colours.rule} fill="none" />
+      <Text text={planned.title} fill={colours.text} />
       {planned.groups.map((g) => (
-        <Text key={g.group} text={g.text} fill={PICTURE_COLORS.muted} />
+        <Text key={g.group} text={g.text} fill={colours.muted} />
       ))}
       {planned.rows.map((r) => (
         <g key={r.row.id} data-key-row={r.row.id}>
-          <KeySample sample={r.row.sample} x={r.x} y={r.y} />
-          <Text text={r.text} fill={PICTURE_COLORS.text} />
+          <KeySample sample={r.row.sample} x={r.x} y={r.y} colours={colours} />
+          <Text text={r.text} fill={colours.text} />
         </g>
       ))}
     </g>
@@ -66,7 +54,7 @@ export function PictureKey({ planned, width }: { planned: PlannedKey; width: num
 }
 
 /** The arrowheads of dp's own that the lines of a picture use, one marker for each head and colour: the drawings of MarkerDefs (BoxesAndLines.tsx) in fixed colours. */
-export function PictureHeads({ heads }: { heads: readonly PictureHead[] }) {
+export function PictureHeads({ heads, colours }: { heads: readonly PictureHead[]; colours: Colours }) {
   const each = new Map(heads.map((h) => [pictureHeadId(h.head, h.color), h]));
   return (
     <defs>
@@ -75,7 +63,7 @@ export function PictureHeads({ heads }: { heads: readonly PictureHead[] }) {
         return (
           <marker key={id} id={id} viewBox="0 0 20 20" markerWidth={14} markerHeight={14} orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX={diamond ? 19 : 17} refY={10}>
             {diamond ? (
-              <path d="M1 10 L10 4 L19 10 L10 16 Z" fill={head === "diamond" ? color : PICTURE_COLORS.background} stroke={color} strokeWidth={head === "diamond" ? 1 : 1.5} />
+              <path d="M1 10 L10 4 L19 10 L10 16 Z" fill={head === "diamond" ? color : colours.ground} stroke={color} strokeWidth={head === "diamond" ? 1 : 1.5} />
             ) : head === "circle" ? (
               <circle cx={10} cy={10} r={6} fill={color} stroke={color} />
             ) : (
@@ -262,6 +250,8 @@ export interface PictureRequest {
   heads: readonly PictureHead[];
   /** The name of the picture for a screen reader when it has no heading. */
   fallbackTitle: string;
+  /** The colours of the theme the diagram is drawn in: what is made here matches what is captured. */
+  colours: Colours;
   /** What of the diagram goes into the picture. Not asked about anything inside an <svg>, which is copied whole. */
   keep: (el: HTMLElement) => boolean;
 }
@@ -292,11 +282,11 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     freeTexts();
   });
   const [defs = "", before = "", after = ""] = markupOf(
-    <PictureHeads heads={o.heads} />,
-    <PictureTitle title={plan.title} about={plan.about} />,
-    plan.key && <PictureKey planned={plan.key} width={width} />,
+    <PictureHeads heads={o.heads} colours={o.colours} />,
+    <PictureTitle title={plan.title} about={plan.about} colours={o.colours} />,
+    plan.key && <PictureKey planned={plan.key} width={width} colours={o.colours} />,
   );
-  return { svg: composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after }), width, height };
+  return { svg: composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after, colours: o.colours }), width, height };
 }
 
 /** The file of a picture, with the pixels for each unit of it. Null: the browser could not draw the PNG at any size, and an SVG is the way out. */

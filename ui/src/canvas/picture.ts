@@ -7,11 +7,10 @@
  */
 
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyHead, type KeyRow, type PictureHeading } from "../common/keyTypes.js";
+import type { Colours } from "../colours.js";
 import type { Rect } from "./makeRoom.js";
 import type { Pt } from "./routing.js";
 
-/** Written out, because a picture has no stylesheet: the colours of tokens.css (--bg, --text, --muted, --line-strong). */
-export const PICTURE_COLORS = { background: "#121417", text: "#e6e8eb", muted: "#8b929b", rule: "#3d424a" } as const;
 /** The fonts of the app, without the names that only some browsers know. */
 export const PICTURE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -381,7 +380,7 @@ const cleanCapture = (svg: string): string =>
  *
  * To a screen reader it is a document with a name, not an image: of an image it would say the name only, and none of the texts.
  */
-export function composeSvg(o: { capture: string; title: string; defs: string; before: string; after: string }): string {
+export function composeSvg(o: { capture: string; title: string; defs: string; before: string; after: string; colours: Pick<Colours, "ground"> }): string {
   const svg = decodeURIComponent(o.capture.slice(o.capture.indexOf(",") + 1));
   const open = svg.indexOf(">");
   const close = svg.lastIndexOf("</svg>");
@@ -391,7 +390,7 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
       svg.slice(0, open),
       ` role="graphics-document document"><title>${escapeXml(o.title)}</title>`,
       o.defs,
-      `<rect width="100%" height="100%" fill="${PICTURE_COLORS.background}"/>`,
+      `<rect width="100%" height="100%" fill="${o.colours.ground}"/>`,
       o.before,
       cleanCapture(svg.slice(open + 1, close)),
       o.after,

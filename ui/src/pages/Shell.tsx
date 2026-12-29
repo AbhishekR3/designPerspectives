@@ -4,6 +4,7 @@ import { DialogHost } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Toasts } from "../common/notify";
 import { NotificationBell } from "../common/Notifications";
+import { ThemeSwitch } from "../common/ThemeSwitch";
 import { UserChip } from "../common/UserChip";
 import type { HubInfo } from "../types";
 import { projectLink } from "../hooks/useNavigation";
@@ -54,6 +55,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
           )}
         </div>
         <span className="grow" />
+        <ThemeSwitch />
         {hub.me && (
           <div className="rail-user">
             {/* View only on a read-only server, whatever the users file says. */}

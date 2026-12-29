@@ -23,7 +23,8 @@ import {
 import { api, ApiError } from "../api";
 import { FindingsList } from "../common/Findings";
 import { isContractRule } from "../common/contractsText";
-import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
+import { SEVERITIES, SEVERITY_WORD } from "../common/findingsText";
+import { useColours } from "../hooks/useTheme";
 import { Icon } from "../common/icons";
 import { forgetTyped, useSavedHere } from "../common/leaveField";
 import { notify } from "../common/notify";
@@ -542,9 +543,10 @@ function Rule({ id, level, preset, ctx }: { id: RuleId; level: 3 | 4; preset?: P
 }
 
 function Severity({ severity }: { severity: FindingSeverity }) {
+  const colours = useColours();
   return (
     <span className="finding-severity">
-      <span className="dot" style={{ background: SEVERITY_COLOR[severity] }} />
+      <span className="dot" style={{ background: colours.severity[severity] }} />
       {SEVERITY_WORD[severity]}
     </span>
   );
