@@ -172,7 +172,7 @@ test.describe("a breakpoint on the line", () => {
     const res = await pending;
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "down" });
-    await waitUntil(async () => (await page.getByTestId("call-state").innerText()).includes("answered by you"));
+    await waitUntil(async () => (await page.getByTestId("call-state").innerText()).includes("answered by hand"));
     expect(svc.seen).toHaveLength(0);
   });
 });
