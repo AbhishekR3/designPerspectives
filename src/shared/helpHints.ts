@@ -147,6 +147,11 @@ export const HELP_HINTS: HelpHint[] = [
     text: "What a role cannot see: a role can have a list of tags (People and permissions, Roles). dp then leaves out the elements with such a tag, what is inside them, their lines and what is only about them, in diagrams, lists, figures, exports and what BMO is sent. It does not change words that people typed in other texts, comments or reference notes, and it does not lock the files: whoever has the repository can read all of it.",
     link: { text: "People and permissions, Roles", to: "people-roles" },
   },
+  {
+    id: "hint-flow-and-testing",
+    needs: "testing",
+    text: "A flow is the plan; System Testing is the run. The Test button watches the real calls between your services, so you can pause them and compare them with the flow.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: OVERLAYS, text: overlayHintText(() => true) },
   { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },

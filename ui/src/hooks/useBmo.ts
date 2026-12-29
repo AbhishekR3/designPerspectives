@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import type {
+  BmoCallPart,
   BmoSendAsIs,
   BmoCitedAnswer,
   BmoCommandResult,
@@ -25,6 +26,10 @@ export interface BmoRequest {
   diagram?: string;
   element?: string;
   relationship?: string;
+  /** explain (Wave 29): an observed call of the run log ("Send this call to BMO"). */
+  call?: string;
+  /** With `call`: what of it goes, when not all. */
+  callPart?: BmoCallPart;
   lens?: string;
   level?: "c1" | "c2" | "c3";
   text?: string;
@@ -199,7 +204,8 @@ export type BmoPhase =
   | { name: "running"; preview: BmoPreview }
   | { name: "done"; result: BmoRunResult }
   /** `problem`: the whole reply cannot be read, in one plain sentence. */
-  | { name: "failed"; detail: string; problem: string | null; errors: FieldError[]; pasteBack: string | null; stale: boolean };
+  /** `atPreview`: no preview was made (a call that is now cut into another number of pieces). */
+  | { name: "failed"; detail: string; problem: string | null; errors: FieldError[]; pasteBack: string | null; stale: boolean; atPreview?: boolean };
 
 const AbortLike = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
@@ -218,7 +224,9 @@ export function useBmoRun(request: BmoRequest, active: boolean) {
       (preview) => setPhase({ name: "preview", preview, cancelled: false }),
       (e) => {
         if (AbortLike(e)) return;
-        if (e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 422)) setPhase({ name: "refused", detail: e.message });
+        if (e instanceof ApiError && e.status === 409 && e.data?.stale === true && (JSON.parse(key) as BmoRequest).call) {
+          setPhase({ name: "failed", detail: e.message, problem: null, errors: [], pasteBack: null, stale: true, atPreview: true });
+        } else if (e instanceof ApiError && (e.status === 403 || e.status === 409 || e.status === 422)) setPhase({ name: "refused", detail: e.message });
         else setPhase({ name: "failed", detail: errorMessage(e), problem: null, errors: [], pasteBack: null, stale: false });
       },
     );

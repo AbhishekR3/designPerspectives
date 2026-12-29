@@ -22,7 +22,7 @@ export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
   forwarded: "waiting",
   done: "done",
   dropped: "dropped",
-  replied: "answered by you",
+  replied: "answered by hand",
   passed: "passed",
   failed: "failed",
 };
