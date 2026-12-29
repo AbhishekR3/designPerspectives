@@ -183,7 +183,7 @@ The owner's list, one line each, with where it is planned today.
   - Limits: the commands an agent runs only when asked, and roles with a "Cannot see" list
   - Decide: where the file lives and whether the package ships it, who updates the version in its install line at each release, and whether this repository gets an `AGENTS.md` of its own
 - [ ] Get dp listed on the C4 model site's tooling page (<https://c4model.com/tooling>): write to hello@architectis.je, the address that page gives (subject "[C4 model] Open source tooling"). Listing an open-source tool is free; send its name, a short description, a link to the source code and, if wanted, a website (the page as read on 2026-12-27). Not planned in any wave.
-- [ ] MCP resources and prompts (`dp mcp` has tools only, built in [Wave 36](waves/wave-36-mcp.md)): the owner reviews whether dp's MCP server should also offer resources (documents a person or app attaches) or prompts (ready-made requests a person picks), and what each would be for.
+- [ ] MCP resources and prompts (`dp mcp` has tools only, built in [Wave 36](waves/wave-36-review.md)): the owner reviews whether dp's MCP server should also offer resources (documents a person or app attaches) or prompts (ready-made requests a person picks), and what each would be for.
 
 ## 9. Repository and legal
 

@@ -50,7 +50,7 @@ Counts come from an early version of `tests/TESTS.csv` and show proportions only
 | 10 Code level                             | Code level                                                                                                                                                               | 10                 | 0             | **API only**                                        |
 | 11 Code import                            | Code import, Command line: Import                                                                                                                                        | 120                | 8             | both                                                |
 | 12 BMO                                    | BMO assistant, Command line: Bmo                                                                                                                                         | 147                | 16            | both; no real provider                              |
-| 12c A coding agent over MCP               | Agent (auth, changes, context, hidden, stopped, two programs), Batch, Edits route, Command line: Mcp, Draft copies, Mcp (accept, answers, desk, names, propose, stdio, tools), Model lock, Version looks | not counted yet | not counted yet | both; no AI app |
+| 12c A coding agent over MCP               | Agent (auth, changes, context, draft life, hidden, hub, jobs, stopped, two programs), Batch, Edits route, Command line: Mcp, Draft copies, Draft same name, Mcp (accept, answers, desk, names, propose, stdio, tools), Model lock, Version looks | 462 | 26 | both; no AI app |
 | 14 System Testing                         | Testing (acts, api, call text, core, decor, hostile, limits, log file, words), Testing mode, shared, bmo and a11y, Bmo call (4 files), Bmo call pieces, Intercept proxy, API endpoints, Traces, Demo system, Demo testing | 267                | 32            | both                                                |
 | 15 Checklist                              | Checklist                                                                                                                                                                | 14                 | 5             | both                                                |
 | 16 Roles and sign-in                      | Sign-in and roles, Security                                                                                                                                              | 67                 | 12            | both                                                |
@@ -1538,7 +1538,7 @@ Rows MT-DRAFT-759 to 787 and 793 cover the feature. What they do not cover, and 
 
 ### A coding agent over MCP (Wave 36)
 
-Rows MT-DRAFT-837 to 854 cover the feature. What it does not do:
+Rows MT-DRAFT-837 to 855 cover the feature. What it does not do:
 
 - Only Claude Code was tried, on the demo. For the other four apps the user guide follows their documentation, and nobody has tried them with dp.
 - An agent cannot change flows, decisions, ratings, cost, links or attached files. When it removes a line, the steps of flows along that line go too: a person adds them again, or brings the line back. dp names the flows in its answer.
