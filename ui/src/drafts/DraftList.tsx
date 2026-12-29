@@ -218,6 +218,11 @@ export function DraftList({
     if (gitRef !== OTHER_REF) return gitRef;
     return promptDialog({ title: "Branch, tag or commit", placeholder: "e.g. main, v1.0, HEAD~3, a1b2c3d", confirmLabel: "Use" });
   };
+  const draftIds = (r: RecentVersion) =>
+    [r.m, r.c]
+      .filter((v) => v?.startsWith("draft:"))
+      .map((v) => v!.slice("draft:".length))
+      .join(", ");
   const draftName = (id: string) => state.drafts.find((d) => d.id === id)?.title ?? null;
   const recentShown = onOpenVersion
     ? recent
@@ -225,6 +230,8 @@ export function DraftList({
         .map((r) => ({ r, label: recentLabel(r, draftName) }))
         .filter((x): x is { r: RecentVersion; label: string } => x.label !== null)
         .slice(0, 5)
+        // Two drafts can have one title: then each says its ID too.
+        .map((x, _, all) => (all.some((y) => y !== x && y.label === x.label) ? { ...x, label: `${x.label} (${draftIds(x.r)})` } : x))
     : [];
   // Refs typed under "Other…" before: offered again in the list.
   const recentRefs = gitRefs(state, recent).filter((r) => !state.git?.refs.includes(r));

@@ -243,7 +243,7 @@ export function AgentChanges({
               {data.run === null && <option value="">None can be used</option>}
               {data.runs.map((r, i) => (
                 <option key={r.run} value={r.run} disabled={!r.usable}>
-                  {runOption(r, i)}
+                  {runOption(r, i, data.runs)}
                 </option>
               ))}
             </select>

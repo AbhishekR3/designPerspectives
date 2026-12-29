@@ -12,6 +12,7 @@ import { isExport } from "../exportMode";
 import { KEY_CODE_MAX, type CodeSearchLine, type CodeSearchMatch, type ElementSummary, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeResponse, type CodeSearchResult } from "../types";
 import { Section } from "./formParts";
 import { checkLine, keyCodeLabel, linePin, sameEntry } from "./keyCodeText";
+import { errorMessage } from "../common/errorText";
 
 const MATCH_WORDS: Record<CodeSearchMatch, string> = { whole: "whole name", style: "another naming style", part: "part of a longer name" };
 
@@ -60,7 +61,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
         setChecked(r);
         setFailed(null);
       })
-      .catch((e: unknown) => live && setFailed(e instanceof Error ? e.message : "The key code could not be checked."));
+      .catch((e: unknown) => live && setFailed(errorMessage(e)));
     return () => {
       live = false;
     };
@@ -259,7 +260,7 @@ function KeyCodeSearch({
       setResult(await api.codeSearch({ q: text, scope: element.id }));
     } catch (e) {
       setResult(null);
-      setProblem(e instanceof Error ? e.message : "The search failed.");
+      setProblem(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -424,7 +425,7 @@ function SuggestFiles({
     try {
       setGot(await api.codeKey(element.id, { hints: true }));
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : "dp could not look at the files.");
+      setFailed(errorMessage(e));
     } finally {
       setAsking(false);
     }

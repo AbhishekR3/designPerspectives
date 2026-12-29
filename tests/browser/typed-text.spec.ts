@@ -84,9 +84,13 @@ test("Save takes along an assumption that is typed and not added yet; one that c
   expect(decision.assumptions).toContain(items[0]!.id);
 });
 
-test("what a refused save held can be copied from the message: a row of a list, a cell of a table", async ({ page }) => {
+test("what a refused save held can be copied from the message: a row of a list, a cell of a table", async ({ page, server }) => {
   await openDiagram(page, KEY);
   await node(page, BOX).click();
+  // The table is there before the server refuses: a table that is refused itself goes away again.
+  await openSection(page, "sec-details");
+  await page.getByTestId("detail-template").selectOption("Blank table");
+  await waitUntil(async () => (await api(server, "/state")).elements.find((e: { id: string }) => e.id === BOX).details.length > 0);
   await refuse(page);
   await openSection(page, "sec-tradeoffs");
   await page.getByTestId("tradeoffs-add").click();
@@ -95,8 +99,7 @@ test("what a refused save held can be copied from the message: a row of a list, 
   await text.press("Tab");
   expect(await offered(page)).toBe("Costs one more hop");
 
-  await openSection(page, "sec-details");
-  await page.getByTestId("detail-template").selectOption("Blank table");
+  await page.getByTestId("detail-0-add-row").click();
   const cell = page.getByTestId("details").locator("tbody input").first();
   await expect(cell).toBeVisible();
   await cell.fill("Port 8443");

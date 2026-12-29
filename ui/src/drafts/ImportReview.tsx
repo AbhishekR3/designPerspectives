@@ -261,9 +261,11 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           </button>
         </div>
       )}
-      {skipped !== null && (
+      {skipped !== null && (skipped === 0 || low.length > 0) && (
         <p className="small" role="status" data-testid="review-skipped">
-          {skipped === 0 ? "No unverified items were left out." : `${skipped} unverified item${skipped === 1 ? " was" : "s were"} not accepted. They need one decision each, below.`}
+          {skipped === 0
+            ? "No unverified items were left out."
+            : `${low.length} unverified item${low.length === 1 ? " was" : "s were"} not accepted. ${low.length === 1 ? "It needs" : "They need"} one decision${low.length === 1 ? "" : " each"}, below.`}
         </p>
       )}
 

@@ -20,6 +20,7 @@ import { CHANGE_GROUPS, kindLabel, type ChangeGroup } from "./changeWords.js";
 
 const dayAndTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const timeOnly = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
+const withSeconds = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const day = (iso: string): string => new Date(iso).toDateString();
 
 // ------------------------------------------------------------------ the mark of a draft
@@ -40,8 +41,12 @@ const runTimes = ({ began, last }: Pick<UsableRun, "began" | "last">): string =>
 
 export const runHead = (run: UsableRun): string => `By an agent for ${run.by}, ${runTimes(run)}.`;
 
-/** One entry of the picker. `at`: its place in the list, the newest first. */
-export const runOption = (run: AgentRun, at: number): string => (run.usable ? `${dayAndTime(run.began)}, for ${run.by}${at === 0 ? " (the last)" : ""}` : `Cannot be used (number ${run.run})`);
+/** One entry of the picker. `at`: its place in the list, the newest first; `all`: the list. Two that began in one minute say the seconds too. */
+export function runOption(run: AgentRun, at: number, all: readonly AgentRun[]): string {
+  if (!run.usable) return `Cannot be used (number ${run.run})`;
+  const twin = all.some((r) => r.run !== run.run && r.usable && dayAndTime(r.began) === dayAndTime(run.began));
+  return `${(twin ? withSeconds : dayAndTime)(run.began)}, for ${run.by}${at === 0 ? " (the last)" : ""}`;
+}
 
 /** What happened to the draft after the run, or null for nothing. */
 export function sinceWords({ changedSince, updatedSince }: Pick<AgentChangesResponse, "changedSince" | "updatedSince">): string | null {

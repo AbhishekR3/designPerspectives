@@ -7,6 +7,7 @@ import { CodeFileView, type PinControl } from "./CodeLines";
 import { asRecord, SamplePayload } from "./SamplePayload";
 import type { AppState, BacktrackFile, BacktrackResult, BacktrackStep, CodeFile, CommitInfo, KeyCodeEntry } from "../types";
 import { EmptyNote } from "../common/Empty";
+import { errorMessage } from "../common/errorText";
 
 const WINDOWS = [7, 14, 30];
 const DEFAULT_DAYS = 7;
@@ -107,7 +108,7 @@ export function Backtrack({
         setResult(r);
         setPicked((p) => (p !== null && r.steps.some((s) => s.index === p) ? p : r.target));
       },
-      (e: Error) => live && setError(e.message),
+      (e: unknown) => live && setError(errorMessage(e)),
     );
     return () => {
       live = false;

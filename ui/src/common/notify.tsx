@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { errorMessage } from "./errorText";
 
 /**
  * One way to report results. An error stays until it is dismissed or replaced (there is one error slot);
@@ -124,7 +125,7 @@ function toast(message: string, kind: "success" | "info") {
   window.setTimeout(() => set({ successes: snap.successes.filter((s) => s.id !== id) }), SUCCESS_MS);
 }
 
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export { errorMessage };
 
 /** Await an action; on failure show the error and return undefined. */
 export async function run<T>(action: () => Promise<T>, opts?: { success?: string }): Promise<T | undefined> {

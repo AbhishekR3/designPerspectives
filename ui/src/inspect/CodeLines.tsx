@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { sameEntry } from "../panels/keyCodeText";
 import { CODE_COVERAGE, KEY_CODE_MAX, type BacktrackFile, type CodeFile, type CodeHighlight, type KeyCodeEntry } from "../types";
 import { highlightName, highlightSummary, highlightWord, linesText } from "./highlightText";
+import { errorMessage } from "../common/errorText";
 
 /** Every line has this height, so the lines in view follow from the scroll place. */
 const LINE_HEIGHT = 18;
@@ -196,7 +197,7 @@ function CodeText({ path, readText, highlights, goal }: { path: string; readText
         setFile(f);
         setError(null);
       },
-      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => live && setError(errorMessage(e)),
     );
     return () => {
       live = false;

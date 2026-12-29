@@ -161,6 +161,16 @@ test("the settings keep what is chosen, and a refused number goes back with the 
   await expect(max).toHaveValue("9");
   await expect(max).toBeFocused();
 
+  // Part of a second: dp keeps whole ones, and the field shows what is kept.
+  const hold = page.getByTestId("hold-seconds");
+  await hold.fill("45.4");
+  await hold.press("Tab");
+  await waitUntil(async () => (await api(server, "/testing")).options.holdSeconds === 45);
+  await expect(hold).toHaveValue("45");
+  await hold.fill("45.4");
+  await hold.press("Tab");
+  await expect(hold).toHaveValue("45");
+
   const log = path.join(server.root, ".dp", "testing-log.jsonl");
   await expect(page.getByTestId("log-file")).not.toBeChecked();
   await page.getByTestId("log-file").check();

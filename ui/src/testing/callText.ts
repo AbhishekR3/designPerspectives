@@ -15,6 +15,12 @@ export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
   failed: "failed",
 };
 
+/** Why a message shows no body. One that went straight through is not kept, which is not the same as none; the call's note says so of the request or of the reply. */
+export const noBodyText = (which: "request" | "reply", note: string | undefined): string =>
+  (which === "request" ? /\brequest body (?:over [^;]*: |is )passed through/ : /\breply body over [^;]*: passed through|\bevent stream is passed through/).test(note ?? "")
+    ? "The body was passed through, so dp does not have it."
+    : "No body.";
+
 export const isPaused = (c: TestCall) => c.state === "held-request" || c.state === "held-response";
 
 /** One thing a person did with a call. With no name (sign-in off) only the acts that the state does not already say; else null. */

@@ -106,6 +106,12 @@ export function BmoHandoffSteps({
     else kept?.current.delete(of);
   }, [kept, of, pasted]);
 
+  // Why an answer could not be read stands under the steps, which a small window has out of sight.
+  const problems = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failure) problems.current?.scrollIntoView({ block: "nearest" });
+  }, [failure]);
+
   const tooLarge = isTooLarge(preview);
   const readsCall = request.call !== undefined && !pasteOnly;
   /** `keep`: with an answer to this same prompt that dp cannot tell to be the agent's own. Whether the files are there now. */
@@ -305,7 +311,7 @@ export function BmoHandoffSteps({
         </div>
       )}
       {failure && (
-        <div data-testid={t("handoff-problems")}>
+        <div ref={problems} className="handoff-problems" data-testid={t("handoff-problems")}>
           {failure.problem ? (
             <PasteProblem problem={failure.problem} message={failure.detail} pasteBack={failure.pasteBack} t={t} />
           ) : (

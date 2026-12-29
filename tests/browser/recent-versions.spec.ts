@@ -1,6 +1,8 @@
 /** Recent versions (DRF-04): the Drafts section lists the git versions, comparisons and drafts opened before (first, newest first, no repeats, at most 5), never plain main; a comparison stays a comparison; a fresh address opens on main; a deleted draft drops out; the list is per person; it is not in the exported page. */
 
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { api, expect, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, test as siteTest } from "./exportSite.js";
@@ -102,6 +104,24 @@ test("a fresh address with no version opens on main, though entries are recorded
   await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
   await expect(page.getByTestId("recent-version-0")).toHaveText("Git: v1 (read-only)");
   expect((await api(server, "/state")).model.ref).toBe("main");
+});
+
+test("two drafts with one title each say their ID, so that a person can tell them apart", async ({ page, server }) => {
+  const make = async (title: string) => ((await (await fetch(`${server.url}api/drafts`, { method: "POST", headers: json, body: JSON.stringify({ title }) })).json()) as { id: string }).id;
+  const [one, two] = [await make("Cards"), await make("Cards again")];
+  // dp refuses the same title twice, but a draft of another branch can bring it.
+  const file = path.join(server.root, "architecture", "drafts", two, "draft.json");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("Cards again", "Cards"));
+  await page.reload();
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${one}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  await page.getByTestId("draft-main").click();
+  expect(await labels(page)).toEqual(["Draft: Cards"]);
+  await page.getByTestId(`draft-${two}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  await page.getByTestId("draft-main").click();
+  expect(await labels(page)).toEqual([`Draft: Cards (${two})`, `Draft: Cards (${one})`]);
 });
 
 test("a draft that is deleted drops out of the list", async ({ page, server }) => {

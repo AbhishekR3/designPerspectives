@@ -927,7 +927,9 @@ export function DiagramComments({
         {onThis.length > 0 ? (
           list(onThis, true)
         ) : (
-          <EmptyNote>{filter === "open" ? "No open comments on the objects in this diagram. Right-click a box or a line and choose Comment…" : "No comment matches this filter."}</EmptyNote>
+          <EmptyNote>
+            {filter === "open" ? `No open comments on the objects in this diagram.${state.can.comment ? " Right-click a box or a line and choose Comment…" : ""}` : "No comment matches this filter."}
+          </EmptyNote>
         )}
       </section>
       {elsewhere.length > 0 && (

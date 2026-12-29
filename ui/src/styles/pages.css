@@ -1230,31 +1230,37 @@ ul.warn-note.stack {
   min-width: 0;
 }
 
-/* A narrow window: the parts stand above the question as a wrapping row, and the way on stays in reach. */
-:where(:root[data-narrow]) .iv-body {
+/* A narrow window or page area: the parts stand above the question as a wrapping row, and the way on stays in reach. */
+:where(:root[data-narrow]) .iv-body,
+:where(.canvas-wrap[data-cw="xs"]) .iv-body {
   position: relative;
   display: block;
   overflow-y: auto;
   scroll-padding: var(--space-5) 0 88px; /* here it scrolls, not .iv-main: the same room for the bar at the bottom */
 }
-:where(:root[data-narrow]) .iv-main {
+:where(:root[data-narrow]) .iv-main,
+:where(.canvas-wrap[data-cw="xs"]) .iv-main {
   overflow: visible;
   padding-bottom: 0;
 }
-:where(:root[data-narrow]) .iv-nav {
+:where(:root[data-narrow]) .iv-nav,
+:where(.canvas-wrap[data-cw="xs"]) .iv-nav {
   border-right: 0;
   border-bottom: 1px solid var(--line);
   overflow: visible;
 }
-:where(:root[data-narrow]) .iv-nav ul {
+:where(:root[data-narrow]) .iv-nav ul,
+:where(.canvas-wrap[data-cw="xs"]) .iv-nav ul {
   display: flex;
   flex-wrap: wrap;
 }
-:where(:root[data-narrow]) .iv-foot {
+:where(:root[data-narrow]) .iv-foot,
+:where(.canvas-wrap[data-cw="xs"]) .iv-foot {
   position: sticky;
   bottom: 0;
 }
-:where(:root[data-narrow]) .iv-each > li {
+:where(:root[data-narrow]) .iv-each > li,
+:where(.canvas-wrap[data-cw="xs"]) .iv-each > li {
   grid-template-columns: minmax(0, 1fr);
 }
 .intake-form {
@@ -1617,6 +1623,20 @@ ul.warn-note.stack {
 }
 .bmo-chat-compose .bmo-chat-card {
   margin: 0;
+}
+/* The row at the foot of a sheet or a card must not cover it when it is brought into view. */
+.handoff-problems {
+  scroll-margin: 0 0 72px;
+}
+/* What to do with the preview stays in sight while the rest of the card scrolls under it. */
+.bmo-chat-card > .bmo-chat-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-3));
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--panel);
 }
 /* The card gives way and scrolls by itself, and the objects referred to take two rows at most, so the question box under them,
    which keeps the keyboard, stays in view. The padding leaves room for the focus ring of a chip. */
@@ -2989,9 +3009,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 .page-actions {
   display: flex;
   flex: 1 1 280px;
+  flex-wrap: wrap; /* else what has no room runs to the left, over the version's name */
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
 }
 .page-actions > button {
   flex: none;
@@ -3172,10 +3193,12 @@ button.fold[aria-expanded="false"] .fold-mark {
 .rule-limit input[type="text"] {
   width: min(420px, 100%);
 }
-:where(:root[data-narrow]) .rule-body {
+:where(:root[data-narrow]) .rule-body,
+:where(.canvas-wrap[data-cw="xs"]) .rule-body {
   padding-left: 0;
 }
-:where(:root[data-narrow]) .rule-facts {
+:where(:root[data-narrow]) .rule-facts,
+:where(.canvas-wrap[data-cw="xs"]) .rule-facts {
   grid-template-columns: minmax(0, 1fr);
 }
 
