@@ -152,6 +152,7 @@ export function AgentChanges({
     flushSync(() => {
       setAsk(null);
       setBack(null);
+      setBusy(null);
       setSaid({ version: now?.version, lines: [STALE_WORDS] });
     });
     status.current?.focus();
@@ -172,7 +173,11 @@ export function AgentChanges({
       if (!row || !answer.take) return;
       if (!(agreed && sameTake(agreed, answer.take)) && takeEffects(row, answer.take).any) {
         const plan = { key, take: answer.take };
-        flushSync(() => setAsk(plan));
+        // No longer busy in the same step: a press on the question that has just appeared counts.
+        flushSync(() => {
+          setAsk(plan);
+          setBusy(null);
+        });
         return find(key, ".agent-ask")?.focus();
       }
       if (!(await beforeGone(idsGone(answer.take)))) return;

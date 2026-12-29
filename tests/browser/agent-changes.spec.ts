@@ -381,6 +381,25 @@ test("the keyboard alone: open, go through, take one out, put the draft back", a
   expect((await part(server, SERVICE, id)).description).not.toBe(WORDS);
 });
 
+test("the question of Take out can be answered the moment it is there", async ({ page, server }) => {
+  const id = await newDraft(server);
+  agent(server, id, WORK);
+  await showDraft(page, id);
+  await page.getByTestId("strip-agent-open").click();
+  await expect(row(page, "el:limits-service").getByTestId("agent-take")).toBeVisible();
+  // Pressed as soon as the button is in the page, before anything else runs there.
+  await page.evaluate(() => {
+    new MutationObserver((_, watch) => {
+      const agree = document.querySelector<HTMLElement>('[data-testid="agent-agree"]');
+      if (!agree) return;
+      watch.disconnect();
+      agree.click();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await row(page, "el:limits-service").getByTestId("agent-take").click();
+  await expect(row(page, "el:limits-service").getByTestId("agent-state")).toHaveText("Taken out.");
+});
+
 test("an unsaved note stays when the agent removes the part it is about, and the page follows once it is given up", async ({ page, server }) => {
   const id = await newDraft(server);
   await showDraft(page, id);
