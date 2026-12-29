@@ -195,6 +195,16 @@
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+/* Who acted last, and why a call was not paused: lines of their own under the row. */
+.run-more {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-older {
+  align-items: center;
+  margin-top: var(--space-2);
+}
 .run-state.paused {
   color: var(--amber);
   font-weight: 600;
@@ -259,6 +269,35 @@
 }
 .point-state.saved {
   color: var(--muted);
+}
+
+.testing-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.testing-settings h3,
+.testing-settings p {
+  margin: 0;
+}
+
+/* "Send this call to BMO": the pieces of a call, and the answers to them. */
+.bmo-call-pieces {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.bmo-call-pieces button.on {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.bmo-call-answer {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
 }
 
 /* A trace from the trace files over the model (TraceView.tsx). */

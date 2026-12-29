@@ -76,7 +76,7 @@ Technologies from the sources: TypeScript throughout, Hono (server), commander (
 Other container-level facts:
 
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
-- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19).
+- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `testing-log.jsonl` (only when switched on), `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
 - Only `dp serve` builds the server app (`buildApp` or, with `--hub`, `createHubApp`, `src/cli.ts`). The other commands import `core/`, `import/` and `assistant/` directly and read or write the files themselves; none of them calls the server over HTTP.
 

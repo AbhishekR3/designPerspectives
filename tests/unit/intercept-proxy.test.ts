@@ -5,8 +5,10 @@ import net from "node:net";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { buildApp } from "../../src/server/app.js";
-import type { TestSession } from "../../src/server/testSession.js";
-import type { Breakpoint, TestingState } from "../../src/shared/types.js";
+import { MASKED_KEPT } from "../../src/server/keptMessage.js";
+import { MAX_LOG_BYTES, type TestSession } from "../../src/server/testSession.js";
+import { LOG_FILE, LOG_FILE_MAX_BYTES, OLD_LOG_FILE } from "../../src/server/testingLog.js";
+import type { Breakpoint, TestCall, TestingState } from "../../src/shared/types.js";
 import { Client, demoDir, ok } from "./helpers.js";
 import { startStandIn } from "./standInService.js";
 
@@ -55,6 +57,9 @@ async function until(session: TestSession, done: (s: TestingState) => boolean): 
   }
   throw new Error("the state never got there");
 }
+
+/** What people did with a call, in words. */
+const acts = (c: TestCall): string[] => c.acts.map((a) => `${a.do}${a.breakpoint ? " at a breakpoint" : ""}${a.by ? ` by ${a.by}` : ""}`);
 
 describe("an intercept point", () => {
   test("forwards a call to the target and logs it against the relationship its endpoint matches", async () => {
@@ -134,11 +139,15 @@ describe("an intercept point", () => {
     const s = await until(session, (x) => x.calls.length === 4 && x.calls.every((c) => c.state === "done" || c.state === "passed"));
     // The first two requests have no body and the breakpoint is on both phases, so they would pause at the request: none is open here.
     expect(s.calls.map((c) => c.note)).toEqual([
-      expect.stringMatching(/reply over 1 MB/),
+      "not paused: no testing page open; reply body over 1 MB: passed through without pausing",
       expect.stringMatching(/event stream/),
-      expect.stringMatching(/request body over 1 MB/),
+      "request body over 1 MB: passed through without pausing",
       expect.stringMatching(/preflight/),
     ]);
+    // Its request was read, so a call with a large reply can be sent again; one whose request was not read cannot.
+    expect(session.resend("c1", undefined)).toBe("c5");
+    expect(() => session.resend("c3", undefined)).toThrow(/passed through without being read/);
+    await until(session, (x) => x.calls.at(-1)!.state === "done");
   });
 
   test("a target that is not running gives the caller a 502 that says so", async () => {
@@ -199,7 +208,8 @@ describe("pausing a call", () => {
     const r = await pending;
     expect((await r.json()).body).toEqual({ amount: "9000", cardNumber: "4111" });
     expect(target.received[0]!.headers).toMatchObject({ authorization: "Bearer abc", "x-test": "1", "content-length": String(JSON.stringify({ amount: "9000", cardNumber: "4111" }).length) });
-    expect(session.state().calls[0]).toMatchObject({ state: "done", edited: true, by: "ada" });
+    expect(session.state().calls[0]).toMatchObject({ state: "done", edited: true });
+    expect(acts(session.state().calls[0]!)).toEqual(["paused at a breakpoint", "changed by ada", "released by ada"]);
     // A second release is refused.
     expect(() => session.release(id, { do: "continue" })).toThrow(/no longer paused/);
   });
@@ -287,7 +297,7 @@ describe("pausing a call", () => {
     // And with no page open, a new call is not paused at all.
     await new Promise((res) => setTimeout(res, 200));
     expect((await post(base, "/api/payments", { amount: 2 })).status).toBe(200);
-    expect(session.state().calls.at(-1)!.note).toMatch(/not paused: no testing page is open/);
+    expect(session.state().calls.at(-1)!.note).toBe("not paused: no testing page open");
   });
 
   test("a target that waits for a call dp holds is given more time, and a slow one is not", async () => {
@@ -303,6 +313,39 @@ describe("pausing a call", () => {
     expect((await fetch(base + "/slow")).status).toBe(200);
     session.release(id, { do: "continue" });
     expect((await held).status).toBe(200);
+  });
+
+  test("a call over the limit of paused calls goes on and says so, and wrong options change nothing", async () => {
+    const { session, base } = await setup();
+    for (const [wrong, why] of [
+      [{ maxHeld: 0 }, /whole number from 1 to 200/],
+      [{ maxHeld: 201 }, /whole number from 1 to 200/],
+      [{ maxHeld: 2.5 }, /whole number from 1 to 200/],
+      [{ maxHeld: 5, logFile: "yes" }, /true or false/],
+      [{ maxHeld: 5, holdSeconds: 5 }, /10 to 600/],
+    ] as const)
+      expect(() => session.setOptions(wrong)).toThrow(why);
+    expect(session.state().options).toEqual({ holdSeconds: 120, maxHeld: 50, logFile: false });
+    session.setOptions({ maxHeld: 1 });
+    expect(session.state().options).toEqual({ holdSeconds: 120, maxHeld: 1, logFile: false });
+    session.setBreakpoints([bp()]);
+    const first = post(base, "/api/payments", { amount: 1 });
+    await paused(session);
+    expect((await post(base, "/api/payments", { amount: 2 })).status).toBe(200);
+    expect(session.state().calls[1]).toMatchObject({ state: "done", note: "not paused: paused-call limit reached (1)", acts: [] });
+    session.releaseAll("ada");
+    await first;
+    expect(acts(session.state().calls[0]!)).toEqual(["paused at a breakpoint", "released by ada"]);
+  });
+
+  test("paused calls hold at most 32 MB of bodies together", async () => {
+    const { session, base } = await setup();
+    session.setBreakpoints([bp()]);
+    const all = Array.from({ length: 35 }, (_, amount) => post(base, "/api/payments", { amount, blob: "x".repeat(950_000) }));
+    const s = await until(session, (x) => x.calls.filter((c) => c.state === "done").length === 2 && x.held.length === 33);
+    expect(s.calls.filter((c) => c.state === "done").map((c) => c.note)).toEqual(Array(2).fill("not paused: the paused calls already hold 32 MB of bodies"));
+    session.releaseAll();
+    expect((await Promise.all(all)).every((r) => r.status === 200)).toBe(true);
   });
 
   test("the hold time is an option, and a held call past it goes on unchanged", async () => {
@@ -325,7 +368,8 @@ describe("the run log", () => {
     await post(base, "/api/payments", { amount: 1, password: "pw" });
     const id = session.resend("c1", { body: JSON.stringify({ amount: 2, password: "•••" }) }, "ada");
     const s = await until(session, (x) => x.calls.find((c) => c.id === id)?.state === "done");
-    expect(s.calls.find((c) => c.id === id)).toMatchObject({ resentFrom: "c1", edited: true, by: "ada", status: 200 });
+    expect(s.calls.find((c) => c.id === id)).toMatchObject({ resentFrom: "c1", edited: true, status: 200 });
+    expect(acts(s.calls.find((c) => c.id === id)!)).toEqual(["resent by ada"]);
     expect(JSON.parse(target.received[1]!.body)).toEqual({ amount: 2, password: "pw" });
     expect(JSON.parse(session.detail(id).response!.body!).body).toEqual({ amount: 2, password: "•••" });
     expect(() => session.resend("c99", undefined)).toThrow(/not in the run log/);
@@ -357,6 +401,95 @@ describe("the run log", () => {
     expect(session.state().calls.map((c) => c.id)).toEqual([id]);
     session.releaseAll();
     await pending;
+  });
+
+  test("bodies stay within 32 MB: the oldest go first, and what was shown of them stays without the text", async () => {
+    const { session, base } = await setup();
+    session.setWatches([{ id: "w1", field: "body.amount" }]);
+    const rows = Array.from({ length: MASKED_KEPT + 50 }, () => ({ pin: 1 }));
+    for (let i = 0; i < 20; i++) await post(base, "/api/payments", { amount: i, rows, blob: "x".repeat(900_000) });
+    const kept = (session as unknown as { recs: { request: { size: number }; response: { size: number } }[] }).recs.map((r) => r.request.size + r.response.size);
+    expect(kept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(MAX_LOG_BYTES);
+    expect(kept.findIndex((n) => n > 0)).toBe(3);
+    const d = session.detail("c1");
+    expect(d.request).toMatchObject({ body: null, bodyKind: "dropped", bytes: expect.any(Number) });
+    expect(d.request.bytes).toBeGreaterThan(900_000);
+    expect([d.request.masked.length, d.request.masked[0]]).toEqual([MASKED_KEPT, "body.rows.0.pin"]);
+    expect(d.response!.headers.find(([k]) => k.toLowerCase() === "set-cookie")![1]).toBe("•••");
+    expect(() => session.resend("c1", undefined)).toThrow(/no longer kept/);
+    // The last values only, oldest first; the reply has none under that name.
+    expect(session.state().watchValues.w1!.map((v) => v.value)).toEqual(["8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]);
+  });
+
+  test("a caller that leaves in the middle of an event stream ends its call", async () => {
+    const { session, base } = await setup();
+    const leave = new AbortController();
+    const r = await fetch(base + "/events", { signal: leave.signal });
+    await r.body!.getReader().read();
+    leave.abort();
+    const s = await until(session, (x) => x.calls[0]!.state !== "forwarded");
+    expect(s.calls[0]).toMatchObject({ state: "done", note: expect.stringMatching(/event stream.*; the caller left before the reply ended$/) });
+  });
+
+  test("the log file has a line for each finished call with nothing of its content, and says why it cannot be written", async () => {
+    const { dir, session, base } = await setup();
+    const file = path.join(dir, ".dp", LOG_FILE);
+    await post(base, "/api/payments", { amount: 1 });
+    expect(fs.existsSync(file)).toBe(false);
+    session.setOptions({ logFile: true });
+    expect(fs.existsSync(file)).toBe(false);
+    session.setBreakpoints([bp()]);
+    const pending = post(base, "/api/payments?token=T1", { password: "pw" });
+    session.release(await paused(session), { do: "continue", request: { path: "/api/other?iban=DE1" } }, "ada");
+    await pending;
+    const lines = () => fs.readFileSync(file, "utf-8").trimEnd().split("\n");
+    expect(lines().map((l) => JSON.parse(l))).toEqual([
+      { time: expect.stringMatching(/^\d{4}-.*Z$/), method: "POST", path: "/api/other", status: 200, relationship: PAY, durationMs: expect.any(Number) },
+    ]);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+
+    // At 10 MB the file makes way for a new one; one with other rights is closed to other accounts.
+    session.setBreakpoints([]);
+    fs.writeFileSync(file, "x".repeat(LOG_FILE_MAX_BYTES - 5));
+    fs.chmodSync(file, 0o644);
+    await post(base, "/api/payments", {});
+    expect(lines()).toHaveLength(1);
+    expect(fs.statSync(path.join(dir, ".dp", OLD_LOG_FILE)).size).toBe(LOG_FILE_MAX_BYTES - 5);
+    expect([file, path.join(dir, ".dp", OLD_LOG_FILE)].map((f) => fs.statSync(f).mode & 0o777)).toEqual([0o600, 0o600]);
+
+    // A link is not written through, and the call goes on.
+    const outside = path.join(dir, "outside.txt");
+    fs.writeFileSync(outside, "mine");
+    fs.rmSync(file);
+    fs.symlinkSync(outside, file);
+    expect((await post(base, "/api/payments", {})).status).toBe(200);
+    expect(fs.readFileSync(outside, "utf-8")).toBe("mine");
+    expect(session.state().logProblem).toBe("The log file is not written: .dp/testing-log.jsonl is not a plain file.");
+    fs.rmSync(file);
+    await post(base, "/api/payments", {});
+    expect(session.state().logProblem).toBeUndefined();
+    expect(lines()).toHaveLength(1);
+  });
+
+  test("a burst of calls gives a waiting page about ten answers a second, and the last state always arrives", async () => {
+    const { session, base } = await setup();
+    let s = session.state();
+    let answers = 0;
+    const t0 = Date.now();
+    const burst = (async () => {
+      while (Date.now() - t0 < 600) await post(base, "/api/payments", { amount: 1 });
+    })();
+    while (Date.now() - t0 < 600) {
+      s = await session.wait(s.version, 300);
+      answers++;
+    }
+    await burst;
+    expect(answers).toBeGreaterThan(1);
+    expect(answers).toBeLessThanOrEqual(8);
+    const last = session.state();
+    while (s.version !== last.version) s = await session.wait(s.version, 1000);
+    expect(s.calls).toHaveLength(last.calls.length);
+    expect(s.calls.every((c) => c.state === "done")).toBe(true);
   });
 
   test("a waiting page hears of a new call at once", async () => {

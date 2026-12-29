@@ -12,9 +12,9 @@ _The demo that comes with the app: a made-up bank._
 
 ## What it is
 
-Even one product is many pieces: internet banking is an app, a website, databases, and outside companies that send the text messages. Often only a few people know how it fits together.
+Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages. Often few people know how it fits together.
 
-In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change. Look at the big picture, or double-click a box to see inside.
+In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change.
 
 The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
 
@@ -22,20 +22,20 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 
 - **Product owners and managers** see which parts a change touches and which decisions are still open.
 - **Architects** keep one model behind all diagrams, try a change before anyone builds it, and write down the reasons.
-- **Developers** go from a box to the code files behind it, and get a list of the work that a planned change asks for.
+- **Developers** go from a box to the code behind it, and get a list of the work in a planned change.
 - **Operations** sees which parts must never stop, who owns them, and where to read what to do when one fails.
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
 - **New team members** start with the big picture and read why things are as they are.
 
-Your team types in the costs and owners. The app does not measure them.
+Your team types in costs and owners; the app does not measure them.
 
 ## What you can do
 
-Most pictures show one problem of the made-up bank: a payment that looks like fraud is held until a person has checked it, and customers call to ask where it is.
+Most pictures show one problem of the bank: a payment that looks like fraud waits until a person has checked it, and customers ask where it is.
 
 ### Show each person what they need
 
-A **lens** shows the same boxes with the colours and details that matter to one group. A new project starts with five, such as Security and Business, and you add your own.
+A **lens** shows the same boxes with the details that matter to one group. A project starts with five, such as Security, and you add your own.
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
@@ -50,6 +50,12 @@ If people sign in, you can choose parts that a group, such as a partner, **canno
 A **flow** plays an action on the diagram. Press **Next**: the app lights up the two parts at work and says what happens between them.
 
 ![A flow called "Make a payment", at step 4 of 16. Two boxes and the line between them are lit up, and the others are dark. A card at the left names the step and has the buttons Restart, Back and Next.](docs/images/flow.png)
+
+### Watch a real call
+
+Run your services on your computer, and the app can hold a call between two of them. Read it, change it, let it go on. This is basic testing, called **System Testing**.
+
+![System Testing on the bank's "Payments Service". The line from the "Fraud Check Client" to the "Fraud Detection System" is lit up and marked "paused". The panel at the right shows the call, POST /score, with an amount of 120 pounds. The account number is hidden. It says "Paused by a breakpoint" and that the call goes on by itself in 117 seconds.](docs/images/testing.png)
 
 ### Try a change before anyone builds it
 
@@ -71,15 +77,15 @@ Press **Commit** to save a version of your model, with your reason and a list of
 
 ### See what needs a look
 
-The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. If something is fine, say why: your reason stays.
+The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. If something is fine, say why.
 
-You can review a design yourself, with a list of common problems. BMO, the optional AI assistant, can help.
+Review a design yourself, with a list of common problems. BMO, the AI assistant, can help.
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
 ### Hear when something you rely on changes
 
-One part sends a message, and others read it. When the file that describes the message changes, the app marks each part that reads it, and says if the change can break it. The mark stays until someone has looked.
+When the file that describes a message changes, the app marks each part that reads it, and says if the change can break it. The mark stays until someone has looked.
 
 ![Inside the bank's "Notification Service". The line of the "Event Listener" has a red mark, "Contract changed". The panel at the right says: Breaking change. "mainframeReference" is gone from the message. Checked by Tom Becker on 2026-11-13. Below is the button "Mark as checked".](docs/images/contract.png)
 

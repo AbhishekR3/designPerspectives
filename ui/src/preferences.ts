@@ -227,6 +227,9 @@ export const PICTURE_KEY = "dp.pictureKey";
 /** How the home page lists projects: "grid" (cards) or "list". */
 export const HOME_VIEW_KEY = "dp.homeView";
 
+/** Wave 29: the notice about the first intercept point was shown in this browser. */
+export const TESTING_NOTICE_KEY = "dp.testingNotice";
+
 /** The name a person types on comments when sign-in is off (kept in this browser only). */
 export const AUTHOR_KEY = "dp.commentAuthor";
 

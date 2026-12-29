@@ -4,6 +4,7 @@ import type { TestingActions } from "../hooks/useTesting";
 import { SamplePayload } from "../inspect/SamplePayload";
 import type { AppState, CallMessage, TestCall, TestCallDetail } from "../types";
 import { CALL_STATE_LABEL, isPaused } from "./pausedCall";
+import { actLines } from "./callText";
 import { changes, formOf, type MessageForm } from "./messageEdit";
 import { notify } from "../common/notify";
 import { sampleProblem } from "../../../src/shared/samples";
@@ -102,6 +103,7 @@ export function CallPanel({
   onReveal,
   onShowTrace,
   onClose,
+  onAskBmo,
 }: {
   state: AppState;
   call: TestCall;
@@ -112,6 +114,8 @@ export function CallPanel({
   onShowTrace(traceId: string): void;
   /** Back to the run log. */
   onClose(): void;
+  /** Open BMO about this call; absent for a person without `bmo.run`. */
+  onAskBmo?(): void;
 }) {
   const rel = state.relationships.find((r) => r.id === call.relationshipId);
   const held = isPaused(call);
@@ -148,6 +152,7 @@ export function CallPanel({
   const resChanges = detail?.response && resForm ? changes(detail.response, resForm, ["status", "headers", "body"]) : {};
   const hasReq = Object.keys(reqChanges).length > 0;
   const hasRes = Object.keys(resChanges).length > 0;
+  const acts = actLines(call);
 
   return (
     <div className="panel-body call-panel" data-testid="call-panel">
@@ -180,16 +185,14 @@ export function CallPanel({
             <dd data-testid="call-countdown">in {left} s</dd>
           </>
         )}
-        {call.acts.some((a) => a.do === "released" && a.by) && (
+        {acts.length > 0 && (
           <>
-            <dt>Released by</dt>
-            <dd>{call.acts.find((a) => a.do === "released" && a.by)?.by}</dd>
-          </>
-        )}
-        {call.edited && (
-          <>
-            <dt>Edited</dt>
-            <dd>You changed this call.</dd>
+            <dt>What people did</dt>
+            <dd data-testid="call-acts">
+              {acts.map((t, i) => (
+                <div key={i}>{t}</div>
+              ))}
+            </dd>
           </>
         )}
       </dl>
@@ -299,8 +302,13 @@ export function CallPanel({
         </>
       )}
 
-      {(call.traceId || (canEditModel && rel)) && (
+      {(onAskBmo || call.traceId || (canEditModel && rel)) && (
         <div className="call-actions">
+          {onAskBmo && (
+            <button onClick={onAskBmo} data-testid="call-ask-bmo">
+              Send this call to BMO
+            </button>
+          )}
           {call.traceId && (
             <button onClick={() => onShowTrace(call.traceId!)} data-testid="call-show-trace">
               Show trace

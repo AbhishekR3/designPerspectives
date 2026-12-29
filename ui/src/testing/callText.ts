@@ -1,0 +1,51 @@
+// What the testing pages say about calls, settings and the first intercept point (Wave 29). Pure.
+
+import type { TestCall, TestCallAct } from "../../../src/shared/types.js";
+
+/** One thing a person did with a call. With no name (sign-in off) only the acts that the state does not already say; else null. */
+export function actText(act: TestCallAct): string | null {
+  const by = act.by;
+  switch (act.do) {
+    case "paused":
+      if (act.breakpoint) return by ? `Paused by a breakpoint ${by} set` : "Paused by a breakpoint";
+      return by ? `Paused by ${by}` : null;
+    case "changed":
+      return by ? `Changed by ${by}` : "Changed";
+    case "released":
+      return by ? `Released by ${by}` : null;
+    case "answered":
+      return by ? `Answered by hand by ${by}` : null;
+    case "dropped":
+      return by ? `Dropped by ${by}` : null;
+    case "resent":
+      return by ? `Sent again by ${by}` : "Sent again";
+  }
+}
+
+/** Everything people did with a call, oldest first. A changed call says so also when no act does. */
+export function actLines(call: Pick<TestCall, "acts" | "edited">): string[] {
+  const lines = call.acts.map(actText).filter((t): t is string => t !== null);
+  if (call.edited && !call.acts.some((a) => a.do === "changed")) lines.push("Changed");
+  return lines;
+}
+
+/** The last thing a named person did with a call, for its row of the run log; null when nobody is named. */
+export function lastActText(call: Pick<TestCall, "acts">): string | null {
+  for (let i = call.acts.length - 1; i >= 0; i--) if (call.acts[i]!.by) return actText(call.acts[i]!);
+  return null;
+}
+
+/** The title of the Test button for a person who may open the mode. */
+export function testButtonTitle(mode: { available: boolean; canPause: boolean; readOnly: boolean }): string {
+  if (!mode.available) return "System testing works on the main model, without a comparison";
+  if (mode.canPause) return "System testing: watch real calls between services and pause them at a breakpoint";
+  const why = mode.readOnly ? "Pausing calls is off on a read-only server." : "Pausing calls needs the permission testing.";
+  return `System testing: show a trace on the diagram. ${why}`;
+}
+
+/** Said once in a browser, when its first intercept point opened. */
+export const FIRST_POINT_NOTICE =
+  "An intercept point is open: dp now listens on a port of this computer and forwards the calls it gets there to the target's address.\n" +
+  "Only targets on this computer are allowed, unless dp was started with --allow-target-host.";
+
+export const LOG_FILE_TEXT = "One line for each call in .dp/testing-log.jsonl: time, method, path without the query, status, relationship and duration. Never a body or a header.";

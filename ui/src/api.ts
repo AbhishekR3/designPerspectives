@@ -140,6 +140,7 @@ import type {
   InterceptPoint,
   ReleaseAction,
   TestCallDetail,
+  TestingOptions,
   TestingState,
   Watch,
 } from "./types";
@@ -442,12 +443,13 @@ export const api = {
   closePoint: (id: string) => request("DELETE", `/testing/points/${enc(id)}`, undefined, { main: true }),
   setBreakpoints: (breakpoints: Breakpoint[]) => request("PUT", "/testing/breakpoints", { breakpoints }, { main: true }),
   setWatches: (watches: Watch[]) => request("PUT", "/testing/watches", { watches }, { main: true }),
-  setTestingOptions: (holdSeconds: number) => request("PUT", "/testing/options", { holdSeconds }, { main: true }),
+  setTestingOptions: (options: Partial<TestingOptions>) => request("PUT", "/testing/options", options, { main: true }),
   testingStep: (on = true) => request("POST", "/testing/step", { on }, { main: true }),
   releaseCall: (id: string, action: ReleaseAction) => request("POST", `/testing/calls/${enc(id)}/release`, action, { main: true }),
   releaseAll: () => request("POST", "/testing/release-all", {}, { main: true }),
   resendCall: (id: string, req?: Partial<CallMessage>) => request<{ id: string }>("POST", `/testing/calls/${enc(id)}/resend`, req ? { request: req } : {}, { main: true }),
-  clearCalls: () => request("DELETE", "/testing/calls", undefined, { main: true }),
+  /** `discard`: also when an answer of BMO to a call waits unread (the server answers 409 `unread` without it). */
+  clearCalls: (discard?: boolean) => request("DELETE", `/testing/calls${discard ? "?discard=1" : ""}`, undefined, { main: true }),
   backtrack: (q: BacktrackQuery, days: number) =>
     request<BacktrackResult>(
       "GET",

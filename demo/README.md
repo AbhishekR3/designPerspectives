@@ -156,13 +156,15 @@ Backtrack also works from a flow step (the **Backtrack from this step** button i
 
 **A sample trace.** Click **Test** in the toolbar to turn on System Testing mode. In the trace list above the canvas, pick the sample trace (`traces/sample.jsonl`, one made-up request). The lines it used are marked as watched, and the exchange-rate lookup shows as not in the model, because the model does not have that service.
 
-**Pause a real call.** This needs the demo system (see "Start the demo").
+**Pause a real call.** A flow is the plan; System Testing is the run. This needs the demo system (see "Start the demo"), and no other flag.
 
 1. Open `http://127.0.0.1:4200/` in a second tab. It is a small banking page with made-up data.
-2. In dp, with **Test** on, open the **Payments Service** diagram. Select the line from the **Fraud Check Client** to the **Fraud Detection System**, and press **Open intercept point**.
+2. In dp, with **Test** on, open the **Payments Service** diagram. Select the line from the **Fraud Check Client** to the **Fraud Detection System**, and press **Open intercept point**. The first time, dp says once what it opened.
 3. Turn on **Breakpoint** for that line.
 4. On the demo page, press **Pay**. The call pauses on the line in dp.
 5. In the paused call, change `amount` to `9000` and press **Continue**. The page shows the payment came back held for review (status 202), where the normal answer is accepted (201).
+6. Open that call in the run log. **What people did** says why it paused ("Paused by a breakpoint") and that it was changed. The demo has no sign-in, so there are no names; with sign-in on it says who. A call that was not paused has a note that says why.
+7. Press **Send this call to BMO**. The call's line and the call go into BMO's preview, masked by field name (the account number `toIban` shows as •••). A value under an ordinary name is not hidden, so read the prompt. With no LLM connected, BMO says so and lists the ways to connect one. If you choose your own agent, dp writes the prompt into `architecture/import/handoff/bmo/` for your agent, and removes it when you read the answer.
 
 In the demo the services follow open points by themselves: each one asks dp where to send its call, so opening a point takes effect at once. In your own system you set the calling service's base URL to the port dp shows. Only HTTP calls pass through a point, so only they can be paused: the line from the Payment Orchestrator to the Mainframe is a message queue in the model, and its step shows as not live when you play **Make a payment** with **Test** on.
 

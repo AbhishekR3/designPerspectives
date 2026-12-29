@@ -6,11 +6,14 @@
  * right shares one session: the first person to release a paused call wins, a second release is refused.
  *
  * What is kept where:
- *   - memory only: the run log and every body, with their real values (the browser gets them masked)
+ *   - memory only: the run log and every body, with their real values (the browser gets them masked). A masked text is made when it is
+ *     asked for and not kept (keptMessage.ts)
  *   - `.dp/testing.json` (outside git, mode 0600): the port of each point, breakpoints, watches, options
+ *   - `.dp/testing-log.jsonl` (outside git, mode 0600), only when it is switched on: a line about each finished call (testingLog.ts)
  *
- * A paused call cannot hang a system for ever: at most MAX_HELD calls are paused, each is released unchanged
- * after `holdSeconds`, and all are released when no testing page has asked for the state for PRESENCE_MS.
+ * A paused call cannot hang a system for ever: at most `maxHeld` calls are paused, and no more of them than hold MAX_LOG_BYTES of
+ * bodies; each is released unchanged after `holdSeconds`, and all are released when no testing page has asked for the state for
+ * PRESENCE_MS. The note of a call says why it was not paused, and `acts` who did what with it.
  *
  * Points resolve against the main model only: they run outside any request, and a draft must not be able to
  * change where live traffic goes.
@@ -20,29 +23,25 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import { SAMPLE_PART } from "../core/contractFields.js";
 import type { LiveShape } from "../core/contractFindings.js";
-import { isProblem, sampleShape } from "../core/contractShape.js";
 import { ModelError } from "../core/modelEdits.js";
-import {
-  breakpointHits,
-  checkTarget,
-  cleanBreakpoint,
-  cleanField,
-  fieldValue,
-  interceptGroup,
-  maskMessage,
-  matchCall,
-  mergeMasked,
-  secretHeader,
-  type InterceptGroup,
-  type RawMessage,
-} from "../core/testing.js";
+import { breakpointHits, checkTarget, cleanBreakpoint, cleanField, interceptGroup, maskMessage, matchCall, mergeMasked, secretHeader, type InterceptGroup, type RawMessage } from "../core/testing.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
-import { MASK } from "../shared/secretFields.js";
 import type { Workspace } from "../core/workspace.js";
-import type { Breakpoint, CallMessage, InterceptPoint, ReleaseAction, TestCall, TestCallDetail, TestingOptions, TestingState, Watch } from "../shared/types.js";
+import {
+  WATCH_VALUES_MAX,
+  type Breakpoint,
+  type CallMessage,
+  type InterceptPoint,
+  type ReleaseAction,
+  type TestCall,
+  type TestCallAct,
+  type TestCallDetail,
+  type TestingOptions,
+  type TestingState,
+  type Watch,
+} from "../shared/types.js";
 import {
   closeListener,
   headerPairs,
@@ -59,14 +58,19 @@ import {
   UpstreamError,
   type Listener,
 } from "./interceptProxy.js";
+import { KeptMessage, NO_BODY } from "./keptMessage.js";
+import { TestingLog } from "./testingLog.js";
 
-export const MAX_HELD = 20;
-export const MAX_CALLS = 200;
-/** All bodies kept for the run log together; the oldest are dropped first. */
+export const MAX_CALLS = 1000;
+/** All bodies kept for the run log together; the oldest are dropped first. The paused calls together hold no more than this either. */
 export const MAX_LOG_BYTES = 32_000_000;
 /** With no testing page asking for the state for this long, nothing is paused. */
-export const PRESENCE_MS = 10_000;
+export const PRESENCE_MS = 30_000;
 export const MAX_REPLY_DELAY_MS = 30_000;
+/** The state holds the whole run log and changes several times for each call: a waiting page hears of changes at most this often. */
+export const JOIN_MS = 100;
+const HOLD_SECONDS = { min: 10, max: 600 };
+const HELD_CALLS = { min: 1, max: 200 };
 const DEFAULT_OPTIONS: TestingOptions = { holdSeconds: 120, maxHeld: 50, logFile: false };
 
 /** The request cannot be done in the state the session is in (HTTP 409), or names something that is not there (404). */
@@ -88,6 +92,8 @@ export interface TestSessionOptions {
   allowHosts?: string[];
   /** Set: the mode is off here, and this says why. */
   unavailable?: string | null;
+  /** Whether sign-in is on. With it off, a name that `.dp/testing.json` has from before is not shown. */
+  signIn?: () => boolean;
   now?: () => number;
   /** How long with no testing page before nothing is paused (tests). */
   presenceMs?: number;
@@ -102,11 +108,20 @@ interface PointRec {
   error?: string;
 }
 
-/** How a paused call goes on: what a person chose, already checked, or what happened instead. */
+/** Somebody asked for a pause: their name with sign-in on. */
+interface Asked {
+  by?: string;
+}
+/** Why a call pauses: a breakpoint (`by` is who set it), or somebody asked for it. */
+interface Cause extends Asked {
+  breakpoint?: Breakpoint;
+}
+
+/** How a paused call goes on: what a person chose, already checked, or what happened instead. `message` null: unchanged. */
 type Resolution =
-  | { do: "continue"; message: RawMessage; edited: boolean; pauseOnReply: boolean; step: boolean; by?: string }
-  | { do: "drop"; by?: string }
-  | { do: "reply"; message: RawMessage; delayMs: number; by?: string }
+  | { do: "continue"; message: RawMessage | null; pauseOnReply: Asked | null; step: Asked | null }
+  | { do: "drop" }
+  | { do: "reply"; message: RawMessage; delayMs: number }
   | { do: "auto"; note: string }
   | { do: "gone" };
 
@@ -114,12 +129,14 @@ interface Rec {
   call: TestCall;
   target: URL;
   self: string;
-  request: RawMessage;
-  response: RawMessage | null;
+  request: KeptMessage;
+  response: KeptMessage | null;
   /** The bodies were dropped to keep the log small: the call cannot be resent. */
   dropped: boolean;
+  /** The request was passed on as it arrived, so dp does not have it: the call cannot be resent. */
+  unread: boolean;
+  /** Set while the call is paused. */
   resolve?: (r: Resolution) => void;
-  shown?: { request: CallMessage; response: CallMessage | null };
 }
 
 interface Client {
@@ -134,29 +151,22 @@ interface Saved {
   options: TestingOptions;
 }
 
-/** By the masked message, which is one object for as long as its call does not change. */
-const shapes = new WeakMap<CallMessage, LiveShape["fields"] | null>();
+const named = (by: string | undefined): Asked => (by ? { by } : {});
 
-/**
- * The names and types at the top level of a JSON body, from the message as the browser may see it: never a value. A hidden value has
- * no type to compare. Null for a body that is no JSON, or too large to compare.
- */
-function fieldsOf(message: CallMessage): LiveShape["fields"] | null {
-  let fields = shapes.get(message);
-  if (fields !== undefined) return fields;
-  fields = null;
-  if (message.bodyKind === "json" && message.body !== null) {
-    try {
-      const shape = sampleShape(JSON.stringify(JSON.parse(message.body, (_key, v: unknown) => (v === MASK ? null : v))));
-      const whole = isProblem(shape) ? null : shape.whole();
-      if (whole && !whole.cut) fields = whole.fields?.[SAMPLE_PART] ?? null;
-    } catch {
-      /* nested too deeply to read again */
-    }
-  }
-  shapes.set(message, fields);
-  return fields;
+/** The bytes of its bodies that are in memory. */
+const sizeOf = (r: Rec): number => r.request.size + (r.response?.size ?? 0);
+
+/** Not over yet: on its way to the target or back, or paused. */
+const underWay = ({ call: { state } }: Rec): boolean => state === "forwarded" || state === "held-request" || state === "held-response";
+
+/** Add to what is said of a call; the same thing is said once. */
+function addNote(call: TestCall, note: string): void {
+  if (!call.note) call.note = note;
+  else if (!call.note.split("; ").includes(note)) call.note += `; ${note}`;
 }
+
+const REQUEST_TOO_LARGE = "request body over 1 MB: passed through without pausing";
+const REPLY_TOO_LARGE = "reply body over 1 MB: passed through without pausing";
 
 export class TestSession {
   private readonly file: string;
@@ -173,8 +183,14 @@ export class TestSession {
   private options: TestingOptions = { ...DEFAULT_OPTIONS };
   private recs: Rec[] = [];
   private held: string[] = [];
-  private stepping = false;
+  /** The next call or reply is to be paused, and who asked for it. */
+  private stepping: Asked | null = null;
+  private log: TestingLog;
   private version = 1;
+  /** The version that waiting pages were last told of. A newer one has `quiet` or `soon` set, which tells them. */
+  private told = 1;
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+  private soon: ReturnType<typeof setImmediate> | null = null;
   private seq = 0;
   private waiters = new Set<() => void>();
   private waiting = 0;
@@ -188,6 +204,7 @@ export class TestSession {
     this.allowHosts = (opts.allowHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
     this.presenceMs = opts.presenceMs ?? PRESENCE_MS;
     this.upstreamMs = opts.upstreamMs ?? UPSTREAM_TIMEOUT_MS;
+    this.log = new TestingLog(opts.root);
     if (!opts.unavailable) this.load();
   }
 
@@ -207,9 +224,11 @@ export class TestSession {
           this.saved[id] = { port: p.port as number, relationshipId: p.relationshipId, ...(typeof p.stageId === "string" ? { stageId: p.stageId } : {}) };
     // Breakpoints and watches that no longer fit the model are dropped one by one.
     const ws = this.opts.workspace();
+    const names = this.opts.signIn?.() ?? true;
     for (const b of Array.isArray(data.breakpoints) ? data.breakpoints : []) {
       try {
-        this.breakpoints.push(cleanBreakpoint(ws, b));
+        const by = names && isObj(b) && typeof b.by === "string" ? b.by.slice(0, 200) : undefined;
+        this.breakpoints.push({ ...cleanBreakpoint(ws, b), ...named(by) });
       } catch {
         /* its object is gone */
       }
@@ -221,7 +240,10 @@ export class TestSession {
         /* not a field any more */
       }
     }
-    if (isObj(data.options)) this.options = { ...DEFAULT_OPTIONS, holdSeconds: clampHold(data.options.holdSeconds) };
+    if (isObj(data.options)) {
+      const { holdSeconds, maxHeld, logFile } = data.options;
+      this.options = { holdSeconds: clamp(holdSeconds, HOLD_SECONDS, DEFAULT_OPTIONS.holdSeconds), maxHeld: clamp(maxHeld, HELD_CALLS, DEFAULT_OPTIONS.maxHeld), logFile: logFile === true };
+    }
   }
 
   private save(): void {
@@ -233,9 +255,32 @@ export class TestSession {
 
   // ---------------------------------------------------------------- state and waiting for a change
 
-  private bump(): void {
+  /**
+   * The state changed. Waiting pages are told at once when they were told nothing for JOIN_MS, else when that time is over, of all
+   * changes together. `atOnce`: a call was paused or goes on, which a person waits for; they are told when what goes with it is done.
+   */
+  private bump(atOnce = false): void {
     this.version++;
+    if (this.closed) return;
+    if (atOnce) this.soon ??= setImmediate(() => this.tell());
+    else if (!this.quiet && !this.soon) this.tell();
+  }
+
+  private tell(): void {
+    this.hush();
+    this.told = this.version;
     for (const w of [...this.waiters]) w();
+    this.quiet = setTimeout(() => {
+      this.quiet = null;
+      if (this.told !== this.version) this.tell();
+    }, JOIN_MS).unref();
+  }
+
+  private hush(): void {
+    if (this.quiet) clearTimeout(this.quiet);
+    if (this.soon) clearImmediate(this.soon);
+    this.quiet = null;
+    this.soon = null;
   }
 
   private present(): boolean {
@@ -282,52 +327,62 @@ export class TestSession {
     this.lastSeen = this.now();
     this.refreshPoints();
     const ids = new Set([...this.points.keys(), ...Object.keys(this.saved)]);
-    const watchValues: TestingState["watchValues"] = {};
-    for (const w of this.watches) {
-      const rows: { callId: string; value: string }[] = [];
-      for (const r of this.recs) {
-        const shown = this.shown(r);
-        for (const m of [shown.request, shown.response]) {
-          const v = m ? fieldValue(m, w.field) : undefined;
-          if (v !== undefined) rows.push({ callId: r.call.id, value: v.slice(0, 500) });
-        }
-      }
-      watchValues[w.id] = rows;
-    }
     return {
       available: true,
       version: this.version,
       points: [...ids].sort().map((id) => this.pointOf(id, this.points.get(id) ?? null)),
       breakpoints: this.breakpoints,
       watches: this.watches,
-      calls: this.recs.map((r) => ({ ...r.call })),
+      calls: this.recs.map((r) => ({ ...r.call, acts: [...r.call.acts] })),
       held: [...this.held],
-      stepping: this.stepping,
+      stepping: this.stepping !== null,
       options: this.options,
-      watchValues,
+      ...(this.options.logFile && this.log.problem ? { logProblem: this.log.problem } : {}),
+      watchValues: this.watchValues(),
     };
   }
 
-  /** The state, at once when it is newer than `since`, otherwise when it changes or after `ms`. */
-  async wait(since: number, ms: number): Promise<TestingState> {
-    if (this.opts.unavailable || this.closed || since !== this.version || ms <= 0) return this.state();
+  /** The last values of each watch. The newest calls are looked at first, and no more of them than it takes. */
+  private watchValues(): TestingState["watchValues"] {
+    const fields = this.watches.map((w) => w.field);
+    const rows = this.watches.map((): { callId: string; value: string }[] => []);
+    for (let i = this.recs.length - 1; i >= 0 && rows.some((r) => r.length < WATCH_VALUES_MAX); i--) {
+      const { call, request, response } = this.recs[i]!; // i is a position in recs
+      for (const message of [response, request]) {
+        const values = message?.watched(fields);
+        for (const [n, field] of fields.entries()) {
+          const value = values?.get(field) ?? null;
+          const row = rows[n]!; // one for each watch
+          if (value !== null && row.length < WATCH_VALUES_MAX) row.push({ callId: call.id, value });
+        }
+      }
+    }
+    return Object.fromEntries(this.watches.map((w, n) => [w.id, rows[n]!.reverse()])); // one for each watch
+  }
+
+  /**
+   * The state, at once when there is something newer than `since` to tell, otherwise when there is or after `ms`. `signal` ends the wait of a
+   * page that was closed: it counts as open until then, and no longer.
+   */
+  async wait(since: number, ms: number, signal?: AbortSignal): Promise<TestingState> {
+    // Newer than what this session has: the page is from before a restart.
+    if (this.opts.unavailable || this.closed || since < this.told || since > this.version || ms <= 0 || signal?.aborted) return this.state();
     this.waiting++;
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer);
-        this.waiters.delete(done);
+        signal?.removeEventListener("abort", done);
+        this.waiters.delete(tell);
         resolve();
       };
+      // Told of what it has already: it waits on.
+      const tell = () => (this.version !== since || this.closed) && done();
       const timer = setTimeout(done, ms);
-      this.waiters.add(done);
+      signal?.addEventListener("abort", done, { once: true });
+      this.waiters.add(tell);
     });
     this.waiting--;
     return this.state();
-  }
-
-  private shown(r: Rec): { request: CallMessage; response: CallMessage | null } {
-    r.shown ??= { request: maskMessage(r.request), response: r.response ? maskMessage(r.response) : null };
-    return r.shown;
   }
 
   /**
@@ -344,10 +399,9 @@ export class TestSession {
       if (edited || seen.has(relationshipId)) continue;
       seen.add(relationshipId);
       if (r.dropped) continue;
-      const { request, response } = this.shown(r);
       const sides = [
-        ["request", fieldsOf(request)],
-        ["response", response && status !== null && status < 300 ? fieldsOf(response) : null],
+        ["request", r.request.shape()],
+        ["response", r.response && status !== null && status < 300 ? r.response.shape() : null],
       ] as const;
       for (const [side, fields] of sides) if (fields) out.push({ relationshipId, side, fields });
     }
@@ -363,9 +417,7 @@ export class TestSession {
   detail(id: string): TestCallDetail {
     this.available();
     const r = this.rec(id);
-    const shown = this.shown(r);
-    const gone = (m: CallMessage): CallMessage => (r.dropped ? { ...m, body: null, bodyKind: m.bodyKind === "none" ? "none" : "dropped" } : m);
-    return { ...r.call, request: gone(shown.request), response: shown.response ? gone(shown.response) : null };
+    return { ...r.call, acts: [...r.call.acts], request: r.request.shown(), response: r.response?.shown() ?? null };
   }
 
   // ---------------------------------------------------------------- intercept points
@@ -460,11 +512,17 @@ export class TestSession {
 
   // ---------------------------------------------------------------- breakpoints, watches, options
 
-  setBreakpoints(list: unknown): void {
+  /** The whole list, as the page sends it. `by` is who sent it: theirs are the breakpoints that are new or not as they were. */
+  setBreakpoints(list: unknown, by?: string): void {
     this.available();
     if (!Array.isArray(list) || list.length > 100) throw new ModelError('"breakpoints" must be a list of at most 100 breakpoints.');
     const ws = this.opts.workspace();
-    this.breakpoints = list.map((b) => cleanBreakpoint(ws, b));
+    const had = new Map(this.breakpoints.map(({ by: who, ...b }) => [JSON.stringify(b), who]));
+    this.breakpoints = list.map((b) => {
+      const clean = cleanBreakpoint(ws, b);
+      const same = JSON.stringify(clean);
+      return { ...clean, ...named(had.has(same) ? had.get(same) : by) };
+    });
     this.save();
     this.bump();
   }
@@ -473,46 +531,62 @@ export class TestSession {
     this.available();
     if (!Array.isArray(list) || list.length > 20) throw new ModelError('"watches" must be a list of at most 20 fields.');
     this.watches = list.map((w, i) => ({ id: isObj(w) && typeof w.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(w.id) ? w.id : `w${i + 1}`, field: cleanField(isObj(w) ? w.field : w) }));
+    const fields = new Set(this.watches.map((w) => w.field));
+    for (const r of this.recs) for (const m of [r.request, r.response]) m?.watchOnly(fields);
     this.save();
     this.bump();
   }
 
+  /** Changes the options that are sent. All of them are checked first, so a wrong one changes nothing. */
   setOptions(o: unknown): void {
     this.available();
     if (!isObj(o)) throw new ModelError("Options are an object.");
-    if ("holdSeconds" in o) {
-      const n = Number(o.holdSeconds);
-      if (!Number.isFinite(n) || n < 10 || n > 600) throw new ModelError("A paused call is released after 10 to 600 seconds.");
-      this.options = { ...this.options, holdSeconds: Math.round(n) };
+    const next = { ...this.options };
+    if (o.holdSeconds !== undefined) {
+      if (typeof o.holdSeconds !== "number" || !(o.holdSeconds >= HOLD_SECONDS.min && o.holdSeconds <= HOLD_SECONDS.max)) throw new ModelError("A paused call is released after 10 to 600 seconds.");
+      next.holdSeconds = Math.round(o.holdSeconds);
     }
+    if (o.maxHeld !== undefined) {
+      if (typeof o.maxHeld !== "number" || !Number.isInteger(o.maxHeld) || o.maxHeld < HELD_CALLS.min || o.maxHeld > HELD_CALLS.max)
+        throw new ModelError("The number of calls that can be paused at once is a whole number from 1 to 200.");
+      next.maxHeld = o.maxHeld;
+    }
+    if (o.logFile !== undefined) {
+      if (typeof o.logFile !== "boolean") throw new ModelError("The log file is either on or off: true or false.");
+      next.logFile = o.logFile;
+    }
+    if (next.logFile !== this.options.logFile) this.log = new TestingLog(this.opts.root); // a problem of before is not one of now
+    this.options = next;
     this.save();
     this.bump();
   }
 
   /** Pause the next call that arrives (or the next reply), whatever the breakpoints say. */
-  step(on = true): void {
+  step(on = true, by?: string): void {
     this.available();
-    this.stepping = on;
+    this.stepping = on ? named(by) : null;
     this.bump();
   }
 
   clearCalls(): void {
     this.available();
-    this.recs = this.recs.filter((r) => r.resolve || r.call.state === "forwarded");
+    this.recs = this.recs.filter(underWay);
     this.bump();
   }
 
   // ---------------------------------------------------------------- a call arrives
 
   private upgrade(p: PointRec, req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
-    if (!p.listener || !hostOk(req, p.listener.port)) return void socket.destroy();
+    // As for a request: only one that is addressed to the point, with a path only.
+    if (!p.listener || !hostOk(req, p.listener.port) || !req.url?.startsWith("/")) return void socket.destroy();
     let target: URL;
     try {
       target = checkTarget(p.group.target, this.allowHosts);
     } catch {
       return void socket.destroy();
     }
-    const r = this.add(p, target, { method: req.method ?? "GET", path: req.url ?? "/", headers: headerPairs(req), body: Buffer.alloc(0) });
+    const r = this.add(p, target, { method: req.method ?? "GET", path: req.url, headers: headerPairs(req), body: NO_BODY });
+    r.unread = true;
     this.finish(r, "passed", "not paused: a connection upgrade (WebSocket) is passed through");
     passUpgrade(req, socket, head, target, p.listener.origin);
   }
@@ -528,7 +602,6 @@ export class TestSession {
     }
     const trace = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/i.exec(request.headers.find(([k]) => k.toLowerCase() === "traceparent")?.[1] ?? "");
     const seq = ++this.seq;
-    const shownPath = maskMessage({ ...request, body: Buffer.alloc(0) }).path ?? "/";
     const rec: Rec = {
       call: {
         id: `c${seq}`,
@@ -537,7 +610,7 @@ export class TestSession {
         relationshipId: match.relationshipId,
         ...(p.group.stageId ? { stageId: p.group.stageId } : {}),
         method,
-        path: shownPath,
+        path: shownPath(request),
         endpoint: match.endpoint,
         suggested: match.suggested,
         state: "forwarded",
@@ -551,9 +624,10 @@ export class TestSession {
       },
       target,
       self: p.listener?.origin ?? `http://127.0.0.1:${p.port ?? 0}`,
-      request,
+      request: new KeptMessage(request),
       response: null,
       dropped: false,
+      unread: false,
     };
     this.recs.push(rec);
     this.trim();
@@ -561,32 +635,41 @@ export class TestSession {
     return rec;
   }
 
-  /** Keep the log within its limits: the oldest finished calls go first, then the oldest bodies. */
+  /** Keep the log within its limits: the oldest finished calls go first, then the oldest bodies. A call that is under way keeps its own. */
   private trim(): void {
     while (this.recs.length > MAX_CALLS) {
-      const i = this.recs.findIndex((r) => !r.resolve && r.call.state !== "forwarded" && r.call.state !== "held-request" && r.call.state !== "held-response");
+      const i = this.recs.findIndex((r) => !underWay(r));
       if (i < 0) break;
       this.recs.splice(i, 1);
     }
-    let total = this.recs.reduce((n, r) => n + (r.dropped ? 0 : r.request.body.length + (r.response?.body.length ?? 0)), 0);
+    let total = this.recs.reduce((n, r) => n + sizeOf(r), 0);
     for (const r of this.recs) {
       if (total <= MAX_LOG_BYTES) break;
-      if (r.dropped || r.resolve || r.call.state === "forwarded") continue;
-      total -= r.request.body.length + (r.response?.body.length ?? 0);
-      const shown = this.shown(r); // what was shown stays shown; only the bytes go
-      r.request = { ...r.request, body: Buffer.alloc(0) };
-      if (r.response) r.response = { ...r.response, body: Buffer.alloc(0) };
-      r.shown = shown;
+      const size = sizeOf(r);
+      if (!size || underWay(r)) continue;
+      total -= size;
+      const fields = this.watches.map((w) => w.field);
+      r.request.drop(fields);
+      r.response?.drop(fields);
       r.dropped = true;
     }
   }
 
+  /** The call is over. Only the first word on that counts: a connection can break after its end. */
   private finish(r: Rec, state: TestCall["state"], note?: string): void {
+    if (!underWay(r)) return;
     r.call.state = state;
     r.call.durationMs = this.now() - r.call.start;
-    if (note) r.call.note = r.call.note ? `${r.call.note}; ${note}` : note;
+    if (note) addNote(r.call, note);
     delete r.call.heldUntil;
+    this.trim();
+    // Once the session is closed its project can be gone, and the file would bring `.dp/` back.
+    if (this.options.logFile && !this.closed) this.log.write(r.call);
     this.bump();
+  }
+
+  private act(r: Rec, what: TestCallAct["do"], who: Asked): void {
+    r.call.acts.push({ do: what, at: this.now(), ...named(who.by) });
   }
 
   private async arrive(p: PointRec, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -599,12 +682,12 @@ export class TestSession {
     } catch (e) {
       return plain(res, 502, `dp does not forward this call: ${(e as Error).message}`, "refused");
     }
-    const head: RawMessage = { method: req.method ?? "GET", path: req.url ?? "/", headers: headerPairs(req), body: Buffer.alloc(0) };
+    const head: RawMessage = { method: req.method ?? "GET", path: req.url ?? "/", headers: headerPairs(req), body: NO_BODY };
     const encoded = req.headers["content-encoding"] && req.headers["content-encoding"] !== "identity";
     let why = "";
-    if (req.method === "OPTIONS" && req.headers["access-control-request-method"]) why = "a browser's preflight request is passed through";
-    else if (encoded) why = "a compressed request body is passed through";
-    else if (Number(req.headers["content-length"] ?? 0) > MAX_HELD_BYTES) why = "a request body over 1 MB is passed through";
+    if (req.method === "OPTIONS" && req.headers["access-control-request-method"]) why = "not paused: a browser's preflight request is passed through";
+    else if (encoded) why = "not paused: a compressed request body is passed through";
+    else if (Number(req.headers["content-length"] ?? 0) > MAX_HELD_BYTES) why = REQUEST_TOO_LARGE;
     let first: Buffer[] = [];
     if (!why) {
       try {
@@ -612,29 +695,43 @@ export class TestSession {
         if (read.complete) head.body = Buffer.concat(read.chunks);
         else {
           first = read.chunks;
-          why = "a request body over 1 MB is passed through";
+          why = REQUEST_TOO_LARGE;
         }
       } catch {
         return void res.destroy();
       }
     }
     const rec = this.add(p, target, head);
-    if (why) return this.passThrough(rec, { req, res }, first, `not paused: ${why}`);
+    if (why) return this.passThrough(rec, { req, res }, first, why);
     await this.run(rec, { req, res }, true);
   }
 
   /** A call that cannot be held: forwarded as it arrives, its reply sent back as it arrives. */
   private async passThrough(rec: Rec, client: Client, first: Buffer[], note: string): Promise<void> {
-    rec.call.note = note;
+    rec.unread = true;
+    addNote(rec.call, note);
     try {
-      const back = await this.reach(rec, { ...rec.request, body: Buffer.concat(first) }, client.req);
+      const back = await this.reach(rec, { ...rec.request.raw, body: Buffer.concat(first) }, client.req);
       rec.call.status = back.statusCode ?? null;
-      pipeBack(client.res, back, [], rec.target, rec.self);
-      back.on("end", () => this.finish(rec, "passed"));
-      back.on("error", () => this.finish(rec, "failed", "the reply broke off"));
+      this.passReply(rec, client, back, [], "passed");
     } catch (e) {
       this.unreachable(rec, client, e as Error);
     }
+  }
+
+  /** A reply that is not held, sent back as it arrives. The call is over when the reply is, or when its caller leaves (an event stream has no other end). */
+  private passReply(rec: Rec, client: Client | null, back: http.IncomingMessage, first: Buffer[], state: "passed" | "done"): void {
+    back.on("end", () => this.finish(rec, state));
+    back.on("error", () => this.finish(rec, "failed", "the reply broke off"));
+    if (!client) return void back.resume();
+    const left = () => {
+      if (client.res.writableFinished) return;
+      this.finish(rec, state, "the caller left before the reply ended");
+      back.destroy();
+    };
+    if (client.res.destroyed) return left();
+    client.res.on("close", left);
+    pipeBack(client.res, back, first, rec.target, rec.self);
   }
 
   /**
@@ -652,37 +749,56 @@ export class TestSession {
     this.finish(rec, "failed", `the target did not answer: ${e.message}`);
   }
 
+  /** The breakpoint that stops the call here, or null. */
   private hit(rec: Rec, phase: "request" | "response"): Breakpoint | null {
+    if (!this.breakpoints.some((b) => b.enabled)) return null;
     let ws: Workspace;
     try {
       ws = this.opts.workspace();
     } catch {
       return null;
     }
-    const shown = this.shown(rec);
-    return this.breakpoints.find((b) => breakpointHits(ws, b, rec.call, phase, shown.request, shown.response)) ?? null;
+    // At a reply only the method, the path and the query are the request's, so its body is not read again.
+    const request = phase === "request" ? rec.request.shown() : maskMessage({ ...rec.request.raw, body: NO_BODY });
+    const response = phase === "response" ? (rec.response?.shown() ?? null) : null;
+    return this.breakpoints.find((b) => breakpointHits(ws, b, rec.call, phase, request, response)) ?? null;
   }
 
-  /** Whether a call that should pause can: a testing page is open and fewer than MAX_HELD calls are paused. Otherwise the call goes on, with a note. */
+  /** Why the call is to pause here, or null: a breakpoint, else who asked for the reply of this call, else who asked for the next pause. */
+  private causeOf(rec: Rec, phase: "request" | "response", asked: Asked | null): Cause | null {
+    const breakpoint = this.hit(rec, phase);
+    return breakpoint ? { breakpoint, ...named(breakpoint.by) } : (asked ?? this.stepping);
+  }
+
+  /** Whether a call that should pause can. Otherwise it goes on, and its note says why. */
   private mayHold(rec: Rec): boolean {
-    const why = !this.present() ? "no testing page is open" : this.held.length >= MAX_HELD ? `${MAX_HELD} calls are already paused` : "";
-    if (!why) return true;
-    rec.call.note = `not paused: ${why}`;
-    return false;
+    const why = this.whyNotHold(rec);
+    if (why) addNote(rec.call, `not paused: ${why}`);
+    return !why;
   }
 
-  private hold(rec: Rec, state: "held-request" | "held-response", bp: Breakpoint | null, client: Client | null): Promise<Resolution> {
-    const ms = this.options.holdSeconds * 1000;
+  private whyNotHold(rec: Rec): string {
+    if (!this.present()) return "no testing page open";
+    if (this.held.length >= this.options.maxHeld) return `paused-call limit reached (${this.options.maxHeld})`;
+    const bytes = this.recs.reduce((n, r) => n + (r.resolve ? sizeOf(r) : 0), sizeOf(rec));
+    return bytes > MAX_LOG_BYTES ? `the paused calls already hold ${MAX_LOG_BYTES / 1_000_000} MB of bodies` : "";
+  }
+
+  private hold(rec: Rec, state: "held-request" | "held-response", cause: Cause, client: Client | null): Promise<Resolution> {
+    const { holdSeconds } = this.options;
+    const ms = holdSeconds * 1000;
     rec.call.state = state;
     rec.call.heldUntil = this.now() + ms;
-    if (bp) rec.call.breakpointId = bp.id;
+    if (cause.breakpoint) rec.call.breakpointId = cause.breakpoint.id;
     else delete rec.call.breakpointId;
+    rec.call.acts.push({ do: "paused", at: this.now(), ...named(cause.by), ...(cause.breakpoint ? { breakpoint: true } : {}) });
     this.held.push(rec.call.id);
-    this.stepping = false;
+    this.stepping = null;
+    this.trim();
     this.sweep ??= setInterval(() => this.releaseIfAlone(), Math.min(3000, this.presenceMs)).unref();
     return new Promise<Resolution>((resolve) => {
       const onClose = () => !client?.res.writableEnded && rec.resolve?.({ do: "gone" });
-      const timer = setTimeout(() => rec.resolve?.({ do: "auto", note: `released automatically after ${this.options.holdSeconds} seconds` }), ms);
+      const timer = setTimeout(() => rec.resolve?.({ do: "auto", note: `released automatically after ${holdSeconds} seconds` }), ms);
       timer.unref();
       client?.res.on("close", onClose);
       rec.resolve = (r) => {
@@ -696,9 +812,10 @@ export class TestSession {
           clearInterval(this.sweep);
           this.sweep = null;
         }
+        this.bump(true);
         resolve(r);
       };
-      this.bump();
+      this.bump(true);
     });
   }
 
@@ -709,30 +826,26 @@ export class TestSession {
 
   /** Take one call from its request to its reply, pausing where a breakpoint, a step or the person asks. `client` null: a resent call, whose reply only goes to the log. */
   private async run(rec: Rec, client: Client | null, pauseRequest: boolean): Promise<void> {
-    let pauseReply = false;
-    if (pauseRequest) {
-      const bp = this.hit(rec, "request");
-      if ((bp || this.stepping) && this.mayHold(rec)) {
-        const r = await this.hold(rec, "held-request", bp, client);
-        if (await this.settle(rec, client, r)) return;
-        if (r.do === "continue") pauseReply = r.pauseOnReply;
-      }
+    let pauseReply: Asked | null = null;
+    const cause = pauseRequest ? this.causeOf(rec, "request", null) : null;
+    if (cause && this.mayHold(rec)) {
+      const r = await this.hold(rec, "held-request", cause, client);
+      if (await this.settle(rec, client, r)) return;
+      if (r.do === "continue") pauseReply = r.pauseOnReply;
     }
-    rec.call.state = "forwarded";
-    this.bump();
 
     let back: http.IncomingMessage;
     try {
-      back = await this.reach(rec, rec.request);
+      back = await this.reach(rec, rec.request.raw);
     } catch (e) {
       return this.unreachable(rec, client, e as Error);
     }
     rec.call.status = back.statusCode ?? null;
-    const head: RawMessage = { status: back.statusCode ?? 502, headers: headerPairs(back), body: Buffer.alloc(0) };
+    const head: RawMessage = { status: back.statusCode ?? 502, headers: headerPairs(back), body: NO_BODY };
     const type = String(back.headers["content-type"] ?? "");
     let why = "";
-    if (/text\/event-stream/i.test(type)) why = "an event stream is passed through";
-    else if (Number(back.headers["content-length"] ?? 0) > MAX_HELD_BYTES) why = "a reply over 1 MB is passed through";
+    if (/text\/event-stream/i.test(type)) why = "the reply was not paused: an event stream is passed through";
+    else if (Number(back.headers["content-length"] ?? 0) > MAX_HELD_BYTES) why = REPLY_TOO_LARGE;
     let first: Buffer[] = [];
     if (!why) {
       try {
@@ -740,104 +853,107 @@ export class TestSession {
         if (read.complete) head.body = Buffer.concat(read.chunks);
         else {
           first = read.chunks;
-          why = "a reply over 1 MB is passed through";
+          why = REPLY_TOO_LARGE;
         }
       } catch {
         client?.res.destroy();
         return this.finish(rec, "failed", "the reply broke off");
       }
     }
-    rec.response = head;
-    delete rec.shown;
+    rec.response = new KeptMessage(head);
     if (why) {
-      if (client) pipeBack(client.res, back, first, rec.target, rec.self);
-      else back.resume();
-      back.on("end", () => this.finish(rec, "done", `the reply was not paused: ${why}`));
-      back.on("error", () => this.finish(rec, "failed", "the reply broke off"));
-      return;
+      addNote(rec.call, why);
+      return this.passReply(rec, client, back, first, "done");
     }
 
-    const bp = this.hit(rec, "response");
-    if ((bp || pauseReply || this.stepping) && this.mayHold(rec)) {
-      const r = await this.hold(rec, "held-response", bp, client);
+    const replyCause = this.causeOf(rec, "response", pauseReply);
+    if (replyCause && this.mayHold(rec)) {
+      const r = await this.hold(rec, "held-response", replyCause, client);
       if (await this.settle(rec, client, r)) return;
     }
-    if (client) reply(client.res, rec.response, rec.target, rec.self);
-    rec.call.status = rec.response.status ?? rec.call.status;
-    this.trim();
+    const { raw } = rec.response;
+    if (client) reply(client.res, raw, rec.target, rec.self);
+    rec.call.status = raw.status ?? rec.call.status;
     this.finish(rec, "done");
   }
 
   /** Apply how a paused call goes on. True: the call ended here (dropped, answered by a person, or the caller left). */
   private async settle(rec: Rec, client: Client | null, r: Resolution): Promise<boolean> {
     const wasReply = rec.call.state === "held-response";
-    if ("by" in r && r.by) rec.call.acts.push({ do: "released", at: this.now(), by: r.by });
-    if (r.do === "gone") {
-      this.finish(rec, "failed", "the caller gave up while the call was paused");
-      return true;
-    }
-    if (r.do === "drop") {
-      client?.res.destroy();
-      this.finish(rec, "dropped");
-      return true;
-    }
-    if (r.do === "reply") {
-      rec.call.edited = true;
-      if (r.delayMs) await new Promise((res) => setTimeout(res, r.delayMs).unref());
-      rec.response = r.message;
-      delete rec.shown;
-      rec.call.status = r.message.status ?? null;
-      if (client) reply(client.res, r.message, rec.target, rec.self);
-      this.finish(rec, "replied");
-      return true;
-    }
-    if (r.do === "auto") {
-      rec.call.note = r.note;
-      return false;
-    }
-    if (r.edited) {
-      rec.call.edited = true;
-      if (wasReply) rec.response = r.message;
-      else {
-        rec.request = r.message;
-        rec.call.method = (r.message.method ?? rec.call.method).toUpperCase();
+    rec.call.state = "forwarded"; // nobody can release it any more, also while an answer waits for its delay
+    switch (r.do) {
+      case "gone":
+        this.finish(rec, "failed", "the caller gave up while the call was paused");
+        return true;
+      case "drop":
+        client?.res.destroy();
+        this.finish(rec, "dropped");
+        return true;
+      case "reply":
+        rec.call.edited = true;
+        if (r.delayMs) await new Promise((res) => setTimeout(res, r.delayMs).unref());
+        rec.response = new KeptMessage(r.message);
+        rec.call.status = r.message.status ?? null;
+        if (client) reply(client.res, r.message, rec.target, rec.self);
+        this.finish(rec, "replied");
+        return true;
+      case "auto":
+        addNote(rec.call, r.note);
+        return false;
+      case "continue":
+        if (r.message) {
+          rec.call.edited = true;
+          if (wasReply) rec.response = new KeptMessage(r.message);
+          else {
+            rec.request = new KeptMessage(r.message);
+            rec.call.method = (r.message.method ?? rec.call.method).toUpperCase();
+            rec.call.path = shownPath(r.message);
+          }
+        }
+        if (r.step) this.stepping = r.step;
+        return false;
+      default: {
+        const never: never = r;
+        return never;
       }
-      delete rec.shown;
-      if (!wasReply) rec.call.path = this.shown(rec).request.path ?? rec.call.path;
     }
-    if (r.step) this.stepping = true;
-    return false;
   }
 
   // ---------------------------------------------------------------- what a person does with a call
 
-  /** Release a paused call. Refused (409) when someone else already did. */
+  /** Release a paused call; `by` is who does. Refused (409) when someone else already did. */
   release(id: string, action: ReleaseAction, by?: string): void {
     this.available();
     const rec = this.rec(id);
     if (!rec.resolve) throw new TestingError(409, "This call is no longer paused: it was released already.");
-    const who = by ? { by } : {};
+    const who = named(by);
     const atReply = rec.call.state === "held-response";
     switch (action.do) {
       case "drop":
-        return rec.resolve({ do: "drop", ...who });
+        this.act(rec, "dropped", who);
+        return rec.resolve({ do: "drop" });
       case "reply": {
         const status = Number(action.status);
         if (!Number.isInteger(status) || status < 100 || status > 599) throw new ModelError("A status is a number from 100 to 599.");
         const delayMs = Math.min(Math.max(Number(action.delayMs ?? 0) || 0, 0), MAX_REPLY_DELAY_MS);
         const headers = pairs(action.headers ?? [["Content-Type", "application/json"]]);
         for (const [k, v] of headers) if (v === "•••" && secretHeader(k)) throw new ModelError(`Type a value for the header ${k}: a reply you write has no hidden values.`);
-        return rec.resolve({ do: "reply", message: { status, headers, body: Buffer.from(String(action.body ?? ""), "utf-8") }, delayMs, ...who });
+        this.act(rec, "answered", who);
+        return rec.resolve({ do: "reply", message: { status, headers, body: Buffer.from(String(action.body ?? ""), "utf-8") }, delayMs });
       }
       case "continue": {
         if (atReply) throw new ModelError("This call is paused at its reply: continue the reply, answer it yourself or drop it.");
-        const { message, edited } = mergeMasked(rec.request, cleanEdit(action.request));
-        return rec.resolve({ do: "continue", message, edited, pauseOnReply: action.pauseOnReply === true, step: action.step === true, ...who });
+        const { message, edited } = mergeMasked(rec.request.raw, cleanEdit(action.request));
+        if (edited) this.act(rec, "changed", who);
+        this.act(rec, "released", who);
+        return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: action.pauseOnReply === true ? who : null, step: action.step === true ? who : null });
       }
       case "continue-response": {
         if (!atReply || !rec.response) throw new ModelError("This call is paused at its request, not at its reply.");
-        const { message, edited } = mergeMasked(rec.response, cleanEdit(action.response));
-        return rec.resolve({ do: "continue", message, edited, pauseOnReply: false, step: action.step === true, ...who });
+        const { message, edited } = mergeMasked(rec.response.raw, cleanEdit(action.response));
+        if (edited) this.act(rec, "changed", who);
+        this.act(rec, "released", who);
+        return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: null, step: action.step === true ? who : null });
       }
       default:
         throw new ModelError('"do" must be continue, continue-response, drop or reply.');
@@ -858,14 +974,14 @@ export class TestSession {
     this.available();
     const orig = this.rec(id);
     if (orig.dropped) throw new TestingError(409, "This call's body is no longer kept, so it cannot be sent again.");
-    if (orig.call.note?.includes("passed through")) throw new TestingError(409, "This call was passed through without being read, so it cannot be sent again.");
+    if (orig.unread) throw new TestingError(409, "This call was passed through without being read, so it cannot be sent again.");
     const p = this.points.get(orig.call.pointId);
     if (!p?.listener) throw new TestingError(409, "Its intercept point is closed. Open the point again first.");
     const target = checkTarget(p.group.target, this.allowHosts);
-    const { message, edited } = mergeMasked(orig.request, cleanEdit(edit));
+    const { message, edited } = mergeMasked(orig.request.raw, cleanEdit(edit));
     const rec = this.add(p, target, message, orig.call.id);
     rec.call.edited = edited;
-    rec.call.acts.push({ do: "resent", at: this.now(), ...(by ? { by } : {}) });
+    this.act(rec, "resent", named(by));
     void this.run(rec, null, false);
     return rec.call.id;
   }
@@ -876,6 +992,7 @@ export class TestSession {
     for (const r of this.recs) r.resolve?.({ do: "auto", note: "released: dp is stopping" });
     if (this.sweep) clearInterval(this.sweep);
     this.sweep = null;
+    this.hush();
     for (const w of [...this.waiters]) w();
     const open = [...this.points.values()].flatMap((p) => (p.listener ? [p.listener] : []));
     this.points.clear();
@@ -883,10 +1000,13 @@ export class TestSession {
   }
 }
 
-function clampHold(v: unknown): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 10), 600) : DEFAULT_OPTIONS.holdSeconds;
+/** A number of the session's file: whole and within its range, the default when it is none. */
+function clamp(v: unknown, { min, max }: { min: number; max: number }, otherwise: number): number {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), min), max) : otherwise;
 }
+
+/** The path of a request as the browser may see it. */
+const shownPath = (request: RawMessage): string => maskMessage({ ...request, body: NO_BODY }).path ?? "/";
 
 function pairs(v: unknown): [string, string][] {
   if (!Array.isArray(v) || v.length > 200) throw new ModelError("Headers are a list of [name, value] pairs.");
