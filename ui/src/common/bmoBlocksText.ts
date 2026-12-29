@@ -1,6 +1,6 @@
 // "What the prompt holds" of BMO's preview (Wave 19): the blocks of a prompt in plain words, and who can read in dp what each holds. Pure.
 
-import type { BmoPackInfo } from "../../../src/shared/types.js";
+import { OBSERVED_CALL_LABEL, type BmoPackInfo } from "../../../src/shared/types.js";
 import { seenAs, type Seen } from "./visibilityText.js";
 
 /** The name of each block the server can place (`BLOCK_ORDER` in src/assistant/prompts.ts); a test keeps the two together. */
@@ -20,6 +20,7 @@ export const BLOCK_WORDS: Record<string, string> = {
   "key-code": "Key code",
   imports: "Imports with several matches",
   ends: "The two ends of the line",
+  [OBSERVED_CALL_LABEL]: "The call: observed, masked by field name only",
   objects: "Parts of the model",
   context: "The model around it",
   draft: "The draft",
