@@ -1,4 +1,4 @@
-/** Attached files in a static export (Wave 16a): listed by name, size and path in /state, /decisions, /comments and the diagrams, the files never exported, `--without local-paths`, the guard that lets a stored local path through in its own field only, `--with attachments` refused, and the report's row and count. */
+/** Attached files in a static export (Wave 16a): listed by name, size and path in /state, /decisions, /comments and the diagrams, the files in it only with `--with attachments`, `--without local-paths`, the guard that lets a stored local path through in its own field only, and the report's row and count. */
 
 import os from "node:os";
 import path from "node:path";
@@ -9,7 +9,7 @@ import type { AttachmentRef, CommentList, Decision, Diagram } from "../../src/sh
 import { demoDir, ok } from "./helpers.js";
 import { filesWith, runExport, smallProject, stateOf } from "./exportFixture.js";
 
-const TEXT = "Plantedattachment-text: the runbook's own words, which never leave.\n";
+const TEXT = "Plantedattachment-text: the runbook's own words, which leave only when asked for.\n";
 const home = os.homedir();
 const absolute = path.join(home, "specs", "plan.pdf");
 
@@ -64,7 +64,7 @@ describe("attached files in a static export", () => {
     expect(heading(report, "Local paths").count).toBe(5);
     const text = formatReport(report);
     expect(text).toContain("Attached files: 6 (listed by name; the files themselves are not in the export)");
-    expect(report.leftOut.byDefault.join("\n")).toContain("the attached files themselves: the export lists them by name and size only (add the files with --with attachments: not available yet");
+    expect(report.leftOut.byDefault.join("\n")).toContain("the attached files themselves: the export lists them by name and size only (add with --with attachments)");
     expect(report.secrets.refused).toEqual([]);
   });
 
@@ -95,9 +95,14 @@ describe("attached files in a static export", () => {
     await expect(runExport(p.dir, { without: ["local-paths"] })).rejects.toThrow(/local path/);
   });
 
-  it("--with attachments is refused as not available yet; nothing is written", async () => {
+  it("--with attachments puts the stored file in, once, and the report says which files are in the export", async () => {
     const p = await attachedProject();
-    await expect(runExport(p.dir, { with: ["attachments"] })).rejects.toThrow("--with attachments: not available yet. Nothing was written.");
+    const { files, report } = await runExport(p.dir, { with: ["attachments"] });
+    expect(filesWith(files, Buffer.from(TEXT).toString("base64"))).toHaveLength(1);
+    expect(report.counts.attachments).toBe(6);
+    expect(report.counts.attachedFiles).toEqual({ held: 1, bytes: Buffer.byteLength(TEXT), missing: 0, changed: 0, local: 5 });
+    expect(heading(report, "Attached files").examples).toContain(`runbook.md (${Buffer.byteLength(TEXT)} bytes): in the export`);
+    expect(report.leftOut.byDefault.join("\n")).not.toContain("attached files");
   });
 
   it("--without comments leaves out the files attached to comments; --without notes keeps the files attached to objects, and the words say so", async () => {

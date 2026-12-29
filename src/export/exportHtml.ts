@@ -1,22 +1,28 @@
 /**
- * `dp export html` (PRO-18, Wave 21a): a read-only snapshot of one project as a folder that opens in a browser with
- * no server, from a web host or from disk.
+ * `dp export html` (PRO-18, Wave 21): a read-only snapshot of one project that opens in a browser with no server: a folder,
+ * for a web host or for opening from disk, or with `--single-file` one file, for passing on.
  *
  * `exportHtml` checks the options, the role the export is for (`--as`, asRole.ts: required when a role of the project
  * cannot see something) and the out folder, then makes the export in memory: materialise.ts copies the chosen version
  * (with the `--without` choices applied, and without what that role cannot see) into a temporary project,
  * snapshot.ts asks the real app for every answer the page needs, the built export UI (`static-export/assets/`) and the
  * fixed page are added, and exportReport.ts says what will leave the machine and checks it for secrets. Nothing is
- * written: `writeExport` writes the folder, which the CLI calls only with `--yes` and only when nothing was refused.
+ * written: `writeResult` writes the export, which the CLI calls only with `--yes` and only when nothing was refused.
  *
  * The folder holds only:
  *   index.html                 the fixed page (`pageHtml`): a CSP that allows nothing but the export's own files
  *   assets/app.js, app.css, diagram-layout.js   the export build of the UI
- *   data/index.js, data/d-<hex16>.js            the answers (snapshot.ts)
+ *   data/index.js, data/d-<hex16>.js            the answers, and with `--with attachments` the attached files (snapshot.ts)
+ * One file holds the same, put together by singleFile.ts after all the checks.
+ *
+ * What is there already is replaced only when it is an earlier export of the same form: a folder by `isEarlierExport`, a file by the marker of
+ * the one-file form near its start (`isEarlierFile`). So the `index.html` of a folder is never replaced by one file, which would leave the old
+ * `data/` beside it, and a folder with one such file in it is no earlier export.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { exportAssetsDir, NotFound, Project, version as dpVersion, ARCH_DIR, WORKSPACE_FILE } from "../core/project.js";
 import { USERS_DIR } from "../core/users.js";
@@ -25,8 +31,9 @@ import { noLinesIn } from "../server/hub.js";
 import type { ExportMeta } from "../shared/types.js";
 import { asRole, ExportRefused } from "./asRole.js";
 import { materialise } from "./materialise.js";
-import { buildSnapshot } from "./snapshot.js";
-import { buildReport, type ExportReport } from "./exportReport.js";
+import { buildSnapshot, type LocalFolder } from "./snapshot.js";
+import { buildReport, forOneFile, type ExportReport } from "./exportReport.js";
+import { escapeHtml, imagesFrom, SINGLE_FILE_META, singleFileHtml } from "./singleFile.js";
 import { EXPORT_WITH, EXPORT_WITHOUT, isWithName, isWithoutName, NOT_AVAILABLE_YET, type ExportChoices } from "./options.js";
 
 export { ExportRefused };
@@ -37,16 +44,17 @@ export const EXPORT_EXIT = { ok: 0, refused: 1, noModel: 2 } as const;
 /** The generator marker: it tells an earlier export apart from a folder that only looks like one. */
 export const GENERATOR_META = '<meta name="generator" content="designPerspectives static export" />';
 
-const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-/** The page of an export. Fixed: only the title text varies (HTML-escaped). The export UI relies on it exactly. */
-export function pageHtml(title: string): string {
+/**
+ * The page of an export as a folder. Fixed: only the title text varies (HTML-escaped), and `files`, whether attached files are in the export,
+ * which the page shows from blob: addresses. The export UI relies on it exactly.
+ */
+export function pageHtml(title: string, { files }: { files: boolean }): string {
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${imagesFrom(files)}; font-src 'self'" />
     ${GENERATOR_META}
     <title>${escapeHtml(title)}</title>
     <link rel="stylesheet" href="assets/app.css" />
@@ -68,7 +76,10 @@ export const ASSET_FILES = ["app.css", "app.js", "diagram-layout.js"] as const;
 export interface ExportOptions {
   /** The project folder (holds architecture/). */
   root: string;
+  /** Where to write: a folder, or with `singleFile` a file whose name ends in .html. */
   out: string;
+  /** Write one file instead of a folder. */
+  singleFile?: boolean;
   /** The code folder (default: the project folder). Only used to keep the out folder and the data away from it. */
   codeRoot?: string | null;
   /** "main" (default) or "ref:<git ref>": the CLI's --model, the values of the X-DP-Model header. */
@@ -84,10 +95,12 @@ export interface ExportOptions {
 
 export interface ExportResult {
   report: ExportReport;
-  /** Every file to write, by relative path. */
+  /** Every file of the folder form, by relative path: what is written, or what `single` was made from. */
   files: Map<string, Buffer>;
-  /** The out folder with links resolved: where `writeExport` writes. */
+  /** The folder that is written, or that `single` goes into, with links resolved. */
   outDir: string;
+  /** With `singleFile`: the one file to write, with links resolved, and its bytes. Null for a folder. */
+  single: { file: string; page: Buffer } | null;
 }
 
 /** `--with` and `--without` as choices; an unknown name is refused with the valid ones. */
@@ -129,12 +142,34 @@ export function parseDate(d: string | null | undefined): string | null {
 
 const inside = (child: string, parent: string) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 
-/** Whether `dir` holds an earlier export and nothing else: index.html with the generator marker, assets/ and data/ with their files. */
 const ignorable = (n: string) => n === ".DS_Store";
 
 /** Whether a folder has anything besides a .DS_Store. */
 const hasContent = (dir: string): boolean => fs.readdirSync(dir).some((n) => !ignorable(n));
 
+/** How much of a page is read to find its marker, which stands before the title. */
+const MARKER_WITHIN = 4096;
+
+/** Whether the start of `file` holds `marker`. False for a link, which is not followed, and for a file that cannot be read. */
+function hasMarker(file: string, marker: string): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch {
+    return false;
+  }
+  try {
+    const start = Buffer.alloc(MARKER_WITHIN);
+    return start.toString("utf8", 0, fs.readSync(fd, start, 0, MARKER_WITHIN, 0)).includes(marker);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Whether `file` is an earlier export as one file. */
+export const isEarlierFile = (file: string): boolean => !!lookAt(file)?.isFile() && hasMarker(file, SINGLE_FILE_META);
+
+/** Whether `dir` holds an earlier export and nothing else: index.html with the generator marker, assets/ and data/ with their files. */
 export function isEarlierExport(dir: string): boolean {
   const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !ignorable(e.name));
   const allowed: Record<string, "file" | "dir"> = { "index.html": "file", assets: "dir", data: "dir" };
@@ -142,8 +177,7 @@ export function isEarlierExport(dir: string): boolean {
     const want = allowed[e.name];
     if (!want || (want === "file" ? !e.isFile() : !e.isDirectory())) return false;
   }
-  const index = path.join(dir, "index.html");
-  if (!fs.existsSync(index) || !fs.readFileSync(index, "utf8").includes(GENERATOR_META)) return false;
+  if (!hasMarker(path.join(dir, "index.html"), GENERATOR_META)) return false;
   const only = (sub: string, ok: (n: string) => boolean) => {
     const p = path.join(dir, sub);
     if (!fs.existsSync(p)) return true;
@@ -155,26 +189,38 @@ export function isEarlierExport(dir: string): boolean {
   return only("assets", (n) => (ASSET_FILES as readonly string[]).includes(n)) && only("data", (n) => n === "index.js" || /^d-[0-9a-f]{16}\.js$/.test(n));
 }
 
-/**
- * The out folder with links resolved, or a refusal: not inside architecture/ or .dp/ of the project, not the project
- * or code folder or a parent of either (a subfolder such as ./public is fine), not a link, and empty or an earlier export.
- */
-export function checkOut(out: string, root: string, codeRoot: string): string {
-  if (!out.trim()) throw new ExportRefused("--out needs a folder.");
-  const given = path.resolve(out);
-  let st: fs.Stats | null = null;
+/** What is at `p` itself, a link not followed; null when there is nothing that can be looked at. */
+function lookAt(p: string): fs.Stats | null {
   try {
-    st = fs.lstatSync(given);
+    return fs.lstatSync(p);
   } catch {
-    /* does not exist yet */
+    return null;
   }
-  if (st?.isSymbolicLink()) throw new ExportRefused(`--out ${out} is a link: give the folder itself.`);
-  if (st && !st.isDirectory()) throw new ExportRefused(`--out ${out} is a file, not a folder.`);
+}
+
+/** Where `--out` points, and what is there now. */
+interface OutPlace {
+  /** With links resolved. */
+  real: string;
+  /** Null: nothing. */
+  there: fs.Stats | null;
+}
+
+/**
+ * The place `out` names, or a refusal: not inside architecture/ or .dp/ of the project, not the project or code folder or a parent of
+ * either, not a link, and no file where a folder is written or the other way round.
+ */
+function outPlace(out: string, root: string, codeRoot: string, form: "folder" | "file"): OutPlace {
+  const given = path.resolve(out);
+  const there = lookAt(given);
+  if (there?.isSymbolicLink()) throw new ExportRefused(`--out ${out} is a link: give the ${form} itself.`);
+  if (there && form === "folder" && !there.isDirectory()) throw new ExportRefused(`--out ${out} is a file, not a folder.`);
+  if (there && form === "file" && !there.isFile()) throw new ExportRefused(`--out ${out} is a folder, not a file.`);
   const real = realLoose(given);
   const proj = realLoose(root);
   const code = realLoose(codeRoot);
   for (const sub of [ARCH_DIR, USERS_DIR]) {
-    if (inside(real, path.join(proj, sub))) throw new ExportRefused(`--out ${out} is inside the project's ${sub}/ folder: choose a folder outside it.`);
+    if (inside(real, realLoose(path.join(proj, sub)))) throw new ExportRefused(`--out ${out} is inside the project's ${sub}/ folder: choose a ${form} outside it.`);
   }
   for (const [what, p] of [
     ["project folder", proj],
@@ -183,10 +229,64 @@ export function checkOut(out: string, root: string, codeRoot: string): string {
     if (real === p) throw new ExportRefused(`--out ${out} is the ${what}: choose a new folder (a subfolder such as ./public is fine).`);
     if (inside(p, real)) throw new ExportRefused(`--out ${out} holds the ${what}: choose a new folder (a subfolder such as ./public is fine).`);
   }
-  if (st && hasContent(given) && !isEarlierExport(given)) {
+  return { real, there };
+}
+
+/** Whether a path names a page: a file name that ends in .html. */
+const namesPage = (out: string): boolean => /.\.html$/i.test(path.basename(path.resolve(out)));
+
+/** The out folder with links resolved, or a refusal (`outPlace`): new, empty or an earlier export as a folder. */
+export function checkOut(out: string, root: string, codeRoot: string): string {
+  if (!out.trim()) throw new ExportRefused("--out needs a folder.");
+  const now = lookAt(path.resolve(out));
+  if (namesPage(out) && (!now || now.isFile()))
+    throw new ExportRefused(`--out ${out} names a file, and without --single-file dp writes a folder. Add --single-file to write one file, or name a folder.`);
+  const { real, there } = outPlace(out, root, codeRoot, "folder");
+  if (there && hasContent(real) && !isEarlierExport(real)) {
     throw new ExportRefused(`--out ${out} is not empty and does not hold an earlier export: choose an empty or new folder.`);
   }
   return real;
+}
+
+/** The out file of `--single-file` with links resolved, or a refusal (`outPlace`): a name that ends in .html, new or an earlier export as one file. */
+export function checkOutFile(out: string, root: string, codeRoot: string): string {
+  if (!namesPage(out)) throw new ExportRefused(`--single-file writes one file: --out ${out} has to be a file name that ends in .html, such as snapshot.html.`);
+  const { real, there } = outPlace(out, root, codeRoot, "file");
+  if (there && !isEarlierFile(real)) {
+    throw new ExportRefused(
+      hasMarker(real, GENERATOR_META)
+        ? `--out ${out} is the page of an export as a folder, and the rest of that export would stay beside it: choose another file name.`
+        : `--out ${out} is there already and is not an earlier export as one file: choose another file name.`,
+    );
+  }
+  return real;
+}
+
+/** A new name beside `target`, for what is written before it takes its place. */
+const beside = (target: string, what = ""): string => path.join(path.dirname(target), `.${path.basename(target)}.dp-export-${what}${crypto.randomBytes(6).toString("hex")}`);
+
+/**
+ * Write `page` as the file `file`: into a new file beside it, which then takes its place in one step. On a failure the new file is removed
+ * and the earlier one stays as it was.
+ */
+export function writeSingleFile(file: string, page: Buffer): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = beside(file);
+  try {
+    fs.writeFileSync(tmp, page, { flag: "wx" });
+    // Checked again just before the swap: only an earlier export is ever replaced.
+    if (lookAt(file) && !isEarlierFile(file)) throw new ExportRefused(`${file} changed and is no longer an earlier export as one file; nothing was written.`);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Write what `exportHtml` made: the folder or the one file. */
+export function writeResult({ files, outDir, single }: ExportResult): void {
+  if (single) writeSingleFile(single.file, single.page);
+  else writeExport(outDir, files);
 }
 
 /**
@@ -195,11 +295,8 @@ export function checkOut(out: string, root: string, codeRoot: string): string {
  * removed and the earlier export stays as it was.
  */
 export function writeExport(outDir: string, files: ReadonlyMap<string, Buffer>): void {
-  const parent = path.dirname(outDir);
-  const base = path.basename(outDir);
-  fs.mkdirSync(parent, { recursive: true });
-  const fresh = (what: string) => path.join(parent, `.${base}.dp-export-${what}${crypto.randomBytes(6).toString("hex")}`);
-  const tmp = fresh("");
+  fs.mkdirSync(path.dirname(outDir), { recursive: true });
+  const tmp = beside(outDir);
   fs.mkdirSync(tmp); // fails if it exists; the mode follows the umask, as a folder made by hand would
   let aside: string | null = null;
   try {
@@ -209,18 +306,13 @@ export function writeExport(outDir: string, files: ReadonlyMap<string, Buffer>):
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, data, { flag: "wx" });
     }
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.lstatSync(outDir);
-    } catch {
-      /* new */
-    }
+    const st = lookAt(outDir);
     if (st) {
       // Checked again just before the swap: only an earlier export is ever replaced.
       if (!st.isDirectory() || st.isSymbolicLink() || (hasContent(outDir) && !isEarlierExport(outDir))) {
         throw new ExportRefused(`${outDir} changed and no longer holds only an earlier export; nothing was written.`);
       }
-      aside = fresh("old-");
+      aside = beside(outDir, "old-");
       fs.renameSync(outDir, aside);
     }
     try {
@@ -252,7 +344,8 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
   const date = parseDate(opts.date);
   const isRef = versionArg !== "main";
   if (!isRef && !fs.existsSync(path.join(root, ARCH_DIR, WORKSPACE_FILE))) throw new NotFound(`No ${ARCH_DIR}/${WORKSPACE_FILE} in ${root}`);
-  const outDir = checkOut(opts.out, root, codeRoot);
+  const outFile = opts.singleFile ? checkOutFile(opts.out, root, codeRoot) : null;
+  const outDir = outFile === null ? checkOut(opts.out, root, codeRoot) : path.dirname(outFile);
   const assets = exportAssetsDir();
   if (!assets) throw new Error("The export UI is not built (static-export/): run npm run build in ui/ first.");
 
@@ -271,24 +364,43 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
       role: role?.name ?? null,
       generator: `designPerspectives ${dpVersion()}`,
     };
-    const data = await buildSnapshot(mat.dir, meta, {
-      forbid: [
-        { label: "the project folder", path: root },
-        { label: "the code folder", path: codeRoot },
-      ],
+    const folders: LocalFolder[] = [
+      { label: "the project folder", path: root },
+      { label: "the code folder", path: codeRoot },
+    ];
+    const { files: data, attached } = await buildSnapshot(mat.dir, meta, {
+      forbid: folders,
       seen: mat.seen,
       localPaths: choices.without.has("local-paths") ? "name" : "keep",
       findings: !choices.without.has("findings"),
       metrics: choices.with.has("metrics"),
+      attachments: choices.with.has("attachments"),
       noLinesExpected: noLinesIn(root),
     });
     const files = new Map<string, Buffer>();
-    files.set("index.html", Buffer.from(pageHtml(`${meta.project} (read-only snapshot)`), "utf8"));
+    const title = `${meta.project} (read-only snapshot)`;
+    const withFiles = !!attached?.held.length;
+    files.set("index.html", Buffer.from(pageHtml(title, { files: withFiles }), "utf8"));
     for (const name of ASSET_FILES) files.set(`assets/${name}`, fs.readFileSync(path.join(assets, name)));
     for (const [rel, text] of data) files.set(rel, Buffer.from(text, "utf8"));
+    for (const [rel, bytes] of attached?.data ?? []) files.set(rel, bytes);
     const sorted = new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    const report = buildReport({ project, files: sorted, meta, choices, role, allow: opts.allowSecretLooking ?? [], out: outDir, leftOutRows: mat.leftOutRows, seen: mat.seen });
-    return { report, files: sorted, outDir };
+    const report = buildReport({
+      project,
+      files: sorted,
+      meta,
+      choices,
+      role,
+      allow: opts.allowSecretLooking ?? [],
+      out: outFile ?? outDir,
+      leftOutRows: mat.leftOutRows,
+      seen: mat.seen,
+      attached,
+      folders: [...folders, { label: "the home folder", path: os.homedir() }],
+    });
+    if (outFile === null) return { report, files: sorted, outDir, single: null };
+    const page = singleFileHtml(sorted, title, { files: withFiles });
+    return { report: forOneFile(report, page), files: sorted, outDir, single: { file: outFile, page } };
   } finally {
     mat.cleanup();
   }

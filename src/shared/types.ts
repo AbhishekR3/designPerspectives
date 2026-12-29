@@ -5440,13 +5440,24 @@ export interface ExportMeta {
  * `window.__DP_EXPORT__` in an exported page (`data/index.js`): the API answers of a snapshot, keyed by the path after
  * `/api` (e.g. "/state", "/diagrams/landscape" with the key URI-encoded as `api.ts` sends it). `lazy` names the data
  * file that adds each diagram's answer to `answers` when it is loaded with a script tag.
+ *
+ * An export as one file (`--single-file`) has the same names, but no files: the value of each data file is the JSON text of a
+ * `<script type="application/json">` whose `id` is that name, and the layout engine is the text of a `<script type="text/plain">`
+ * whose `id` is "assets/diagram-layout.js". Neither runs by itself.
  */
 export interface ExportData {
   format: 1;
   meta: ExportMeta;
   answers: Record<string, unknown>;
-  /** Path → data file relative to the page, e.g. "data/d-0123456789abcdef.js". */
+  /** Path → data file relative to the page, e.g. "data/d-0123456789abcdef.js". With `--with attachments` also "/attachments/<sha256>" → an `ExportedFile`. */
   lazy: Record<string, string>;
+}
+
+/** A stored file in an export (`--with attachments`), under the path "/attachments/<sha256>". */
+export interface ExportedFile {
+  /** The Content-Type the server serves it with (ATTACHMENT_TYPE_INFO `mime`). */
+  mime: string;
+  base64: string;
 }
 
 // ---------------------------------------------------------------- notes page (Wave 2a): GET /api/notes

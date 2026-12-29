@@ -1,10 +1,11 @@
 import { notify } from "./common/notify";
 import { plainPermissions } from "./common/permissionText";
-import { isExport, snapshotAnswer } from "./exportMode";
+import { forgetAnswer, inSnapshot, isExport, snapshotAnswer } from "./exportMode";
 import type { RulesChange } from "../../src/shared/rules";
 import type { CodeFolderBody } from "./common/projectSettingsText";
 import type { NewProjectBody } from "./startChoice";
 import type {
+  ExportedFile,
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
@@ -340,9 +341,23 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   return (await res.json()) as UploadAnswer;
 }
 
-/** A stored file's bytes, with the type the server worked out. Never fetched in a snapshot (the files are not in it). */
+/** A stored file of an export, from the snapshot (`--with attachments`). Decoded here: the page's policy refuses a fetch of a data: address. */
+async function exportedBlob(hash: string): Promise<Blob> {
+  const path = `/attachments/${hash}`;
+  if (!inSnapshot(path)) throw new ApiError("Not in this snapshot", 404);
+  try {
+    const file = (await snapshotAnswer(path)) as ExportedFile;
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    forgetAnswer(path);
+    return new Blob([bytes], { type: file.mime });
+  } catch {
+    throw new ApiError("Not in this snapshot", 404);
+  }
+}
+
+/** A stored file's bytes, with the type the server worked out. In an export nothing is fetched. */
 async function attachmentBlob(hash: string): Promise<Blob> {
-  if (isExport()) throw new ApiError("Not in this snapshot", 404);
+  if (isExport()) return exportedBlob(hash);
   const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: fileHeaders() });
   if (!res.ok) throw await failure(res, "GET");
   return res.blob();

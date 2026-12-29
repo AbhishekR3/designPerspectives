@@ -1,5 +1,5 @@
 /**
- * The data of a static export (PRO-18, Wave 21a): the answers the read-only UI asks for, taken from the real app.
+ * The data of a static export (PRO-18, Wave 21): the answers the read-only UI asks for, taken from the real app.
  *
  * `buildSnapshot` builds the app on the temporary project materialise.ts made (`readOnly`, `noCode`) and asks it,
  * in process with `app.request()`, for every read the exported page needs: no second read path exists, so whatever
@@ -14,6 +14,10 @@
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
  *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
  *                         SHA-256 of the path
+ *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/attachments/<sha256>"] = {"mime":…,"base64":…};   one per stored file, only
+ *                         with `--with attachments` (`ExportedFile`)
+ *
+ * An export as one file (`--single-file`, singleFile.ts) is made from the same files.
  *
  * Keys are the paths after `/api` as `ui/src/api.ts` sends them (the diagram key URI-encoded). The diagrams are those
  * `state.diagrams` and `state.flows` list, and every diagram one of them links to (drill-downs, breadcrumbs, connector
@@ -37,10 +41,17 @@
  * `/state` holds, who set the stars and when included. Nothing is compared in an export.
  *
  * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
- * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when; the
- * files themselves are never exported (`--with attachments` is not available yet). A file on someone's computer
- * (`local`) is listed by the path stored, which the guard lets through in that field only (`mapLocalAttachments`);
- * with `--without local-paths` it keeps the file name only and `pathRemoved` is set, as for a decision's link.
+ * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when. A file on
+ * someone's computer (`local`) is listed by the path stored, which the guard lets through in that field only
+ * (`mapLocalAttachments`); with `--without local-paths` it keeps the file name only and `pathRemoved` is set, as for a
+ * decision's link. The file itself is never read.
+ *
+ * The stored files (Wave 21b): only with `--with attachments` (`attachments`). What is asked for is what the cleaned answers name, in an
+ * `attachments` list or as `attachment:<sha256>` in a Markdown text (`storedFilesNamed`), so a file that only something left out or hidden
+ * names is not in the export, and nothing of it is. The app gives the bytes after checking them against the hash. One that it does not have is
+ * `missing`, one that is not what its name says is `changed`; the export goes on without them and the report names them. The files are given
+ * apart from the answers (`AttachedFiles`), because the checks of the answers' texts are not for them: base64 looks like a secret and can
+ * hold a short path by chance. exportReport.ts looks into the text files by themselves.
  *
  * A role that cannot see something (`--as`, Wave 19): the app runs on the folder without the hidden parts, as that role (`AppOptions.viewAs`),
  * so nothing it reads there can name them. The answers that say something is wrong, missing or unused, `/findings` and `/checklist`, are asked
@@ -67,6 +78,7 @@ import type { Ctx } from "../server/routeContext.js";
 import type { KeySource } from "../core/credentials.js";
 import type {
   AppState,
+  AttachmentType,
   CatalogEntry,
   CharacteristicsResponse,
   ChecklistResponse,
@@ -75,6 +87,7 @@ import type {
   DecisionLink,
   Diagram,
   ExportData,
+  ExportedFile,
   FindingsResponse,
   LocalAttachment,
   ExportMeta,
@@ -86,7 +99,9 @@ import type {
   ReferenceEntry,
   ReferenceListResponse,
 } from "../shared/types.js";
-
+import { attachmentRefsIn } from "../shared/markdown.js";
+import { ATTACHMENT_TYPE_INFO, ATTACHMENT_TYPES, isAttachmentHash } from "../core/attachments.js";
+import { isObj } from "../core/util.js";
 import type { SeenVersion } from "./materialise.js";
 
 export type { ExportMeta } from "../shared/types.js";
@@ -310,6 +325,88 @@ export function scriptJson(value: unknown): string {
 /** The data file of one lazily loaded answer. */
 export const lazyFile = (apiPath: string): string => `data/d-${crypto.createHash("sha256").update(apiPath).digest("hex").slice(0, 16)}.js`;
 
+/** The text of that file: the answer is what stands between LAZY_IS and LAZY_END. */
+const LAZY_START = "window.__DP_EXPORT__.answers[";
+const LAZY_IS = "] = ";
+const LAZY_END = ";\n";
+const lazyText = (apiPath: string, value: unknown): string => `${LAZY_START}${scriptJson(apiPath)}${LAZY_IS}${scriptJson(value)}${LAZY_END}`;
+
+/** The path of a data file and the JSON text of its answer, as the file holds them; null when it is no such file. */
+export function readLazy(file: Buffer): { apiPath: string; json: Buffer } | null {
+  // A path is URL-encoded, so it holds no space and the first LAZY_IS ends it.
+  const is = file.indexOf(LAZY_IS);
+  const end = file.length - LAZY_END.length;
+  const from = is + LAZY_IS.length;
+  if (is < 0 || from > end || file.toString("latin1", 0, LAZY_START.length) !== LAZY_START || file.toString("latin1", end) !== LAZY_END) return null;
+  const apiPath: unknown = JSON.parse(file.toString("utf8", LAZY_START.length, is));
+  return typeof apiPath === "string" ? { apiPath, json: file.subarray(from, end) } : null;
+}
+
+const STORED_PATH = "/attachments/";
+/** Whether a path of `lazy` is a stored file (`ExportedFile`) and no answer. */
+export const isStoredFilePath = (apiPath: string): boolean => apiPath.startsWith(STORED_PATH);
+
+/** Add the stored files that an answer names: those in its `attachments` lists, and those its Markdown texts show or link to. */
+export function storedFilesNamed(value: unknown, into: Set<string>): void {
+  if (typeof value === "string") for (const hash of attachmentRefsIn(value)) into.add(hash);
+  else if (Array.isArray(value)) for (const x of value) storedFilesNamed(x, into);
+  else if (isObj(value))
+    for (const [k, x] of Object.entries(value)) {
+      if (k === "attachments" && Array.isArray(x)) for (const a of x) if (isObj(a) && isAttachmentHash(a.hash)) into.add(a.hash);
+      storedFilesNamed(x, into);
+    }
+}
+
+/** A stored file that is in the export. */
+export interface StoredFile {
+  hash: string;
+  type: AttachmentType;
+  /** Bytes. */
+  size: number;
+  /** What a text file says; null for every other type: dp cannot look inside those. */
+  text: string | null;
+}
+
+/** What became of the stored files that the answers name (`--with attachments`), each list by hash. */
+export interface AttachedFiles {
+  /** Their data files (relative path → bytes). */
+  data: Map<string, Buffer>;
+  held: StoredFile[];
+  /** The version holds no such file. */
+  missing: string[];
+  /** The file is there and is not what its name says: it was changed outside dp. */
+  changed: string[];
+}
+
+export interface Snapshot {
+  /** The files with the answers (relative path → text). `lazy` in data/index.js names the data files of `attached` too. */
+  files: Map<string, string>;
+  /** Null without `attachments`. */
+  attached: AttachedFiles | null;
+}
+
+const TYPE_OF_MIME: ReadonlyMap<string, AttachmentType> = new Map(ATTACHMENT_TYPES.map((t) => [ATTACHMENT_TYPE_INFO[t].mime, t]));
+
+/** The stored files of `hashes`, as `app` gives them. */
+async function attachedFiles(app: Hono, hashes: ReadonlySet<string>): Promise<AttachedFiles> {
+  const out: AttachedFiles = { data: new Map(), held: [], missing: [], changed: [] };
+  for (const hash of [...hashes].sort()) {
+    const apiPath = `${STORED_PATH}${hash}`;
+    const res = await app.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });
+    if (res.status === 404) out.missing.push(hash);
+    else if (res.status === 422) out.changed.push(hash);
+    else {
+      const mime = res.headers.get("Content-Type") ?? "";
+      const type = TYPE_OF_MIME.get(mime);
+      if (res.status !== 200 || !type) throw new Error(`The export could not read ${apiPath}: ${res.status} ${mime}`);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      out.data.set(lazyFile(apiPath), Buffer.from(lazyText(apiPath, { mime, base64: bytes.toString("base64") } satisfies ExportedFile), "utf8"));
+      out.held.push({ hash, type, size: bytes.length, text: type === "text" ? new TextDecoder().decode(bytes) : null });
+    }
+  }
+  return out;
+}
+
 /** The diagrams a diagram links to: drill-downs, breadcrumbs, line details and drill targets, its connector's code. */
 function linkedKeys(d: Diagram): string[] {
   const out: string[] = [];
@@ -339,13 +436,15 @@ export interface SnapshotOptions {
   seen: SeenVersion | null;
   /** More folders whose paths must not appear in any file (the project folder, the code folder). The temporary folder
    *  and the home folder are always checked. */
-  forbid?: readonly { label: string; path: string }[];
+  forbid?: readonly LocalFolder[];
   /** The path text of the decisions' `local:` links: kept as stored (the default) or the file name only (`--without local-paths`). */
   localPaths?: "keep" | "name";
   /** False (`--without findings`): no `/findings` answer, so the page offers no findings. */
   findings?: boolean;
   /** True (`--with metrics`): the `/metrics` answer, so the page offers the figures of the model. */
   metrics?: boolean;
+  /** True (`--with attachments`): the stored files that the answers name, taken from the temporary folder. */
+  attachments?: boolean;
   /** Why no box is expected to have a line (a hub's shared catalog), as in the app (`AppOptions.noLinesExpected`). */
   noLinesExpected?: string;
 }
@@ -375,11 +474,10 @@ function checksOf({ sight, view, whole }: SeenVersion, options: ServerOptions): 
 }
 
 /**
- * The files of the export's data (relative path → text), from the temporary project in `dir` (materialise.ts).
- * Throws when a read fails, when an answer has a field the cleaning tables do not know, or when a file would carry
- * a local path.
+ * The files of the export's data, from the temporary project in `dir` (materialise.ts). Throws when a read fails, when an
+ * answer has a field the cleaning tables do not know, or when a file with answers would carry a local path.
  */
-export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions): Promise<Map<string, string>> {
+export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions): Promise<Snapshot> {
   const { seen } = opts;
   const options = { ...APP, noLinesExpected: opts.noLinesExpected };
   const { app } = buildApp(dir, { ...options, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
@@ -459,32 +557,35 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
     for (const [k, v] of lazyAnswers) lazyAnswers.set(k, mapLocalAttachments(v, localAttachmentNameOnly));
   }
 
-  const files = new Map<string, string>();
-  const lazy: Record<string, string> = {};
-  const lazyText = (apiPath: string, value: unknown) => `window.__DP_EXPORT__.answers[${scriptJson(apiPath)}] = ${scriptJson(value)};\n`;
-  for (const apiPath of [...lazyAnswers.keys()].sort()) {
-    const file = lazyFile(apiPath);
-    if (files.has(file)) throw new Error(`Two answers share the data file ${file}.`); // a SHA-256 prefix clash: not expected
-    lazy[apiPath] = file;
-    files.set(file, lazyText(apiPath, lazyAnswers.get(apiPath)));
+  let attached: AttachedFiles | null = null;
+  if (opts.attachments) {
+    const named = new Set<string>();
+    for (const v of [...Object.values(answers), ...lazyAnswers.values()]) storedFilesNamed(v, named);
+    attached = await attachedFiles(app, named);
   }
+
+  const files = new Map<string, string>();
+  for (const [apiPath, v] of lazyAnswers) files.set(lazyFile(apiPath), lazyText(apiPath, v));
+  const lazy = Object.fromEntries([...lazyAnswers.keys(), ...(attached?.held ?? []).map((f) => STORED_PATH + f.hash)].sort().map((p) => [p, lazyFile(p)]));
+  // A SHA-256 prefix clash: not expected.
+  if (new Set(Object.values(lazy)).size < Object.keys(lazy).length) throw new Error("Two answers share a data file.");
   const data: ExportData = { format: 1, meta, answers, lazy };
   files.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(data)};\n`);
 
-  // The guard reads every file as it is written, except for two fields that hold path text a person stored, shown
+  // The guard reads every file with answers as it is written, except for two fields that hold path text a person stored, shown
   // there and only there: the targets of the `local:` links in data/index.js's `/decisions` answer (Wave 21), and the
   // `local` path of each attached file on someone's computer, in every file (Wave 16a). The same text anywhere else
   // (a decision's context, a link's title or note, a comment, a file's name) is still checked.
   const blank = <T>(v: T): T => mapLocalAttachments(v, (a) => ({ ...a, local: "" }));
   const checked = new Map(files);
-  for (const apiPath of Object.keys(lazy)) checked.set(lazy[apiPath]!, lazyText(apiPath, blank(lazyAnswers.get(apiPath))));
+  for (const [apiPath, v] of lazyAnswers) checked.set(lazyFile(apiPath), lazyText(apiPath, blank(v)));
   const guardAnswers: Record<string, unknown> = Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, blank(v)]));
   guardAnswers["/decisions"] = exemptLocalTargets(guardAnswers["/decisions"] as Decision[]);
   const guardData: ExportData = { ...data, answers: guardAnswers };
   checked.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(guardData)};\n`);
   const temporary = [dir, ...(seen ? [seen.whole] : [])].map((p) => ({ label: "the temporary folder", path: p }));
   guardPaths(checked, [...temporary, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
-  return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return { files: new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), attached };
 }
 
 /** A path as typed and with links resolved. */
@@ -508,18 +609,25 @@ function holdsPath(text: string, p: string): boolean {
   return false;
 }
 
-/** Refuse when a file holds one of the folders, as text or as it appears inside a JSON string. The root folder is never checked. */
-export function guardPaths(files: ReadonlyMap<string, string>, folders: readonly { label: string; path: string }[]): void {
-  const needles: { label: string; text: string }[] = [];
-  for (const f of folders) {
-    if (!f.path) continue;
-    for (const p of forms(f.path)) {
-      if (p === path.parse(p).root) continue;
-      needles.push({ label: f.label, text: p }, { label: f.label, text: scriptJson(p).slice(1, -1) });
-    }
-  }
+/** A folder whose path must not leave this computer, and what it is called in a sentence ("the home folder"). */
+export interface LocalFolder {
+  label: string;
+  path: string;
+}
+
+/** Finds the first of `folders` whose path a text holds, as text or as it appears inside a JSON string: its label, or null. The root folder is never looked for. */
+export function folderFinder(folders: readonly LocalFolder[]): (text: string) => string | null {
+  const needles = folders
+    .filter((f) => f.path)
+    .flatMap((f) => forms(f.path).flatMap((p) => (p === path.parse(p).root ? [] : [p, scriptJson(p).slice(1, -1)].map((text) => ({ label: f.label, text })))));
+  return (text) => needles.find((n) => holdsPath(text, n.text))?.label ?? null;
+}
+
+/** Refuse when a file holds one of the folders (`folderFinder`). */
+export function guardPaths(files: ReadonlyMap<string, string>, folders: readonly LocalFolder[]): void {
+  const find = folderFinder(folders);
   for (const [file, text] of files) {
-    const hit = needles.find((n) => holdsPath(text, n.text));
-    if (hit) throw new Error(`The export would carry a local path (${hit.label}) in ${file}; nothing was written.`);
+    const label = find(text);
+    if (label) throw new Error(`The export would carry a local path (${label}) in ${file}; nothing was written.`);
   }
 }

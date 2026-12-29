@@ -131,8 +131,8 @@ describe("options", () => {
     expect(fs.existsSync(o)).toBe(false);
   });
 
-  it("--with code, attachments, import-review and bmo-runs exit 1: not available yet", () => {
-    for (const name of ["code", "attachments", "import-review", "bmo-runs"]) {
+  it("--with code, import-review and bmo-runs exit 1: not available yet", () => {
+    for (const name of ["code", "import-review", "bmo-runs"]) {
       const o = out();
       const r = exp(demoDir(), o, "--with", name, "--yes");
       expect(r.status, name).toBe(1);

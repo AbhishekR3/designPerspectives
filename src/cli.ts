@@ -187,7 +187,7 @@ import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { BmoPreview, HandoffOffer } from "./shared/types.js";
 import { asRole, checkApart, ExportRefused, sightFrom, type AsRole } from "./export/asRole.js";
-import { EXPORT_EXIT, exportHtml, writeExport } from "./export/exportHtml.js";
+import { EXPORT_EXIT, exportHtml, writeResult } from "./export/exportHtml.js";
 import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
@@ -1453,16 +1453,34 @@ function envFor(role: AsRole | null, env: BmoEnv): BmoEnv {
   return seen;
 }
 
+/** The flags of `dp export html`. */
+interface ExportHtmlFlags {
+  out: string;
+  singleFile?: boolean;
+  model: string;
+  as?: string;
+  with: string[];
+  without: string[];
+  date?: string;
+  allowSecretLooking: string[];
+  codeRoot?: string;
+  yes?: boolean;
+}
+
 /** `dp export html`: a read-only snapshot of one project that opens in a browser with no server (PRO-18). */
 function exportCommands(p: Command): void {
   const exp = p.command("export").description("Export a project for people who cannot run dp.");
   exp
     .command("html")
     .description(
-      `Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without --yes it only prints what the export would hold and writes nothing. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a secret-looking value, a role that must be named, the out folder, an option), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
+      `Write a read-only snapshot of one project that opens in a browser with no server: a folder (for a web host or from disk), or with --single-file one file (to pass on). Without --yes it only prints what the export would hold and writes nothing. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a secret-looking value, a role that must be named, where to write, too large, an option), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
     )
     .argument("[path]", "Project folder containing architecture/ (in a hub: one project's folder).", ".")
-    .requiredOption("--out <folder>", "Folder to write: new, empty, or an earlier export (replaced whole). Not the project or code folder, a parent of either, or inside architecture/ or .dp/.")
+    .requiredOption(
+      "--out <path>",
+      "Folder to write: new, empty, or an earlier export (replaced whole). With --single-file: the file to write, its name ending in .html, new or an earlier export as one file. Not the project or code folder, a parent of either, or inside architecture/ or .dp/.",
+    )
+    .option("--single-file", "Write one .html file that holds everything, instead of a folder.")
     .option("--model <version>", "main (the model on disk) or ref:<git ref> (a commit, e.g. ref:HEAD). A draft is never exported.", "main")
     .addOption(asOption("the export"))
     .option("--with <list>", `Add what is left out by default (comma-separated or repeated): ${EXPORT_WITH.join(", ")}.`, collectList)
@@ -1470,13 +1488,14 @@ function exportCommands(p: Command): void {
     .option("--date <day>", "The date the page shows, YYYY-MM-DD (default: the commit's date for ref:, none for main).")
     .option("--allow-secret-looking <field>", "Export this field although it looks like it holds a secret (the name the report gives; repeatable).", collectOne)
     .option("--code-root <folder>", "Folder holding the source code that components point to (default: the one its hub names, else the project folder).")
-    .option("--yes", "Write the folder (without it, only the report is printed).")
-    .action(async (dir: string, o: { out: string; model: string; as?: string; with: string[]; without: string[]; date?: string; allowSecretLooking: string[]; codeRoot?: string; yes?: boolean }) => {
+    .option("--yes", "Write the export (without it, only the report is printed).")
+    .action(async (dir: string, o: ExportHtmlFlags) => {
       let result;
       try {
         result = await exportHtml({
           root: dir,
           out: o.out,
+          singleFile: !!o.singleFile,
           codeRoot: o.codeRoot ?? exportCode(dir),
           version: o.model,
           as: o.as ?? null,
@@ -1493,7 +1512,7 @@ function exportCommands(p: Command): void {
         console.error((e as Error).message);
         process.exit(EXPORT_EXIT.refused);
       }
-      const { report, files, outDir } = result;
+      const { report } = result;
       process.stdout.write(terminalSafe(formatReport(report)));
       console.log();
       if (report.secrets.refused.length) {
@@ -1501,16 +1520,17 @@ function exportCommands(p: Command): void {
         process.exit(EXPORT_EXIT.refused);
       }
       if (!o.yes) {
-        console.log(`Nothing was written. Run again with --yes to write ${outDir}.`);
+        console.log(`Nothing was written. Run again with --yes to write ${report.out}.`);
         return;
       }
       try {
-        writeExport(outDir, files);
+        writeResult(result);
       } catch (e) {
         console.error(`Could not write the export: ${(e as Error).message}`);
         process.exit(EXPORT_EXIT.refused);
       }
-      console.log(`Wrote ${files.size} files to ${outDir} (hash ${report.hash.slice(0, 12)}).`);
+      const what = report.form === "file" ? "one file" : `${report.files} files`;
+      console.log(`Wrote ${what} to ${report.out} (hash ${report.hash.slice(0, 12)}).`);
     });
   exp
     .command("csv")

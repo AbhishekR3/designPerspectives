@@ -8,11 +8,12 @@
 
 import path from "node:path";
 import { codeFolderNow, GitCode, MAX_BYTES, NO_CODE, noCode, type CodeAt, type CodePlace, type CodeSource } from "./codeFiles.js";
+import { ATTACHMENTS_DIR, storedFileName } from "./attachments.js";
 import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
-import { blobBytes, blobSizes, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree, type TreeEntry } from "./gitRun.js";
+import { blobBytes, blobSizes, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
@@ -99,6 +100,33 @@ const short = (sha: string): string => sha.slice(0, 7);
 // eslint-disable-next-line no-control-regex -- control characters are exactly what this looks for
 const ODD_NAME = /[\x00-\x1f\x7f]/;
 
+/** What a person is told when a commit's files are not all here. Not which file: a person who sees a part of the project may read it. */
+const notWhole = (sha: string): GitError =>
+  new GitError(
+    `The model folder in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+      "To see this version, clone the repository again in full from its original address.",
+  );
+
+/** What `ask` gives; when git fails, `notWhole`, or the time limit as it is. */
+function fromCommit<T>(sha: string, ask: () => T): T {
+  try {
+    return ask();
+  } catch (e) {
+    throw e instanceof GitTimeout ? e : notWhole(sha);
+  }
+}
+
+/** The IDs of the plain files that `modelFolderFiles` gives, by their path in the model folder, sorted. Nothing of a file is read. */
+function modelFolderIds(repo: Repo, sha: string, paths: readonly string[], keep: (rel: string) => boolean): Map<string, string> {
+  const entries = fromCommit(sha, () => lsTree(repo.cwd, ["--full-tree", checkRef(sha), "--", ...paths.map((p) => `${repo.prefix}${p}` || ".")]));
+  const wanted: [string, string][] = [];
+  for (const e of entries) {
+    const rel = e.path.slice(repo.prefix.length);
+    if (e.path.startsWith(repo.prefix) && isPlainFile(e) && !ODD_NAME.test(rel) && keep(rel)) wanted.push([rel, e.id]);
+  }
+  return new Map(wanted.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /**
  * Files under the model folder in a commit, by their path in it, sorted, with their bytes as committed. `paths`: what git is
  * asked to list, relative to the model folder (a folder ends in "/" and gives what is directly in it; "" is the model folder
@@ -109,33 +137,12 @@ const ODD_NAME = /[\x00-\x1f\x7f]/;
  * settings of a repository dp did not make can start programs from the command line too.
  */
 function modelFolderFiles(repo: Repo, sha: string, paths: readonly string[], keep: (rel: string) => boolean): Map<string, Buffer> {
-  const missing = (what: string): GitError =>
-    new GitError(
-      `${what} in commit ${short(sha)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
-        "To see this version, clone the repository again in full from its original address.",
-    );
-  const failed = (e: unknown): GitError => (e instanceof GitTimeout ? e : missing("The model folder"));
-  let entries: TreeEntry[];
-  try {
-    entries = lsTree(repo.cwd, ["--full-tree", checkRef(sha), "--", ...paths.map((p) => `${repo.prefix}${p}` || ".")]);
-  } catch (e) {
-    throw failed(e);
-  }
-  const wanted = new Map<string, string>();
-  for (const e of entries) {
-    const rel = e.path.slice(repo.prefix.length);
-    if (e.path.startsWith(repo.prefix) && isPlainFile(e) && !ODD_NAME.test(rel) && keep(rel)) wanted.set(rel, e.id);
-  }
-  let bytes: Map<string, Buffer>;
-  try {
-    bytes = blobBytes(repo.cwd, [...wanted.values()]);
-  } catch (e) {
-    throw failed(e);
-  }
+  const wanted = modelFolderIds(repo, sha, paths, keep);
+  const bytes = fromCommit(sha, () => blobBytes(repo.cwd, [...wanted.values()]));
   const out = new Map<string, Buffer>();
-  for (const rel of [...wanted.keys()].sort()) {
-    const data = bytes.get(wanted.get(rel)!);
-    if (!data) throw missing("The model folder"); // not which file: a person who sees a part of the project may read this
+  for (const [rel, id] of wanted) {
+    const data = bytes.get(id);
+    if (!data) throw notWhole(sha);
     out.set(rel, data);
   }
   return out;
@@ -152,6 +159,70 @@ export function recordFilesAt(repo: Repo, sha: string, relDir: string): { name: 
   const dir = relDir ? `${relDir.replace(/\/+$/, "")}/` : "";
   const direct = (rel: string): boolean => rel.startsWith(dir) && !rel.slice(dir.length).includes("/") && !rel.slice(dir.length).startsWith(".");
   return [...modelFolderFiles(repo, sha, [dir], direct)].map(([rel, data]) => ({ name: rel.slice(dir.length), data }));
+}
+
+/** A stored file (attachments.ts) in a commit. */
+export interface StoredFileAt {
+  /** `<hash>.<ext>`. */
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** The ID of its content in git. */
+  id: string;
+}
+
+/**
+ * The stored files of `hashes` in a commit, one for each hash as in the store (the first by name), sorted by name, with their sizes. A
+ * hash the commit holds no plain file for is left out. Only their names and sizes are asked for; `storedBytesAt` reads them. A GitError as
+ * for `recordFilesAt`.
+ */
+export function storedFilesAt(repo: Repo, sha: string, hashes: ReadonlySet<string>): StoredFileAt[] {
+  if (!hashes.size) return [];
+  const dir = `${ATTACHMENTS_DIR}/`;
+  const found = new Map<string, { name: string; id: string }>();
+  for (const [rel, id] of modelFolderIds(repo, sha, [dir], (rel) => hashes.has(storedFileName(rel.slice(dir.length))?.hash ?? ""))) {
+    const name = rel.slice(dir.length);
+    const hash = storedFileName(name)?.hash;
+    if (hash && !found.has(hash)) found.set(hash, { name, id });
+  }
+  const files = [...found.values()];
+  const sizes = fromCommit(sha, () =>
+    blobSizes(
+      repo.cwd,
+      files.map((f) => f.id),
+    ),
+  );
+  return files.map((f) => {
+    const size = sizes.get(f.id);
+    if (size === undefined) throw notWhole(sha);
+    return { ...f, size };
+  });
+}
+
+/** The most bytes of stored files read from git at once: well under what one command may give (gitRun.ts, 128 MB). */
+const STORED_BATCH_BYTES = 48 * 1024 * 1024;
+
+/** The bytes of these files, read in batches: use each before the next is asked for, and only a batch is in memory. A GitError as for `recordFilesAt`. */
+export function* storedBytesAt(repo: Repo, sha: string, files: readonly StoredFileAt[]): Generator<{ name: string; data: Buffer }> {
+  for (let at = 0; at < files.length;) {
+    const batch: StoredFileAt[] = [];
+    let bytes = 0;
+    for (let f = files[at]; f && (!batch.length || bytes + f.size <= STORED_BATCH_BYTES); f = files[++at]) {
+      batch.push(f);
+      bytes += f.size;
+    }
+    const read = fromCommit(sha, () =>
+      blobBytes(
+        repo.cwd,
+        batch.map((f) => f.id),
+      ),
+    );
+    for (const { name, id } of batch) {
+      const data = read.get(id);
+      if (!data) throw notWhole(sha);
+      yield { name, data };
+    }
+  }
 }
 
 /** The committer date of a commit as YYYY-MM-DD (the committer's own time zone), or null. */
