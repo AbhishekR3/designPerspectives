@@ -60,6 +60,8 @@ function logged(kind: LogEntry["kind"], message: string): Pick<Snapshot, "log" |
 }
 
 let reported = 0;
+/** The button that copies a text which was not saved (`offerTyped`). */
+let typedOffer: ErrorAction | null = null;
 const setError = (message: string | null, action: ErrorAction | null = null) => {
   if (suspended && message !== null) return;
   if (message !== null) reported++;
@@ -83,7 +85,24 @@ export const notify = {
   clearShort: () => snap.successes.length > 0 && set({ successes: [] }),
   /** `only`: when it is this one. Another report may stand there by now. */
   clearReport: (only?: string) => snap.report && (only === undefined || snap.report.message === only) && set({ report: null }),
-  clearError: () => setError(null),
+  /** `only`: when it is this one. Another error may stand there by now. */
+  clearError: (only?: string) => (only === undefined || snap.error === only) && setError(null),
+  /** Beside the error on screen, which says why a text was not saved: a button that copies the text. Another error has nothing to do with that text, and takes the button away. */
+  offerTyped: (text: string) => {
+    if (snap.error === null || (snap.errorAction && snap.errorAction !== typedOffer)) return;
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(text); // there is no clipboard over plain http to another computer
+        notify.success("Copied what you typed");
+      } catch {
+        notify.report(`Copying is not allowed here. What you typed:\n${text}`);
+      }
+    };
+    typedOffer = { label: "Copy what you typed", run: () => void copy() };
+    set({ errorAction: typedOffer });
+  },
+  /** That button, while it is on screen: for a second message about the same loss. */
+  typedOffer: (): ErrorAction | null => (snap.errorAction === typedOffer ? typedOffer : null),
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */
   info: (message: string) => toast(message, "info"),

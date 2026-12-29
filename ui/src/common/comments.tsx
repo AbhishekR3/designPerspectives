@@ -11,7 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
-import type { GuardScope } from "./unsavedRegistry";
+import { unsavedChanged, type GuardScope } from "./unsavedRegistry";
 import { dialogOpen, isTyping, typingNow } from "../panels/formParts";
 import { HIDDEN_TARGET } from "../../../src/shared/hidingWords";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
@@ -354,6 +354,9 @@ export function Composer({
     if (c.focus) t.focus();
     if (document.activeElement === t) t.setSelectionRange(c.at, c.at);
   }, [text]);
+  const unsent = !guard && text.trim() !== "";
+  // A page that waited for this text shows the model as it is now.
+  useEffect(() => unsavedChanged(), [unsent]);
   const left = COMMENT_MAX - text.length;
   const point = [0, 10, 50, 100].find((n) => left <= n);
   const submit = async () => {
@@ -392,6 +395,7 @@ export function Composer({
         value={text}
         rows={3}
         maxLength={COMMENT_MAX}
+        data-unsent={unsent ? "true" : undefined}
         placeholder={placeholder ?? PLACEHOLDER[kind]}
         aria-label={placeholder ?? PLACEHOLDER[kind]}
         onChange={(e) => {

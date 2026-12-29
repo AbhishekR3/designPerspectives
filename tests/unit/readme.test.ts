@@ -53,10 +53,10 @@ describe.each(PAGES)("%s", (page) => {
   });
 });
 
-it("the demo tour and the example build files install the version of the package", () => {
+it("the demo tour, the template for agents and the example build files install the version of the package", () => {
   const examples = fs.readdirSync(path.join(ROOT, "demo/ci-examples")).map((name) => `demo/ci-examples/${name}`);
   expect(examples.length).toBeGreaterThanOrEqual(4);
-  for (const file of ["demo/README.md", ...examples]) {
+  for (const file of ["demo/README.md", "docs/agents-template/AGENTS.md", ...examples]) {
     const links = [...read(file).matchAll(/releases\/download\/v([^/\s]+)\/designperspectives-([^\s]+?)\.tgz/g)];
     expect(links.length, file).toBeGreaterThan(0);
     for (const m of links) expect([m[1], m[2]], file).toEqual([VERSION, VERSION]);

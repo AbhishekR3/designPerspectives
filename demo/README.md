@@ -36,7 +36,7 @@ The first eight stops take about half an hour. The other stops take a few minute
 ### Start the demo
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.13.0/designperspectives-0.13.0.tgz   # once; the user guide has other ways
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.14.0/designperspectives-0.14.0.tgz   # once; the user guide has other ways
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
@@ -163,7 +163,7 @@ Backtrack also works from a flow step (the **Backtrack from this step** button i
 3. Turn on **Breakpoint** for that line.
 4. On the demo page, press **Pay**. The call pauses on the line in dp.
 5. In the paused call, change `amount` to `9000` and press **Continue**. The page shows the payment came back held for review (status 202), where the normal answer is accepted (201).
-6. Open that call in the run log. **What people did** says why it paused ("Paused by a breakpoint") and that it was changed. The demo has no sign-in, so there are no names; with sign-in on it says who. A call that was not paused has a note that says why.
+6. Open that call in the run log. **What people did** says why it paused ("Paused by a breakpoint") and that it was changed. The demo has no sign-in, so there are no names; with sign-in on it says who. A call that a breakpoint should have paused, and did not, has a note that says why.
 7. Press **Send this call to BMO**. The call's line and the call go into BMO's preview, masked by field name (the account number `toIban` shows as •••). A value under an ordinary name is not hidden, so read the prompt. With no LLM connected, BMO says so and lists the ways to connect one. If you choose your own agent, dp writes the prompt into `architecture/import/handoff/bmo/` for your agent, and removes it when you read the answer.
 
 In the demo the services follow open points by themselves: each one asks dp where to send its call, so opening a point takes effect at once. In your own system you set the calling service's base URL to the port dp shows. Only HTTP calls pass through a point, so only they can be paused: the line from the Payment Orchestrator to the Mainframe is a message queue in the model, and its step shows as not live when you play **Make a payment** with **Test** on.
@@ -338,7 +338,7 @@ The export is one project in one version, never a draft. It holds no `.dp/` data
 1. On the landscape, double-click **Internet Banking System**: its containers diagram opens. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
 3. On the same diagram, to the right of **Mobile App**, a question note asks how the app should call the **API Application**. Click it to read the thread; a small sketch is attached to it.
-4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the name in a row to open the diagram on its sticky.
+4. Press the **Notes** button in the toolbar. The page lists the notes of objects by kind, and the sticky notes by diagram. Type _rate_ in the search box, then click the name in a row to open the diagram on its sticky.
 5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under **Sticky notes**, as "changed: position, stuck to".
 
 ### 21. Ask dp about itself
@@ -394,7 +394,7 @@ dp checks the model, the code paths, the decisions and the stored files, and lis
 
 1. Press **Findings** in the toolbar. Under **Acknowledged** are two findings. A suggestion about **Mainframe Banking System**: many parts depend on it, so when it is down, all of them may be. A warning about **Internet Banking System**: it is in a loop of four systems that depend on each other. Each finding names the parts, says what to do about it, and shows who said it is fine, when and why. Press a system's name to see it on its diagram.
 2. Under **Suggestions** are three containers with no decision behind them. A suggestion is a hint: it is not in the count of the Findings button, and it never fails a build.
-3. Press **Clear** on the one about the mainframe. The finding is open again. Go back to the diagram, open **Findings** in the dock and choose **By severity**: the mainframe is marked. Press Ctrl+Z (Cmd+Z on a Mac) and the acknowledgement is back.
+3. Press **Clear** on the one about the mainframe and confirm. The finding is open again. Go back to the diagram, open **Findings** in the dock and choose **By severity**: the mainframe is marked. Press Ctrl+Z (Cmd+Z on a Mac) and the acknowledgement is back.
 4. Break a rule. Open the containers of **Internet Banking System** and drag a line from **Single-Page Application** to **Database**. The Findings button now shows 1: a front end goes straight to a database. What runs with the user cannot keep a password, so it belongs behind the **API Application**. Nothing stopped you: a rule never stops a save. Two more warnings ask for a label and a technology on your new line; they are empty fields and not in the number.
 5. On the page, press **Acknowledge** on the front end warning and say why it is fine: the number goes. Now delete the line: the finding is gone, and the acknowledgement with it, because it was stored on that line.
 6. Do it in a draft (stop 11) instead: the change list has a group **Acknowledgements** with your reason, so a finding is never silenced without others seeing it.

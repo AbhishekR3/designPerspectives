@@ -151,6 +151,11 @@ function drawnLength(text: Text, box: DOMRect, lines: boolean): number {
 
 type Size = Pick<CSSStyleDeclaration, "width" | "height">;
 
+/** Takes the empty `style` away that an element had not. It is read first: a browser writes the attribute only when somebody asks for it, and would write it again. */
+function dropStyle(el: HTMLElement): void {
+  if (el.getAttribute("style") === "") el.removeAttribute("style");
+}
+
 /** The element around a text that has a size of its own (one in the middle of a line has none). */
 function sizedAround(text: Text, within: HTMLElement): HTMLElement | null {
   let el = text.parentElement;
@@ -204,7 +209,43 @@ function cutTexts(viewport: HTMLElement): () => void {
     // Not by writing the attribute: the page policy of a static export does not let a page do that.
     for (const [el, { bare, was }] of sized) {
       Object.assign(el.style, was);
-      if (bare) el.removeAttribute("style");
+      if (bare) dropStyle(el);
+    }
+  };
+}
+
+/** A text of one line, or an element that would cut its text and has room for all of it, with what a picture needs of its style and what it has of its own. */
+interface Held {
+  el: HTMLElement;
+  bare: boolean;
+  was: Partial<CSSStyleDeclaration>;
+  now: Partial<CSSStyleDeclaration>;
+}
+
+/**
+ * The file holds every width as this browser worked it out, which is exactly the width of the text. Another browser measures a text a hair wider, and
+ * would move the last word of a name down, out of sight, or end a price in "…". While the picture is taken, a text that has one line on the screen is
+ * told to stay on it, and an element that shows all of its text is told not to write "…". Returns what puts it back, as `cutTexts` does.
+ */
+function holdTexts(viewport: HTMLElement): () => void {
+  const held: Held[] = [];
+  const range = document.createRange();
+  for (const el of viewport.querySelectorAll<HTMLElement>("*")) {
+    if (!(el instanceof HTMLElement) || ![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim())) continue;
+    const style = getComputedStyle(el);
+    const now: Partial<CSSStyleDeclaration> = {};
+    range.selectNodeContents(el);
+    const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+    // Two lines that lie close together share a few pixels, so the middle counts.
+    if (style.whiteSpace === "normal" && Math.max(...lines.map((r) => r.top)) < Math.min(...lines.map((r) => (r.top + r.bottom) / 2))) now.whiteSpace = "nowrap";
+    if (style.textOverflow === "ellipsis" && el.scrollWidth <= el.clientWidth) now.textOverflow = "clip";
+    if (Object.keys(now).length) held.push({ el, now, bare: !el.hasAttribute("style"), was: { whiteSpace: el.style.whiteSpace, textOverflow: el.style.textOverflow } });
+  }
+  for (const { el, now } of held) Object.assign(el.style, now);
+  return () => {
+    for (const { el, bare, was } of held) {
+      Object.assign(el.style, was);
+      if (bare) dropStyle(el);
     }
   };
 }
@@ -237,6 +278,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
   const plan = planPicture({ bounds: o.bounds, heading: o.heading, rows: o.rows, sample: { w: KEY_SAMPLE_W, h: KEY_SAMPLE_H }, measure: browserMeasure() });
   const { width, height, shift } = plan;
   // As large as the whole picture and moved to its place inside it: Safari misplaces a captured part that is put into another SVG.
+  const freeTexts = holdTexts(o.viewport);
   const wholeTexts = cutTexts(o.viewport);
   const capture = await toSvg(o.viewport, {
     width,
@@ -245,7 +287,10 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     includeStyleProperties: copiedStyles(),
     skipFonts: true, // The app has none of its own, and the page policy of a static export does not let a stylesheet be read back.
     filter: o.keep,
-  }).finally(wholeTexts);
+  }).finally(() => {
+    wholeTexts();
+    freeTexts();
+  });
   const [defs = "", before = "", after = ""] = markupOf(
     <PictureHeads heads={o.heads} />,
     <PictureTitle title={plan.title} about={plan.about} />,

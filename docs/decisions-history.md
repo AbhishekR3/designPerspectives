@@ -190,6 +190,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Built (Wave 19): `--as ROLE` makes the export for one role, without what it cannot see. It is required, for the owner too, when a role of the project or of the exported commit has a "Cannot see" list; such a project was refused before. The report says who it is for and how much was left out. |
 | 2026-12-27 | Built (Wave 13): `--without contracts` leaves the contracts out; before, the name changed nothing. The marks of who checked what are never in an export. |
 | 2026-12-28 | Built (Wave 21b): `--single-file`, `--with attachments`, and example jobs for GitHub Pages and GitLab Pages. New with it: the `--out` rules for one file, the limits (100 MB for one file, 200 MB of attached files), the secret check of attached text files, and what the report says of each file. Decided by the owner on this day: `--with code`, `import-review` and `bmo-runs` stay refused and are planned work (A47). |
+| 2026-12-29 | Changed (0.14.0 release walk): who attached a file is left out of an export. The names were in its data, the page did not show them, and the report did not list them. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -527,6 +528,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-15 | Decided as DEC-039: The UI applies only the newest response and rechecks the model on window focus. Status then: accepted, built in Stage P3. |
 | 2026-11-21 | Renumbered from DEC-039 to CAN-09 (commit 3038bbe).                                                                                           |
 | 2026-12-14 | Kept; "ticket" replaced by plain words.                                                                                                       |
+| 2026-12-29 | Changed (0.14.0 release walk): a check that waited for a field or a dialog is made when that is over. Before, it was dropped until the window got the focus again. |
 
 ## CAN-10 - "Needs a look" is one rule, and a proposed decision is part of it
 

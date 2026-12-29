@@ -5,6 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Page } from "@playwright/test";
 import { api, callAs, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
@@ -63,6 +64,34 @@ test.describe("the SVG", () => {
     expect(svg.titleArea!.y + svg.titleArea!.h).toBeLessThan(Math.min(...boxes.map((b) => b.y)));
     expect(svg.keyArea!.y).toBeGreaterThan(Math.max(...boxes.map((b) => b.y + b.h)));
     for (const part of [svg.titleArea!, svg.keyArea!, ...boxes]) expect(inside(svg, part)).toBe(true);
+  });
+
+  test("a browser that measures a text a hair wider still draws every name and every price whole", async ({ page }) => {
+    await openDiagram(page, KEY);
+    const tab = await page.context().newPage();
+    await tab.goto(pathToFileURL(await take(page, "svg")).href);
+    /** The texts that stand on one line and are not cut. */
+    const whole = () =>
+      tab.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("foreignObject *")]
+          .filter((e) => e instanceof HTMLElement && [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim()))
+          .filter((e) => {
+            const all = document.createRange();
+            all.selectNodeContents(e);
+            const lines = [...all.getClientRects()].filter((r) => r.width > 0);
+            return Math.max(...lines.map((r) => r.top)) < Math.min(...lines.map((r) => (r.top + r.bottom) / 2)) && !(getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth);
+          })
+          .map((e) => e.textContent!),
+      );
+    const before = await whole();
+    expect(before).toEqual(expect.arrayContaining(["Mobile App", "Statement Job", "$40/mo", "$1,210/mo", "Sensitive: confidential"]));
+    // Safari's engine is a few thousandths of a pixel wider for each text. This is more: up to half a pixel.
+    await tab.evaluate(() => {
+      const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+      style.textContent = "* { letter-spacing: 0.02px !important }";
+      document.documentElement.append(style);
+    });
+    expect(await whole()).toEqual(before);
   });
 });
 
@@ -570,11 +599,14 @@ test.describe("the PNG and the screen", () => {
     await node(page, "api-application").click();
     await expect(page.getByTestId("qb-rename")).toBeVisible();
     const withBox = await onScreen(page);
+    const styles = () => page.evaluate(() => [...document.querySelectorAll(".react-flow__viewport *")].map((e) => e.getAttribute("style")));
+    const styled = await styles();
     const placesSince = await watchPlaces(page);
     const sent: string[] = [];
     page.on("request", (r) => sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
     await take(page, "svg");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
+    expect(await styles()).toEqual(styled);
     await take(page, "png");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
     expect(sent).toEqual([]);

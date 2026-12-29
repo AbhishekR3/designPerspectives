@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { isPickedFromList } from "./tagText";
+import { notify } from "../common/notify";
 
 /**
  * For a button that starts a request: `busy` is true while it runs (show it with aria-busy, which draws a spinner and
@@ -129,7 +130,10 @@ export function TextField({
       void result.then(
         (ok) => {
           // Refused by the server: the model kept its value, so the field shows it (unless something newer was typed).
-          if (ok === false) setDraft((d) => (d === sent ? valueRef.current : d));
+          // What was typed can be copied from the message, also when the panel is gone with its part.
+          if (ok !== false) return;
+          setDraft((d) => (d === sent ? valueRef.current : d));
+          if (sent.trim()) notify.offerTyped(sent);
         },
         () => undefined,
       );
@@ -210,11 +214,25 @@ export const savedField = (target: EventTarget | null): boolean => target instan
 /** True while the focus is in something the user types into: what is shown is then not loaded again when the window gets the focus. */
 export const typingNow = (): boolean => isTyping(document.activeElement) && !plainInput(document.activeElement);
 
+/** True while a new comment or a reply holds text that was not posted: no form with a Save button, so leaving it asks nothing, but it is not taken away either. */
+export const unsentText = (): boolean => document.querySelector('[data-unsent="true"]') !== null;
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 /** Open dialogs, oldest first; only the last one reacts to Escape and Tab. */
 const modalStack: object[] = [];
+
+/** Told when a dialog has closed. The focus does not say it: the button that opened the dialog may be gone, and Safari sends no event then. */
+const closeWatchers = new Set<() => void>();
+export function watchDialogs(onClosed: () => void): () => void {
+  closeWatchers.add(onClosed);
+  return () => void closeWatchers.delete(onClosed);
+}
+/** For a screen that counts as a dialog and does not use `useModalBehavior`. */
+export function useTellClosed(): void {
+  useEffect(() => () => closeWatchers.forEach((w) => w()), []);
+}
 
 /**
  * The behaviour every modal dialog shares; attach the returned ref to the element that has role="dialog": focus
@@ -274,6 +292,7 @@ export function useModalBehavior(onClose: () => void) {
       window.removeEventListener("keydown", onKey, true);
       modalStack.splice(modalStack.indexOf(token), 1);
       if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+      closeWatchers.forEach((w) => w());
     };
   }, [opener]);
   return box;

@@ -40,8 +40,8 @@
  * Characteristics (Wave 9): the `/characteristics` answer, the table of needed and current stars, is always there: it shows what
  * `/state` holds, who set the stars and when included. Nothing is compared in an export.
  *
- * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
- * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when. A file on
+ * Attached files (Wave 16a): the answers list them (`attachments` of the elements, relationships, diagrams and flows,
+ * decisions, comment threads and replies) by name, type, size and when, but never who attached them (`withoutAttachers`). A file on
  * someone's computer (`local`) is listed by the path stored, which the guard lets through in that field only
  * (`mapLocalAttachments`); with `--without local-paths` it keeps the file name only and `pathRemoved` is set, as for a
  * decision's link. The file itself is never read.
@@ -77,6 +77,7 @@ import { registerFindings } from "../server/routes/findings.js";
 import type { Ctx } from "../server/routeContext.js";
 import type { KeySource } from "../core/credentials.js";
 import type {
+  AttachmentRef,
   AppState,
   AttachmentType,
   CatalogEntry,
@@ -272,11 +273,11 @@ export function localAttachmentNameOnly(a: LocalAttachment): LocalAttachment {
 const isLocalAttachment = (x: unknown): x is LocalAttachment => typeof x === "object" && x !== null && typeof (x as { local?: unknown }).local === "string" && !("hash" in x);
 
 /**
- * `value` with `f` applied to each file on someone's computer in every `attachments` list inside it (an element's, a
- * relationship's, a diagram's, a decision's, a thread's or a reply's). A new object only where something changed, with
- * the keys in their order: the same answer gives the same bytes.
+ * `value` with `f` applied to each file in every `attachments` list inside it (an element's, a relationship's, a
+ * diagram's, a decision's, a thread's or a reply's). A new object only where something changed, with the keys in their
+ * order: the same answer gives the same bytes.
  */
-export function mapLocalAttachments<T>(value: T, f: (a: LocalAttachment) => LocalAttachment): T {
+function mapAttachments<T>(value: T, f: (a: AttachmentRef) => AttachmentRef): T {
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) {
       const out = v.map(walk);
@@ -285,13 +286,20 @@ export function mapLocalAttachments<T>(value: T, f: (a: LocalAttachment) => Loca
     if (typeof v !== "object" || v === null) return v;
     let out: Record<string, unknown> | null = null;
     for (const [k, x] of Object.entries(v)) {
-      const y = k === "attachments" && Array.isArray(x) ? (x.some(isLocalAttachment) ? x.map((a) => (isLocalAttachment(a) ? f(a) : a)) : x) : walk(x);
+      const files = k === "attachments" && Array.isArray(x) ? x.map((a: AttachmentRef) => f(a)) : null;
+      const y = files ? (files.some((a, i) => a !== (x as AttachmentRef[])[i]) ? files : x) : walk(x);
       if (y !== x) (out ??= { ...(v as Record<string, unknown>) })[k] = y;
     }
     return out ?? v;
   };
   return walk(value) as T;
 }
+
+/** The same for the files on someone's computer only. */
+export const mapLocalAttachments = <T>(value: T, f: (a: LocalAttachment) => LocalAttachment): T => mapAttachments(value, (a) => (isLocalAttachment(a) ? f(a) : a));
+
+/** No name of a person who attached a file: the page never shows it, so nobody would look for it in an export. */
+export const withoutAttachers = <T>(value: T): T => mapAttachments(value, (a) => (a?.by ? { ...a, by: "" } : a));
 
 /** The decisions with each `local:` link's target blanked: what the local-path guard reads in place of the stored targets. */
 export function exemptLocalTargets(decisions: readonly Decision[]): Decision[] {
@@ -561,11 +569,10 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
     }
   }
 
-  // Files attached from someone's computer: the file name only with --without local-paths (the path text otherwise).
-  if (opts.localPaths === "name") {
-    for (const [k, v] of Object.entries(answers)) answers[k] = mapLocalAttachments(v, localAttachmentNameOnly);
-    for (const [k, v] of lazyAnswers) lazyAnswers.set(k, mapLocalAttachments(v, localAttachmentNameOnly));
-  }
+  // Nobody's name beside an attached file. One on someone's computer: the file name only with --without local-paths (the path text otherwise).
+  const asExported = <T>(v: T): T => (opts.localPaths === "name" ? mapLocalAttachments(withoutAttachers(v), localAttachmentNameOnly) : withoutAttachers(v));
+  for (const [k, v] of Object.entries(answers)) answers[k] = asExported(v);
+  for (const [k, v] of lazyAnswers) lazyAnswers.set(k, asExported(v));
 
   let attached: AttachedFiles | null = null;
   if (opts.attachments) {

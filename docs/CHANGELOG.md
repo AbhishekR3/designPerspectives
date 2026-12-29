@@ -2,6 +2,53 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.14.0] - December - 29 - 2026
+
+### Added
+- **Your coding agent can use the model** (PRO-12): `dp mcp` lets an AI app such as Claude Code ask dp about the design while it writes code, build what a draft plans, and propose changes in a draft. You allow it once for each project with `dp mcp accept`, name the role it works with, and take it back with `dp mcp revoke`. It never changes the main model.
+- **What the agent changed** (DRF-03): go through an agent's changes in a draft one by one, edit them, take single ones out, or put the draft back to before the agent began.
+- An agent cannot show people what their role hides. When a later change of a person would, the Apply dialog says so (SEC-04).
+- `dp context --for agent` prints what an agent gets about a part (COD-14).
+- **Every diagram has a Key** (MOD-15). It explains the boxes, symbols, colours, lines and marks that are on it, on flows and code diagrams too.
+- **A downloaded picture says what it shows** (PRO-25): it has a title, the day and that key. A switch leaves them out.
+- dp warns about a box that no line connects, the rule `c4/unconnected` in "C4 basics" (MOD-20).
+- The checklist has a third starter list, "Clear diagrams": six questions that only a person can answer (REC-05).
+- **The export as one file** (PRO-18): `dp export html --single-file` writes one `.html` file for an e-mail or a chat message. It opens from disk and loads nothing.
+- `--with attachments` puts the attached files into an export. Text files go through the check for secrets, and the report says which files are in it (PRO-18, REC-07).
+- Examples for publishing an export to GitHub Pages and GitLab Pages, in `demo/ci-examples/` (PRO-18). They were not run on either.
+- System Testing says who paused, changed, released, answered, dropped or sent a call again, and why a call was not paused (RUN-06).
+- **Send this call to BMO** (RUN-06, RUN-02): BMO explains one call and whether it fits the model, with your own LLM or agent. Secret values are hidden by the name of their field.
+- An optional log file of the calls in System Testing, without bodies, headers or queries. It is off by default (RUN-06).
+- How many calls can be paused at once is a setting: 50, where it was 20 and fixed (RUN-06).
+
+### Fixed
+- Security: secret values in a second encoding, in JSON inside a string, in a path, in JSON that does not parse and in names of fields were shown in the run log of System Testing. They are hidden now, and an edit can no longer bring a hidden value into sight (RUN-02).
+- Security: an address stored in place of a colour was loaded by the browser (MOD-15).
+- Privacy: an export held the names of the people who attached files, and its report did not say so. They are left out now (PRO-18).
+- Two dp processes that save in one project at the same time lose no change of each other (DRF-01).
+- When dp was stopped while it made a draft, half a draft could stay (DRF-01).
+- Opening a diagram for the first time made a draft count as changed, or conflict with the main model (DRF-01).
+- A downloaded picture had no diamond, circle and bar arrowheads, and cut off lines that run far outside the boxes. dp now says so when a PNG is too large for the browser (PRO-25).
+- Odd headers, paths and replies could stop dp in System Testing or leave a call hanging, and a quiet event stream was cut off (RUN-06).
+- With many large calls in the run log, dp could take more than a gigabyte of memory (RUN-06).
+- Attached files could not be opened in a read-only panel: with `--read-only`, without the permission to edit, and during System Testing (REC-07).
+- With the Download menu open, the arrow keys moved the selected box. A line of a diagram can be selected by keyboard now, and more menus and errors are read out by a screen reader.
+- After an error message was dismissed with the keyboard, the focus was lost. It goes back to where it was.
+- When somebody else removed the part that you had open, what you typed there was lost. A form or a comment stays open now until you are done with it, and the text of a field that dp could not save can be copied from the message (DRF-03).
+- What another program changed was not shown while the cursor stood in a field. The page now looks again when you leave the field (DRF-03).
+
+### Changed
+- **An existing project can get new warnings on upgrade:** "C4 basics" is on by default and warns about boxes with no line. `dp check --strict` and `--fail-on warn` then fail. Switch the rule off, or acknowledge a finding (MOD-20).
+- An apply is refused when the draft or the main model changed after its preview was shown. The dialog then shows the new state (DRF-01).
+- A list of changes says the steps of a flow in words, and only those that differ (DRF-03).
+- Saves, applies and updates of large models are three to six times faster.
+- The button **Colour** at the bottom left of a diagram is now **Key**, and the switch **Colour by kind** is in it (MOD-15).
+- Comment counts, the frame of a selected box and other marks of the app are no longer in a downloaded picture (PRO-25).
+- `dp export html --out NAME.html` is refused without `--single-file`, unless a folder of that name is there (PRO-18).
+- The run log keeps 1,000 calls, where it kept 200. Paused calls go on 30 seconds after the last testing page is closed, where it was 10 (RUN-06).
+- The first intercept point that a browser opens says what dp opened (RUN-06).
+- dp installs four more packages, used by `dp mcp` only: `@modelcontextprotocol/server` with its core package, `zod` and `@opentelemetry/api` (PRO-12).
+
 ## [0.13.0] - December - 28 - 2026
 
 ### Added

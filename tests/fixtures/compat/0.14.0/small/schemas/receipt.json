@@ -1,0 +1,5 @@
+{
+  "$defs": {
+    "Receipt": { "type": "object", "required": ["orderId"], "properties": { "orderId": { "type": "string" }, "total": { "type": "number" } } }
+  }
+}

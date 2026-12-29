@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type BacktrackQuery } from "../api";
 import { isExport } from "../exportMode";
+import { useTellClosed } from "../panels/formParts";
 import { sameEntry } from "../panels/keyCodeText";
 import { CodeFileView, type PinControl } from "./CodeLines";
 import { asRecord, SamplePayload } from "./SamplePayload";
@@ -113,6 +114,7 @@ export function Backtrack({
     // `state` changes after an edit (a sample fixed while backtracking): fetch again.
   }, [queryKey, days, state]);
 
+  useTellClosed();
   useEffect(() => {
     // Escape closes this screen, unless a dialog on top of it (the file editor) takes it first.
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".modal-backdrop") && onClose();
