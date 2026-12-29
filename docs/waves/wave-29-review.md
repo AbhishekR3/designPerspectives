@@ -5,7 +5,7 @@
 | **Wave**      | 29, System Testing, basic, on by default; changes to RUN-02, RUN-06, COD-03, COD-08 and COD-13                       |
 | **Release**   | 0.14.0 (with Waves 37, 21b and 36), the third of its group                                                           |
 | **Branch**    | `feat/w29-testing-basic`, in a worktree of its own                                                                   |
-| **Merge**     | not merged yet                                                                                                       |
+| **Merge**     | PR #125, merge commit `3ae0bffb`, December 29, 2026                                                                  |
 | **Size**      | planned S to M; built larger, as L: about 3,800 lines added in `src/` and `ui/src/`, and 5,350 in `tests/`          |
 | **Real runs** | BMO was available: `gemma3:1b` on a local Ollama, a coding agent through the hand-off, and the canned evaluation     |
 
