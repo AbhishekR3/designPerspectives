@@ -182,5 +182,11 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the page's pure rules: `talk-text.test.ts`.
 
   Fixture: `talkFixture.ts`. `demo-bmo-example.test.ts` walks through the two rounds of `demo/bmo-example/` as its README says, `bmo-eval.test.ts` covers the evaluation cases that hold what was said before, and `scale.test.ts` has budgets for the plan of a large model with a scan and for a change of a long talk. Browser test: `browser/talk.spec.ts` (the rounds, a run that is previewed and sent, answers by choice, in words and by keyboard, more questions, going deeper, what is done with an answer, and what is there after a reload). BMO's answers are written by hand: no test calls a model.
+- **Send this call to BMO (Wave 29).** Unit tests, in `unit/`:
+  - what a request about a call may say, its block in the prompt, the pieces and the routes at a first look: `bmo-call.test.ts`;
+  - the promises, tried from outside: `bmo-call-routes.test.ts` (a secret of a call in no preview, file, record or error, also where the call is cut; pieces on the hand-off; two people; rights lost meanwhile; where a call is not sent; the command backend; clearing the run log while a prompt waits);
+  - `dp serve` as a process of its own: `bmo-call-serve.test.ts` (what is left in the hand-off folder goes at its start and its stop, in a hub too, and nothing else that runs beside it deletes it).
+
+  Fixture: `observedCallFixture.ts` (the demo with a point in front of a stand-in service and calls that went through it). Browser test: `browser/testing-bmo.spec.ts` (stop 9 of the demo's tour, a cited answer, the hand-off and its files, a call that is too large, a person without `bmo.run`).
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.
