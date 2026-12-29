@@ -4,12 +4,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { createApp } from "../../src/server/app.js";
 import type { ChecklistItem, ChecklistResponse, CommentList, DesignReviewRequest, DesignReviewResponse, FindingsResponse } from "../../src/shared/types.js";
-import { api, confirmDialog, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, node, openDiagram, plain, type Server, test, waitUntil } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 const KEY = "containers-internet-banking-system";

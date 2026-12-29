@@ -44,7 +44,7 @@ test("build a diagram from an empty project", async ({ page, server }) => {
 
   // Open the system: its diagram is empty and says what to do next.
   await dst.dblclick();
-  await expect(page.getByTestId("empty-hint")).toContainText("Add a container from the palette");
+  await expect(page.getByTestId("empty-hint")).toContainText("Add a container from the Add list, at the left");
   await page.getByTestId("add-container").click();
   await page.getByTestId("inline-name").fill("Web app");
   await page.getByTestId("inline-name").press("Enter");

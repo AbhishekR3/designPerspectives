@@ -6,26 +6,26 @@ import { LLM_OFF, type DiagramLevel } from "../types";
 import { routeChosen } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 
-/** One-line hint for an empty diagram, specific to its level. */
+/** One-line hint for an empty diagram, specific to its level. The Add list and the details panel start folded (CAN-05), so it names the button that opens them. */
 export function emptyHint(level: DiagramLevel, readOnly: boolean, noCode = false): string {
   if (readOnly) return level === "landscape" ? "This model is empty." : "Nothing on this diagram.";
   switch (level) {
     case "landscape":
       return "This model is empty.";
     case "context":
-      return "Nothing here yet. Add a person or a software system from the palette; it is connected to this system.";
+      return "Nothing here yet. Add a person or a software system from the Add list, at the left; it is connected to this system.";
     case "container":
-      return "Nothing inside this system yet. Add a container from the palette. Then select a container to add a person or system connected to it.";
+      return "Nothing inside this system yet. Add a container from the Add list, at the left. Then select a container to add a person or system connected to it.";
     case "component":
-      return "Nothing inside this container yet. Add a component from the palette. Then select a component to add a person or system connected to it.";
+      return "Nothing inside this container yet. Add a component from the Add list, at the left. Then select a component to add a person or system connected to it.";
     case "connector":
-      return "No stages yet. Add a stage from the palette.";
+      return "No stages yet. Add a stage from the Add list, at the left.";
     case "flow":
-      return "This flow has no steps yet. Add steps in the panel on the right.";
+      return "This flow has no steps yet. Open Details, at the right, to add steps.";
     case "code":
       // With no code to read the panel says why; adding paths would show nothing.
-      if (noCode) return "No files to show. The panel on the right says why.";
-      return "No files yet. Add code paths in the panel on the right.";
+      if (noCode) return "No files to show. Open Details, at the right, to see why.";
+      return "No files yet. Open Details, at the right, to add code paths.";
   }
 }
 

@@ -113,6 +113,8 @@ export interface MenuContext {
   open(k: string): void;
   select(s: Selection): void;
   setFocusName: (on: boolean) => void;
+  /** Open the details panel for now: "Show details" is a request for it. */
+  showDetails(): void;
   setRenameId: Dispatch<SetStateAction<string | null>>;
   setOpenFile: (path: string) => void;
   clip: Clipboard;
@@ -209,7 +211,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     return tidy([
       n.drillKey && { label: "Open", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(n.drillKey!) },
       n.filePath && { label: "Open file", icon: "file", shortcut: "Double-click", testId: "ctx-open-file", onSelect: () => setOpenFile(n.filePath!) },
-      { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), setFocusName(canEditEl)) },
+      { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), c.showDetails(), setFocusName(canEditEl)) },
       el && !n.ghost && c.canSticky && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: n.id, x: (n.size?.w ?? 225) + 8, y: 0 }) },
       el && !n.ghost && c.canComment && { label: "Comment…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "element", id: n.id }, { type: "node", id: n.id }) },
       el &&
@@ -316,7 +318,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         label: relId && canEdit ? "Edit label…" : "Show details",
         icon: relId && canEdit ? "edit" : "panel",
         testId: "ctx-details",
-        onSelect: () => (select({ type: "edge", id: e.id }), setFocusName(!!relId && canEdit)),
+        onSelect: () => (select({ type: "edge", id: e.id }), c.showDetails(), setFocusName(!!relId && canEdit)),
       },
       commentTarget && c.canComment && { label: "Comment…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment(commentTarget, { type: "edge", id: e.id }) },
       commentTarget && c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!(commentTarget, { type: "edge", id: e.id }) },

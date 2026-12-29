@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as playwright, expect, type Page } from "@playwright/test";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { deleteSticky } from "../../src/core/stickies.js";
@@ -79,7 +79,41 @@ export interface OutsideStatusOption {
 /** `"stub"` plugs in a stand-in opener that records calls and starts nothing (code, never the system's opener); `null` (default): opening is not possible, as in a hub. */
 export type OpenerOption = "stub" | null;
 
-export const test = base.extend<{
+/**
+ * Playwright's `test` for every spec of the app, also those that start a hub or open an export themselves. The details panel and the Add list start
+ * folded for a person who never opened them (CAN-05). Most tests use them right after a diagram opens, so here they start open, as for a person who
+ * opened both once: in every page of a test, those of a context that it makes itself too, and again after it cleared the storage. What a page stores
+ * stays. `test.use({ newPerson: true })` leaves the browser as it is on a first visit.
+ */
+export const plain = playwright.extend<{ newPerson: boolean; panelsStartOpen: void }>({
+  newPerson: [false, { option: true }],
+  panelsStartOpen: [
+    async ({ browser, newPerson }, use) => {
+      const newContext = browser.newContext.bind(browser);
+      // Every context comes from here: the one of the `page` fixture, and those of `browser.newContext()` and `browser.newPage()`.
+      browser.newContext = async (options) => {
+        const context = await newContext(options);
+        if (!newPerson)
+          await context.addInitScript(
+            (keys) => {
+              try {
+                for (const k of keys) if (window.localStorage.getItem(k) === null) window.localStorage.setItem(k, "1");
+              } catch {
+                /* a page with no storage, such as about:blank */
+              }
+            },
+            ["dp.rightOpen", "dp.paletteOpen"], // RIGHT_OPEN_KEY and PALETTE_KEY in ui/src/preferences.ts
+          );
+        return context;
+      };
+      await use();
+      browser.newContext = newContext;
+    },
+    { auto: true },
+  ],
+});
+
+export const test = plain.extend<{
   opener: OpenerOption;
   server: Server;
   project: ProjectKind;

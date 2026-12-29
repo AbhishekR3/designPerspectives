@@ -1124,8 +1124,11 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - Moves: a container can move to another software system, and a component to another container. A
   move is refused when the name is already taken there.
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
-- Object panel: name, description, technology, owner, links, tags, details tables, incoming and outgoing
-  connections, decisions about the object.
+- **Details**, the panel at the right: name, description, technology, owner, links, tags, details tables, incoming
+  and outgoing connections, and decisions about the object. A diagram opens with this panel folded, so that it has the
+  room. Click a box or a line, then press **Details** at the right edge of the window; a dot there says that something is
+  selected. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
+  selected it is about the diagram.
 - **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
   to it. It is shown only, never stored.
 - **Appears in**: the element and relationship panels list the diagrams that show the object; each entry
@@ -1156,7 +1159,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 
 - Start empty. A new landscape asks "How do you want to start?" and has buttons to add a person or a software
   system. `dp serve --demo` loads the sample.
-- Add palette (left of the canvas): Container, Service / API, Web app, Mobile app, Database, Cache,
+- The Add list: press **Add** at the left of the canvas to open it, and again to fold it. It has Container, Service / API, Web app, Mobile app, Database, Cache,
   Queue / stream, Pipeline / job, File storage, Cloud service, Document, and, where they fit, Component,
   Software system, External system, Person, Stage. Drag one onto the diagram, or click it to add it in
   the nearest free spot. Its name is ready to type.

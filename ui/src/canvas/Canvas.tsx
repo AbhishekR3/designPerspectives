@@ -159,7 +159,7 @@ const FIT_PAD = 20;
 const FIT_MAX_ZOOM = 1.25;
 const motion = (ms: number) => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
 /**
- * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add palette,
+ * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add list,
  * the dock and the zoom buttons do not cover (measured now, so it follows the palette being open or collapsed). `diagram`: its size, for what
  * can be cleared in two ways (the card of a flow).
  */

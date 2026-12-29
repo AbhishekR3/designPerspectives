@@ -5,11 +5,11 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { serve } from "@hono/node-server";
-import { test as base, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { confirmDialog, expect, openDiagram, sizeTo, test } from "./fixtures.js";
+import { confirmDialog, expect, openDiagram, plain as base, sizeTo, test } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 /** The heading of the note that is shown. */

@@ -13,7 +13,7 @@
   overflow-x: hidden;
   min-width: 0;
 }
-/* The right panel: a thin header with the collapse button, then the panel for what is selected. */
+/* The right panel: a thin header with the button that folds it, then the panel for what is selected. */
 .panel-head {
   position: sticky;
   top: 0;
@@ -25,15 +25,28 @@
   padding: 2px var(--space-3) 2px var(--space-4);
   background: var(--panel);
 }
-/* Collapsed: a slim rail with the button that opens it, and a dot when something is selected. */
+/* Folded, as it starts: a slim rail with one button that opens it. The button says what it opens, along the rail, with a dot when something is selected. */
 .panel.rail {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   overflow: hidden;
   border-left: 1px solid var(--line);
+}
+.rail-open {
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-1) var(--space-3);
+  color: var(--muted);
+}
+.rail-open:hover {
+  color: var(--text);
+}
+.rail-word {
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  letter-spacing: 0.03em;
 }
 .rail-dot {
   width: 8px;

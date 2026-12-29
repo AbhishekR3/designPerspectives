@@ -3,9 +3,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as base, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
+import { plain as base } from "./fixtures.js";
 
 export interface Site {
   /** The `file:` address of index.html. */

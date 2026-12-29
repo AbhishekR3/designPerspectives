@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { saveRoles, serializeRoles } from "../../src/core/roles.js";
 import { hashPassword, needUsers, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PRESETS } from "../../src/shared/permissions.js";
-import { ROLE_USERS, test as singleTest, testPassword } from "./fixtures.js";
+import { plain as base, ROLE_USERS, test as singleTest, testPassword } from "./fixtures.js";
 
 const TEST_HASH = { N: 1024, r: 8, p: 1 };
 

@@ -223,7 +223,7 @@ for (const palette of ["closed", "open"])
   test(`in a low window with the palette ${palette} a row of the Key is left to scroll, and nothing covers the values of the dock or leaves the window`, async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 400 }); // a window of 1280 x 800 with the browser at 200%
     await openDiagram(page, "containers-internet-banking-system");
-    if (palette === "open") await page.getByTestId("palette-toggle").click();
+    if (palette === "closed") await page.getByTestId("palette-toggle").click();
     await expect(page.locator(".palette.closed")).toHaveCount(palette === "closed" ? 1 : 0);
     await page.getByTestId("dock-cost").click();
     await page.getByTestId("key-toggle").click();

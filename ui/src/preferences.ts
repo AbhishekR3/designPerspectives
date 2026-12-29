@@ -1,4 +1,4 @@
-/** Browser preferences kept in localStorage (lens, sidebar and panel widths, sidebar and panel open, Add palette open). */
+/** Browser preferences kept in localStorage (lens, sidebar and panel widths, sidebar and panel open, Add list open). */
 import { exportMeta } from "./exportMode";
 import type { NoticeChange, NoticeKey } from "./types";
 /** The lens used to be remembered once per browser; it is now remembered per project (`lensKey`), and this key is only read as a fallback. */
@@ -214,8 +214,9 @@ export function clearNotices(rec: NoticeSeen | null, list: { now: string; notice
 export const LEFT_KEY = "dp.leftWidth";
 export const RIGHT_KEY = "dp.rightWidth";
 export const LEFT_OPEN_KEY = "dp.leftOpen";
+/** Whether the details panel is open ("1") or folded to its rail ("0"), as a person last chose with its own button. Not set: folded, so that the diagram has the room (CAN-05). */
 export const RIGHT_OPEN_KEY = "dp.rightOpen";
-/** Whether the Add palette is open ("1") or collapsed to its button ("0"). Not set: open when the canvas is wide enough. */
+/** Whether the Add list is open ("1") or folded to its button ("0"). Not set: folded, for the same reason. */
 export const PALETTE_KEY = "dp.paletteOpen";
 
 /** Whether the diagram has its own colours (lines by connection kind, pipeline hues, a tint per kind of box): "off" turns them off. Not set: on. */

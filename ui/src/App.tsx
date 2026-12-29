@@ -167,6 +167,8 @@ interface BmoOpen {
   review?: string;
 }
 
+/** Why there is a dot on the rail of a folded details panel. */
+const RAIL_SELECTED = "Something is selected: open the details panel to see it";
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
 
@@ -419,24 +421,24 @@ export default function App({
   );
   const player = useFlowPlayer();
   const { flowStep, setFlowStep, playing, setPlaying } = player;
-  const { leftOpen, rightOpen, toggleLeft, toggleRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels } = usePanels();
+  const { leftOpen, rightOpen, toggleLeft, toggleRight, showRight, startDrag, resetLeft, resetRight, gridTemplateColumns, noPanels } = usePanels();
   const canvasRef = useRef<CanvasHandle>(null);
-  // F2 on a line asks the panel to focus its name field: show the panel if it is collapsed.
-  useEffect(() => {
-    if (focusName && !rightOpen) toggleRight();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request for the name field matters
-  }, [focusName]);
-  // The canvas area: its width decides how the controls on it lay out (data-cw) and whether the Add palette starts open.
+  // F2 on a line, or a line just drawn, asks the panel to focus its name field. While rendering, not in an effect: the field takes the
+  // focus as soon as it is drawn, and a field in a folded panel cannot have it.
+  const [nameAsked, setNameAsked] = useState(focusName);
+  if (nameAsked !== focusName) {
+    setNameAsked(focusName);
+    if (focusName) showRight();
+  }
+  // The canvas area: its width decides how the controls on it lay out (data-cw).
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
   const wrapSize = useElementSize(wrapEl);
   const limits = useLayoutLimits();
   useInsetVars(wrapEl);
-  const [palettePref, setPalettePref] = useState(() => storage.get(PALETTE_KEY));
-  const paletteOpen = palettePref === null ? !wrapSize || wrapSize.w >= limits.paletteOpenFrom : palettePref === "1";
+  const [paletteOpen, setPaletteOpen] = useState(() => storage.get(PALETTE_KEY) === "1");
   const togglePalette = () => {
-    const next = paletteOpen ? "0" : "1";
-    storage.set(PALETTE_KEY, next);
-    setPalettePref(next);
+    storage.set(PALETTE_KEY, paletteOpen ? "0" : "1");
+    setPaletteOpen(!paletteOpen);
   };
   const [colourful, setColourfulState] = useState(() => storage.get(COLOUR_KEY) !== "off");
   const setColourful = (v: boolean) => {
@@ -566,7 +568,8 @@ export default function App({
     if (was && panelElement.current && !isElement(was)) return; // the first rename gave the same box another ID
     const sameDiagram = !selection && panelDiagram.current === key;
     panelDiagram.current = selection ? null : key;
-    if (sameDiagram && panelRef.current?.contains(document.activeElement)) return; // another step of the flow, chosen in the panel or while the person writes in it
+    const at = document.activeElement;
+    if (sameDiagram && panelRef.current?.contains(at) && !at?.closest(".panel-head")) return; // another step of the flow, chosen in the panel or while the person writes in it
     panelRef.current?.scrollTo(0, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
   }, [panelSubject]);
@@ -608,7 +611,7 @@ export default function App({
     if (revealed.current || !initialReveal || !state || !diagram) return;
     revealed.current = true;
     revealApp(initialReveal, { home: true });
-    if (!rightOpen) toggleRight();
+    showRight();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as soon as the state and a diagram are loaded
   }, [state, diagram]);
   const catalog = useCatalog(hub, project);
@@ -803,7 +806,7 @@ export default function App({
     if (leaves(from, placeOf(window.location.href)).length > 0) return;
     await move(to, () => {
       setPage(null, { replace: true });
-      if (!rightOpen) toggleRight();
+      showRight();
       setReviewFocus(id);
       void switchVersion(`draft:${id}`, "base", { key });
     });
@@ -880,11 +883,11 @@ export default function App({
       if (!relationshipId) return;
       void select({ type: "edge", id: edgeId }).then((ok) => {
         if (!ok) return;
-        if (!rightOpen) toggleRight();
+        showRight();
         setContractFocus({ relationshipId, seq: ++focusSeq.current });
       });
     },
-    [select, rightOpen, toggleRight],
+    [select, showRight],
   );
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
@@ -922,7 +925,7 @@ export default function App({
     void select(selectAs).then((ok) => {
       if (!ok) return;
       setFocusName(false);
-      if (!rightOpen) toggleRight();
+      showRight();
       if (compose) comments.askFor(target);
     });
   /** A note being written on a diagram (right-click, "Add note here…"); it belongs to that diagram only. */
@@ -934,7 +937,7 @@ export default function App({
   const openNote = (threadId: string) => {
     setFocusName(false);
     select(null);
-    if (!rightOpen) toggleRight();
+    showRight();
     window.setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-testid="thread-${threadId}"]`);
       el?.scrollIntoView({ block: "nearest" });
@@ -1247,7 +1250,7 @@ export default function App({
       if (!rel) return sayGone();
       void reveal(rel.sourceId);
     }
-    if (!rightOpen) toggleRight();
+    showRight();
   };
 
   /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
@@ -1273,7 +1276,7 @@ export default function App({
     if (t.target.type === "hidden") {
       // About a part this person's role does not show: only the list holds it.
       if (!(await (key ? open(key) : true))) return;
-      if (!rightOpen) toggleRight();
+      showRight();
       return comments.show(id, true, focus);
     }
     const { type, id: about } = t.target;
@@ -1281,7 +1284,7 @@ export default function App({
     const inList = !!t.missing || (type === "relationship" && !line);
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
     if (!(await went)) return;
-    if (!rightOpen) toggleRight();
+    showRight();
     comments.show(id, inList, focus);
   };
 
@@ -1328,6 +1331,7 @@ export default function App({
         open,
         select,
         setFocusName,
+        showDetails: showRight,
         setRenameId,
         setOpenFile: openFilePlain,
         clip,
@@ -1380,7 +1384,7 @@ export default function App({
   const showConsumer = (relationshipId: string) =>
     void revealFromPage(relationshipId).then((ok) => {
       if (!ok) return;
-      if (!rightOpen) toggleRight();
+      showRight();
       setContractFocus({ relationshipId, seq: ++focusSeq.current });
     });
   const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: showConsumer, focus: contractFocus };
@@ -1450,9 +1454,18 @@ export default function App({
     if (agentOpen) return closeAgent();
     if (noPanels) return notify.info("The window is too narrow for the details panel, which shows what the agent changed. Make it wider, or zoom out, then press again.");
     setAgentShown(draftId);
-    if (!rightOpen) toggleRight();
+    showRight();
     // Also where it was open already, in a panel that was closed.
     window.setTimeout(() => panelRef.current?.querySelector<HTMLElement>('[data-testid="agent-title"]')?.focus(), 0);
+  };
+  /**
+   * The button of the details panel: it shows the panel, or folds it to the rail, and that choice is remembered. The button goes with what
+   * it was on, so the keyboard goes on at the other one.
+   */
+  const pressPanelButton = () => {
+    if (noPanels) return notify.info("The window is too narrow for the details panel. Make it wider, or zoom out, then press again.");
+    flushSync(toggleRight);
+    document.querySelector<HTMLElement>(`[data-testid="${rightOpen ? "panel-open" : "panel-close"}"]`)?.focus();
   };
   const closeAgent = () => {
     flushSync(() => setAgentShown(null));
@@ -1533,7 +1546,7 @@ export default function App({
             text: `${plural(comments.unreadable.length, "comment file")} could not be read.`,
             onOpen: () => {
               select(null);
-              if (!rightOpen) toggleRight();
+              showRight();
             },
           },
         ]
@@ -1607,7 +1620,7 @@ export default function App({
           className={`ghost icon comments-btn${!selection && rightOpen ? " on" : ""}`}
           onClick={() => {
             select(null);
-            if (!rightOpen) toggleRight();
+            showRight();
           }}
           title={`Comments, ideas and questions (${comments.openTotal} open). Shows the discussion of this diagram.`}
           aria-label={`Comments: ${comments.openTotal} open`}
@@ -2343,7 +2356,7 @@ export default function App({
                   onClose={closePage}
                   onReveal={(id) => {
                     void reveal(id, { home: true });
-                    if (!rightOpen) toggleRight();
+                    showRight();
                   }}
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
@@ -2363,7 +2376,7 @@ export default function App({
                     onClose={closePage}
                     onReveal={(id) => {
                       void reveal(id, { home: true });
-                      if (!rightOpen) toggleRight();
+                      showRight();
                     }}
                     onOpenDecision={(id) => followTo(`decisions/${id}`)}
                     versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
@@ -2436,16 +2449,25 @@ export default function App({
           )}
           {!rightOpen && (
             <aside className="panel rail" data-testid="panel-rail">
-              <button className="ghost icon" onClick={toggleRight} aria-label="Show the details panel" title="Show the details panel" aria-expanded={false} data-testid="panel-open">
+              <button
+                className="ghost rail-open"
+                onClick={pressPanelButton}
+                aria-label="Show the details panel"
+                aria-describedby={selection || callSel ? "rail-selected" : undefined}
+                title="Show the details panel"
+                aria-expanded={false}
+                data-testid="panel-open"
+              >
                 <Icon name="panel" className="flip" />
+                <span className="rail-word">Details</span>
+                {(selection || callSel) && <span id="rail-selected" className="rail-dot" role="img" aria-label={RAIL_SELECTED} title={RAIL_SELECTED} data-testid="panel-selected" />}
               </button>
-              {selection && <span className="rail-dot" title="Something is selected: open the details panel to see it" data-testid="panel-selected" />}
             </aside>
           )}
           <aside className="panel" hidden={!rightOpen} ref={panelRef} data-testid="panel">
             <div className="panel-head">
               <span className="muted small">Details</span>
-              <button className="ghost icon" onClick={toggleRight} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
+              <button className="ghost icon" onClick={pressPanelButton} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
                 <Icon name="panel" className="flip" />
               </button>
             </div>

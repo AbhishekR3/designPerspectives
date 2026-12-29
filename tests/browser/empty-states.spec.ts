@@ -13,7 +13,7 @@ test.describe("in an empty project", () => {
   test("every page says what is not there and what to do next", async ({ page }) => {
     await page.getByTestId("breadcrumb").waitFor();
     for (const [at, testId, title, next] of [
-      ["notes", "notes-empty", "No notes yet", "Add a note in the panel of a box or line"],
+      ["notes", "notes-empty", "No notes yet", "Click a box or a line on a diagram and write its note under Details"],
       ["access", "access-empty", "No data in this model", "List the data of a database, topic or bucket in its panel"],
       ["metrics", "metrics-empty", "Nothing to measure yet", "Add software systems and the lines between them."],
       ["metrics/scan", "metrics-no-scan", "No code scan yet", "Import code"],

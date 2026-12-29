@@ -3,11 +3,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
-import { api, callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
+import { api, callAs, expect, node, openDiagram, plain, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 import { APP, BANK, decisionFile, gapLine, gate, newDraft, openTable, PAY, pointAt, quiet, rate, repo, send, setStars, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
 

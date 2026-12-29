@@ -171,6 +171,20 @@ test.describe("a breakpoint on the line", () => {
     expect((await pending).status).toBe(200);
   });
 
+  test("with the details panel folded, the rail is marked while there is a call to see, and its button leads to the call", async ({ page }) => {
+    await clickEmptyCanvas(page);
+    await page.getByTestId("panel-close").click();
+    await expect(page.getByTestId("panel-rail")).toBeVisible();
+    await expect(page.getByTestId("panel-selected")).toHaveCount(0);
+    const pending = post(base, 5);
+    await expect(page.getByTestId("testing-paused-count")).toContainText("1 paused");
+    await expect(page.getByTestId("panel-selected")).toBeVisible();
+    await page.getByTestId("panel-open").click();
+    await expect(page.getByTestId("call-req-body")).toBeVisible();
+    await page.getByTestId("call-continue").click();
+    expect((await pending).status).toBe(200);
+  });
+
   test("F8 continues a paused call", async ({ page }) => {
     const pending = post(base, 5);
     await expect(page.getByTestId(`paused-edge-${REL}`)).toBeVisible();

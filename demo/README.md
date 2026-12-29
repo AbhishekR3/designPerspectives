@@ -61,7 +61,7 @@ What is in the model:
 A new demo opens in the **Engineer** lens, on the containers of Internet Banking System. Pick **Architect** in the lens switcher (top right), then press the house button in the bar above the diagram for the **System landscape**: every person and software system, with the lines between them.
 
 - Drag the canvas to pan; scroll to zoom. **Auto-layout** in the top-right toolbar lays the diagram out again.
-- Click **Internet Banking System**. The panel on the right shows its description, owner (Digital Channels team), links, tags and connections.
+- Click **Internet Banking System**, then press **Details** at the right edge of the window. The panel that opens shows its description, owner (Digital Channels team), links, tags and connections. It stays open for the other stops, until you fold it with the button at its top.
 - Notice the dashed lines. They are _derived_: no one drew "Internet Banking System → Monitoring Platform", but containers inside it send telemetry there, so the line appears at this level.
 
 ### 2. Go down a level
@@ -185,7 +185,7 @@ Real architecture changes are planned before they are built. A draft is a copy o
 The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them, proposes a decision and plans one edit of the code: the message about a payment's outcome drops a field (stop 35). In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
-2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
+2. On the containers diagram, press **Add** (left of the canvas), drag a **Service / API** from the list and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
 3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **Software system**. Name it _Third-party Provider_ and tick **External (outside our organisation)** in its panel. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
 5. In a draft, **Changes** in the dock is on already: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.

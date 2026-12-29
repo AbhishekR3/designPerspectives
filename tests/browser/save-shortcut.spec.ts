@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { sampleTooLong } from "../../src/shared/samples.js";
-import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, plain as base, type Server, test, waitUntil } from "./fixtures.js";
 import { openSite, test as siteTest } from "./exportSite.js";
 
 const NOTHING = "Everything is saved; nothing to do";

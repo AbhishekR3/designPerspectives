@@ -145,10 +145,10 @@ dp serve --demo
 
 Your browser opens your copy of the bank:
 
-1. Click **Payments Service** to read about it. Double-click to look inside.
+1. Click **Payments Service**, then **Details** at the right. Double-click the box to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
 3. Open **Flows** and play **Make a payment**.
-4. At the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
+4. At the left, click **Internet Banking System** (marked C2). Under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
 **Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 

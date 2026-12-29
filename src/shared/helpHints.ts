@@ -50,14 +50,14 @@ export function overlayHintText(has: (need: HintNeed) => boolean): string {
 }
 
 export const HELP_HINTS: HelpHint[] = [
-  { id: "hint-select", text: "Click a box or line to see and edit it in the panel on the right.", onlyLooking: "Click a box or line to see it in the panel on the right." },
+  { id: "hint-select", text: "Click a box or a line, and open Details at the right to see and edit it.", onlyLooking: "Click a box or a line, and open Details at the right to see it." },
   {
     id: "hint-right-click",
     needs: "edit",
     text: "Right-click a box, a line or empty space for a menu of what you can do there (open, rename, copy and paste, symbol, line shape, arrows, style, add here, layout, make room, spread out, zoom).",
   },
   { id: "hint-open-next-level", text: "Double-click a system or container to open the next level." },
-  { id: "hint-add", needs: "edit", text: "Add: drag a database, queue, pipeline, service and more from the Add palette onto the diagram, or click it." },
+  { id: "hint-add", needs: "edit", text: "Add: open the Add list at the left of the diagram, then drag a database, queue, pipeline, service and more onto the diagram, or click it." },
   { id: "hint-connect", needs: "edit", text: "Drag from a dot on any side of a box to another box to connect them, or to empty space to pick a kind and add a connected box." },
   {
     id: "hint-select-several",

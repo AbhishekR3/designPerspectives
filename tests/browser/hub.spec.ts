@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp, initHub } from "../../src/server/hub.js";
-import { ROLE_USERS, sizeTo, testPassword } from "./fixtures.js";
+import { plain as base, ROLE_USERS, sizeTo, testPassword } from "./fixtures.js";
 
 const test = base.extend<{ hub: { url: string; root: string } }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixtures take their dependencies as an object pattern

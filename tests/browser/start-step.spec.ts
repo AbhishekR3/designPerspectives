@@ -5,12 +5,12 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { serve } from "@hono/node-server";
-import { test as base, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { initProject, staticDir } from "../../src/core/project.js";
 import { acceptedPath, presetRoles, rolesFor, serializeRoles } from "../../src/core/roles.js";
 import { createHubApp, HUB_FILE, initHub, readHubFile } from "../../src/server/hub.js";
-import { confirmDialog, openDiagram, outsideWindow, ROLE_USERS, signIn, sizeTo, test as projectTest, writeTestUsers } from "./fixtures.js";
+import { confirmDialog, openDiagram, outsideWindow, plain as base, ROLE_USERS, signIn, sizeTo, test as projectTest, writeTestUsers } from "./fixtures.js";
 
 interface Hub {
   url: string;

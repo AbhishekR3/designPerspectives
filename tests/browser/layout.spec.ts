@@ -148,27 +148,30 @@ test("the tools stay in one place through the steps of a flow, beside its card",
   }
 });
 
-test("a flow opens at a size that can be read: beside its card where that leaves more room, and clear of it", async ({ page }) => {
-  const zoom = () => page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform)![1]));
-  for (const [width, height, least] of [
-    [1440, 900, 0.4],
-    [1024, 768, 0.24],
-  ] as const) {
-    await sizeTo(page, width, height);
-    await page.reload(); // a small window starts with the right panel closed
-    await openDiagram(page, "landscape");
-    await openDiagram(page, "flow-make-a-payment");
-    await expect(byId(page, "step-counter")).toBeVisible();
-    await page.keyboard.press("Control+0");
-    await page.waitForTimeout(500);
-    expect(await zoom(), `${width} by ${height}`).toBeGreaterThan(least);
-    const covered = [await box(byId(page, "player")), await box(byId(page, "bar-nav")), await box(byId(page, "bar-tools")), await box(page.locator(".react-flow__controls"))];
-    const nodes = page.locator('[data-testid^="node-"]');
-    for (let i = 0; i < (await nodes.count()); i++) {
-      const b = await box(nodes.nth(i));
-      for (const c of covered) expect(noOverlap(b, c), `${width} px: box ${i} is clear of the card, the bars and the zoom buttons`).toBe(true);
+test.describe("a flow, for a person who opened neither panel", () => {
+  test.use({ newPerson: true });
+  test("a flow opens at a size that can be read: beside its card where that leaves more room, and clear of it", async ({ page }) => {
+    const zoom = () => page.evaluate(() => Number(/scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform)![1]));
+    for (const [width, height, least] of [
+      [1440, 900, 0.4],
+      [1024, 768, 0.24],
+    ] as const) {
+      await sizeTo(page, width, height);
+      await page.reload();
+      await openDiagram(page, "landscape");
+      await openDiagram(page, "flow-make-a-payment");
+      await expect(byId(page, "step-counter")).toBeVisible();
+      await page.keyboard.press("Control+0");
+      await page.waitForTimeout(500);
+      expect(await zoom(), `${width} by ${height}`).toBeGreaterThan(least);
+      const covered = [await box(byId(page, "player")), await box(byId(page, "bar-nav")), await box(byId(page, "bar-tools")), await box(page.locator(".react-flow__controls"))];
+      const nodes = page.locator('[data-testid^="node-"]');
+      for (let i = 0; i < (await nodes.count()); i++) {
+        const b = await box(nodes.nth(i));
+        for (const c of covered) expect(noOverlap(b, c), `${width} px: box ${i} is clear of the card, the bars and the zoom buttons`).toBe(true);
+      }
     }
-  }
+  });
 });
 
 test("a new box that a filter hides does not draw the view to it while another box is dragged", async ({ page, server }) => {
@@ -322,34 +325,37 @@ test.describe("long names", () => {
     expect(inside(await box(del), side, 1)).toBe(true);
   });
 
-  test("a draft with a 70-character title at 1024x640: the buttons stay in view, the strip is at most two rows", async ({ page, server }) => {
-    await page.setViewportSize({ width: 1024, height: 640 });
-    const title = "Split the API into accounts and payments services next quarter ok!!";
-    expect(title.length).toBe(67);
-    const id = ((await (await send(server, "POST", "/drafts", { title: `${title}123` })).json()) as { id: string }).id;
-    await page.reload();
-    await openDiagram(page, KEY);
-    await byId(page, `draft-${id}`).click();
-    const strip = byId(page, "draft-banner");
-    await expect(strip).toBeVisible();
-    const view = { x: 0, y: 0, width: 1024, height: 640 };
-    for (const t of ["draft-apply", "draft-discard", "draft-exit"]) {
-      await expect(byId(page, t)).toBeVisible();
-      expect(inside(await box(byId(page, t)), view, 0.5), `${t} is inside the window`).toBe(true);
-    }
-    const s = await box(strip);
-    expect(s.height).toBeLessThanOrEqual(90);
-    expect(inside(s, view, 0.5)).toBe(true);
-    // Counts are compact chips on one line each; the full title is in the tooltip.
-    for (const c of await byId(page, "change-summary").locator(".change-count").all()) expect((await box(c)).height).toBeLessThan(30);
-    await expect(byId(page, "strip-title")).toHaveAttribute("title", /Draft: Split the API/);
-    expect(await byId(page, "strip-title").evaluate((e) => getComputedStyle(e).textOverflow)).toBe("ellipsis");
-    expect(await noPageScroll(page)).toBe(true);
-    // The same at the narrowest canvas column (right panel open).
-    await openRightPanel(page);
-    const narrow = await box(strip);
-    expect(narrow.height).toBeLessThanOrEqual(120);
-    for (const t of ["draft-apply", "draft-discard", "draft-exit"]) expect(inside(await box(byId(page, t)), view, 0.5), `${t} is inside the window (narrow)`).toBe(true);
+  test.describe("with the details panel folded, as it starts", () => {
+    test.use({ newPerson: true });
+    test("a draft with a 70-character title at 1024x640: the buttons stay in view, the strip is at most two rows", async ({ page, server }) => {
+      await page.setViewportSize({ width: 1024, height: 640 });
+      const title = "Split the API into accounts and payments services next quarter ok!!";
+      expect(title.length).toBe(67);
+      const id = ((await (await send(server, "POST", "/drafts", { title: `${title}123` })).json()) as { id: string }).id;
+      await page.reload();
+      await openDiagram(page, KEY);
+      await byId(page, `draft-${id}`).click();
+      const strip = byId(page, "draft-banner");
+      await expect(strip).toBeVisible();
+      const view = { x: 0, y: 0, width: 1024, height: 640 };
+      for (const t of ["draft-apply", "draft-discard", "draft-exit"]) {
+        await expect(byId(page, t)).toBeVisible();
+        expect(inside(await box(byId(page, t)), view, 0.5), `${t} is inside the window`).toBe(true);
+      }
+      const s = await box(strip);
+      expect(s.height).toBeLessThanOrEqual(90);
+      expect(inside(s, view, 0.5)).toBe(true);
+      // Counts are compact chips on one line each; the full title is in the tooltip.
+      for (const c of await byId(page, "change-summary").locator(".change-count").all()) expect((await box(c)).height).toBeLessThan(30);
+      await expect(byId(page, "strip-title")).toHaveAttribute("title", /Draft: Split the API/);
+      expect(await byId(page, "strip-title").evaluate((e) => getComputedStyle(e).textOverflow)).toBe("ellipsis");
+      expect(await noPageScroll(page)).toBe(true);
+      // The same at the narrowest canvas column (right panel open).
+      await openRightPanel(page);
+      const narrow = await box(strip);
+      expect(narrow.height).toBeLessThanOrEqual(120);
+      for (const t of ["draft-apply", "draft-discard", "draft-exit"]) expect(inside(await box(byId(page, t)), view, 0.5), `${t} is inside the window (narrow)`).toBe(true);
+    });
   });
 });
 
@@ -398,7 +404,7 @@ test.describe("the quick bar", () => {
 });
 
 test.describe("panels and the palette", () => {
-  test("the Add palette collapses to a button and remembers it", async ({ page }) => {
+  test("the Add list folds to a button and remembers it", async ({ page }) => {
     await openDiagram(page, "landscape");
     await expect(byId(page, "palette-toggle")).toHaveAttribute("aria-expanded", "true");
     await expect(byId(page, "add-person")).toBeVisible();
@@ -414,11 +420,11 @@ test.describe("panels and the palette", () => {
     await expect(byId(page, "add-person")).toBeVisible();
   });
 
-  test("the palette starts collapsed on a narrow canvas, and scrolls inside itself on a short window", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 760 });
+  test("the Add list stays open on a narrow canvas for a person who opened it, and scrolls inside itself on a short window", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
     await page.reload();
     await openDiagram(page, KEY);
-    await expect(byId(page, "palette-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(byId(page, "palette-toggle")).toHaveAttribute("aria-expanded", "true");
     await page.setViewportSize({ width: 1500, height: 520 });
     await page.reload();
     await openDiagram(page, KEY);
@@ -456,7 +462,7 @@ test.describe("panels and the palette", () => {
     expect(await noPageScroll(page)).toBe(true);
   });
 
-  test("the right panel collapses to a rail with a marker, and opens again; the choice is remembered", async ({ page }) => {
+  test("the right panel folds to a rail with a marker, and opens again; the choice is remembered", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.reload();
     await openDiagram(page, KEY);
@@ -480,12 +486,12 @@ test.describe("panels and the palette", () => {
     await expect(byId(page, "panel")).toBeVisible();
   });
 
-  test("a window under 1100 px starts with the right panel collapsed; under 760 px both panels are collapsed", async ({ page }) => {
+  test("a window under 1100 px keeps the right panel open for a person who opened it; under 760 px both panels are folded, and the rail says why", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 640 });
     await page.reload();
     await openDiagram(page, KEY);
-    await expect(byId(page, "panel-rail")).toBeVisible();
-    await expect(byId(page, "panel")).toBeHidden();
+    await expect(byId(page, "panel")).toBeVisible();
+    await expect(byId(page, "panel-rail")).toHaveCount(0);
     await page.setViewportSize({ width: 700, height: 600 });
     await page.waitForTimeout(300);
     await expect(page.locator(".sidebar")).toHaveCount(0);
@@ -493,6 +499,12 @@ test.describe("panels and the palette", () => {
     await expect(byId(page, "canvas")).toBeVisible();
     expect(await noPageScroll(page)).toBe(true);
     expect((await box(byId(page, "canvas-wrap"))).width).toBeGreaterThan(600);
+    await byId(page, "panel-open").click();
+    await expect(byId(page, "toast-info")).toContainText("The window is too narrow for the details panel.");
+    await expect(byId(page, "panel")).toBeHidden();
+    // The choice made in a wider window is still the choice.
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await expect(byId(page, "panel")).toBeVisible();
   });
 });
 
@@ -739,20 +751,17 @@ test.describe("layout limits: the floor and the panels", () => {
   for (const w of [1024, 1280, 1440, 1920]) {
     test(`at ${w}px wide the canvas keeps 420px, the sidebar is 250px and the right panel 320px`, async ({ page }) => {
       await sizeTo(page, w, 900);
-      // The panels decide at the app's first render whether the right panel starts open: load it at this size.
       await page.reload();
       await openDiagram(page, KEY);
-      expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
-      if (w < 1100) {
-        // Below 1100 the right panel starts collapsed to the rail.
-        expect(await width(byId(page, "panel-rail"))).toBeCloseTo(36, 0);
-        expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
-        await openRightPanel(page);
-      }
       await expect(byId(page, "panel")).toBeVisible();
       expect(await width(byId(page, "panel"))).toBeCloseTo(320, 0);
       expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
       expect(await width(byId(page, "canvas-wrap"))).toBeGreaterThanOrEqual(420);
+      // Folded, the right panel is a rail of 36px, and the canvas has the rest.
+      await byId(page, "panel-close").click();
+      expect(await width(byId(page, "panel-rail"))).toBeCloseTo(36, 0);
+      expect(await width(page.locator(".sidebar"))).toBeCloseTo(250, 0);
+      expect(await width(byId(page, "canvas-wrap"))).toBeCloseTo(w - 250 - 5 - 36, 0);
     });
   }
 

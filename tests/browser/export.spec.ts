@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
 import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/dataAccess.js";
@@ -14,7 +14,7 @@ import { readAnswers } from "../../src/export/exportReport.js";
 import { lazyFile } from "../../src/export/snapshot.js";
 import type { AppState, Diagram } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
-import { sizeTo } from "./fixtures.js";
+import { plain as base, sizeTo } from "./fixtures.js";
 import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 /** The two forms of an export, by the name a test gives them. */

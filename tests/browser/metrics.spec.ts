@@ -3,11 +3,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as plain, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse, ScanMetricsResponse } from "../../src/shared/types.js";
-import { api, expect, node, openDiagram, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, plain, test } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 const figures = (server: Parameters<typeof api>[0]): Promise<MetricsResponse> => api(server, "/metrics");

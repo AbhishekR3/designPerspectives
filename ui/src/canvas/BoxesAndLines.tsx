@@ -475,7 +475,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
             </span>
           )}
           {has("notes") && el.notes && (
-            <span className="badge subtle" data-tip="Has notes: select the box to read them" data-testid={`notes-${el.id}`}>
+            <span className="badge subtle" data-tip="Has notes: select the box and open Details to read them" data-testid={`notes-${el.id}`}>
               Notes
             </span>
           )}
@@ -487,7 +487,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {data.contract && (
             <span
               className={`badge contract-badge ${data.contract}`}
-              data-tip={`${badgeWords(data.contract)}: select the box, then the relationship`}
+              data-tip={`${badgeWords(data.contract)}: select the box, open Details, then the relationship`}
               aria-label={badgeWords(data.contract)}
               role="img"
               data-testid={`contract-node-${el.id}`}
@@ -1188,7 +1188,11 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}
               {data.hasNotes && <span className="badge subtle">Notes</span>}
               {data.comments && data.comments.open > 0 && (
-                <span className={`badge comments ck-${pinKind(data.comments)}`} title={`${pinSummary(data.comments)}. Click the line to read.`} data-testid={`comments-edge-${data.testId}`}>
+                <span
+                  className={`badge comments ck-${pinKind(data.comments)}`}
+                  title={`${pinSummary(data.comments)}. Click the line and open Details to read.`}
+                  data-testid={`comments-edge-${data.testId}`}
+                >
                   <Icon name="comment" size={10} /> {data.comments.open}
                 </span>
               )}

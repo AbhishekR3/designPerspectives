@@ -9,21 +9,19 @@ export type LayoutLimits = {
   canvasMin: number;
   /** A window narrower than this (px) shows no side panels. data-tiny is (max-width: this - 1). */
   tinyWindow: number;
-  /** A window narrower than this (px) starts with the right panel collapsed (read at load). data-compact is (max-width: this - 1). */
+  /** data-compact is (max-width: this - 1): the overlay tabs, the user chip and the draft strip take less room. */
   compactWindow: number;
   /** data-narrow is (max-width: this px): the hub, Decisions and backtrack layouts become one column. */
   narrowWindow: number;
   /** data-short is (max-height: this px): tighter controls and dialog padding. */
   shortWindow: number;
-  /** The Add palette starts open on a canvas at least this wide (px). */
-  paletteOpenFrom: number;
   /** Canvas class xs below this canvas width (px), sm from it. */
   canvasSmFrom: number;
   /** Canvas class sm below this canvas width (px), md from it. */
   canvasMdFrom: number;
   /** Canvas class md below this canvas width (px), lg from it. */
   canvasLgFrom: number;
-  /** Width of the slim rail that stays when the right panel is collapsed (px). */
+  /** Width of the slim rail that stands in for the right panel while it is folded (px). */
   rail: number;
   /** Width of each drag handle (px). */
   resizer: number;
@@ -58,7 +56,6 @@ export const LAYOUT_LIMITS: Readonly<LayoutLimits> = {
   compactWindow: 1100,
   narrowWindow: 900,
   shortWindow: 720,
-  paletteOpenFrom: 720,
   canvasSmFrom: 560,
   canvasMdFrom: 800,
   canvasLgFrom: 1100,
@@ -76,7 +73,7 @@ export const LAYOUT_LIMITS: Readonly<LayoutLimits> = {
   rightDefaultMax: 320,
 };
 
-export type LimitInfo = { label: string; meaning: string; unit: "px" | "share"; min: number; max: number; step: number; onReload?: true };
+export type LimitInfo = { label: string; meaning: string; unit: "px" | "share"; min: number; max: number; step: number };
 
 /** What the developer tuning panel shows for each limit: a label, the meaning, the unit and the slider range. */
 export const LIMIT_INFO: Record<LimitKey, LimitInfo> = {
@@ -84,20 +81,18 @@ export const LIMIT_INFO: Record<LimitKey, LimitInfo> = {
   tinyWindow: { label: "Tiny window", meaning: "A narrower window shows no side panels (data-tiny is one pixel below)", unit: "px", min: 500, max: 1000, step: 10 },
   compactWindow: {
     label: "Compact window",
-    meaning: "A narrower window starts with the right panel collapsed (read at load); data-compact also applies at this width",
+    meaning: "In a narrower window the overlay tabs, the user chip and the draft strip take less room (data-compact is one pixel below)",
     unit: "px",
     min: 800,
     max: 1500,
     step: 10,
-    onReload: true,
   },
   narrowWindow: { label: "Narrow window", meaning: "At this width or narrower the hub, Decisions and backtrack layouts become one column", unit: "px", min: 600, max: 1200, step: 10 },
   shortWindow: { label: "Short window", meaning: "At this height or lower controls and dialog padding get tighter", unit: "px", min: 500, max: 1000, step: 10 },
-  paletteOpenFrom: { label: "Palette opens from", meaning: "The Add palette starts open on a canvas at least this wide", unit: "px", min: 400, max: 1000, step: 10 },
   canvasSmFrom: { label: "Canvas sm from", meaning: "Canvas class xs below this width, sm from it", unit: "px", min: 300, max: 800, step: 10 },
   canvasMdFrom: { label: "Canvas md from", meaning: "Canvas class sm below this width, md from it", unit: "px", min: 500, max: 1100, step: 10 },
   canvasLgFrom: { label: "Canvas lg from", meaning: "Canvas class md below this width, lg from it", unit: "px", min: 800, max: 1500, step: 10 },
-  rail: { label: "Rail", meaning: "The width of the slim rail that stays when the right panel is collapsed", unit: "px", min: 24, max: 64, step: 2 },
+  rail: { label: "Rail", meaning: "The width of the slim rail that stands in for the right panel while it is folded", unit: "px", min: 24, max: 64, step: 2 },
   resizer: { label: "Drag handle", meaning: "The width of each drag handle", unit: "px", min: 2, max: 12, step: 1 },
   leftMin: { label: "Sidebar minimum", meaning: "The narrowest the sidebar can be dragged", unit: "px", min: 100, max: 400, step: 10 },
   leftMax: { label: "Sidebar maximum", meaning: "The widest the sidebar can be dragged", unit: "px", min: 300, max: 800, step: 10 },

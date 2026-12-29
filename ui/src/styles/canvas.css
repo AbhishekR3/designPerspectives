@@ -533,7 +533,7 @@
 .react-flow__controls-button svg {
   fill: var(--text);
 }
-/* The Add palette: one button when collapsed; open, its list scrolls inside it (it shrinks to the height it is given). */
+/* The Add list: one button while it is folded, as it starts; open, its list scrolls inside it (it shrinks to the height it is given). */
 .palette {
   /* When the column is short the palette gives way first (it scrolls), so an open dock panel keeps its height. */
   flex: 0 20 auto;

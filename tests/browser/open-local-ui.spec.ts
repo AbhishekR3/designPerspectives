@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { test as base, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { PDF } from "../unit/attachmentFiles.js";
 import { staticDir } from "../../src/core/project.js";
 import { fixedKey } from "../../src/core/credentials.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { expect, node, openDiagram, test, type Server } from "./fixtures.js";
+import { expect, node, openDiagram, plain as base, type Server, test } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";

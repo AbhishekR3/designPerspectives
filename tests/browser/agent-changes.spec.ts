@@ -661,31 +661,34 @@ test("a draft whose copies are not on this computer says why nothing can be take
   await expect(panel(page).getByTestId("agent-row")).toHaveCount(0);
 });
 
-test("at a small window the mark adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
-  const id = await newDraft(server);
-  agent(server, id, WORK);
-  await sizeTo(page, 900, 600);
-  await showDraft(page, id);
-  // The details panel is closed at this size: the button stands beside the others, and the words of the mark are for a screen reader only.
-  const strip = page.getByTestId("draft-banner");
-  const [top, height] = [async (testId: string) => (await page.getByTestId(testId).boundingBox())!.y, async () => (await strip.boundingBox())!.height];
-  await expect.poll(async () => (await top("strip-agent-open")) - (await top("draft-apply"))).toBe(0);
-  await expect(page.getByTestId("strip-agent")).toHaveText("Changed by an agent, just now");
-  const show = (display: string) => strip.locator(".strip-agent").evaluate((el, d) => void ((el as HTMLElement).style.display = d), display);
-  await expect(async () => {
-    const withIt = await height();
-    await show("none");
-    const without = await height();
-    await show("");
-    expect(withIt).toBe(without);
-  }).toPass();
+test.describe("with the details panel folded, as it starts", () => {
+  test.use({ newPerson: true });
+  test("at a small window the mark adds no row to the strip, and nothing of the strip is cut off", async ({ page, server }) => {
+    const id = await newDraft(server);
+    agent(server, id, WORK);
+    await sizeTo(page, 900, 600);
+    await showDraft(page, id);
+    // The details panel is folded: the button stands beside the others, and the words of the mark are for a screen reader only.
+    const strip = page.getByTestId("draft-banner");
+    const [top, height] = [async (testId: string) => (await page.getByTestId(testId).boundingBox())!.y, async () => (await strip.boundingBox())!.height];
+    await expect.poll(async () => (await top("strip-agent-open")) - (await top("draft-apply"))).toBe(0);
+    await expect(page.getByTestId("strip-agent")).toHaveText("Changed by an agent, just now");
+    const show = (display: string) => strip.locator(".strip-agent").evaluate((el, d) => void ((el as HTMLElement).style.display = d), display);
+    await expect(async () => {
+      const withIt = await height();
+      await show("none");
+      const without = await height();
+      await show("");
+      expect(withIt).toBe(without);
+    }).toPass();
 
-  // Opening the changes opens the panel, which takes room from the strip.
-  await page.getByTestId("strip-agent-open").click();
-  await expect(panel(page).getByTestId("agent-title")).toBeFocused();
-  await expect(page.getByTestId("strip-agent-open")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByTestId("draft-exit")).toBeInViewport({ ratio: 1 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // Opening the changes opens the panel, which takes room from the strip.
+    await page.getByTestId("strip-agent-open").click();
+    await expect(panel(page).getByTestId("agent-title")).toBeFocused();
+    await expect(page.getByTestId("strip-agent-open")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("draft-exit")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
 });
 
 test.describe("on a read-only server", () => {

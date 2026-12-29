@@ -36,9 +36,10 @@ export function SetupHelper({
     <Modal title="Intercept points" onClose={onClose} wide testId="testing-setup">
       <div className="setup-body" ref={body}>
         <p className="small">
-          An intercept point is a local address that passes calls on to the real service. Point the calling service at its base URL, and its calls show in the run log, where they can be paused.
+          An intercept point is a local address that passes calls on to the real service. Point the calling service at its base URL, and its calls show in the run log (under Details, at the right),
+          where they can be paused.
         </p>
-        <p className="small muted">To add one, click a line on the diagram, then Open intercept point.</p>
+        <p className="small muted">To add one, click a line on the diagram, open Details at the right, then press Open intercept point.</p>
         {testing.points.length === 0 ? (
           <EmptyNote>No intercept points yet.</EmptyNote>
         ) : (
