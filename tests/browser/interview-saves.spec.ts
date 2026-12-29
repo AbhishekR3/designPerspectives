@@ -609,6 +609,19 @@ test("in a small window the bar at the bottom never covers what has the focus", 
   }
 });
 
+test("nor on a page of rows in a large window: the room that is kept free is as high as the bar that lies over them", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, ...FIRST);
+  await openAt(page, "c1|rows:lines");
+  await expect(page.getByTestId("iv-rows")).toBeVisible();
+  const { free, bar, over } = await page.evaluate(() => {
+    const foot = document.querySelector<HTMLElement>(".iv-foot")!;
+    return { free: parseFloat(getComputedStyle(document.querySelector(".iv-main")!).scrollPaddingBottom), bar: foot.offsetHeight, over: getComputedStyle(foot).position };
+  });
+  expect(over).toBe("sticky");
+  expect(free).toBeGreaterThanOrEqual(bar);
+});
+
 test("how deep to go: a small picture beside each answer, which a screen reader does not say", async ({ page, server }) => {
   scanned(server.root);
   await openAt(page, "about|about:depth");

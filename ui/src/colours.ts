@@ -177,7 +177,7 @@ export const COLOURS: Readonly<Record<Theme, Colours>> = { dark, light };
 // ---- how well a colour shows on another
 
 /** Red, green and blue from 0 to 255; null: not a colour written as a hex number. */
-function rgbOf(c: string): [number, number, number] | null {
+export function rgbOf(c: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
   if (!m) return null;
   const h = m[1]!.length === 3 ? [...m[1]!].map((x) => x + x).join("") : m[1]!;

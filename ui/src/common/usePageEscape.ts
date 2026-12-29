@@ -28,7 +28,7 @@ export function usePageEscape(root: RefObject<HTMLElement | null>, close: (e: Ke
       if (not && t?.closest(not)) return;
       if (notFromFields && isTyping(t) && !plainInput(t)) return;
       // A menu that is open on the page was opened after it.
-      if (root.current?.querySelector('[role="menu"]')) return;
+      if (root.current?.querySelector('[role="menu"], [data-menu]')) return;
       e.preventDefault();
       now.current.close(e);
     };

@@ -3,7 +3,7 @@
  * and the step of a flow, in the colours of a theme (`Colours`, ../colours.ts). One place for the canvas (BoxesAndLines.tsx, Canvas.tsx) and for the key that explains it (common/diagramKey.ts),
  * so that the key can never show a look the diagram does not have (MOD-15). Pure: no React and no DOM.
  */
-import { shownColour, type Colours, type MarkLook } from "../colours.js";
+import { contrast, rgbOf, shownColour, type Colours, type MarkLook } from "../colours.js";
 import type { DiagramNode, Style } from "../../../src/shared/types.js";
 
 export type { MarkLook };
@@ -52,15 +52,10 @@ export function darken(hex: string, amount = 0.25): string {
   return `#${[f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Mix `hex` into `base` (both #rrggbb); `t` is the share of `hex`. */
+/** Mix `hex` into `base` (both hex colours); `t` is the share of `hex`. */
 export function mix(hex: string, base: string, t: number): string {
-  const p = (h: string) => {
-    const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
-    const n = m ? parseInt(m[1]!, 16) : 0;
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const a = p(hex);
-  const b = p(base);
+  const a = rgbOf(hex) ?? [0, 0, 0];
+  const b = rgbOf(base) ?? [0, 0, 0];
   return `#${a
     .map((v, i) =>
       Math.round(v * t + b[i]! * (1 - t))
@@ -92,6 +87,8 @@ export interface BoxLook {
   text: string;
   /** The colour of the icon beside the name. */
   icon?: string;
+  /** The quieter text on a fill set by hand (description, type, technology, an external name), where dp's own colours were made for its own cards. */
+  quiet?: string;
 }
 
 /** The text on a box: what was set by hand, else what can be read on its card. */
@@ -129,7 +126,12 @@ export function boxLook(
     if (!own.stroke) stroke = mix(hue, c.cardStroke, lineShare);
   }
   const text = boxText(colourOf(st.text), fill, !!own.fill, c);
-  return { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? c.kindHue : c.kindIcon)[el.kind] };
+  const look: BoxLook = { type, outline: OUTLINE_SHAPES.has(type), fill, stroke, strokeWidth, dash, text, icon: (colourful ? c.kindHue : c.kindIcon)[el.kind] };
+  if (!own.fill || c.theme !== "light") return look;
+  // Most fills were chosen on the dark canvas, and dp's quiet text of the light theme is dark too: it follows the box's own text instead.
+  const quiet = mix(text, fill, 0.8);
+  const seen = (color: string | undefined, ratio: number) => !!color && (contrast(color, fill) ?? 21) >= ratio;
+  return { ...look, quiet: seen(quiet, 4.5) ? quiet : text, icon: seen(look.icon, 3) ? look.icon : text };
 }
 
 export function edgeColor(d: { derived: boolean; style: Style; auto?: { color: string } | null }, c: Colours): string {

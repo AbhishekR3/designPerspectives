@@ -224,6 +224,13 @@ test("an answer becomes a note, a decision, a checklist item and a description, 
 
   // A note: what the dialog shows, changed by hand, is what the element then holds.
   const first = questions(page).nth(0);
+  // Escape closes the list, not the talk.
+  await first.getByTestId("talk-use").press("Enter");
+  await expect(first.getByTestId("talk-use-note")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(first.getByTestId("talk-use-note")).toHaveCount(0);
+  await expect(first.getByTestId("talk-use")).toBeFocused();
+  await expect(page.getByTestId("talk-page")).toBeVisible();
   await first.getByTestId("talk-use").press("Enter");
   await first.getByTestId("talk-use-note").press("Enter");
   const box = page.getByTestId("talk-dialog-text");

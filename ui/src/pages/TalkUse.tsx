@@ -181,7 +181,7 @@ function UseAnswer({ q, reply, round, at, qid, uses }: Props & { reply: BmoTalkR
         Use this answer
       </button>
       {menu && (
-        <span className="talk-use-list" role="group" aria-label="Use this answer">
+        <span className="talk-use-list" role="group" aria-label="Use this answer" data-menu>
           {item("note", "Save as a note…", noteOff)}
           {item("decision", "Propose a decision…", decisionOff)}
         </span>

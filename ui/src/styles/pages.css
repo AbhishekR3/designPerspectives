@@ -814,7 +814,7 @@ ul.warn-note.stack {
   position: relative;
   min-width: 0;
   overflow-y: auto;
-  scroll-padding: var(--space-5) var(--page-pad) 0; /* what the focus moves to is not left behind the bar at the bottom */
+  scroll-padding: var(--space-5) 0 88px; /* what the focus moves to is not left behind the bar at the bottom */
   padding: var(--space-5) clamp(var(--space-5), 3vw, var(--space-6)) 0;
   display: flex;
   flex-direction: column;

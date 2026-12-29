@@ -35,6 +35,19 @@ describe("boxLook", () => {
     expect(boxLook(el, { colourful: true })).toMatchObject({ fill: "#ffffff", stroke: "#ff0000", dash: "2 4", text: "#111" });
     expect(boxLook(el, { colourful: true, overlayColor: "#22c55e" })).toMatchObject({ fill: mix("#22c55e", "#ffffff", 0.2), stroke: "#22c55e", strokeWidth: 1.6, text: "#111" });
   });
+  test("in the light theme, on a fill set by hand: every text and the icon can be read, dark or pale, with an overlay too", () => {
+    for (const fill of ["#08427b", "#1168bd", "#1f2937", "#fef9c3", "#ffffff", "#fff", "#64748b"])
+      for (const kind of ["container", "person", "softwareSystem"] as const)
+        for (const overlayColor of [null, "#22c55e"]) {
+          const look = boxLook(box({ kind, external: kind === "softwareSystem", style: { fill } }), { colourful: true, overlayColor }, light);
+          const at = `${kind} on ${fill}`;
+          expect(contrast(look.quiet!, look.fill), at).toBeGreaterThanOrEqual(Math.min(4.5, contrast(look.text, look.fill)!));
+          if (look.icon) expect(contrast(look.icon, look.fill), at).toBeGreaterThanOrEqual(3);
+        }
+    // dp's own cards, and the dark theme, keep the colours of the stylesheet.
+    expect(boxLook(box(), { colourful: true }, light).quiet).toBeUndefined();
+    expect(boxLook(box({ style: { fill: "#08427b" } }), { colourful: true }, dark).quiet).toBeUndefined();
+  });
   test("in the light theme: its own cards, and a colour chosen on the dark canvas drawn so that it shows", () => {
     expect(boxLook(box(), { colourful: false }, light)).toMatchObject({ fill: "#ffffff", stroke: light.cardStroke, text: light.boxText, icon: light.kindIcon.container });
     const pale = boxLook(box({ style: { stroke: "#fef9c3", text: "#e8eaed" } }), { colourful: true }, light);
@@ -156,7 +169,8 @@ describe("the stylesheet draws the same", () => {
   });
   test.each([dark, light])("the colours of the marks in the $theme theme", (c) => {
     const tokens = tokensOf(c.theme);
-    const of = (selector: string, prop: string) => value(selector, prop, tokens);
+    // On a fill set by hand a quiet text has a colour of its own (`quiet` of the box's look); here is the one without.
+    const of = (selector: string, prop: string) => value(selector, prop, tokens)?.replace(/^var\(--on-fill, (.*)\)$/, "$1");
     const base = of(".badge", "background");
     const marks: [MarkName, string][] = [
       ["subtle", ".badge.subtle"],

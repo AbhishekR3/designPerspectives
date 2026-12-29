@@ -15,7 +15,7 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { canvasInsets } from "./coveredEdges";
 import { estimateLabelSize } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
@@ -322,11 +322,13 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     el.external ? "external" : "",
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
+    look.quiet ? "on-own-fill" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const style = { color: look.text, width: w, height: h, ...(look.quiet && { "--on-fill": look.quiet }) } as CSSProperties;
   return (
-    <div className={cls} style={{ color: look.text, width: w, height: h }} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
+    <div className={cls} style={style} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
         <Shape type={type} w={w} h={h} s={look} />
       ) : (

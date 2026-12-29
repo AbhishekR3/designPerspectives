@@ -78,6 +78,31 @@ test.describe("light", () => {
     expect(nodes.find((n) => n.id === "web-application")!.style.stroke).toBe(pale);
   });
 
+  test("a box with a dark fill set by hand can be read: its name, description, type and marks, also as the step of a flow", async ({ page, server }) => {
+    const put = (id: string) => fetch(`${server.url}api/styles/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fill: "#08427b" }) });
+    for (const id of ["web-application", "mainframe-banking-system"]) expect((await put(id)).status).toBe(200);
+    await page.reload();
+    await openDiagram(page, KEY);
+    for (const id of ["web-application", "mainframe-banking-system"]) {
+      const texts = await node(page, id)
+        .locator(".c4-name, .c4-desc, .c4-type, .c4-tech, .badge.subtle, .drill-mark, .c4-icon")
+        .evaluateAll((all) => all.map((e) => [e.className, getComputedStyle(e).color] as const));
+      expect(texts.length).toBeGreaterThan(3);
+      for (const [name, color] of texts) expect(contrast(hex(color), "#08427b")!, `${id} ${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const file = await take(page, "svg");
+    expect((await readSvg(page, file)).looks).toEqual(await looksOf(page));
+    // The box of the step that is played keeps the fill that its text was made for.
+    const flow = "flow-make-a-payment";
+    for (const n of ((await api(server, `/diagrams/${flow}`)) as { nodes: { id: string }[] }).nodes) expect((await put(n.id)).status).toBe(200);
+    await page.reload();
+    await openDiagram(page, flow);
+    await page.getByRole("button", { name: /^Next/ }).click();
+    const cards = page.locator(".c4-node.flow-active .card-bg");
+    await expect(cards.first()).toBeVisible();
+    await expect(cards.first()).toHaveCSS("background-color", rgb("#08427b"));
+  });
+
   test("before the app has started, the page is not dark", async ({ browser, server }) => {
     const context = await browser.newContext({ javaScriptEnabled: false, colorScheme: "light" });
     const page = await context.newPage();

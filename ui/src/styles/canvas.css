@@ -52,7 +52,7 @@
 }
 .c4-desc {
   line-height: 1.3;
-  color: var(--box-desc);
+  color: var(--on-fill, var(--box-desc)); /* --on-fill: on a fill set by hand (`quiet` in looks.ts) */
   max-width: 100%;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -63,17 +63,17 @@
 }
 .c4-type {
   font-size: 10px;
-  color: var(--muted);
+  color: var(--on-fill, var(--muted));
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .c4-tech {
-  color: var(--box-faint);
+  color: var(--on-fill, var(--box-faint));
 }
 .c4-node.external .c4-name {
-  color: var(--external-name);
+  color: var(--on-fill, var(--external-name));
 }
 /* Code diagram: another part of the model that connects to the files shown. */
 .c4-node.outside {
@@ -119,7 +119,7 @@
   top: 5px;
   left: 7px;
   font-size: 10px;
-  color: var(--accent);
+  color: var(--on-fill, var(--accent));
   display: flex;
   align-items: center;
   gap: 2px;
@@ -127,7 +127,7 @@
 }
 /* A box with a diagram behind it but nothing inside yet: a muted "open" shown on hover or selection. */
 .drill-mark.open-mark {
-  color: var(--muted);
+  color: var(--on-fill, var(--muted));
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -190,6 +190,9 @@
   box-shadow:
     0 0 0 1px var(--accent),
     0 0 18px var(--glow);
+}
+/* A fill set by hand stays: the text on it goes with it. */
+.c4-node.flow-active:not(.on-own-fill) .card-bg {
   background: var(--current-bg) !important;
 }
 .c4-node.flow-active .shape-svg {
@@ -215,7 +218,7 @@
 }
 .badge.subtle {
   background: transparent;
-  color: var(--muted);
+  color: var(--on-fill, var(--muted));
 }
 .badge.cost {
   color: var(--cost);

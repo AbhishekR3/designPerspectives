@@ -31,8 +31,10 @@ describe("the tokens", () => {
   test("a token that a rule colours with is there", () => {
     const files = readdirSync(styles).map((f) => bare(css(f)));
     // Set in the stylesheet itself, or by a component for one box or one list.
-    const there = new Set([...files.flatMap((f) => [...f.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!)), "--chip", "--bt-lineno", "--zoom"]);
-    const used = files.flatMap((f) => [...f.matchAll(/(?:color|background|border[\w-]*|fill|stroke|box-shadow|outline):[^;]*?var\((--[\w-]+)/g)].map((m) => m[1]!));
+    const there = new Set([...files.flatMap((f) => [...f.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!)), "--chip", "--bt-lineno", "--zoom", "--on-fill"]);
+    const used = files.flatMap((f) =>
+      [...f.matchAll(/(?:color|background|border[\w-]*|fill|stroke|box-shadow|outline):[^;]*/g)].flatMap((m) => [...m[0].matchAll(/var\((--[\w-]+)/g)].map((v) => v[1]!)),
+    );
     expect(used.length).toBeGreaterThan(300);
     expect(used.filter((name) => !there.has(name))).toEqual([]);
   });
