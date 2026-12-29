@@ -47,7 +47,7 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
 
   const root = useRef<HTMLDivElement>(null);
 
-  // What a Reload found is said: the page may look the same as before, or change far from the button.
+  // What another look found is said: the page may look the same as before, or change far from the button.
   const [asked, setAsked] = useState(false);
   const [checked, setChecked] = useState("");
   useEffect(() => {
@@ -98,10 +98,10 @@ export function FindingsPage({ state, findings, contracts, mark, show, onShown, 
                 contracts.reload();
               }}
               aria-busy={loading}
-              title="Check again: a change of the code does not show by itself"
+              title="A change of the code does not show by itself"
               data-testid="findings-reload"
             >
-              Reload
+              Look again
             </button>
           )}
         </div>

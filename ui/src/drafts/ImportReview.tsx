@@ -280,7 +280,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
       {key && item && (
         <div className="review-item" data-testid="review-item" data-key={key}>
           <div className="row between">
-            <button className="link review-item-name" onClick={() => onPick(key, item)} title="Show it on the diagram" data-testid="review-item-pick">
+            <button className="link review-item-name" onClick={() => onPick(key, item)} title="Show on the diagram" data-testid="review-item-pick">
               {item.name}
             </button>
             <span className="muted small">
@@ -346,7 +346,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
           <ul className="review-all">
             {unchecked.map(([k, it]) => (
               <li key={k}>
-                <button className="link" onClick={() => onPick(k, it)} title="Show it on the diagram">
+                <button className="link" onClick={() => onPick(k, it)} title="Show on the diagram">
                   {it.name}
                 </button>
                 <AcceptedLine item={it} me={me} />
@@ -374,7 +374,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
         <ul className="review-all" data-testid="review-all">
           {Object.entries(review.items).map(([k, it]) => (
             <li key={k} data-testid={`review-row-${k}`} data-decision={it.decision}>
-              <button className="link" onClick={() => onPick(k, it)} title="Show it on the diagram">
+              <button className="link" onClick={() => onPick(k, it)} title="Show on the diagram">
                 {it.name}
               </button>
               <span className="muted small">

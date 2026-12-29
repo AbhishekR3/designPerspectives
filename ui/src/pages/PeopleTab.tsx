@@ -326,7 +326,7 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
         </table>
       </div>
       <p className="muted small" data-testid="people-guard-note">
-        Every project keeps at least one person who can manage it.{list.hubAdmin ? " The hub keeps at least one person who holds hub.admin." : ""}
+        Every project keeps at least one person who can manage it.{list.hubAdmin ? " The hub keeps at least one person who can run it." : ""}
       </p>
       {pending && <ConfirmChange title={pending.title} lines={pending.lines} onApply={pending.apply} onCancel={() => setPending(null)} />}
       {adding && (
@@ -579,7 +579,7 @@ function CanDialog({ hub, list, person, onClose }: { hub: HubInfo; list: PeopleL
             const w = whatCanDo(person.access[i].role, got, person.hub, { readOnlyServer: hub.readOnly });
             return <HeldList held={w} role={w.role?.name ?? null} noAccess={w.noAccess} hides={w.role?.cannotSee ? roleCannotSee(w.role.cannotSee) : null} who={who} />;
           })()}
-          {!person.hub && <p className="muted small">Hub permissions are shown to people who hold the hub permission hub.admin.</p>}
+          {!person.hub && <p className="muted small">Hub permissions are shown to people who run the hub.</p>}
         </>
       )}
     </WhatCanDoDialog>

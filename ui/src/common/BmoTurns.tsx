@@ -32,7 +32,7 @@ export function RefChips({ refs, onReveal }: { refs: { id: string; name: string 
   return (
     <div className="bmo-chat-chips">
       {refs.map((r) => (
-        <button key={r.id} className="chip bmo-ref" onClick={() => onReveal(r.id)} title="Show it on the diagram" data-testid={`bmo-chat-msg-ref-${r.id}`}>
+        <button key={r.id} className="chip bmo-ref" onClick={() => onReveal(r.id)} title="Show on the diagram" data-testid={`bmo-chat-msg-ref-${r.id}`}>
           {r.name}
         </button>
       ))}

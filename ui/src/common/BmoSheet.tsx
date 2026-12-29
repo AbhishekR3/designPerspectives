@@ -590,7 +590,7 @@ export function Explainer({
             .
           </p>
         ) : (
-          <p className="small muted">Someone with the people.manage permission can change this on the Roles tab of People and permissions.</p>
+          <p className="small muted">Someone who manages people in this project can change this on the Roles tab of People and permissions.</p>
         )
       ) : noSettings ? null : status.canAdmin ? (
         <p className="small">
@@ -601,9 +601,7 @@ export function Explainer({
           {needsLlm ? " in the BMO settings." : "."}
         </p>
       ) : (
-        <p className="small muted">
-          {needsLlm ? "Someone with the bmo.settings permission can connect one in the BMO settings." : "Someone with the bmo.settings permission can change this in the BMO settings."}
-        </p>
+        <p className="small muted">Someone who may change BMO&apos;s settings can {needsLlm ? "connect one" : "change this"} there.</p>
       )}
       {handoffNote && (
         <p className="small" data-testid="bmo-handoff-note">

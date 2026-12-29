@@ -924,7 +924,7 @@ test.describe("the app never scrolls as a page: each screen scrolls inside itsel
     for (const p of ["home", "catalog", "history", "settings/credentials"]) await go(`#/${p}`, byId(page, "rail-home"));
   });
 
-  test("a message that the app could not load, longer than the window: Retry can be reached", async ({ page }) => {
+  test("a message that the app could not load, longer than the window: Try again can be reached", async ({ page }) => {
     await page.route("**/api/me", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "The project could not be read. ".repeat(40) }) }));
     await sizeTo(page, 350, 250);
     await page.reload();

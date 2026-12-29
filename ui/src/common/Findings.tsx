@@ -78,7 +78,7 @@ function Target({ target, p }: { target: ObjectTarget; p: FindingsListProps }) {
         <button
           className="chip link-chip"
           onClick={go}
-          title={target.type === "diagram" ? "Open the diagram" : "Show on its diagram"}
+          title={target.type === "diagram" ? "Open the diagram" : "Show on the diagram"}
           data-testid={`finding-target-${target.type === "project" ? "project" : target.id}`}
         >
           {name}
@@ -127,7 +127,7 @@ function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
               ))}
             {e.element !== undefined &&
               (go ? (
-                <button className="chip link-chip" onClick={go} title="Show on its diagram">
+                <button className="chip link-chip" onClick={go} title="Show on the diagram">
                   {element ?? e.element}
                 </button>
               ) : (

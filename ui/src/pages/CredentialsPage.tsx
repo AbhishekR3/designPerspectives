@@ -4,6 +4,7 @@
  */
 
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
+import { permissionWords } from "../common/permissionText";
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { GIT_TOKENS, isGitTokenProvider, lacksHost, NO_TOKEN_HOST, type GitTokenProvider } from "../../../src/shared/gitTokens";
 import { api, ApiError } from "../api";
@@ -63,14 +64,14 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
   }, [hub.credentials]);
   useEffect(() => load(), [load]);
 
-  if (!hub.credentials) return <p className="page-pad muted">You do not have permission to see credentials.</p>;
+  if (!hub.credentials) return <p className="page-pad muted">You cannot see credentials. That needs the permission {permissionWords("credentials")}.</p>;
   const manage = hub.credentials === "manage";
   if (error && !list)
     return (
       <p className="page-pad error-text">
         Could not load: {error}{" "}
         <button onClick={() => load()} data-testid="credentials-retry">
-          Retry
+          Try again
         </button>
       </p>
     );

@@ -494,7 +494,7 @@ test.describe("an exported page", () => {
     expect(w.errors).toEqual([]);
   });
 
-  test("has no Reload on Findings, and a help card that speaks only of what the page holds", async ({ page, site }) => {
+  test("has no Look again on Findings, and a help card that speaks only of what the page holds", async ({ page, site }) => {
     await open(page, site);
     await page.getByTestId("findings-btn").click();
     await expect(page.getByTestId("findings")).toBeVisible();

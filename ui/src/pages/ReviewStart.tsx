@@ -209,7 +209,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
             }}
             data-testid="review-choices-retry"
           >
-            Retry
+            Try again
           </button>
         </p>
       )}

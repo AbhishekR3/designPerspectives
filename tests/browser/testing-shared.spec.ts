@@ -88,7 +88,10 @@ test.describe("with sign-in on", () => {
     await openDiagram(page, KEY);
     const toggle = page.getByTestId("testing-toggle");
     await expect(toggle).toBeEnabled();
-    await expect(toggle).toHaveAttribute("title", "System testing: show a trace on the diagram. Pausing calls needs the permission testing.");
+    await expect(toggle).toHaveAttribute(
+      "title",
+      "System testing: show a trace on the diagram. Your role cannot pause calls. That needs the permission “Open intercept points; pause, change, answer or resend calls”.",
+    );
     await toggle.click();
     await expect(page.getByTestId("testing-note")).toHaveText("You need the permission testing here: the Viewer role does not hold it. Traces can still be shown.");
     await expect(page.getByTestId("testing-points")).toHaveCount(0);

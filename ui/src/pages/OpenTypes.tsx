@@ -103,7 +103,7 @@ export function OpenTypesSection() {
           </button>
         </div>
       ) : (
-        <p className="muted small">Changing these types needs people.manage in this project.</p>
+        <p className="muted small">Someone who manages people in this project can change these types.</p>
       )}
       {error && (
         <p className="error small" role="alert">

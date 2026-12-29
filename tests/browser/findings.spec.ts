@@ -393,8 +393,8 @@ test.describe("the overlay", () => {
   });
 });
 
-test.describe("Reload and the targets", () => {
-  test("Reload looks at the disk again: the warning about a missing folder goes when the folder is made", async ({ page, server }) => {
+test.describe("Look again and the targets", () => {
+  test("Look again looks at the disk: the warning about a missing folder goes when the folder is made", async ({ page, server }) => {
     addMissingPath(server.root);
     const f = await findingOf(server, "code/path-missing");
     await page.reload();

@@ -110,7 +110,9 @@ describe("the rows of the run log", () => {
 
 describe("what is said of System Testing and of a call sent to BMO", () => {
   test("the Test button says what a person without the permission gets", () => {
-    expect(testButtonTitle({ available: true, canPause: false, readOnly: false })).toBe("System testing: show a trace on the diagram. Pausing calls needs the permission testing.");
+    expect(testButtonTitle({ available: true, canPause: false, readOnly: false })).toBe(
+      "System testing: show a trace on the diagram. Your role cannot pause calls. That needs the permission “Open intercept points; pause, change, answer or resend calls”.",
+    );
     expect(testButtonTitle({ available: true, canPause: false, readOnly: true })).toContain("read-only server");
   });
 

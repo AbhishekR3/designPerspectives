@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { UnreadableFiles } from "./comments";
+import { needsText } from "./permissionText";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { plural } from "./plural";
@@ -244,7 +245,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
           <Reviews
             reviews={data.reviews}
             rows={reviewRows}
-            canStart={!reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can })}
+            canStart={!reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can, me: state.me })}
             targetName={(t) => targetName(state, t)}
             onOpen={onOpenReview}
           />
@@ -380,7 +381,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
               ? "This is a read-only snapshot, so the checklist can only be read."
               : state.readOnlyServer
                 ? "This server is read-only, so the checklist can only be read."
-                : "Your role cannot change the checklist. You can read it."}
+                : `Your role cannot change the checklist.${needsText(state, "checklist")}`}
           </p>
         )
       )}
@@ -613,7 +614,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
                 <button
                   className="cl-chip target"
                   onClick={() => onOpenTarget(item.target!)}
-                  title={item.target.type === "diagram" ? "Open the diagram" : "Show it on the diagram"}
+                  title={item.target.type === "diagram" ? "Open the diagram" : "Show on the diagram"}
                   data-testid={`checklist-target-${item.id}`}
                 >
                   <Icon name={item.target.type === "diagram" ? "layers" : "pin"} size={10} /> <span className="truncate">{targetName(state, item.target)}</span>

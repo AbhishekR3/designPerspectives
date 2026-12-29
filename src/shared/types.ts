@@ -3833,7 +3833,7 @@ export interface HandoffManifest {
   files: string[];
 }
 
-/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy prompt", where the files are and the line for the coding agent. */
+/** The import handoff (or BMO's own handoff, `POST /api/bmo/handoff`) just written: the manifest, the prompt text for "Copy the prompt", where the files are and the line for the coding agent. */
 export interface HandoffOffer extends HandoffManifest {
   prompt: string;
   /** The folder, relative to the project folder. */

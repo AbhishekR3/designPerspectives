@@ -157,7 +157,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
               It is about something that is not in this version.
             </span>
           ) : go ? (
-            <button className="chip link-chip" onClick={go} title={item.target.type === "diagram" ? "Open the diagram" : "Show on its diagram"} data-testid={`review-target-${id}`}>
+            <button className="chip link-chip" onClick={go} title={item.target.type === "diagram" ? "Open the diagram" : "Show on the diagram"} data-testid={`review-target-${id}`}>
               {ctx.targets.targetName(item.target)}
             </button>
           ) : (

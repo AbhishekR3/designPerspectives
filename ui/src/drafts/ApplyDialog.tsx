@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError, isStale } from "../api";
 import { useCodeOff } from "../common/codeOff";
+import { permissionWords } from "../common/permissionText";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
 import { plural } from "../common/plural";
@@ -385,7 +386,8 @@ export function ApplyDialog({
             )}
             {others > 0 && (
               <p className="muted small">
-                {others} {others === 1 ? "was" : "were"} written by others; deleting {others === 1 ? "it needs" : "them needs"} the comment.moderate permission. They stay under Not in this version.
+                {others} {others === 1 ? "was" : "were"} written by others and {others === 1 ? "stays" : "stay"} under Not in this version. Deleting {others === 1 ? "it" : "them"} needs the permission{" "}
+                {permissionWords("comment.moderate")}.
               </p>
             )}
             <details data-testid="apply-threads-list">

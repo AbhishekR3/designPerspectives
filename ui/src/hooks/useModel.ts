@@ -86,7 +86,7 @@ export function useModel(p: {
   const [recent, setRecent] = useState<RecentVersion[]>([]);
   const [changes, setChanges] = useState<ChangesResponse | null>(null);
   const [error, setError] = useErrorSlot();
-  // The first load failed (shown full-screen, with Retry).
+  // The first load failed (shown full-screen, with Try again).
   const [loadError, setLoadError] = useState<string | null>(null);
   // Diagram and version switches in flight (edits are not counted: they have their own feedback). Shown as a thin loading bar.
   const [pending, setPending] = useState(0);
@@ -228,10 +228,10 @@ export function useModel(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyRef and the setters used by start are stable (state setters or refs), so it is safe to leave out of the dependencies
   }, [fetchDiagram]);
 
-  /** "Retry" for a view that could not be refreshed. */
+  /** "Try again" for a view that could not be refreshed. */
   const retryRefresh: ErrorAction = useMemo(() => {
     const action: ErrorAction = {
-      label: "Retry",
+      label: "Try again",
       run: () =>
         void refresh().then(
           () => setError(null),
@@ -371,7 +371,7 @@ export function useModel(p: {
   }, [refresh]);
 
   // First load. A version in the URL that cannot be opened is given up, first its comparison and then itself, with a notice;
-  // only a main model that cannot load is shown full-screen (with Retry).
+  // only a main model that cannot load is shown full-screen (with Try again).
   const firstLoad = useCallback(async () => {
     setLoadError(null);
     try {

@@ -483,7 +483,7 @@ function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, on
                 {part.name}
               </button>
             ) : (
-              <button className="link" onClick={() => onReveal(part.id)} title="Show on its diagram">
+              <button className="link" onClick={() => onReveal(part.id)} title="Show on the diagram">
                 {part.name}
               </button>
             )}

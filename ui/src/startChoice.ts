@@ -402,6 +402,6 @@ export function emptyCard(p: EmptyPlace): EmptyCard | null {
         ? `Your role cannot draw on the main model. Import makes a draft${p.mayDraft ? "; you can also create a draft and draw there" : ""}.`
         : code
           ? null
-          : "To start from existing code, ask someone with the import permission.";
+          : "To start from existing code, ask someone who may import it.";
   return { ask, code, hand: p.mayEdit, chat: ask && p.mayEdit && p.mayBmo, note };
 }

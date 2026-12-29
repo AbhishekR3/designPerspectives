@@ -80,6 +80,7 @@ import { FlowPanel } from "./panels/FlowPanel";
 import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { lineToShow } from "./common/lineToShow";
+import { needsText } from "./common/permissionText";
 import { UserChip } from "./common/UserChip";
 import { VisibleOnly } from "./common/Visibility";
 import { peopleLink } from "./pages/PeoplePage";
@@ -1055,7 +1056,7 @@ export default function App({
           <>
             Could not load: {loadError}{" "}
             <button onClick={() => void retryLoad()} data-testid="retry-load">
-              Retry
+              Try again
             </button>
           </>
         ) : (
@@ -1157,8 +1158,10 @@ export default function App({
       : state.model.ref === "main"
         ? state.can.createDraft
           ? "Code files are not changed on main. Open a draft to plan the change: it is written to the code folder when the draft is applied."
-          : "Code files are read-only here."
-        : "Your role cannot change code files here: read-only.";
+          : `Code files are changed in a draft, not on main.${needsText(state, "draft.create")}`
+        : state.permissions.includes("code")
+          ? "This draft is somebody else's: its code files can only be read."
+          : `Your role cannot change code files here.${needsText(state, "code")}`;
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
   /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
@@ -2219,7 +2222,7 @@ export default function App({
                 <Toasts>
                   {serverReadOnly && !exportView && (
                     <div className="float toast info" data-testid="readonly-banner">
-                      Viewer role: this server is read-only. Changes are refused.
+                      This server is read-only: changes are refused.
                     </div>
                   )}
                 </Toasts>

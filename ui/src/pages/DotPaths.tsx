@@ -131,7 +131,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
           </div>
         </>
       ) : (
-        <p className="muted small">Changing these needs people.manage in this project.</p>
+        <p className="muted small">Someone who manages people in this project can change these.</p>
       )}
       {error && (
         <p className="error small" role="alert">

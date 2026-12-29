@@ -560,7 +560,7 @@ test.describe("on a read-only server", () => {
     useShop(server);
     await page.getByTestId("breadcrumb").waitFor();
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import"));
-    await expect(page.getByTestId("import-readonly")).toContainText("Your role cannot scan or import here");
+    await expect(page.getByTestId("import-readonly")).toContainText("This server is read-only: nothing can be scanned or imported.");
     await openAdvanced(page);
     await expect(page.getByTestId("split-by-agent-button").first()).toBeDisabled();
     await page.getByTestId("suggest-labels").click();

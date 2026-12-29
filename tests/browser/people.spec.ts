@@ -94,7 +94,7 @@ test.describe("entry: who sees the page", () => {
     await expect(viewer.page.getByTestId("user-menu")).toBeVisible();
     await expect(viewer.page.getByTestId("people-link")).toHaveCount(0);
     await viewer.page.evaluate(() => (window.location.hash = "#/people"));
-    await expect(viewer.page.locator("body")).toContainText("You do not have permission to see this page");
+    await expect(viewer.page.locator("body")).toContainText("You cannot see this page");
     await expect(viewer.page.getByTestId("people-grid")).toHaveCount(0);
     await viewer.close();
   });

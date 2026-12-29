@@ -70,6 +70,7 @@ import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets, type FindingTargets } from "../hooks/useFindingTargets";
 import { useReferenceNotes, type ReferenceNotes } from "../hooks/useReferenceNotes";
 import { usePageEscape } from "../common/usePageEscape";
+import { onlyRead } from "../common/permissionText";
 import type { AppState, FindingSeverity } from "../types";
 
 interface Props {
@@ -120,13 +121,6 @@ interface Ctx {
   onOpenFile: Props["onOpenFile"];
   mark: Props["mark"];
   noAcknowledge?(rule: string): boolean;
-}
-
-/** Why nothing can be changed here, for a page that shows everything as text. */
-function readOnlyText(state: AppState): string {
-  if (state.model.ref.startsWith("ref:")) return "This is an earlier version from git, so the rules can only be read.";
-  if (state.readOnlyServer) return "This server is read-only, so the rules can only be read.";
-  return "You can read the rules here, not change them.";
 }
 
 export function RulesPage({ state, findings, mark, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile, onAskBmo }: Props) {
@@ -229,7 +223,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
     if ("rule" in awaited) setCounted(`${ruleTitle(awaited.rule)}: ${countText(counts.get(awaited.rule) ?? NO_COUNT)}.`);
     else setCounted(`${presetDef(awaited.preset).title}: ${presetFoundText(counts, settings, awaited.preset)}.`);
   }, [awaited, counts, error, findings.askedWith, settings]);
-  // Retry goes with its message when it worked, so the focus goes to the head of the page.
+  // Try again goes with its message when it worked, so the focus goes to the head of the page.
   useEffect(() => {
     if (!retried || findings.loading) return;
     setRetried(false);
@@ -326,7 +320,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
         <p className="muted">A rule never stops a save: what it finds is listed as a finding, here, on the Findings page and in dp check.</p>
         {!can && (
           <p className="muted" data-testid="rules-read-only">
-            {readOnlyText(state)}
+            {onlyRead(state, "the rules")}
           </p>
         )}
         {asked !== null && !isRuleId(asked) && (
@@ -346,7 +340,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
                 findings.reload();
               }}
             >
-              Retry
+              Try again
             </button>
           </p>
         )}

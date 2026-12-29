@@ -1,6 +1,7 @@
 // What the testing pages say about calls, settings and the first intercept point (Wave 29). Pure.
 
 import type { TestCall, TestCallAct } from "../../../src/shared/types.js";
+import { permissionWords } from "../common/permissionText.js";
 
 /** A short word for what a call is doing. */
 export const CALL_STATE_LABEL: Record<TestCall["state"], string> = {
@@ -73,7 +74,7 @@ export function callNews(followed: FollowedCalls, calls: readonly TestCall[]): {
 export function testButtonTitle(mode: { available: boolean; canPause: boolean; readOnly: boolean }): string {
   if (!mode.available) return "System testing works on the main model, without a comparison";
   if (mode.canPause) return "System testing: watch real calls between services and pause them at a breakpoint";
-  const why = mode.readOnly ? "Pausing calls is off on a read-only server." : "Pausing calls needs the permission testing.";
+  const why = mode.readOnly ? "Pausing calls is off on a read-only server." : `Your role cannot pause calls. That needs the permission ${permissionWords("testing")}.`;
   return `System testing: show a trace on the diagram. ${why}`;
 }
 

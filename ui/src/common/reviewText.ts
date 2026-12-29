@@ -14,6 +14,7 @@ import {
   isDesignReviewVerdict,
   REVIEW_VERDICTS,
   verdictLabel,
+  type AppState,
   type ChecklistItem,
   type CommentTarget,
   type DesignReviewCheck,
@@ -25,6 +26,7 @@ import {
   type ElementSummary,
   type ObjectTarget,
 } from "../../../src/shared/types.js";
+import { needsText } from "./permissionText.js";
 import { plural } from "./plural.js";
 
 // ------------------------------------------------------------------ the address
@@ -97,10 +99,10 @@ export function whereText(r: Pick<DesignReviewSummary, "where" | "draft">): { te
 }
 
 /** Whether reviews can be started and answered here, and why not. */
-export function reviewLock(s: { ref: string; readOnlyServer: boolean; can: boolean }): string | null {
+export function reviewLock(s: { ref: string; readOnlyServer: boolean; can: boolean; me: AppState["me"] }): string | null {
   if (s.ref.startsWith("ref:")) return "This is an earlier version from git, so reviews can only be read.";
   if (s.readOnlyServer) return "This server is read-only, so reviews can only be read.";
-  return s.can ? null : "You can read reviews here, not start or answer them.";
+  return s.can ? null : `Your role cannot start or answer reviews.${needsText(s, "checklist")}`;
 }
 
 // ------------------------------------------------------------------ the rows

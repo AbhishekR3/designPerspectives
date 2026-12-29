@@ -120,7 +120,7 @@ test.describe("no LLM connected (the defaults)", () => {
       await page.getByTestId("bmo-menu").click();
       await page.getByTestId("bmo-explain").click();
       await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
-      await expect(page.getByTestId("bmo-explainer")).toContainText("Someone with the bmo.settings permission can connect one in the BMO settings.");
+      await expect(page.getByTestId("bmo-explainer")).toContainText("Someone who may change BMO's settings can connect one there.");
       await expect(page.getByTestId("bmo-settings-link")).toHaveCount(0);
     });
   });
@@ -189,7 +189,7 @@ test.describe("the settings", () => {
     await signIn(page, "engineer");
     await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
     await expect(page.getByTestId("credentials-page")).toHaveCount(0);
-    await expect(page.getByText("You do not have permission to see credentials.")).toBeVisible();
+    await expect(page.getByText("You cannot see credentials.")).toBeVisible();
     await expect(page.getByTestId("bmo-settings")).toHaveCount(0);
   });
 });

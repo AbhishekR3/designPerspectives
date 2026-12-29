@@ -92,7 +92,7 @@ export function AuthGate() {
       <div className="loading">
         Could not load: {phase.message}{" "}
         <button onClick={check} data-testid="retry-load">
-          Retry
+          Try again
         </button>
       </div>
     );

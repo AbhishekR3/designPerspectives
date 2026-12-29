@@ -2,7 +2,7 @@
 import type { AppState, LostApply, UndoneApply } from "../../../src/shared/types.js";
 import { afterUndoCommit } from "../common/commitText.js";
 import { plural } from "../common/plural.js";
-import { needsText } from "../pages/importPermissions.js";
+import { needsText } from "../common/permissionText.js";
 
 /** How many of the files that were left as they are the notice names. */
 const LEFT_NAMED = 3;

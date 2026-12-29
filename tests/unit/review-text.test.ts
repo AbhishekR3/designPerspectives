@@ -180,12 +180,12 @@ describe("which version a review is about", () => {
   });
 
   it("why nothing can be changed: a git version, a server that only shows, or a missing permission", () => {
-    const at = (ref: string, readOnlyServer: boolean, can: boolean) => reviewLock({ ref, readOnlyServer, can });
+    const at = (ref: string, readOnlyServer: boolean, can: boolean) => reviewLock({ ref, readOnlyServer, can, me: null });
     expect([at("main", false, true), at("draft:a", false, true)]).toEqual([null, null]);
     expect(at("ref:v1", false, true)).toMatch(/earlier version from git/);
     expect(at("ref:v1", true, false)).toMatch(/earlier version from git/);
     expect(at("main", true, false)).toMatch(/server is read-only/);
-    expect(at("main", false, false)).toMatch(/not start or answer them/);
+    expect(at("main", false, false)).toBe("Your role cannot start or answer reviews.");
   });
 });
 

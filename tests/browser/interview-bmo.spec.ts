@@ -1416,7 +1416,7 @@ test.describe("a viewer", () => {
     await expect(page.getByTestId("iv-section")).toBeVisible();
     await expect(page.getByTestId("iv-ask")).toHaveCount(0);
     await openAt(page, "bmo|rows:bmo");
-    await expect(page.getByTestId("iv-readonly")).toHaveText("Answering these needs the checklist permission.");
+    await expect(page.getByTestId("iv-readonly")).toHaveText("Your role cannot answer these. That needs the permission “Add, change, tick, answer and delete checklist items”.");
     await expect(rows).toContainText("Which payment methods does the shop take?");
     await expect(row(page, `check:${asked.id}`)).toContainText("Not answered yet. Written before:");
     await expect(rows).toContainText("Card and invoice");
@@ -1453,7 +1453,7 @@ test.describe("a role that imports, with no run of BMO, no draft and no checklis
     await expect(page.getByTestId("iv-own-draft")).toHaveCount(0);
 
     await openAt(page, "bmo|rows:bmo");
-    await expect(page.getByTestId("iv-readonly")).toHaveText("Answering these needs the checklist permission.");
+    await expect(page.getByTestId("iv-readonly")).toHaveText("Your role cannot answer these. That needs the permission “Add, change, tick, answer and delete checklist items”.");
     await expect(page.getByTestId("iv-rows").locator("select, input, textarea")).toHaveCount(0);
 
     // Two answers of People and systems wait for their draft, which is not this person's to make.

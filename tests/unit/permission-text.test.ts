@@ -1,8 +1,14 @@
-/** The server's refusals as a page shows them: the name of a permission without the marks of code, in every error and in the status of BMO. */
+/** How a page says that a permission is missing: by its sentence and never by its code name, and the server's refusals without the marks of code. */
 
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decide } from "../../src/server/auth.js";
-import { plainPermissions } from "../../ui/src/common/permissionText.js";
+import { PERMISSION_INFO } from "../../src/shared/permissions.js";
+import type { AppState } from "../../src/shared/types.js";
+import { onlyRead, plainPermissions } from "../../ui/src/common/permissionText.js";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const viewer = { user: { name: "vic" }, role: "viewer", roleName: "Viewer", permissions: ["open"], hub: [] } as unknown as Parameters<typeof decide>[1];
 
@@ -41,5 +47,34 @@ describe("a permission on a page", () => {
     expect(await api.bmo()).toEqual({ enabled: true, canRun: { ok: false, reason: "You need the permission bmo.run here: the Viewer role does not hold it." } });
     answer({ ok: true });
     expect(await api.bmo()).toEqual({ enabled: true, canRun: { ok: true } });
+  });
+});
+
+describe("why a version can only be read", () => {
+  const me = { name: "eli" } as unknown as AppState["me"];
+  const at = (ref: string, permissions: string[], readOnlyServer = false, who = me) =>
+    onlyRead({ me: who, model: { ref }, permissions, readOnlyServer } as unknown as Parameters<typeof onlyRead>[0], "the rules");
+
+  it("is the version, the server, the role with the permission it lacks, or whose draft it is", () => {
+    expect(at("ref:v1", ["edit"])).toBe("This is an earlier version from git, so the rules can only be read.");
+    expect(at("main", [], true, null)).toBe("This server is read-only, so the rules can only be read.");
+    expect(at("main", ["draft.edit"])).toBe("Your role cannot change the main model, so the rules can only be read. That needs the permission “Change the main model”.");
+    expect(at("draft:d1", ["open"])).toBe("Your role cannot change a draft, so the rules can only be read. That needs the permission “Change one's own drafts (model, title, description)”.");
+    expect(at("draft:d1", ["draft.edit"])).toBe("This draft is somebody else's, so the rules can only be read.");
+  });
+
+  it("no sentence of the page names a permission by its code name", () => {
+    const names = PERMISSION_INFO.map((p) => p.name.replace(".", "\\.")).join("|");
+    const code = new RegExp(`\\b(?:the )?(?:${names}) permissions?\\b|\\bpermissions? (?:${names})\\b(?! (?:the|an?|to)\\b)`, "g");
+    const files = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []));
+    const found = files(path.join(ROOT, "ui/src")).flatMap((f) =>
+      fs
+        .readFileSync(f, "utf-8")
+        .split("\n")
+        .filter((l) => !/^\s*(?:\/\/|\*|\/\*|\{\/\*)/.test(l) && !/\/\/ .*permission/.test(l))
+        .flatMap((l) => (l.match(code) ?? []).map((m) => `${path.relative(ROOT, f)}: ${m}`)),
+    );
+    expect(found).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { Icon } from "./icons";
  * there is a single visible mechanism: <Toasts /> (rendered once in App).
  */
 
-/** A button offered with an error, such as "Retry". */
+/** A button offered with an error, such as "Try again". */
 export interface ErrorAction {
   label: string;
   run(): void;

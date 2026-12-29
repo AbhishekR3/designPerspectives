@@ -25,6 +25,7 @@ import {
   unsureText,
 } from "../common/commitText";
 import { errorMessage, notify } from "../common/notify";
+import { permissionWords } from "../common/permissionText";
 import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
@@ -165,7 +166,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
         {accepted && !done && <p data-testid="gitcommit-accepted">The programs are accepted.</p>}
         {state && !done && !state.can && (
           <p className="warn-note" data-testid="gitcommit-cannot">
-            You cannot commit here. That needs the commit permission in this project, on a server that is not read-only.
+            You cannot commit here. That needs the permission {permissionWords("commit")} in this project, on a server that is not read-only.
           </p>
         )}
         {state?.refused && !done && (

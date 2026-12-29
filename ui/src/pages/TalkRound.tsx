@@ -7,6 +7,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { BmoAnswer, type ChipHandlers } from "../common/BmoAnswer";
+import { needsText } from "../common/permissionText";
 import { useBmoStatements } from "../common/BmoStatements";
 import { llmMode } from "../common/bmoConnect";
 import { BmoSheet } from "../common/BmoSheet";
@@ -261,7 +262,7 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
         )}
         {!mayRun && (
           <p className="muted small" data-testid="talk-no-run">
-            Your role cannot ask BMO here. You can read what is on this page.
+            Your role cannot ask BMO here.{needsText(state, "bmo.run")} You can read what is on this page.
           </p>
         )}
         {waiting?.problem && (

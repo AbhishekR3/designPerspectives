@@ -1142,7 +1142,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - **Data access page** (the **Data access** button in the toolbar, `p=access`): a grid of the people of
   your model, or of the containers, against the data. Each cell shows the letters on the row's own
   lines and, greyed, the letters it **can reach** through the containers it uses. A cell's detail shows
-  the path behind each letter and **Show on diagram**. Filters: **Sensitive data only** and **Held by**.
+  the path behind each letter and **Show on the diagram**. Filters: **Sensitive data only** and **Held by**.
   **CSV** downloads what the filters show; arrow keys move between cells.
   - The people are the roles of the model, not dp's own sign-in roles (those are on the People and
     permissions page). "Can reach" says what a path allows, not what a role may do, and it stops at a

@@ -31,7 +31,7 @@ import {
 } from "../common/talkText";
 import { usePageEscape } from "../common/usePageEscape";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
 import type { DescribeDraft } from "./describeDraft";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useTalk } from "../hooks/useTalk";

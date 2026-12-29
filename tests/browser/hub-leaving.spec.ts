@@ -155,7 +155,7 @@ test("a change that was not saved is still told on the home page", async ({ page
   await expect(page.getByTestId("error")).toContainText("Refused for the test.");
 });
 
-test("a reload that fails while the project is open is still told, with Retry", async ({ page, hub }) => {
+test("a reload that fails while the project is open is still told, with Try again", async ({ page, hub }) => {
   await typeDescription(page, hub.url, "Saved, not shown.");
   let once = false;
   await page.route("**/api/state", (route) => {

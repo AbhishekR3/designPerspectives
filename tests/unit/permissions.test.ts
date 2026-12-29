@@ -5,7 +5,8 @@ import { parseRoles, presetRoles, saveRoles } from "../../src/core/roles.js";
 import { HUB_PERMISSIONS, PERMISSION_INFO, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef } from "../../src/shared/permissions.js";
 import { decide, defaultLensFor, heldPermissions, permissions, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, type Who } from "../../src/server/auth.js";
 import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
-import { canFinalizeImport, needsText } from "../../ui/src/pages/importPermissions.js";
+import { needsText } from "../../ui/src/common/permissionText.js";
+import { canFinalizeImport } from "../../ui/src/pages/importPermissions.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
 const role = (id: string, perms: readonly ProjectPermission[], defaultLens = "architect"): RoleDef => ({

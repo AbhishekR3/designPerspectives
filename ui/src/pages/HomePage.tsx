@@ -147,7 +147,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       <p className="page-pad error-text">
         Could not load: {error}{" "}
         <button onClick={() => load()} data-testid="home-retry">
-          Retry
+          Try again
         </button>
       </p>
     );

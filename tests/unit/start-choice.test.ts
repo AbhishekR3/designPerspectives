@@ -300,7 +300,7 @@ it("a creator whose role cannot import: the project is made, and the page it ope
     () => Promise.resolve(false),
   );
   const shop = new Client("", {}, c.app, { ...c.headers, "X-DP-Project": "shop" });
-  // What the read-only view says "Someone with the import permission can scan and answer" by (ImportInterview.tsx).
+  // What the read-only view says "Your role cannot scan or answer here" by (ImportInterview.tsx).
   expect((await ok(shop.get("/api/state"))).can).toMatchObject({ import: false });
   expect(await ok(shop.get("/api/import/interview"))).toMatchObject({ sections: null, problem: null });
   expect((await shop.post("/api/import/scan", {})).status).toBe(403);
@@ -332,7 +332,7 @@ describe("the card on an empty landscape", () => {
     expect(emptyCard(engineer)).toMatchObject({ ask: true, code: true, hand: false, chat: false });
     expect(emptyCard(engineer)!.note).toBe("Your role cannot draw on the main model. Import makes a draft; you can also create a draft and draw there.");
     expect(emptyCard({ ...engineer, mayDraft: false })!.note).toBe("Your role cannot draw on the main model. Import makes a draft.");
-    expect(emptyCard({ ...all, mayImport: false })).toMatchObject({ code: false, hand: true, note: "To start from existing code, ask someone with the import permission." });
+    expect(emptyCard({ ...all, mayImport: false })).toMatchObject({ code: false, hand: true, note: "To start from existing code, ask someone who may import it." });
   });
 
   it("a draft and the shared catalog: only how to draw, for the scan is about the main model of a project", () => {

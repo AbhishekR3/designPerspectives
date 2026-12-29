@@ -76,7 +76,7 @@ export function ReviewPage(p: Props) {
   const [said, setSaid] = useState("");
   const id = at.view === "one" ? at.id : null;
   const review = useReview(state, checklist, id, () => void p.comments.reload());
-  const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can });
+  const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can, me: state.me });
   const reviews = checklist.data?.reviews ?? null;
   // Deleted by somebody else while something typed in it is not saved: the rows stay, so that the text can be copied.
   const typed = useSyncExternalStore(watchUnsaved, () => unsavedIn("page:review"));
@@ -194,7 +194,7 @@ export function ReviewPage(p: Props) {
               }}
               data-testid="review-retry"
             >
-              Retry
+              Try again
             </button>
           </p>
         )}

@@ -11,7 +11,7 @@ import { Icon } from "../common/icons";
 import { CHANGE_LABEL } from "../colourOverlays";
 import { useColours } from "../hooks/useTheme";
 import { recentLabel, type RecentVersion } from "../preferences";
-import { needsText } from "../pages/importPermissions";
+import { needsText } from "../common/permissionText";
 import type { AppState, DraftInfo } from "../types";
 import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
 import { markText, markTitle } from "./agentChangesText";

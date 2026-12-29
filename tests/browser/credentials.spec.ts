@@ -159,7 +159,7 @@ test.describe("people without the permission", () => {
       await signIn(page, who);
       await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
       await expect(page.getByTestId("credentials-page")).toHaveCount(0);
-      await expect(page.getByText("You do not have permission to see credentials.")).toBeVisible();
+      await expect(page.getByText("You cannot see credentials.")).toBeVisible();
       expect(server.outgoing).toEqual([]);
     });
   }

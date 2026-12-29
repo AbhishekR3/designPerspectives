@@ -466,7 +466,9 @@ test.describe("roles", () => {
     fs.appendFileSync(codeFile(server, "payments/publisher.ts"), "\nexport const a = 1;\n");
     await signIn(page, "viewer");
     await openDigests(page);
-    await expect(page.getByTestId("import-readonly")).toHaveText("Your role cannot scan or import here. You can read what is on this page.");
+    await expect(page.getByTestId("import-readonly")).toHaveText(
+      "Your role cannot scan or import here. That needs the permission “Scan code, fill the intake, check an import file, make an import draft”. You can read what is on this page.",
+    );
     await expect(at.head(page)).toHaveText("5 containers and 27 components: 30 up to date, 2 out of date.");
     await expect(page.getByTestId("digests").getByRole("button", { name: /build/i })).toHaveCount(0);
     await at.look(page).click();

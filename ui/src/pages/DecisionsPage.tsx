@@ -746,7 +746,7 @@ function DecisionRecord({
           {d.affects.map((id) => {
             const name = objectName(state, id);
             return name ? (
-              <button key={id} className="chip link-chip" onClick={() => onReveal(id)} title="Show on its diagram" data-testid={`decision-about-${id}`}>
+              <button key={id} className="chip link-chip" onClick={() => onReveal(id)} title="Show on the diagram" data-testid={`decision-about-${id}`}>
                 {name}
               </button>
             ) : (

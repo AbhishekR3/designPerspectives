@@ -98,7 +98,7 @@ function ExampleLine({ letter, own, ex, m, state, onReveal }: { letter: string; 
       {ex.legacy ? `, letters not chosen` : ""}: {own ? "on its own line" : `through ${ex.through.map(name).join(" → ")}, the letters of ${name(ex.actingId)}`} ({lines.map((l) => l.text).join("; ")}){" "}
       {last && (
         <button className="link small" onClick={() => onReveal(last.id)} data-testid={`access-show-${letter}`}>
-          Show on diagram
+          Show on the diagram
         </button>
       )}
     </li>

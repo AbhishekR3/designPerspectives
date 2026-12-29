@@ -180,7 +180,7 @@ function ModelTab({ state, metrics, level, setLevel, figure, onReveal, onOpenDia
       <p className="error" role="alert">
         Could not load the figures: {error}{" "}
         <button className="small" onClick={reload}>
-          Retry
+          Try again
         </button>
       </p>
     ) : (
@@ -496,7 +496,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
       <p className="error" role="alert">
         Could not load the scan's figures: {error}{" "}
         <button className="small" onClick={reload}>
-          Retry
+          Try again
         </button>
       </p>
     ) : (

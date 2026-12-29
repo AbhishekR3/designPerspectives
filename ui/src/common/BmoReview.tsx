@@ -11,6 +11,7 @@ import type { ChecklistApi } from "../hooks/useChecklist";
 import { useFindingTargets } from "../hooks/useFindingTargets";
 import type { AppState, BmoCitedAnswer, BmoRatingRow, BmoRatings, BmoReview, BmoReviewRow, BmoReviewScope, BmoRunResult } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
+import { onlyRead } from "./permissionText";
 import { useBmoStatements, type ChipHandlers } from "./BmoStatements";
 import { canKeep, commentTargetOf, commentText, countsText, dpOwn, problemWords, ratingPatch, reasonsOf, remedyOf, starsLine, starsOf, suggestionText, taskText, verdictWords } from "./bmoReviewText";
 import { rateOne } from "./rateOne";
@@ -152,7 +153,7 @@ function RowActions({ row, answer, scope, tools }: { row: BmoReviewRow; answer: 
     () => undefined,
   );
   const place = `${target.type === "diagram" ? "the diagram " : ""}“${names.targetName(target)}”`;
-  const mayTask = !reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can });
+  const mayTask = !reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can, me: state.me });
   const mayComment = comments.can;
 
   const [form, setForm] = useState<"task" | "comment" | null>(null);
@@ -474,7 +475,7 @@ function BmoRatingRows({
     <>
       {!at.canRate && (
         <p className="muted" data-testid="bmo-rating-locked">
-          You cannot change ratings here, so nothing can be accepted.
+          {onlyRead(tools.state, "ratings")}
         </p>
       )}
       <div role="status">

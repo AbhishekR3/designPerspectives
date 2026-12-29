@@ -385,7 +385,7 @@ function Row({
   const takeable = canTake(row, there);
   return (
     <li className="agent-row" data-key={row.key} data-state={row.state} data-testid="agent-row">
-      <button type="button" className="link change-item" onClick={onPick} aria-current={current || undefined} title="Show it on its diagram" data-focus-home data-testid="agent-name">
+      <button type="button" className="link change-item" onClick={onPick} aria-current={current || undefined} title="Show on the diagram" data-focus-home data-testid="agent-name">
         <span className="dot" style={{ background: colours.change[change.change] }} />
         <span className="change-name">{change.name}</span>
         <span className="muted small">

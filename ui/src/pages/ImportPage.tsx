@@ -31,7 +31,8 @@ import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";
-import { canFinalizeImport, needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
+import { canFinalizeImport } from "./importPermissions";
 import { importPagePath, interviewPath, opensAtLevel, talkPath, type ImportLevelId, type ImportRoute } from "./importRoute";
 import { mayAskBmo } from "./interviewBmoText";
 import { TalkPage } from "./TalkPage";
@@ -285,7 +286,8 @@ function ImportHome({
         {!overview && loadError && talkCard}
         {!canImport && overview && (
           <p className="muted small" data-testid="import-readonly">
-            Your role cannot scan or import here. You can read what is on this page.
+            {state.readOnlyServer ? "This server is read-only: nothing can be scanned or imported." : `Your role cannot scan or import here.${needsText(state, "import")}`} You can read what is on this
+            page.
           </p>
         )}
         {overview && (

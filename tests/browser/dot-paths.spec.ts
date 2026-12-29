@@ -153,10 +153,10 @@ test.describe("without people.manage", () => {
     await page.reload();
     await signIn(page, "hubkeeper");
     await page.goto(rolesTab(server));
-    await expect(page.getByTestId("roles-readonly")).toContainText("people.manage");
+    await expect(page.getByTestId("roles-readonly")).toContainText("Someone who manages people in this project can change them.");
     const section = page.getByTestId("dot-paths");
     await expect(page.getByTestId("dot-path-.circleci/")).toBeVisible();
-    await expect(section).toContainText("Changing these needs people.manage in this project.");
+    await expect(section).toContainText("Someone who manages people in this project can change these.");
     await expect(section.getByRole("button")).toHaveCount(0);
     await expect(section.getByRole("textbox")).toHaveCount(0);
     const refused = await callAs(server, "hubkeeper", "PUT", "/code/dot-paths", { body: { added: [] } });

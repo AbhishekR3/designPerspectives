@@ -16,7 +16,8 @@ import { useDigest, type DigestApi, type SummaryDecision } from "../hooks/useDig
 import { Modal } from "../panels/formParts";
 import { LLM_OFF, type AppState, type BmoStatus, type BmoSummaryMade, type DigestHiddenSummary, type DigestResponse, type DigestRow, type DigestState, type DigestSummaryText } from "../types";
 import { NEEDS_LLM_BADGE } from "./importBadges";
-import { canDecideSummary, needsText } from "./importPermissions";
+import { needsText } from "../common/permissionText";
+import { canDecideSummary } from "./importPermissions";
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 

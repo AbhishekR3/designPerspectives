@@ -65,7 +65,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
       <p className="page-pad error-text">
         Could not load: {error}{" "}
         <button onClick={() => load()} data-testid="catalog-retry">
-          Retry
+          Try again
         </button>
       </p>
     );

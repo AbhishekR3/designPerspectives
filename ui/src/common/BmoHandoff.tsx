@@ -257,7 +257,7 @@ export function BmoHandoffSteps({
                 <code className="handoff-line" data-testid={t("handoff-line")}>
                   {offer.instruction}
                 </code>
-                <CopyButton text={offer.instruction} label="Copy the one line" testId={t("copy-line")} />
+                <CopyButton text={offer.instruction} label="Copy the line" testId={t("copy-line")} />
                 <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
               </div>
               {pasteOnly ? (

@@ -715,7 +715,7 @@ test.describe("a role without bmo.run", () => {
       await page.evaluate(([k, v]) => (v ? window.localStorage.setItem(k!, v) : window.localStorage.removeItem(k!)), [CHOICE, chosen]);
       await openExplain(page);
       await expect(page.getByTestId("bmo-explainer-reason")).toContainText("You need the permission bmo.run here");
-      await expect(why(page)).toContainText("Someone with the people.manage permission can change this on the Roles tab of People and permissions.");
+      await expect(why(page)).toContainText("Someone who manages people in this project can change this on the Roles tab of People and permissions.");
       await expect(why(page)).not.toContainText("BMO settings");
       await expect(page.getByTestId("bmo-connect")).toHaveCount(0);
       await expect(page.getByTestId("bmo-roles-link")).toHaveCount(0);
@@ -723,7 +723,7 @@ test.describe("a role without bmo.run", () => {
     }
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-ask").click();
-    await expect(page.getByTestId("bmo-chat")).toContainText("Someone with the people.manage permission can change this on the Roles tab of People and permissions.");
+    await expect(page.getByTestId("bmo-chat")).toContainText("Someone who manages people in this project can change this on the Roles tab of People and permissions.");
     await expect(page.getByTestId("bmo-chat")).not.toContainText("BMO settings");
     await expect(page.getByTestId("bmo-chat-connect-line")).toHaveCount(0);
   });

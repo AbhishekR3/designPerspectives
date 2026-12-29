@@ -27,7 +27,7 @@ async function selectRelationship(page: Page, _server: Server, diagram: string, 
 }
 
 test.describe("the Data access page", () => {
-  test("by keyboard: tabs, arrows, Home and End, the cell detail, Show on diagram", async ({ page }) => {
+  test("by keyboard: tabs, arrows, Home and End, the cell detail, Show on the diagram", async ({ page }) => {
     await openDiagram(page, "landscape");
     await openAccess(page);
     await expect(page.getByTestId("access-tab-person")).toHaveAttribute("aria-selected", "true");
@@ -73,7 +73,7 @@ test.describe("the Data access page", () => {
     await expect(detail).toHaveCount(0);
     await expect(page.getByTestId("access-page")).toBeVisible();
 
-    // Show on diagram: the page closes and the diagram of the line opens.
+    // Show on the diagram: the page closes and the diagram of the line opens.
     await customer.focus();
     await page.keyboard.press("Enter");
     await page.getByTestId("access-detail").locator('[data-testid^="access-show-"]').first().click();
@@ -116,7 +116,7 @@ test.describe("the Data access page", () => {
     await expect(page.getByTestId("access-legend")).toContainText("How to read this");
   });
 
-  test("Show on diagram selects the line that has the letters", async ({ page }) => {
+  test("Show on the diagram selects the line that has the letters", async ({ page }) => {
     await openDiagram(page, "landscape");
     await openAccess(page);
     await page.getByTestId("access-tab-container").click();
