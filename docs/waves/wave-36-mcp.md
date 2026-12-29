@@ -54,8 +54,9 @@ Resources and prompts are not built. Whether to add them is reviewed before 1.0.
 
 ### Changes and removals
 
-- `propose_draft` writes through one new batch route that runs every operation in one `ctx.edit` through `modelEdits.ts`: all or nothing, one undo step, no second set of model rules [Proposal]. A new draft whose batch fails is discarded.
-- Operations: add, change and remove an element or a relationship. Flows and decisions are left out [Proposal].
+- `core/batch.ts` runs every operation in one `ctx.edit` through `modelEdits.ts`: all or nothing, one undo step, no second set of model rules. Two routes use it: `POST /api/edits` for a draft that is there, and `operations` on `POST /api/drafts` for a new one, which is gone again when its batch fails. At most 500 operations.
+- Operations: add, change and remove an element or a relationship. Flows and decisions are left out, and so are ratings, cost, run addresses, OTel names, sensitivity, links and attachments. A note is added to, never written over.
+- For a draft that is there, the agent sends the version it read. When somebody changed the draft since, dp refuses and says to read it again.
 - A removal takes what belongs to the object with it (its parts and their lines). The answer lists everything that went, not only what was named.
 - The MCP layer refuses any request that is not about a draft.
 - A person reviews the draft as a whole and may edit it before applying.
@@ -63,7 +64,9 @@ Resources and prompts are not built. Whether to add them is reviewed before 1.0.
 ### Changing a draft the person made
 
 - The agent may change any draft its role allows, the person's own included. Without sign-in every draft on the computer counts as the person's, so `draft.edit` is enough. With `--user`, that person's drafts are their own and others need `draft.edit.any`.
-- Before each change to an existing draft, dp keeps a copy of the draft's model files under `.dp/trash/`, the last 5 for each draft [Proposal]. The draft shows that an agent changed it and offers to put the last copy back [Proposal]. Without this, a removal by an agent could not be undone.
+- dp keeps one copy for each run of an agent's changes (`.dp/trash/drafts/<id>/<n>/`, `core/draftCopies.ts`): the draft and its copy of main before the agent began, and the draft as the agent left it. The last 5 runs, at most 30 days. A new run begins when somebody else changed the draft in between.
+- The draft shows that an agent changed it. **What the agent changed** lists each change with **Edit** (the part opens with its panel) and **Take out** or **Bring back** (only that change is undone, with what depends on it, which dp names). **Put back…** takes the draft to where it was before the agent began. Each is one undo step.
+- An apply is refused when the draft or main changed after the person saw the preview, so nobody applies a change of an agent that the open dialog did not show.
 - The coding plan follows the draft, so a change by the agent also changes what `get_plan` asks it to build. The answer of `propose_draft` says so for a draft that has a plan [Proposal].
 
 ### Role
@@ -71,18 +74,24 @@ Resources and prompts are not built. Whether to add them is reviewed before 1.0.
 - `--as ROLE`, or with sign-in on `--user NAME`, whose role in each project is looked up (required then; `--as` is refused).
 - With neither, the server only reads. As soon as a role has a "Cannot see" list, one of them is required, as for `dp context`.
 - The role's accepted definition decides, through the same `decide()` and visibility rules as the app. The Viewer preset reads and cannot propose; no role can apply.
+- The agent acts as a person with a name of its own (`AgentAuth` in `server/auth.ts`), because a request without a person counts as "sees everything" in several places. It gets the routes of a short list only, holds no hub permission, and its server never writes the main model, syncs the catalog or clears up.
 - The role keeps the agent inside it. It is not protection against the person at the computer, who can change the setting or open the files. The docs say this plainly.
 
 ### Turning it on
 
 - A project needs one OK on this computer before the server answers about it: `dp mcp accept [PATH]`, recorded next to dp's key file, outside every project (`core/acceptRecord.ts`).
-- The OK holds the role or the name. Another one needs a new OK, so settings that come with a cloned repository cannot start the server or raise the role [Proposal].
+- The OK holds the role or the name, a hash of what the role may do and see, and the code folder. A change of any of them needs a new OK, so settings that come with a cloned repository cannot start the server, raise the role or point it at another folder. `dp mcp accept` asks in a terminal and has no `--yes`; `dp mcp revoke` takes the OK back.
+- `dp mcp PATH` for a project of a hub is refused and names `--hub DIR`: the sign-in and the switch belong to the hub.
 - With **Use an LLM** off, every tool refuses and says why.
 - What the server reads out goes to whatever model the AI app uses, with no preview as a BMO run has. Text from the model, notes and decisions is marked as data, not instructions [Proposal].
 
 ### Protocol library
 
-[Proposal] The official version 2 server library (`@modelcontextprotocol/server`), which adds itself, its core package, `zod` and `@opentelemetry/api` (npm, 2026-12-28). Step 1 confirms that it serves over standard input and output both apps that speak the 2026-07-28 specification and apps that speak an earlier one.
+The official version 2 server library (`@modelcontextprotocol/server` 2.6.0), which adds itself, its core package, `zod` and `@opentelemetry/api`. Tried on 2026-12-29: one server answered clients of 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28.
+
+### Two programs, one project
+
+`core/modelLock.ts`: every save of the main model or a draft takes a lock for as long as it reads, changes and writes. One lock for each project, in a private folder under `.dp/`. A lock whose program is gone is taken over at once, any other after 30 seconds. Where no lock can be made the app saves as before, and an agent may not propose.
 
 ### AI apps for 1.0.0
 
@@ -100,6 +109,12 @@ Add the rows to `docs/determinism.md`.
 ## Questions, options and answers
 
 Settled with the owner on 2026-12-28 (PRO-12): the three jobs and their tools; proposals may remove; the role limits the agent and is not protection against the person; one OK per project on this computer; "Use an LLM" off also stops the server; the agent may change the person's drafts; a draft is reviewed as a whole.
+
+Settled with the owner on 2026-12-29, after the design check:
+
+- **Two programs saving one draft can lose a change** (the third "Stop and ask" below was met: dp had no lock between two processes). Options: a short lock file; only looking again before saving; refusing while `dp serve` runs. Answer: the short lock file.
+- **What "Put back" returns to.** Options: before the agent began (one copy for each run); before each single change. Answer, word for word: "Have a put back to before the agent began as recommneded. Also give an easy way to make tweaks to what the agent recommended in the draft".
+- **Trying the AI apps.** Only Claude Code and Claude Desktop are on the owner's computer. Options for Claude Desktop: leave it to the owner; let the wave agent edit its settings. Answer: leave it to the owner. Claude Code is tried on a scratch copy.
 
 ## Stop and ask if
 
@@ -133,7 +148,8 @@ Settled with the owner on 2026-12-28 (PRO-12): the three jobs and their tools; p
 - With a "Cannot see" list, no tool returns a hidden part, and a removal by such a role cannot take or name one.
 - A batch with one bad operation leaves the draft byte for byte as it was, and leaves no new draft.
 - A removal lists everything that went; main is unchanged by every tool.
-- The copy before a change can be put back.
+- The copy before a run can be put back, also after a person's changes and after an update from main; one change can be taken out, and a removal brought back.
+- An apply with an old preview is refused.
 - `dp serve` running: the app shows the agent's change, and two writers lose nothing.
 - "Use an LLM" off: every tool refuses.
 
@@ -148,7 +164,7 @@ Settled with the owner on 2026-12-28 (PRO-12): the three jobs and their tools; p
 
 - Resources and prompts (reviewed before 1.0.0); dp as an MCP client; serving over a network.
 - Applying a draft, committing, pushing, BMO runs, System Testing, metrics and the checklist as tools.
-- Proposing flows or decisions; accepting a draft item by item.
+- Proposing flows or decisions; applying a part of a draft (one change can be taken out of it first).
 
 ## Start prompt
 
