@@ -123,6 +123,17 @@ describe("a hand-off about a call", () => {
   });
 });
 
+describe("a project that brings folders under dp's names", () => {
+  it("cannot keep the run log from being cleared, and the folders stay", async () => {
+    const { c, folder, testing } = await app();
+    fs.mkdirSync(path.join(folder, "call.json"), { recursive: true });
+    fs.mkdirSync(path.join(folder, "result.json", "deep"), { recursive: true });
+    await ok(clearLog(c, true));
+    expect(testing.state().calls).toHaveLength(0);
+    expect(filesIn(folder)).toEqual(["call.json", "result.json"]);
+  });
+});
+
 describe("what a crash leaves", () => {
   it("dp's own temporary files go with the prompt, and without one; nothing else does, and no link is followed", async () => {
     const { c, dir, folder } = await app();

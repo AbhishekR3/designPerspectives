@@ -787,6 +787,194 @@ describe("hidden values in a second encoding", () => {
   }, 120_000);
 });
 
+describe("an edit beside a hidden value", () => {
+  const REAL = "Zx9Qk7";
+  const message = (type: string, body: string, over: Partial<RawMessage> = {}) => jsonMessage(body, { headers: [["Content-Type", type]], ...over });
+  const typed = (type: string) => ({ headers: [["Content-Type", type]] as [string, string][] });
+
+  test.each<[string, RawMessage, Parameters<typeof mergeMasked>[1]]>([
+    ["another type alone", message("application/json", `["ok",{"access_token":"${REAL}"}]`), typed("text/plain")],
+    ["another type, under which a & ends a value", message("application/json", `["ok",{"access_token":"a&x=${REAL}"}]`), typed("application/x-www-form-urlencoded")],
+    ["a text around a form that calls itself text", message("text/plain", `a=1&password=${REAL}`), { body: "< &a=1&password=•••" }],
+    ["a word before JSON that does not parse, and another type", message("application/json", `{password: ${REAL},}`), { ...typed("text/plain"), body: "x {password: •••,}" }],
+    ["the quotes of a value with a line break taken away", message("application/json", `{"password":"a\n${REAL}",}`), { body: '{"password":•••,}' }],
+    ["the value within the text of another field", message("application/json", `{password: ${REAL},}`), { body: '{"note":"password: •••&x"}' }],
+    ["another type for a body that is withheld", message("application/json", `["ok",${nested(120, `{"password":"${REAL}"}`)}]`), typed("text/plain")],
+    ["another type for a body that is no text", message("multipart/form-data; boundary=x", `--x\nname="password"\n\n${REAL}`), typed("text/plain")],
+  ])("is refused when dp would show the value after it: %s", (_what, raw, edit) => {
+    expect(JSON.stringify(maskMessage(raw))).not.toContain(REAL);
+    expect(() => mergeMasked(raw, edit)).toThrow(/After this change dp would show what it hides/);
+  });
+
+  test("is made when nothing comes into sight", () => {
+    // Mended JSON: the value is hidden before and after, as text and as JSON.
+    const broken = message("application/json", '{"pin": 1234, "a": 1,}');
+    expect(maskMessage(broken).body).toBe('{"pin": •••, "a": 1,}');
+    expect(mergeMasked(broken, { body: '{"pin": •••, "a": 1}' }).message.body.toString()).toBe('{"pin": 1234, "a": 1}');
+    const odd = message("application/json", '{"password":"a"b", "user":"ada"}');
+    expect(mergeMasked(odd, { body: '{"password":"•••", "user":"eve"}' }).message.body.toString()).toBe('{"password":"a"b", "user":"eve"}');
+    // Another type that reads the same, or that does not show the body, and a value that a person typed.
+    const json = message("application/json", `{"password":"${REAL}"}`);
+    expect(mergeMasked(json, typed("application/problem+json")).edited).toBe(true);
+    expect(mergeMasked(json, typed("image/png")).edited).toBe(true);
+    const list = message("application/json", `["ok",{"password":"${REAL}"}]`);
+    expect(mergeMasked(list, { ...typed("text/plain"), body: '["ok",{"password":"mine"}]' }).message.body.toString()).toContain("mine");
+    expect(mergeMasked(message("application/octet-stream", `{"password":"${REAL}"}`), typed("application/json")).edited).toBe(true);
+  });
+
+  test("sends no hidden value to another address", () => {
+    const at = (value: string): RawMessage => ({ status: 302, headers: [["Location", value]], body: Buffer.alloc(0) });
+    const to = (value: string) => ({ headers: [["Location", value]] as [string, string][] });
+    const signIn = at(`https://app.example/cb?access_token=${REAL}&page=1#id_token=${REAL}`);
+    expect(maskMessage(signIn).headers[0]![1]).toBe("https://app.example/cb?access_token=•••&page=1#id_token=•••");
+    for (const elsewhere of [
+      "https://evil.example/",
+      "http://app.example/",
+      "https://app.example:81/",
+      "https://app.example@evil.example/",
+      "//evil.example/",
+      "/\\evil.example/",
+      "app:/",
+      "https:evil.example/",
+      "",
+    ]) {
+      expect(() => mergeMasked(signIn, to(`${elsewhere}cb?access_token=•••`)), elsewhere).toThrow(/goes to another address/);
+      expect(() => mergeMasked(signIn, to(`${elsewhere}cb#id_token=•••`)), elsewhere).toThrow(/goes to another address/);
+    }
+    for (const elsewhere of ["http:evil.example/cb", "https:evil.example/cb", "//evil.example/cb"])
+      expect(() => mergeMasked(at(`/cb?token=${REAL}`), to(`${elsewhere}?token=•••`)), elsewhere).toThrow(/goes to another address/);
+    expect(mergeMasked(signIn, to("https://app.example/other?access_token=•••&page=2")).message.headers[0]![1]).toBe(`https://app.example/other?access_token=${REAL}&page=2`);
+    expect(mergeMasked(at(`/cb?token=${REAL}`), to("/other?token=•••")).message.headers[0]![1]).toBe(`/other?token=${REAL}`);
+    expect(mergeMasked(signIn, to("https://evil.example/cb?access_token=mine")).message.headers[0]![1]).toBe("https://evil.example/cb?access_token=mine");
+  });
+
+  test("none of 20,000 random ones brings a value into sight or to another host", () => {
+    let seed = 20261228;
+    const upTo = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >>> 8) % n;
+    const pick = <T>(a: readonly T[]): T => a[upTo(a.length)]!;
+    const types = ["application/json", "text/plain", "application/x-www-form-urlencoded", "text/html", ""];
+    const secrets = [
+      `"password":"${REAL}"`,
+      `"token": ${REAL}`,
+      `password=${REAL}`,
+      `"pin":"a,${REAL}"`,
+      `token=a,${REAL}`,
+      `"note":"token=${REAL}"`,
+      `%22password%22%3A%22${REAL}%22`,
+      `{"token":{"v":"${REAL}"}}`,
+      `password=x}${REAL}`,
+      `'pin': 'a"${REAL}'`,
+    ];
+    const around = [
+      (x: string) => `{${x},"z":1}`,
+      (x: string) => `["ok",{${x}}]`,
+      (x: string) => `a=1&${x}&b=2`,
+      (x: string) => x,
+      (x: string) => `{${x},}`,
+      (x: string) => `${x}=`,
+      (x: string) => `{"q":${JSON.stringify(x)}}`,
+    ];
+    const paths = [`token=${REAL}`, `cart;jsessionid=${REAL}`, `cart%3Bjsessionid=${REAL}`, `go%2F%3Faccess_token%3D${REAL}`, "a", "42"];
+    const queries = [`token=${REAL}`, "a=1", `%7B%22password%22%3A%22${REAL}%22%7D=`, `q=token%3D${REAL}`];
+    const signs = ["{", "}", "[", "]", "&", ",", "a=1", '"a":1', "\n", "<", "x", '"', "'", ":", "=", "\\", ";", "/", "?", "#", "//", "%3B", "%22"];
+    const changed = (text: string): string => {
+      let t = text;
+      for (let i = upTo(3); i >= 0; i--) {
+        const at = upTo(t.length + 1);
+        t = upTo(4) ? t.slice(0, at) + pick(signs) + t.slice(at) : t.slice(0, at) + t.slice(at + 1 + upTo(3));
+      }
+      return t;
+    };
+    const headersOf = (type: string, location: string): [string, string][] => [...(type ? [["Content-Type", type] as [string, string]] : []), ["Location", location]];
+    let made = 0;
+    let shownAnyway = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const location = `${pick(["https://app.example", ""])}/${pick(paths)}?${pick(queries)}#${pick(queries)}`;
+      const raw: RawMessage = { method: "POST", path: `/${pick(paths)}/${pick(paths)}?${pick(queries)}`, headers: headersOf(pick(types), location), body: Buffer.from(pick(around)(pick(secrets))) };
+      const shown = maskMessage(raw);
+      // Text that is neither JSON nor a form is shown as it is.
+      if (JSON.stringify(shown).includes(REAL)) {
+        expect(shown.bodyKind).toBe("text");
+        shownAnyway++;
+        continue;
+      }
+      const part = upTo(3);
+      const edit =
+        part === 0
+          ? { path: changed(shown.path!) }
+          : {
+              headers: headersOf(upTo(2) ? pick(types) : (raw.headers.find(([k]) => k === "Content-Type")?.[1] ?? ""), part === 1 ? changed(shown.headers.at(-1)![1]) : shown.headers.at(-1)![1]),
+              ...(part === 2 && shown.body !== null ? { body: changed(shown.body) } : {}),
+            };
+      let after: RawMessage;
+      try {
+        after = mergeMasked(raw, edit).message;
+      } catch (e) {
+        expect(String(e)).toContain("ModelError");
+        continue;
+      }
+      made++;
+      expect(JSON.stringify(maskMessage(after)), JSON.stringify({ raw: { ...raw, body: raw.body.toString() }, edit })).not.toContain(REAL);
+      const goes = after.headers.at(-1)![1];
+      if (goes.includes(REAL)) expect(new URL(goes, "https://dp.example").host).toBe(new URL(location, "https://dp.example").host);
+    }
+    expect(made).toBeGreaterThan(4_000);
+    expect(shownAnyway).toBeLessThan(10_000);
+  });
+});
+
+describe("a secret where a name or a path is", () => {
+  const REAL = "Zx9Qk7";
+  const code = encodeURIComponent(JSON.stringify({ password: REAL }));
+
+  test("JSON sent as the name of a pair is hidden with it, in a form and in a query, and never named", () => {
+    for (const pair of [`${code}=`, `${code}=1`, code]) {
+      const raw = jsonMessage(`${pair}&page=1`, { path: `/a?${pair}&page=1`, headers: [["Content-Type", "application/x-www-form-urlencoded"]] });
+      const shown = maskMessage(raw);
+      expect(shown).toMatchObject({ path: "/a?•••&page=1", body: "•••&page=1", masked: ["query", "body"] });
+      const { message } = mergeMasked(raw, { path: "/b?•••&page=2", body: "•••&page=2" });
+      expect([message.path, message.body.toString()]).toEqual([`/b?${pair}&page=2`, `${pair}&page=2`]);
+    }
+  });
+
+  test("a JSON body with one in the name of a field is withheld", () => {
+    for (const key of [`{"password":"${REAL}"}`, `/home?token=${REAL}`]) expect(maskMessage(jsonMessage(JSON.stringify({ a: 1, [key]: 2 })))).toMatchObject({ body: null, bodyKind: "binary" });
+    expect(maskMessage(jsonMessage('{"a:b":1,"/home?page=1":2}')).body).toContain("/home?page=1");
+  });
+
+  test("a value without quotes is hidden to its end", () => {
+    const text = (body: string) => maskMessage(jsonMessage(body)).body;
+    expect(text("user=a&password=pa,ss}w]rd&page=1")).toBe("user=a&password=•••&page=1");
+    expect(text("{user: ada, password: pa,ss}w, page: 1}")).toBe("{user: ada, password: •••, page: 1}");
+    expect(text('{"pin": 1234}\n{"a":[{"pin":5}, {"pin":6}]}\n{,')).toBe('{"pin": •••}\n{"a":[{"pin":•••}, {"pin":•••}]}\n{,');
+  });
+
+  test("a segment of a path is hidden whole, put back in its place, and stands as :id in an endpoint to add", async () => {
+    const raw = jsonMessage("{}", { path: `/reset/token=${REAL}/cart%3Bjsessionid=${REAL}/a;token=${REAL}?page=1` });
+    const shown = maskMessage(raw);
+    expect(shown).toMatchObject({ path: "/reset/•••/•••/a;token=•••?page=1", masked: ["path", "path", "path.token"] });
+    expect(mergeMasked(raw, { path: "/new/•••/•••/b;token=•••?page=2" }).message.path).toBe(`/new/token=${REAL}/cart%3Bjsessionid=${REAL}/b;token=${REAL}?page=2`);
+    expect(() => mergeMasked(raw, { path: "/reset/•••/a;token=•••" })).toThrow(/no hidden value there/);
+    expect(() => mergeMasked(raw, { path: "/reset/•••/•••x/a" })).toThrow(/no hidden value there/);
+    expect(maskMessage(jsonMessage("{}", { headers: [["Referer", `https://app.example/reset/token=${REAL}`]] })).headers[0]![1]).toBe("https://app.example/reset/•••");
+
+    const { dir, session, base } = await setup();
+    session.setOptions({ logFile: true });
+    await fetch(`${base}/reset/token=${REAL}`);
+    const [call] = (await until(session, allOver)).calls;
+    expect(call).toMatchObject({ path: "/reset/•••", suggested: { path: "/reset/:id" } });
+    expect(fs.readFileSync(path.join(dir, ".dp", "testing-log.jsonl"), "utf-8")).not.toContain(REAL);
+  });
+
+  test("names of a second password, a passphrase and a private key count", () => {
+    const names = ["password2", "password_confirmation", "passwordConfirm", "newPassword", "password_hash", "pwd", "db_pwd", "passphrase", "private_key", "privateKey"];
+    const shown = JSON.parse(maskMessage(jsonMessage(JSON.stringify(Object.fromEntries(names.map((n) => [n, REAL]))))).body!) as Record<string, string>;
+    expect(Object.values(shown)).toEqual(names.map(() => "•••"));
+    const plain = { private: true, passed: 1, password_rules: "long", publicKey: "k" };
+    expect(JSON.parse(maskMessage(jsonMessage(JSON.stringify(plain))).body!)).toEqual(plain);
+  });
+});
+
 describe("memory", () => {
   test("the names of hidden fields that stay with a dropped message are cut", () => {
     const kept = new KeptMessage(jsonMessage(`{"${"k".repeat(300_000)}":{"pin":1},"pin":2}`));

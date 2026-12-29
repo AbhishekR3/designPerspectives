@@ -64,9 +64,9 @@ export function endpointMatches(ep: Endpoint, method: string, url: URL): boolean
 /** A segment that looks like an ID: a number, a UUID, a long hex or base-32 token. */
 const ID_SEGMENT = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|[0-9A-Za-z_-]{20,}|[a-z]+_[0-9A-Za-z]{6,})$/i;
 
-/** An endpoint for a call: its path with ID-like segments replaced by ":id". */
-export function suggestEndpoint(method: string, url: URL): Endpoint {
-  const parts = segments(plainOf(url.pathname)).map((s) => (ID_SEGMENT.test(s) ? ":id" : s));
+/** An endpoint for a call: its path with ID-like segments, and those that `hidden` names, replaced by ":id". */
+export function suggestEndpoint(method: string, url: URL, hidden: (segment: string) => boolean = () => false): Endpoint {
+  const parts = segments(plainOf(url.pathname)).map((s) => (ID_SEGMENT.test(s) || hidden(s) ? ":id" : s));
   return { method: method.toUpperCase(), path: "/" + parts.join("/") };
 }
 

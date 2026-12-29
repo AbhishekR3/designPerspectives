@@ -187,7 +187,7 @@ const BASE_BUDGET = {
   // Wave 29, arm64, Apple M6, 2026-12-28: one preview of an observed call whose request and reply have a body of 1 MB each, the most that
   // an intercept point reads.
   callPreview: 5_700, // measured 1,861 to 1,902 ms, three runs, load average 8: flat JSON, 3 MB once it is laid out (2,500 ms when a text that dp had just looked through was looked through again)
-  callFar: 250, // measured 25 to 27 ms: numbers 20 lists deep, 43 MB once they are laid out, so the bodies are left out before any look at them (16 s with one); floor
+  callFar: 250, // measured 25 to 27 ms: a list of 499,000 numbers in each, 7.5 MB with its line numbers once it is laid out, so the bodies are left out before any look at them; floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -988,8 +988,8 @@ describe("a call with two bodies of 1 MB, sent to BMO (Wave 29)", () => {
   });
 
   it("and without its bodies when they grow far too large once they are laid out", { timeout: TIMEOUT }, async () => {
-    const nested = `${"[".repeat(20)}${Array.from({ length: 499_000 }, () => 1).join(",")}${"]".repeat(20)}`;
-    const p = await timedBest("preview of a call that is far too large", BUDGET.callFar, look(nested));
+    const numbers = `[[${Array.from({ length: 499_000 }, () => 1).join(",")}]]`;
+    const p = await timedBest("preview of a call that is far too large", BUDGET.callFar, look(numbers));
     expect(p.call).toEqual({ part: null, pieces: null, cut: null, withoutBodies: true, folder: null });
   });
 });

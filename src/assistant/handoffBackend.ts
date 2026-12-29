@@ -305,6 +305,8 @@ function removeFiles(dir: string, names: readonly string[]): void {
   const left = fs.readdirSync(dir).filter((name) => isTempOf(name, HANDOFF_FILES) && fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isFile());
   for (const name of [...names, ...left]) {
     try {
+      // dp writes no folder there: one that a project brings stays, and stops nothing.
+      if (fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isDirectory()) continue;
       fs.rmSync(path.join(dir, name), { force: true });
     } catch (e) {
       problems.push(e);

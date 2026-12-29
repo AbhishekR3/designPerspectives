@@ -757,7 +757,8 @@ export class TestSession {
     if (!why) {
       try {
         const read = await readBody(req);
-        if (read.complete) head.body = Buffer.concat(read.chunks);
+        if (read.complete)
+          head.body = Buffer.concat(read.chunks.splice(0)); // the parts go: a paused call would hold its body twice
         else {
           first = read.chunks;
           why = REQUEST_TOO_LARGE;
@@ -939,7 +940,8 @@ export class TestSession {
     if (!why) {
       try {
         const read = await readBody(back);
-        if (read.complete) head.body = Buffer.concat(read.chunks);
+        if (read.complete)
+          head.body = Buffer.concat(read.chunks.splice(0)); // the parts go: a paused call would hold its body twice
         else {
           first = read.chunks;
           why = REPLY_TOO_LARGE;
@@ -1037,14 +1039,14 @@ export class TestSession {
       }
       case "continue": {
         if (atReply) throw new ModelError("This call is paused at its reply: continue the reply, answer it yourself or drop it.");
-        const { message, edited } = mergeMasked(rec.request.raw, cleanEdit(action.request));
+        const { message, edited } = changed(rec.request.raw, action.request);
         if (edited) this.act(rec, "changed", who, "request");
         this.act(rec, "released", who);
         return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: action.pauseOnReply === true ? who : null, step: action.step === true ? who : null });
       }
       case "continue-response": {
         if (!atReply || !rec.response) throw new ModelError("This call is paused at its request, not at its reply.");
-        const { message, edited } = mergeMasked(rec.response.raw, cleanEdit(action.response));
+        const { message, edited } = changed(rec.response.raw, action.response);
         if (edited) this.act(rec, "changed", who, "reply");
         this.act(rec, "released", who);
         return rec.resolve({ do: "continue", message: edited ? message : null, pauseOnReply: null, step: action.step === true ? who : null });
@@ -1072,7 +1074,7 @@ export class TestSession {
     const p = this.points.get(orig.call.pointId);
     if (!p?.listener) throw new TestingError(409, "Its intercept point is closed. Open the point again first.");
     const target = checkTarget(p.group.target, this.allowHosts);
-    const { message, edited } = mergeMasked(orig.request.raw, cleanEdit(edit));
+    const { message, edited } = changed(orig.request.raw, edit);
     const rec = this.add(p, target, message, orig.call.id);
     // A request that a person typed stays one when it is sent again without a new change.
     const typed = edited || orig.call.acts.some((a) => a.message === "request");
@@ -1112,9 +1114,11 @@ function pairs(v: unknown): [string, string][] {
   });
 }
 
+/** The message after a client's edit. Without one it is as it was, and its body is not read: all paused calls are released at once this way. */
+const changed = (raw: RawMessage, edit: unknown): ReturnType<typeof mergeMasked> => (edit === undefined || edit === null ? { message: raw, edited: false } : mergeMasked(raw, cleanEdit(edit)));
+
 /** The parts of a message a client may send as an edit; anything else is dropped. */
 function cleanEdit(v: unknown): Partial<CallMessage> {
-  if (v === undefined || v === null) return {};
   if (!isObj(v)) throw new ModelError("An edit is an object with method, path, status, headers or body.");
   const out: Partial<CallMessage> = {};
   if (typeof v.method === "string") out.method = v.method.trim();

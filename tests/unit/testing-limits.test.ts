@@ -2,6 +2,8 @@
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { afterEach, describe, expect, test } from "vitest";
 import { buildApp } from "../../src/server/app.js";
 import { MAX_CALLS, MAX_LOG_BYTES, PRESENCE_MS, type TestSession } from "../../src/server/testSession.js";
@@ -138,6 +140,40 @@ describe("the run log", () => {
 });
 
 describe("paused calls", () => {
+  test("hold their bodies once, not with the parts they came in", async () => {
+    v8.setFlagsFromString("--expose_gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+    // What a collection frees is counted a moment later.
+    const buffers = async () => {
+      for (let i = 0; i < 3; i++) {
+        gc();
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return process.memoryUsage().arrayBuffers;
+    };
+    const { session, base } = await setup();
+    session.setBreakpoints([{ ...onHold, conditions: [] }]);
+    const body = Buffer.from(JSON.stringify({ blob: "x".repeat(950_000) }));
+    const before = await buffers();
+    const answers = Array.from(
+      { length: 20 },
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const req = http.request(`${base}/api/payments`, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": body.length } }, (res) =>
+            res.resume().on("end", resolve),
+          );
+          req.on("error", reject);
+          req.end(body); // one Buffer for all of them
+        }),
+    );
+    await until(session, (s) => s.held.length === 20);
+    const held = (await buffers()) - before;
+    session.releaseAll();
+    await Promise.all(answers);
+    expect(held).toBeGreaterThan(18_000_000);
+    expect(held).toBeLessThan(28_000_000);
+  }, 30_000);
+
   test("50 may be paused at once unless the setting says otherwise, and the 51st says why it was not", async () => {
     const { session, base } = await setup();
     expect(session.state().options.maxHeld).toBe(50);
