@@ -273,7 +273,7 @@ _The owner's words as written. Every question here is answered and applied. When
 - **Drafts copy the whole decisions folder,** into the draft and into its base (`src/core/drafts.ts:208-212`). A file kept there would be stored three times per draft.
 - **A request body must be JSON under 5 MB** (`src/server/requestProtection.ts:12`, `:94-102`). That rule also stops other websites sending requests to dp.
 - **Secrets:** a decision holding a secret is refused (COD-03), and binary files can't be scanned for secrets.
-- **The static export** leaves attached files out by default ([Wave 21](wave-21-static-export.md)).
+- **The static export** leaves attached files out by default ([Wave 21](wave-21-review.md)).
 
 **Options**
 

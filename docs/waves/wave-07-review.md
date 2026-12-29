@@ -84,7 +84,7 @@ BMO was available. Both runs were on scratch copies of the demo.
 
 1. **No cycle runs through a person** (the owner's answer below). The wave file had people as nodes everywhere. In the demo, people in cycles would have joined 7 of the 10 systems into one loop through the customer.
 2. **The tab "From the code scan" shows containers with their folders** (the owner's answer below). Unmapped code stays on the Findings page. Recent change counts and files with no import line are planned feature A41.
-3. **The static export has a switch**, `--with metrics` (the owner's answer below). [Wave 21](wave-21-static-export.md) had planned the page in every export.
+3. **The static export has a switch**, `--with metrics` (the owner's answer below). The plan of [Wave 21](wave-21-review.md) had the page in every export.
 4. **BMO's prompts changed by one line**, against the plan's "no change", because COD-11 asks that a prompt names what it leaves out. The example in `demo/bmo-example/` has a new hash because of it.
 5. **"Lines" is a column of its own:** how many relationships an element's figures come from.
 

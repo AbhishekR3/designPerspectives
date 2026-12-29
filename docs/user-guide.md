@@ -1770,12 +1770,12 @@ and options give the same bytes (of attached files in another form in git: see b
 **Attached files.** The export lists them by name and size. `--with attachments` puts the files in too: the ones that something in the export
 names, and no other.
 
-- The report says of each file whether it is in the export. A file that is missing, or is no longer the file that was attached, is named and
-  left out.
+- The report lists the files (the first 50, those it could not put in before the others) and says whether each is in the export. A file that
+  is missing, or is no longer the file that was attached, is left out.
 - Git can keep a file in another form (Git LFS, line endings). For an export of a commit dp then takes the file on your disk, if it is still
   the one that was attached. On a build server, fetch the LFS files first (`lfs: true` for `actions/checkout`), and keep git from changing text
   files with the line `architecture/attachments/** -text` in `.gitattributes`. For files that are committed already, run
-  `git add --renormalize architecture/attachments` once after that, and commit.
+  `git add --renormalize architecture/attachments` once after that, on a computer where the files still open in dp, and commit.
 - A text file that looks as if it holds a secret refuses the export, like any other text. The report names it by the start of its hash, such
   as `attachment:ed1f7739364f`, and that is the name for `--allow-secret-looking`. A text file that holds the path of
   your project, code or home folder is listed under **Local paths**; `--without local-paths` changes nothing inside a file.

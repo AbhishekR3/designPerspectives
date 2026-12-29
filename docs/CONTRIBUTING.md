@@ -147,7 +147,7 @@ The tag and the release are on GitHub, which holds the repository; the GitLab re
 - Only the latest release gets fixes ([Supported versions](#supported-versions)), so a fix release always branches from `main`.
 - Tag only a commit on `main` whose `static/`, `static-export/`, `demo/` and `tests/TESTS.csv` are committed and current.
 - No `npm publish`. If that is ever decided, it is a seventh action after step 7 and gets its own decision.
-- **1.0.0** adds to the list: the [1.0.0 checklist](release-1.0.0-checklist.md), deleting the planning files in `docs/waves/`, and the static export working on the demo ([Wave 21](waves/wave-21-static-export.md)) (PRO-18).
+- **1.0.0** adds to the list: the [1.0.0 checklist](release-1.0.0-checklist.md), deleting the planning files in `docs/waves/`, and the static export working on the demo ([Wave 21](waves/wave-21-review.md)) (PRO-18).
 
 ## Changelog standard
 
