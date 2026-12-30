@@ -80,6 +80,22 @@ test("the badge opens a menu of what is behind the box, with the diagram inside 
   await onDiagram(page, CONNECTOR);
 });
 
+test("the badge of a selected box can be pressed when the diagram is drawn small, where the resize corner lies over it", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, API).click();
+  await expect(page.getByTestId("qb-leads")).toBeVisible();
+  const height = () => badge(page, API).evaluate((b) => b.getBoundingClientRect().height);
+  // Smaller step by step, by the key, until the badge is about half as tall as the corner.
+  for (let last = Infinity; (await height()) > 5;) {
+    await page.keyboard.press("ControlOrMeta+-");
+    await expect.poll(height).toBeLessThan(last);
+    last = await height();
+  }
+  await expect(page.locator(".react-flow__resize-control.handle.top.left")).toBeVisible();
+  await badge(page, API).click();
+  await expect(menuOf(page, "API Application")).toBeFocused();
+});
+
 test("a double-click on the badge still opens the diagram inside, and leaves no menu behind", async ({ page }) => {
   for (const [mark, to] of [
     [`drill-mark-${API}`, "components-api-application"],

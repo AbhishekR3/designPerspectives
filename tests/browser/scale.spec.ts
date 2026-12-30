@@ -77,7 +77,6 @@ test("selecting a box of the 100-container model, and opening its menu, are with
   expect(lines(busiest)).toBeGreaterThanOrEqual(20);
   const box = page.locator(`.react-flow__node[data-id="${busiest}"]`);
 
-  // The badge of a box that is not selected: the resize handles of a selected one lie over it at this zoom.
   await within("browser box menu", MENU_BUDGET_MS, async () => {
     const ms = await pressToPaint(page, ['[role="menu"]'], () => box.locator("button.drill-mark").click());
     await page.keyboard.press("Escape");

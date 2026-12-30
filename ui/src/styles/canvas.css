@@ -137,6 +137,9 @@ button.drill-mark {
 button.drill-mark:hover {
   border-color: currentColor;
 }
+.c4-node.selected button.drill-mark {
+  z-index: var(--z-selected-mark);
+}
 /* A box with a diagram behind it but nothing inside yet: a muted "open" shown on hover or selection. */
 .drill-mark.open-mark {
   color: var(--on-fill, var(--muted));

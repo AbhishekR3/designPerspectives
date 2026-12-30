@@ -171,6 +171,7 @@
   --z-drill-mark: 2;
   --z-ov-chip: 3;
   --z-resize: 5;
+  --z-selected-mark: 6; /* the badge of a selected box: above its resize corner, which covers it when the diagram is drawn small */
   --z-handle: 8; /* the connect dots of a box: above its resize edges and corners, so a drag from a dot always draws a line */
   --z-edge-grip: 10;
   --z-note: 12; /* a comment note on the diagram: above lines and boxes, below every floating control */
