@@ -190,7 +190,10 @@ Added to the routes, both reads with no new permission: `GET /api/decisions/:id/
 - A new decision asks for a title and a kind first, and then opens as a document with its first empty part.
 - The new issue is filled in without the label "bug", because GitHub refuses an address with a label for people who have no rights in the repository.
 - On the pages of a hub the help has no **How to work here** and no **Keys**, because both are about diagrams.
-- The notice says that the server runs *another* version, an older one too, and dp never reloads the page by itself.
+- The notice says that the server runs *another* version, an older one too, and dp never reloads the page by itself. **Reload** asks one question for everything that would go, waits for a file on its way, and waits for the answer when a save asks something itself.
+- Escape closes the help card before the page that lies under it, wherever the keyboard is. Before, a page came first.
+- A decision that somebody deleted meanwhile, or whose file cannot be read, takes no save: what is typed stays on the page, and the page says why.
+- Found by the accessibility check and mended with this part, though some of it is older: the status menu and the menu of a draft can be used with the mouse in Safari; their dialogs give the focus back; a screen reader hears a box and a line by their names ("Line from Web Application to API Application: …") and not by their IDs; what is chosen is seen when the system sets the colours; the arrow keys and Delete in the help card are not about the selected box; in a narrow window the bell and the help cover no link of a hub's list of pages.
 
 ### Limits known
 
@@ -204,6 +207,9 @@ Added to the routes, both reads with no new permission: `GET /api/decisions/:id/
 - Far away the chip "No cost" of the overlay **Cost** covers more than half of the small figure at the top of a person's box.
 - Far away the labels of a selected box's lines belong to the focus on that box: with **Focus on the selected box** switched off they do not show.
 - Far away the name fills most of a box, so a second click in the middle of a selected box starts to rename it. The owner is asked whether that is wanted.
+- For the keyboard: from the Help button into its card it is nine presses of Tab in a project, and **Reload** in the notice stands far down the order. At 200% zoom the list of decisions shows about half an item.
+- The home page of a hub scrolls sideways in a window of 420 px, because of its table of decisions. Older than this wave.
+- Not checked with a real screen reader, in Safari itself (its engine was used), or with the contrast themes of Windows.
 - The typeface makes the package about 0.4 MB larger, and a one-file export of the demo is 4.7 MB instead of 4.5 MB.
 
 ## Stop and ask if
