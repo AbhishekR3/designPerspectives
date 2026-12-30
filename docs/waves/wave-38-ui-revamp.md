@@ -134,7 +134,12 @@ All six items of "38b. The pages", in their order: the page **Model** with its f
 
 After the first pictures these were changed too, each before the owner's marks: in the search, what is called exactly what was typed stands above all other rows, a small × closes it, and its help is from the user guide, the how-to for drafts, the README, the commands and the help card only; a card of the home page shows one row of three pinned diagrams at most and is as tall as what it holds, and "Last opened" stands above the projects; a pin stands at the end of the path above the diagram; the export starts with today as its day, and its report is headed "Check before you share it".
 
-Added to the routes, with no new permission: `PUT /api/diagrams/:key/pin` (`edit`), `GET /api/home/diagrams`, `POST /api/export` and `POST /api/export/file` (`open`, one project, from this computer). Added to a file: `pinned` in `designperspectives.json`, written only when there is one. The surface snapshot holds the four routes for that reason.
+The owner marked the pictures of 38b and 38c together on 2026-12-30 (the marks stand with the questions of 38c) and left all 14 marks on 38b as suggested. Two wishes came with them, and both are built:
+
+- **Show all of a kind in the search.** A group of results that shows only its first rows has the button **Show all N** beside it. It opens a list of that kind alone, which can be narrowed down by typing on; Escape or **Back to all kinds** leads back. Files show up to 200, each with its places.
+- **Show it, for a text that may be a secret.** In the report of an export each such text has a button that leads to the very field, row or paragraph, with the focus there. **Back to the export** brings the dialog back with its choices and ticks. What stands only in a file is named with its path.
+
+Added to the routes, with no new permission: `PUT /api/diagrams/:key/pin` (`edit`), `GET /api/home/diagrams`, `POST /api/export` and `POST /api/export/file` (`open`, one project, from this computer). `GET /api/find` answers with `counts` and takes `files=all`, and the report of `POST /api/export` says where each flagged text is. Added to a file: `pinned` in `designperspectives.json`, written only when there is one. The surface snapshot holds the four routes for that reason.
 
 ### Differences from the plan
 
@@ -156,6 +161,7 @@ Added to the routes, with no new permission: `PUT /api/diagrams/:key/pin` (`edit
 - When something called exactly what was typed comes in from the server and the list is shorter than its box, the row that a person went to moves down by one row. Enter opens the row that is chosen, not one that came later.
 - With both side panels open and a window of about 1024 to 1180 px, the pin takes up to 14 px of the name of the diagram.
 - The search does not look at owners, tags and characteristics. Notes, decisions and help match whole words; names match parts of words.
+- **Show all N** gives at most 1,000 results of a kind that the server finds, and 200 files. Two flagged stages of one connector are one text of the report, so **Show it** leads to the first. A comment that is typed and not sent is not asked about when **Show it** leaves its place.
 - An export as a folder, or from a hub, stays with the command. dp makes one export at a time. One that was made and not downloaded is kept for at most 10 minutes; the same export made in two tabs is one file, so the first download takes it.
 - The dialog does not show the file's SHA-256; the command does. One tick covers a whole text. An element whose name looks like a key keeps its ID when it is renamed, so its texts stay flagged.
 - Every exported page is about 30 KB larger than before.
