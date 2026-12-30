@@ -13,6 +13,8 @@
  *   each request, and in the first again after the making, which can take minutes.
  * - The page belongs to who made it: for anybody else it is not there. A page for a role goes as soon as that role is defined in another way,
  *   and one for no role as soon as a role has to be named.
+ * - A tick is a person's word on a text that they looked at in the project. So a page with such texts goes as soon as anything that it is made of
+ *   was changed, by whomever: the text in the file can be another one than the text that they saw. A page without one is given as it was reported.
  * - One export is made at a time: a second one is refused, but waits a moment for one that was told to end, as after Cancel. When the page that
  *   asked goes away, the making ends and nothing is kept.
  * - One page is kept: for 10 minutes, until it was downloaded, until the next one is made, and at the longest until dp ends. It is never kept
@@ -52,6 +54,8 @@ const NEEDS_HEADER = `Making an export needs the header ${LOCAL_HEADER}: 1, whic
 const BUSY = "dp is making an export at the moment, and makes one at a time. Try again when that one is ready.";
 const GONE = `This export is not there any more. dp keeps one for ${MINUTES(KEEP_MS)}, until it is downloaded or the next one is made. Make it again.`;
 const ROLES_CHANGED = "What the roles of this project cannot see was changed after this export was made, so dp does not give it out any more. Make it again.";
+const CHANGED_SINCE =
+  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dp does not give this file out. Make it again: the ticks of texts that did not change stay.";
 const NOT_THE_SAME = "The file is not the one that was reported any more, so dp does not give it out. Make the export again.";
 
 /** Why no export was made, for the person: no option of a command, no folder of this computer, nothing that dp did not write itself. */
@@ -268,6 +272,10 @@ export function registerExport(app: Hono, ctx: Ctx): void {
         422,
         `${open === 1 ? "One field looks" : `${open} fields look`} like a secret and ${open === 1 ? "is" : "are"} not ticked. Tick each of them, or change the model and make the export again.`,
       );
+    if (refused.size && !page.current()) {
+      drop();
+      throw new HttpError(409, CHANGED_SINCE);
+    }
     taken(); // from here on it is this request's: a second one finds nothing
     let bytes: Buffer;
     try {

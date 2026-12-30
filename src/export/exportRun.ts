@@ -239,8 +239,20 @@ export interface MadePage {
   facts: ExportFacts;
   role: ForRole | null;
   file: string;
+  /** Whether what the export is of is still as it was when it was made. */
+  current: () => boolean;
   /** Remove the file and its folder. Never throws. */
   drop: () => void;
+}
+
+/** Whether `was` is still what the export is of. One that cannot be made any more is another one. */
+function isStill(was: Look, ask: PageAsk): boolean {
+  try {
+    return JSON.stringify(lookAt(ask)) === JSON.stringify(was);
+  } catch (e) {
+    if (e instanceof NotMade) return false;
+    throw e;
+  }
 }
 
 /** Make the export as one file. Throws NotMade, with nothing left of it. `signal`: whoever asked is gone. */
@@ -259,7 +271,7 @@ export async function makePage(ask: PageAsk, signal: AbortSignal): Promise<MadeP
         if (!answer.ok) throw new NotMade(answer.why, answer.detail);
         // Something in dp's environment points git at another repository than the project's own. The page named a version of that one.
         if (answer.facts.commit !== after.commit) throw new NotMade("version", `The export is of commit ${answer.facts.commit}, and dp reads ${after.commit} for the same version.`);
-        return (made = { facts: answer.facts, role: after.role, file: path.join(folder.dir, PAGE_FILE), drop: folder.drop });
+        return (made = { facts: answer.facts, role: after.role, file: path.join(folder.dir, PAGE_FILE), current: () => isStill(after, ask), drop: folder.drop });
       }
       if (second) throw new NotMade("changed", "The model changed while the export was made, twice.");
       before = after;

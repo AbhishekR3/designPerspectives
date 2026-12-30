@@ -60,6 +60,15 @@ export function promptDialog(o: PromptOptions): Promise<string | null> {
   });
 }
 
+/** Close the question for a text that is open, as Cancel does: something else takes its place on the screen. */
+export function cancelPrompt(): void {
+  const open = current();
+  if (open?.kind !== "prompt") return;
+  queue = queue.filter((r) => r !== open);
+  open.resolve(null);
+  emit();
+}
+
 export function DialogHost() {
   const req = useSyncExternalStore(subscribe, current);
   return req ? <DialogView key={req.id} req={req} /> : null;

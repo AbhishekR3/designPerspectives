@@ -234,7 +234,10 @@ export const PLACES: Readonly<Record<string, PlaceRow>> = {
 /** The parts of a decision by the names of its record: a text, or a list whose items are marked one by one. */
 const DECISION_TEXTS = ["title", "context", "decision", "consequences", "compliance", "deciders", "proposedBy", "appliesTo", "tags", "impacts"];
 const DECISION_LISTS = ["alternatives", "links", "triggers", "extra"];
-const DECISION_FILE_ONLY = ["extraMeta", "metaNotes", "unreadable"];
+/** `raw` and `error`: of a file that dp cannot read as a decision. */
+const DECISION_FILE_ONLY = ["extraMeta", "metaNotes", "raw", "error"];
+/** What the page shows in the place of another field. */
+const DECISION_AS: Readonly<Record<string, string>> = { impactsRaw: "impacts" };
 const REFERENCE_TEXTS = ["title", "intro", "summary", "signs", "why", "instead", "example", "notes", "tags", "characteristics"];
 const REFERENCE_LISTS = ["sources", "extra"];
 const REFERENCE_FILE_ONLY = ["extraMeta", "metaNotes", "rules"];
@@ -316,7 +319,8 @@ function goOf({ kind, id, path }: ExportPlace, here: PlacesHere): Omit<ExportGo,
     }
     case "decision": {
       const n = here.state ? here.state.decisions.find((d) => d.file === id)?.id : /^(\d+)-/.exec(id)?.[1];
-      const part = inRecord(path, DECISION_TEXTS, DECISION_LISTS, DECISION_FILE_ONLY);
+      const field = Object.hasOwn(DECISION_AS, String(first)) ? DECISION_AS[String(first)]! : first;
+      const part = inRecord(field === undefined ? [] : [field, ...rest], DECISION_TEXTS, DECISION_LISTS, DECISION_FILE_ONLY);
       return n !== undefined && part ? { open: { to: "decision", id: n }, part } : null;
     }
     case "reference": {

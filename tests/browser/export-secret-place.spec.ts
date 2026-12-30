@@ -298,6 +298,13 @@ test.describe("“Show it” leads to the very text", () => {
     await rows(page).filter({ hasText: "The name of the project" }).getByRole("button").click();
     await expect(page.getByTestId("dialog-input")).toHaveValue(`Big Bank ${key(6)}`);
     await expect(page.getByTestId("dialog-input")).toBeFocused();
+    // The question for the name goes with the way back: nothing stands above the export, and the keys are the export's.
+    await back(page).click();
+    await expect(report(page)).toBeVisible();
+    await expect(page.getByTestId("dialog-input")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("dialog-input")).toHaveValue(`Big Bank ${key(6)}`);
   });
 });
 
@@ -375,6 +382,46 @@ test.describe("coming back to the export", () => {
     await expect(page.getByTestId("export-without-links")).not.toBeChecked();
     await make(page);
     await expect(tick(page, "Costs")).not.toBeChecked();
+  });
+
+  test("a file that was downloaded is still there after the way to a text; one whose texts somebody else changed meanwhile is made again, without the tick of a text that is another one now", async ({
+    page,
+    server,
+  }) => {
+    plant(server);
+    await page.reload();
+    await openDiagram(page, "landscape");
+    const asked = making(page);
+    await openExport(page);
+    await make(page);
+    for (const name of ["Owner", "Notes", "Costs"]) await tick(page, name).check();
+    const button = page.getByTestId("export-download");
+    const download = async (): Promise<string> => {
+      const [d] = await Promise.all([page.waitForEvent("download"), button.click()]);
+      return fs.readFileSync(await d.path(), "utf-8");
+    };
+    const first = await download();
+    await showButton(page, "Costs").click();
+    await back(page).click();
+    await expect(showButton(page, "Costs")).toBeFocused();
+    expect(await download()).toBe(first);
+    expect(asked).toHaveLength(1);
+
+    // Made anew and not downloaded yet: while the person looks at one text, another program writes another one.
+    await page.getByTestId("export-back").click();
+    await make(page);
+    await showButton(page, "Owner").click();
+    model(server, PAY, (_x, p) => (p["dp.owner"] = `Team ${key(4)}`));
+    await back(page).click();
+    await button.click();
+    await expect(page.getByTestId("export-failed")).toContainText("Something in the project was changed after this export was made.");
+    await expect(button).toHaveText("Make it again");
+    await button.click();
+    await expect(report(page)).toBeFocused({ timeout: 45_000 });
+    await expect(tick(page, "Owner")).not.toBeChecked();
+    await expect(tick(page, "Notes")).toBeChecked();
+    await tick(page, "Owner").check();
+    expect(await download()).toContain(key(4));
   });
 
   test("the notice goes when it is dismissed and when the export is opened from the menu", async ({ page, server }) => {

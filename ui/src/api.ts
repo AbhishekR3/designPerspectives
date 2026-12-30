@@ -276,11 +276,12 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   }
 }
 
-let changes = 0;
-/** Whether a change was sent that the server has not answered yet: the page is not loaded again meanwhile. */
-export const changesOnTheirWay = (): boolean => changes > 0;
-/** How many changes this page has made so far: what was worked out before one of them can be out of date. */
-export const changesSoFar = (): number => changes;
+let onTheirWay = 0;
+/** Whether something was sent, a change or a file, that the server has not answered yet: the page is not loaded again meanwhile. */
+export const changesOnTheirWay = (): boolean => onTheirWay > 0;
+let soFar = 0;
+/** How many changes this page has asked for so far, each counted as it is sent: what was worked out before one of them can be out of date. */
+export const changesSoFar = (): number => soFar;
 
 async function request<T>(
   method: string,
@@ -302,14 +303,16 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
-  const isChange = method !== "GET";
-  if (isChange) changes++;
+  const sends = method !== "GET";
+  if (sends) onTheirWay++;
+  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
+  if (sends && path !== "/export" && !path.endsWith("?auto=true")) soFar++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: opts.signal,
-  }).finally(() => isChange && changes--);
+  }).finally(() => sends && onTheirWay--);
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     let conflicts: Conflict[] = [];
@@ -331,8 +334,6 @@ async function request<T>(
     } else if (res.status === 403 && method !== "GET") handlers.forbidden?.();
     throw new ApiError(detail, res.status, conflicts, extra);
   }
-  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
-  if (method !== "GET" && path !== "/export" && !path.endsWith("?auto=true")) changes++;
   return res.json() as Promise<T>;
 }
 
@@ -364,7 +365,7 @@ async function failure(res: Response, method: string): Promise<ApiError> {
 /** Store a file (Wave 16a): the bytes as the body, the name URL-encoded in a header. The server decides what is accepted. */
 async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer> {
   if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
-  changes++;
+  onTheirWay++;
   try {
     const res = await fetch("/api/attachments", {
       method: "POST",
@@ -374,7 +375,7 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
     if (!res.ok) throw await failure(res, "POST");
     return (await res.json()) as UploadAnswer;
   } finally {
-    changes--;
+    onTheirWay--;
   }
 }
 

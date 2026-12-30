@@ -53,9 +53,10 @@ export interface KeptExport {
   ticks: ExportTicks;
   /**
    * The report that a person left to look at the text in its `row`. `changes`: how many changes the page had made when it asked for the report
-   * (`changesSoFar`); with none since, the report is shown again as it was. Null: the dialog was closed.
+   * (`changesSoFar`); with none since, the report is shown again as it was. `file`: what they downloaded already, because dp gives it only once.
+   * Null: the dialog was closed.
    */
-  report: { made: ExportMade; known: ExportKnown; changes: number; row: number } | null;
+  report: { made: ExportMade; known: ExportKnown; changes: number; row: number; file: Blob | null } | null;
 }
 
 /** The day that a version starts with: today for the main model as it is now. A git version shows the day of its commit, for which the field stays empty. */
