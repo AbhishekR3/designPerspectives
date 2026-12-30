@@ -41,6 +41,9 @@
  * neither loses a change nor has one lost, and works out again there whatever a preview worked out before. An apply can also be asked for
  * exactly what a preview showed (`ApplyOptions.of`).
  *
+ * A person can mark elements of a draft Deprecated (Wave 38a; draftStatus.ts): the marks are in draft.json only, and an apply can make a
+ * follow-up for each (a proposed decision in the same step, or a checklist item).
+ *
  * What a person's coding agent changes in a draft (Wave 36) is in batchEdit.ts, and what a person does with it afterwards in agentChanges.ts;
  * the copies for that (`copies`) go here with their draft.
  */
@@ -55,18 +58,19 @@ import { codeFolderNow, CodePlan, diskCodeOf, inProtectedFolder, OverlayCode, PR
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan, planMoved } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
-import { DECISIONS_DIR, decisionNumbersIn, parseDecision, planRenumbering, serializeDecision } from "./decisions.js";
+import { createDecision, DECISIONS_DIR, decisionNumbersIn, parseDecision, planRenumbering, serializeDecision } from "./decisions.js";
 import { parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import type { DotRule } from "./dotPaths.js";
 import { agentMark, DraftCopies } from "./draftCopies.js";
 import { BASE_DIR, DRAFT_FILE, DRAFT_ID_RE, hiddenName, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { liveMarks, readMarks, withMark } from "./draftStatus.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
-import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
+import { isObj, joinLines, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
 import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { comesIntoView } from "./intoView.js";
-import { ModelError, slugify, unique } from "./modelEdits.js";
+import { buildIndex, ModelError, slugify, unique } from "./modelEdits.js";
 import { renewLock, withModelLock } from "./modelLock.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelParts, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
@@ -75,6 +79,7 @@ import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replace
 import { canon, flatten, isLayoutUnit, isWork, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
 import { HiddenPart } from "./visibleEdit.js";
+import { hidesObject } from "./visibility.js";
 import { isVisibleModel, unitsInStep, type Sight, type VisibleModel } from "./visibleModel.js";
 import { dumpWorkspace, parseWorkspace, UnreadableFile, type Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
@@ -82,14 +87,19 @@ import { isoDay } from "../shared/decisionAlerts.js";
 import { HIDDEN_DRAFT, NEEDS_WHOLE, PARTS_HIDDEN } from "../shared/hidingWords.js";
 import type {
   AgentMark,
+  ApplyFollowUp,
+  ApplyFollowUpResult,
   ApplyHeld,
   ApplyOutcome,
   ApplyPreview,
   ApplyResponse,
+  ApplyRetire,
   ChangeSet,
   CodingPlan,
   Conflict,
   DecisionRenumber,
+  DeprecatedChange,
+  DeprecatedMark,
   DraftInfo,
   PlanMoved,
   RebaseChoice,
@@ -141,17 +151,28 @@ interface ApplyPlan {
   hidden: boolean;
   /** `printOf` what it was worked out from. */
   of: string;
+  /** The elements that are marked Deprecated, as the person sees the draft and its copy of main (sorted IDs). */
+  marked: string[];
+}
+
+/** What the person who applies wants made for marked elements. `checklist`: where the items go. `author`: by whom both are. That they may is checked by the caller. */
+export interface FollowUps {
+  choices: readonly ApplyFollowUp[];
+  checklist: ChecklistStore;
+  author: string;
 }
 
 /**
  * How an apply goes: `code`: whether it writes the planned code edits too (default yes); `threads`: the comments to delete with it; `sight`:
- * what the person who applies sees (left out: everything); `of`: the `of` of the preview they saw: refused (`ApplyStale`) when a preview would have another one now.
+ * what the person who applies sees (left out: everything); `of`: the `of` of the preview they saw: refused (`ApplyStale`) when a preview would have another one now;
+ * `followUps`: what to make for elements that the draft marks Deprecated.
  */
 export interface ApplyOptions {
   code?: boolean;
   threads?: ThreadRemoval;
   sight?: Sight | null;
   of?: string;
+  followUps?: FollowUps;
 }
 
 /** What the changes of a preview are between, as the person sees both, with the code of each: for who should hear of them (consumersOfChange.ts). */
@@ -175,6 +196,12 @@ export interface ApplyRecord {
   /** The IDs of the comment threads it deleted. */
   threadsDeleted: string[];
 }
+
+/** A change of a mark is refused with these words, whether the element is hidden from the person, is not there or was added by the draft. */
+export const NOT_MARKABLE = "Only an element that this draft has, and that the main model had when the draft was started or last updated, can be marked Deprecated.";
+/** A follow-up is refused with these words, whatever is wrong with the element. */
+export const NOT_MARKED = "A follow-up can be made only for an element that this draft marks Deprecated and that is still there after the apply. Nothing was applied: look at the changes again.";
+export const PARTIAL_FOLLOW_UPS = "This import is applied in part and keeps its Deprecated marks, so no follow-up can be made yet. Nothing was applied: apply again without follow-ups.";
 
 /** Apply was refused; `conflicts` says why. */
 export class ApplyConflict extends Error {
@@ -473,7 +500,9 @@ export class Drafts {
       const files = [...this.codePlan(id).files().keys()];
       const closed = files.length ? this.closedTo(id, seen) : () => false;
       const open = files.filter((rel) => !closed(rel)).length;
-      return { behind: now.behind.n, touches: now.touches.is || open < files.length, open };
+      // A mark on a hidden part, too. Asked at each look: a mark changes neither model, so no key of the cache would move.
+      const marked = this.marks(id).some((m) => [seen.draft, seen.base].some((v) => hidesObject(v.hidden, m.id)));
+      return { behind: now.behind.n, touches: now.touches.is || marked || open < files.length, open };
     } catch {
       return null; // no readable base copy, or a model with a mistake in it
     }
@@ -506,6 +535,23 @@ export class Drafts {
       return n;
     } catch {
       return 0; // no readable base copy (an older or hand-made draft)
+    }
+  }
+
+  /** The draft's stored marks, also those whose element is not there. */
+  private marks(id: string): DeprecatedMark[] {
+    return readMarks(readMeta(path.join(this.folder(id), DRAFT_FILE)));
+  }
+
+  /** The marks on elements that `shown` (the draft, as the person sees it) and the draft's copy of main have. None when that copy cannot be read. */
+  marksIn(id: string, shown: Workspace): DeprecatedMark[] {
+    const marks = this.marks(id);
+    if (!marks.length) return [];
+    try {
+      return liveMarks(marks, buildIndex(this.base(id).workspace).elements, buildIndex(shown).elements);
+    } catch (e) {
+      if (e instanceof NotFound || e instanceof UnreadableFile || e instanceof ModelError) return [];
+      throw e;
     }
   }
 
@@ -690,7 +736,7 @@ export class Drafts {
     }
   }
 
-  update(id: string, patch: { title?: string; description?: string; branch?: string; link?: string }, sight: Sight | null = null): void {
+  update(id: string, patch: { title?: string; description?: string; branch?: string; link?: string; deprecated?: DeprecatedChange }, sight: Sight | null = null): void {
     this.saving(() => {
       this.needSeen(id, sight); // what they would write over is not shown to them
       const cur = this.info(id);
@@ -714,10 +760,25 @@ export class Drafts {
       if (branch) meta.branch = branch;
       if (link) meta.link = link;
       for (const [k, v] of Object.entries(old ?? {})) if (!known.has(k)) meta[k] = v;
+      // After the loop: it copies the marks as they were.
+      const next = patch.deprecated ? this.marked(id, meta, patch.deprecated, sight) : meta;
       renewLock(this.main.root);
-      atomicWrite(file, stableJson(meta));
+      atomicWrite(file, stableJson(next));
       this.noteChange(id);
     });
+  }
+
+  /** The draft.json `meta` with one mark changed. Refused for an element that the person cannot mark, with one text for every reason. */
+  private marked(id: string, meta: Record<string, unknown>, { id: element, on }: DeprecatedChange, sight: Sight | null): Record<string, unknown> {
+    const real = this.versionsOf(id);
+    const { base, draft } = sight ? seenVersions(sight, real) : real;
+    if (![base, draft].every((v) => buildIndex(v.workspace).elements.has(element))) throw new ModelError(NOT_MARKABLE);
+    const by = this.opts.changedBy?.()?.trim();
+    const next = withMark(meta, { id: element, on, ...(by ? { by } : {}), at: new Date(this.now()).toISOString() });
+    if (next) return next;
+    throw new ModelError(
+      `The Deprecated marks of this draft (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}, "deprecated") are not a list, so dp does not write over them. Fix or remove that entry, then try again.`,
+    );
   }
 
   /**
@@ -803,7 +864,7 @@ export class Drafts {
   previewWithResult(id: string, opts: { code?: boolean; sight?: Sight | null } = {}): { preview: ApplyPreview; before: Snapshot; after: Snapshot | null; shown: BetweenTwo | null } {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
-    const { merged: result, conflicts, hold, renumbered, shown, hidden, of } = this.planApply(id, sight);
+    const { merged: result, conflicts, hold, renumbered, shown, hidden, of, marked } = this.planApply(id, sight);
     const { files, code: seen } = this.filesOf(id, sight);
     const { main, merged } = shown;
     const changes = diffModels(main, merged ?? main, "main", withCode ? { ...seen, planned: [...files.keys()] } : undefined);
@@ -818,6 +879,9 @@ export class Drafts {
       ...(shows ? { shows } : {}),
       of,
     };
+    // An import that is applied in part keeps its marks and offers nothing.
+    const retire = !hidden && !hold ? retiredBy(marked, merged) : [];
+    if (retire.length) Object.assign(preview, { deprecated: retire });
     const between = merged ? { before: main, after: merged, code: { before: seen.before, after: withCode ? seen.after : seen.before } } : null;
     return { preview, before: main, after: hidden ? null : merged, shown: between };
   }
@@ -962,7 +1026,7 @@ export class Drafts {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
     const { main } = this;
-    const { merged, conflicts, hold, renumbered, hidden, of } = this.planApply(id, sight);
+    const { merged, conflicts, hold, renumbered, hidden, of, shown, marked } = this.planApply(id, sight);
     if (hidden) throw new HiddenPart();
     if (opts.of !== undefined && opts.of !== of) throw new ApplyStale();
     renewLock(main.root); // the merge of a large model takes long
@@ -974,22 +1038,52 @@ export class Drafts {
     }
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
+    const choices = opts.followUps?.choices ?? [];
+    if (choices.length && rebased) throw new ModelError(PARTIAL_FOLLOW_UPS);
+    const retire = new Map(choices.length ? retiredBy(marked, shown.merged).map((r) => [r.id, r]) : []);
+    const chosen = choices.map(({ id: element, as }) => {
+      const found = retire.get(element);
+      if (!found) throw new ModelError(NOT_MARKED);
+      return { ...found, as };
+    });
     const { title, description, author } = this.describe(id, false);
     const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     const job = this.applyJob(id, title, rebased);
     job.refuseLinks();
     if (withCode) job.plan = this.codePlan(id);
     job.threads = opts.threads ?? null;
+    // Every stored mark: undoing this is for people who see all of them (needSeenStep).
+    if (!rebased) job.marked = this.marks(id).map((m) => m.id);
+    const items = chosen.filter((c) => c.as === "checklist");
+    if (opts.followUps && items.length) {
+      const { checklist, author: by } = opts.followUps;
+      job.items = { store: checklist, author: by, wanted: items.map((c) => ({ id: c.id, name: c.name })) };
+    }
+    const proposals = chosen.filter((c) => c.as === "decision");
+    const numbers = proposals.length ? this.decisionNumbers(id) : new Set<string>();
+    const proposed = new Map<string, string>();
     const step = new AppliedDraft(job);
     main.edit(
       (ws, sc, decs) => {
         replaceContents(ws, merged.workspace);
         replaceContents(sc, merged.sidecar);
         decs.splice(0, decs.length, ...(merged.decisions ?? []));
+        // In the same edit, so the decisions are part of the step: an undo takes them away with the rest.
+        for (const { id: element, name } of proposals) {
+          // Without the draft's title: whoever sees this element reads it, and a title can name what their role hides (SEC-04).
+          const about = `A draft that was applied to the main model marked ${joinLines(name)} as Deprecated. Decide whether and how to retire it.`;
+          proposed.set(element, createDecision(decs, { title: `Retire ${name}`, status: "proposed", affects: [element], context: about }, { taken: numbers, proposedBy: opts.followUps?.author }));
+        }
       },
       true,
       step,
     );
+    const made = chosen.map((c): ApplyFollowUpResult => {
+      const { id: element, name, as } = c;
+      if (as === "decision") return { id: element, name, as, made: proposed.get(element)! }; // made for each of them just above
+      const item = step.items.get(element)!; // the step tried each of job.items
+      return "made" in item ? { id: element, name, as, made: item.made } : { id: element, name, as, error: item.error };
+    });
     const { threadsDeleted, threadsKept } = step;
     const kept = !!rebased;
     const notes = this.tell(() => ({
@@ -1001,7 +1095,7 @@ export class Drafts {
       threadsDeleted,
     }));
     // The notes are about the whole apply, and nothing says which of them a person with a rule may read.
-    return { kept, held: hold?.held.items ?? 0, renumbered, threadsDeleted, threadsKept, ...step.undoes, notes: sight ? [] : notes };
+    return { kept, held: hold?.held.items ?? 0, renumbered, threadsDeleted, threadsKept, ...step.undoes, notes: sight ? [] : notes, ...(made.length ? { followUps: made } : {}) };
   }
 
   /** What the step of an apply needs of the drafts. `held`: the draft that stays, of an import applied in part. (On its own: the step lives long, and its functions must not hold the merge.) */
@@ -1023,6 +1117,8 @@ export class Drafts {
         onMain: () => this.onMain(id),
       },
       threads: null,
+      marked: [],
+      items: null,
       copies: this.copies,
       refuseLinks: () => (partial ? this.refuseLinks(id, folder, so) : this.refuseLinkedDrafts(so)),
       forget: () => this.forget(id),
@@ -1250,11 +1346,14 @@ export class Drafts {
       hidden = true;
     }
     if (hidden) conflicts.push(HIDDEN_CONFLICT);
-    return { merged, conflicts, hold: null, renumbered: plan.renumbered, shown, hidden, of: plan.of };
+    return { merged, conflicts, hold: null, renumbered: plan.renumbered, shown, hidden, of: plan.of, marked: plan.marked };
   }
 
   /** The merge of the three versions of a draft, as they are or as a person with a rule sees them. `plan`: its planned code edits, in the same way. */
   private mergeOf(id: string, { base, main: ours, draft }: DraftVersions, plan: Pick<CodePlan, "files" | "content">): Omit<ApplyPlan, "shown" | "hidden"> {
+    const marks = this.marks(id);
+    const marked = marks.length ? liveMarks(marks, buildIndex(base.workspace).elements, buildIndex(draft.workspace).elements).map((m) => m.id) : [];
+    marked.sort();
     // Decisions the draft added under a number main has used since get new numbers first.
     // The new numbers also avoid the other open drafts' numbers. (A number that something hidden in main has is used too.)
     const { decisions: theirDecisions, renumbered } = planRenumbering(base.decisions, this.main.decisions, draft.decisions, this.decisionNumbers(id));
@@ -1263,7 +1362,7 @@ export class Drafts {
     const T = flatten(draft.workspace, draft.sidecar, theirDecisions);
 
     const guard = this.guard(id);
-    const of = printOf([B, O, T], guard, plan);
+    const of = printOf([B, O, T], guard, plan, marked);
     const renamed = new Map(draft.decisions.map((d, i) => [`dec:${d.file}`, `dec:${theirDecisions[i]!.file}`]));
     const seeds: string[] = [];
     let items = 0;
@@ -1273,7 +1372,7 @@ export class Drafts {
       items++;
       seeds.push(...live);
     }
-    if (!items) return { ...this.resolve(merge3(B, O, T), ours), hold: null, renumbered, of };
+    if (!items) return { ...this.resolve(merge3(B, O, T), ours), hold: null, renumbered, of, marked };
 
     const set = revertClosure(B, T, seeds, { flows: true, decisions: true });
     const TH = revertUnits(B, T, set.keys);
@@ -1295,14 +1394,14 @@ export class Drafts {
     const held: ApplyHeld = { items, dependent, nothingAccepted };
 
     const main = this.resolve(merge3(B, O, TH), ours);
-    if (!main.merged) return { ...main, hold: { held, rebased: null }, renumbered, of };
+    if (!main.merged) return { ...main, hold: { held, rebased: null }, renumbered, of, marked };
     // The draft after the apply: the new main, with the held items (TH → T) on top.
     const newMain = flatten(main.merged.workspace, main.merged.sidecar, main.merged.decisions ?? []);
     const again = merge3(TH, newMain, T, { ours: "main", theirs: "the held items" });
     const rebased = this.resolve(again, ours);
     if (!rebased.merged)
-      return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null }, renumbered, of };
-    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged }, renumbered, of };
+      return { merged: null, conflicts: rebased.conflicts.map((c) => ({ label: c.label, reason: `Kept in the draft: ${c.reason}` })), hold: { held, rebased: null }, renumbered, of, marked };
+    return { merged: main.merged, conflicts: [], hold: { held, rebased: rebased.merged }, renumbered, of, marked };
   }
 
   /** The registered guard's hold for an import draft; null for any other draft. */
@@ -1350,11 +1449,11 @@ function* saidIn(units: Units): Generator<[key: string, said: string]> {
 }
 
 /**
- * One short text for what an apply is worked out from: the three versions of the draft (`saidIn`) and its planned code edits, as the person
+ * One short text for what an apply is worked out from: the three versions of the draft (`saidIn`), its planned code edits and its marks, as the person
  * sees them, and what a review holds back. It is another one when anything of that changed, whichever process changed it, and never because
  * of a part that is hidden from the person.
  */
-function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick<CodePlan, "files" | "content">): string {
+function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick<CodePlan, "files" | "content">, marked: readonly string[]): string {
   const hash = createHash("sha256");
   const add = (...parts: string[]): void => {
     for (const p of parts) hash.update(`${Buffer.byteLength(p)}:`).update(p);
@@ -1365,7 +1464,18 @@ function printOf(versions: readonly Units[], guard: ApplyHold | null, plan: Pick
   }
   add(JSON.stringify(guard && [[...guard.items].sort(([a], [b]) => (a < b ? -1 : 1)), [...guard.accepted].sort()]));
   for (const [rel, p] of [...plan.files()].sort(([a], [b]) => (a < b ? -1 : 1))) add(rel, p.change, p.base ?? "", plan.content(rel) ?? "");
+  if (marked.length) add("marks", ...marked);
   return hash.digest("hex").slice(0, 32);
+}
+
+/** Of the marked elements, those that `merged` still has: main can have deleted one that the draft left alone. */
+function retiredBy(marked: readonly string[], merged: Snapshot | null): ApplyRetire[] {
+  if (!merged || !marked.length) return [];
+  const idx = buildIndex(merged.workspace);
+  return marked.flatMap((id) => {
+    const element = idx.elements.get(id);
+    return element ? [{ id, name: element.name, kind: idx.kindOf(id) }] : [];
+  });
 }
 
 /**

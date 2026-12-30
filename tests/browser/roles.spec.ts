@@ -168,7 +168,7 @@ test.describe("with sign-in", () => {
     const flow = (await callAs(server, "viewer", "GET", "/state")).json.flows[0];
     await page.getByTestId(`flow-${flow.key}`).click();
     await expect(page.getByTestId("flow-panel")).toBeVisible();
-    await expect(page.getByTestId("add-step")).toHaveCount(0);
+    await expect(page.locator("[data-testid=step-add-open], [data-testid=add-step]")).toHaveCount(0);
     await expect(page.getByTestId("flow-panel").getByLabel("Remove step")).toHaveCount(0);
 
     // The file editor: read-only, and it says why.

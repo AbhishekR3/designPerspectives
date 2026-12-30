@@ -1533,6 +1533,8 @@ export interface AppState {
   flows: Flow[];
   /** Decision records of the shown version, by number. */
   decisions: DecisionSummary[];
+  /** While a draft is shown: its Deprecated marks on elements that the draft and its copy of main have. Not there: none. It does not change `version`. */
+  deprecated?: DeprecatedMark[];
   /** The server's day (YYYY-MM-DD): the one clock for what needs a look, here and on the home page. */
   today: string;
   loadErrors: string[];
@@ -2102,6 +2104,44 @@ export interface DraftInfo {
   partial?: true;
 }
 
+// --------------------------------------------- Status in a draft (Wave 38a, DRF-08): an element that a draft marks Deprecated
+
+/** One mark of a draft (`deprecated` in its draft.json, never in the model): the element `id` is to be retired. `by`: who marked it, with sign-in on. */
+export interface DeprecatedMark {
+  id: string;
+  by?: string;
+  at: string;
+}
+
+/** What `PATCH /api/drafts/:id` takes as `deprecated`: mark one element of the draft, or take the mark off. */
+export interface DeprecatedChange {
+  id: string;
+  on: boolean;
+}
+
+/** A marked element that is still there after the apply, so the apply can make a follow-up for it. */
+export interface ApplyRetire {
+  id: string;
+  name: string;
+  kind: NodeKind;
+}
+
+/** What an apply makes to remember that a marked element is to be retired: a checklist item "Retire <name>", or a proposed decision with that title. */
+export const FOLLOW_UP_KINDS = ["checklist", "decision"] as const;
+export type FollowUpKind = (typeof FOLLOW_UP_KINDS)[number];
+
+/** One entry of `followUps` of an apply. An element that gets nothing is left out. */
+export interface ApplyFollowUp {
+  id: string;
+  as: FollowUpKind;
+}
+
+/** The most entries of `followUps`: what a checklist can hold. */
+export const FOLLOW_UPS_MAX = 2000;
+
+/** What became of one entry of `followUps`: `made` is the ID of the decision or of the checklist item. A checklist item that could not be written does not undo the apply. */
+export type ApplyFollowUpResult = { id: string; name: string } & ({ as: FollowUpKind; made: string } | { as: "checklist"; error: string });
+
 export interface ApplyPreview extends WhoToTell {
   changes: ChangeSet;
   conflicts: Conflict[];
@@ -2113,8 +2153,10 @@ export interface ApplyPreview extends WhoToTell {
   renumbered: DecisionRenumber[];
   /** Only for a draft that an agent changed: a whole sentence on what the apply shows to people whose role cannot see it now. It stops no apply; who applies decides that. */
   shows?: string;
-  /** What the preview was worked out from (main, the draft and its planned code edits), as one short text. Sent back with the apply (`of`), it lets dp refuse when one of them changed since. Places and styles do not count. */
+  /** What the preview was worked out from (main, the draft, its planned code edits and its marks), as one short text. Sent back with the apply (`of`), it lets dp refuse when one of them changed since. Places and styles do not count. */
   of: string;
+  /** The elements the draft marks Deprecated that are still there after the apply. Not there: none, or nothing is offered (conflicts, or an import applied in part, which keeps its marks). */
+  deprecated?: ApplyRetire[];
 }
 
 /** The 409 answer of `POST /api/drafts/:id/apply` when the draft or main is not as the preview with this `of` showed them. Nothing was
@@ -4545,6 +4587,8 @@ export interface ApplyThread {
 /** `GET /api/drafts/:id/apply-preview`: the preview, plus the threads about objects the apply removes. */
 export interface ApplyPreviewResponse extends ApplyPreview {
   threads: ApplyThread[];
+  /** There with `deprecated`: which follow-ups the requesting person may make. */
+  mayFollowUp?: Record<FollowUpKind, boolean>;
   /** There when dp commits after an apply (`CommitState.onApply`): on which branch, or why it would not. `runsCode`: git may start programs that the repository names (hooks, filters), and this apply writes code files, which they may run. */
   commit?: { branch: string | null; refused: string | null; runsCode?: true };
 }
@@ -4562,6 +4606,8 @@ export interface ApplyResponse extends ApplyOutcome {
   undoReason?: string;
   /** What other parts of dp say about the apply, one sentence each. */
   notes: string[];
+  /** There when the request had `followUps`: what became of each, in the request's order. */
+  followUps?: ApplyFollowUpResult[];
   /** There when dp commits after an apply: the commit, or why there is none. The apply stands either way. */
   commit?: CommitAnswer;
 }
@@ -4579,6 +4625,9 @@ export interface UndoneApply {
   codeLeft: { path: string; reason: string }[];
   /** Comment threads that are back. */
   threadsRestored: number;
+  /** Undo only: the checklist items that the apply made for marked elements and that are gone again, and those that stay because somebody changed them since. */
+  itemsRemoved?: number;
+  itemsLeft?: number;
   note?: string;
   /** The commit dp made that holds this apply (its short hash): it stays, and what undo or redo wrote is not committed. A commit made with git itself is not known. */
   commit?: string;

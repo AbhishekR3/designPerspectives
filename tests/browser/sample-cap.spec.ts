@@ -81,6 +81,7 @@ test("a stage's sample is refused the same way, naming the stage", async ({ page
 
 test("a flow step's sample is refused the same way, naming the step", async ({ page, server }) => {
   await openDiagram(page, "flow-sign-in");
+  await page.getByTestId("flow-steps").locator('[data-step-control="link"]').first().click();
   const field = page.getByTestId("step-example-0");
   await expect(field).toBeVisible();
   const flowBefore = JSON.stringify((await api(server, "/state")).flows);

@@ -5,6 +5,7 @@
  */
 import { contrast, rgbOf, shownColour, type Colours, type MarkLook } from "../colours.js";
 import type { DiagramNode, Style } from "../../../src/shared/types.js";
+import type { LineFocus } from "./selectionFocus.js";
 
 export type { MarkLook };
 
@@ -170,6 +171,8 @@ export interface LineState {
   /** The step of a flow that is played, or one before it. */
   highlight?: "current" | "past" | null;
   dimmed?: boolean;
+  /** The direction from the selected box, or faded because it is not a line of that box (selectionFocus.ts). */
+  focus?: LineFocus | null;
   /** Only in the compared version. */
   ghost?: boolean;
   /** Colour by change, when the Changes overlay is on. */
@@ -194,5 +197,8 @@ export function lineLook(d: LineState, c: Colours, selected = false): LineLook {
   if (d.highlight === "past") [stroke, strokeWidth] = [c.flowPast, 2];
   if (d.highlight === "current") [stroke, strokeWidth, strokeDasharray] = [c.flowCurrent, 2.6, undefined];
   if (selected) [stroke, strokeWidth] = [c.selected, Math.max(3, strokeWidth)];
-  return { stroke, strokeWidth, strokeDasharray, fill: "none", opacity: d.dimmed ? 0.2 : d.ghost ? 0.6 : 1 };
+  // A line of the selected box is a little stronger. Its colour and its pattern stay: they say what kind of line it is.
+  if (d.focus && d.focus !== "faded") strokeWidth = Math.max(2.2, strokeWidth + 0.4);
+  const opacity = d.dimmed ? 0.2 : d.ghost ? 0.6 : 1;
+  return { stroke, strokeWidth, strokeDasharray, fill: "none", opacity: d.focus === "faded" ? Math.min(opacity, 0.3) : opacity };
 }

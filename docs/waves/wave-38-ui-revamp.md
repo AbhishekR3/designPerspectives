@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned; **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
+| **Status** | **38a built** (see "Part 38a as built" below); 38b and 38c planned, and each **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
 | **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
 | **Size** | L in all: 38a M, 38b M–L, 38c M |
 | **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
@@ -81,12 +81,50 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ## Questions still open
 
-- **For each part:** which of its items are in, and in which order? *Recommended: 38a items 1 to 4, 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.*
-- **38a, status:** is Deprecated lost at apply right, or should main hold it after all? *Recommended: lost, with the checklist item or the decision in its place; main says what is there today.*
+- **For 38b and 38c:** which of their items are in, and in which order? *Recommended: 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.* (38a is answered below: all five.)
 - **38b, export from the app:** it needs a new route and a permission, and it writes files on the computer that runs dp. *Recommended: only for one project on this computer, as with opening files (SEC-03); never in a hub.*
 - **38b, settings:** one page with a side list, or only one way in? *Recommended: one way in first.*
 - **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
 - **After 1.0.0?** If time runs out, 38c moves first, then 38b's items 5 and 6. 38a is worth most.
+
+## Part 38a as built
+
+Built on `feat/w38a-canvas`. 38b and 38c are not built.
+
+### What was built
+
+All five items of "38a. The canvas": the focus on a selected box with a switch in the Key, the menu of what a box leads to, the tabs Details, Connections and Appears in, the flow steps as a list, and the status in a draft with the mark Deprecated and the follow-ups at apply. The rules are in [decisions.md](../decisions.md), CAN-13 and DRF-08.
+
+### Differences from the plan
+
+- The glow along the lines is not endless: it runs twice and lasts under 5 seconds. With reduced motion there is none.
+- What a box leads to is also in the quick bar and the right-click menu. A box with something else than a diagram inside has a new badge, "leads to".
+- The tab **Appears in** lists diagrams, flows, decisions, the sticky notes of the diagram shown and checklist items. Comments and the notes field stay on **Details**.
+- Future and Removed are worked out only against the copy of main that the draft started from, or was last updated to.
+- A mark is allowed only on an element that both the draft and that copy of main have.
+- The decision that apply offers is filed as proposed.
+
+Changed after the owner's marks on the pictures ("Questions, options and answers", 5):
+
+- The lines of a selected box keep the colour of their kind. The colours for in and out are gone; the arrowhead, the glow and the words "In" and "Out" still tell the direction.
+- The bar of quick edits above a selected box can be moved, and keeps its place for every box and after a reload.
+- A step of a flow is added with one button above the list, with a field for the place, and not between every two steps.
+- A step is folded to its title and text and opens when it is pressed; the one just added is open.
+- A neighbour on the Connections tab says how many lines it has only from two on.
+- With the colours for changes on, a box marked Deprecated stays at full strength.
+
+### Time budgets
+
+Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting a box in 400 ms and opening its menu in 250 ms. `tests/unit/scale.test.ts` has one for what the page works out for them.
+
+### Limits
+
+- Only elements can be marked Deprecated, not lines, and `dp plan` and `dp diff` do not list the marks ([planned feature A48](../planned_features.md)).
+- If main removes a marked element and later uses the same ID again, the mark counts for the new one.
+- While a draft is compared with something else than its start, Future and Removed have no pill.
+- The bar of quick edits is moved by dragging or with the arrow keys; there is no way to move it with single clicks (WCAG 2.5.7, dragging). **Put these buttons back beside the box** is one click, and every action of the bar is also in the right-click menu or the panel.
+- Moved with the arrow keys to a place that something covers, the bar stands beside the box, and the next key moves it from there. A screen reader is told why.
+- The badge of a box is about 19 px high. The same menu is in the quick bar and the right-click menu.
 
 ## Stop and ask if
 
@@ -138,7 +176,45 @@ Only one agent builds the UI or runs browser tests at a time. After UI changes, 
 
 ## Questions, options and answers
 
-None yet: the discussion fills this in.
+Asked on 2026-12-29, before any code of 38a. The words are the ones that were shown.
+
+**1. 38a, scope.** "Wave 38a (the canvas) has five items: (1) selecting a box highlights what it is connected to, (2) a menu of everything a box leads to, (3) tabs in the element panel, (4) flow steps edited as a list, (5) a status on objects in drafts. Which are in, and in which order?"
+
+- Options: "1 to 4, then 5 if time allows (Recommended)" · "All five" · "Only 1 to 3".
+- **Answer: "All five".**
+
+**2. 38a, focus.** "Today a click on a box only selects it. With item 1, the click also fades everything not connected to it to about 30% and colours its lines by direction (in and out). People also click boxes just to rename or move them. When should the fading happen?"
+
+- Options: "On every selection, with a switch (Recommended)": selecting one box fades the rest, the fading pauses while a box is dragged or renamed, and a switch beside "Colour by kind" in the Key turns it off for this browser · "On every selection, no switch" · "Only when asked".
+- **Answer: "On every selection, with a switch (Recommended)".**
+
+**3. 38a, Deprecated.** "In a draft, a person can mark an object Deprecated: it stays for now but is going away. You settled that main never holds a status, so the mark can't go along when the draft is applied. What should the apply dialog do with the marked objects?"
+
+- Options: "Offer a follow-up, mark ends (Recommended)": the dialog lists the marked objects, and for each one the person picks a checklist item ("Retire X", preselected), a proposed decision, or nothing; the mark ends with the draft · "Main holds it after all" · "Just say it is lost".
+- **Answer: "Offer a follow-up, mark ends (Recommended)".**
+
+**4. 38a, the walk.** "The wave asks for a walk through the running demo with pictures before anything is built. In Wave 32b you marked such pictures on a private page. How do you want to do it for the canvas?"
+
+- Options: "Build first, then you mark (Recommended)": before pictures are taken, all five items are built, and one private page shows before and after in both themes; the wave pauses once, before the merge · "You mark sketches first" · "No pause".
+- **Answer: "Build first, then you mark (Recommended)".**
+
+**The plan of 38a** was approved by the owner on 2026-12-29 with these choices of the assistant in it: the glow stops after at most 5 seconds; nothing fades with several boxes selected, for a box without lines, in a flow step, with an overlay's Focus or in System Testing; what a box leads to is also in the quick bar and in the right-click menu, and adds no Tab stop to each box; the tab stays while a person goes from box to box; a box that is Live has no pill, and a changed box counts as Live.
+
+**5. The marks.** On 2026-12-29 the owner got a private page with pictures before and after, in both themes, with nine marks. Each had a suggestion.
+
+| Mark | What was shown | Suggestion | **Answer** |
+| --- | --- | --- | --- |
+| 1 | What is not joined to a selected box keeps 30% of its strength | Keep | **"yes"** |
+| 2 | While a box is selected, green (in) and magenta (out) replace the colours that say what kind a line is | Keep | **"While a box is selected, retain the same color of what kind of line it is."** |
+| 3 | The small toolbar stands above the selected box and covers part of the neighbours there | Leave it, and look at it in 38b | **"That's okay, just ensure the selected box is movable to a different location in the screen and retains the same location if closing then reopening the box"** |
+| 4 | The number on the badge counts only the parts inside, not everything the menu holds | Keep | **"yes"** |
+| 5 | Each neighbour says "1 direct", also when there is only one line | Say the number only from two lines on | **"yes"** |
+| 6 | "Add a step here" is always visible between two steps | Keep | **"No, don't include the add a step here like this always visible. I want it more subtle and easier to add or maybe a button on top to add a step so only one spot to do that."** |
+| 7 | All fields of each step are always open | Fold a step to its title and text; the one just added opens by itself | **"yes"** |
+| 8 | With the colours for changes on, a box marked Deprecated fades with its mark | Keep a marked box at full strength | **"yes"** |
+| 9 | With those colours on, an added box says "Added" and not "Future" as well | Keep | **"yes"** |
+
+Mark 3 was read as the toolbar above the box, which the mark was about. A box on the diagram could be moved before, and its place is saved.
 
 ## Start prompt
 

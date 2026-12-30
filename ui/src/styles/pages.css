@@ -2192,7 +2192,8 @@ button.cl-chip.target:hover {
 .tabbar .tab:hover {
   color: var(--text);
 }
-.tabbar .tab.on {
+.tabbar .tab.on,
+.tabbar .tab.on:hover {
   color: var(--text);
   border-bottom-color: var(--link);
   font-weight: 600;

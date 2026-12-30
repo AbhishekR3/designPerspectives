@@ -1,7 +1,7 @@
 /** Small interactions in a project that must just work: panel fields, shortcuts, selection after undo, history, menus, messages over a page. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, openTab, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "landscape";
 const elements = async (server: Server) =>
@@ -283,6 +283,7 @@ test.describe("more small things", () => {
     await openDiagram(page, KEY);
     await node(page, "atm").click();
     const before = (await api(server, "/state")).relationships.length as number;
+    await openTab(page, "connections");
     await page.getByTestId("add-outgoing").click();
     await page.getByTestId("add-outgoing-filter").fill("E-mail");
     await page.getByTestId("add-outgoing-description").fill("Sends receipts");
@@ -311,9 +312,10 @@ test.describe("more small things", () => {
 
   test("a step added to a flow clears the pick, so a second click does not add it again", async ({ page }) => {
     await openDiagram(page, "flow-sign-in");
+    await page.getByTestId("step-add-open").click();
     const add = page.getByTestId("add-step");
     await expect(add).toBeDisabled();
-    await page.getByTestId("step-select").selectOption({ index: 0 });
+    await page.getByTestId("step-select").locator("option:not([hidden])").first().click();
     await expect(add).toBeEnabled();
     await add.click();
     await expect(add).toBeDisabled();

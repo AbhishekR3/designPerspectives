@@ -5,6 +5,7 @@
  *
  * The colours of the light theme are darker versions of the same hues: each is at least 3:1 against the light canvas and a white card.
  */
+import type { DraftStatus } from "./common/draftStatus.js";
 import type { FindingSeverity } from "../../src/shared/types.js";
 import type { GapBandKey } from "../../src/shared/characteristics.js";
 
@@ -18,7 +19,21 @@ export interface MarkLook {
   fill?: string;
   dashed?: boolean;
 }
-export type MarkName = "subtle" | "cost" | "sens-public" | "sens-internal" | "sens-confidential" | "sens-restricted" | "changed" | "breaking" | "condition" | "hidden-links" | "variant-only";
+export type MarkName =
+  | "subtle"
+  | "cost"
+  | "sens-public"
+  | "sens-internal"
+  | "sens-confidential"
+  | "sens-restricted"
+  | "changed"
+  | "breaking"
+  | "condition"
+  | "hidden-links"
+  | "variant-only"
+  | "status-future"
+  | "status-deprecated"
+  | "status-removed";
 
 export interface Colours {
   theme: Theme;
@@ -56,6 +71,8 @@ export interface Colours {
   pipelines: readonly string[];
   marks: Record<MarkName, MarkLook>;
   change: Record<"added" | "changed" | "inner" | "removed", string>;
+  /** Status in a draft: Future has the colour of an added object, Removed that of a removed one. --status-future, --status-deprecated and --status-removed. */
+  status: Record<DraftStatus, string>;
   severity: Record<FindingSeverity, string>;
   /** Weak (red) to strong (green); neighbouring ratings also differ in lightness. */
   rating: Record<number, string>;
@@ -111,8 +128,12 @@ const dark: Colours = {
     breaking: { color: "#fecaca", border: "#f87171", fill: "#2a2e34" },
     condition: { color: "#5ee1f5", border: "#3d424a" },
     "hidden-links": { color: "#e6e8eb", border: "#929aa3", fill: "#111316", dashed: true },
+    "status-future": { color: "#22c55e", border: "#22c55e", fill: "#111316" },
+    "status-deprecated": { color: "#c084fc", border: "#c084fc", fill: "#111316" },
+    "status-removed": { color: "#ef4444", border: "#ef4444", fill: "#111316" },
     "variant-only": { color: "#c4cad1", border: "#f59e0b", fill: "#1a1d21", dashed: true },
   },
+  status: { future: "#22c55e", deprecated: "#c084fc", removed: "#ef4444", live: "#94a3b8" },
   change: { added: "#22c55e", changed: "#f59e0b", inner: "#60a5fa", removed: "#ef4444" },
   severity: { error: "#f87171", warning: "#f59e0b", info: "#7cc4fa" },
   rating: { 1: "#ef4444", 2: "#f97316", 3: "#eab308", 4: "#84cc16", 5: "#22c55e" },
@@ -166,8 +187,12 @@ const light: Colours = {
     breaking: { color: "#991b1b", border: "#c81e1e", fill: "#eceef1" },
     condition: { color: "#0e7490", border: "#b4bac3" },
     "hidden-links": { color: "#1b1f24", border: "#59616b", fill: "#ffffff", dashed: true },
+    "status-future": { color: "#15803d", border: "#15803d", fill: "#ffffff" },
+    "status-deprecated": { color: "#7e22ce", border: "#7e22ce", fill: "#ffffff" },
+    "status-removed": { color: "#dc2626", border: "#dc2626", fill: "#ffffff" },
     "variant-only": { color: "#3b424c", border: "#a84c08", fill: "#ffffff", dashed: true },
   },
+  status: { future: "#15803d", deprecated: "#7e22ce", removed: "#dc2626", live: "#64748b" },
   change: { added: "#15803d", changed: "#a84c08", inner: "#2563eb", removed: "#dc2626" },
   severity: { error: "#c81e1e", warning: "#a84c08", info: "#0b62b8" },
   rating: { 1: "#b91c1c", 2: "#e25507", 3: "#8f6400", 4: "#5b8c0c", 5: "#166534" },

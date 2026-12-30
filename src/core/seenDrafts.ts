@@ -18,7 +18,7 @@ import type { CodePlan, CodeSource, PlannedFile } from "./codeFiles.js";
 import { closedCode, closedIn, type ProjectFolders } from "./codeView.js";
 import { ModelError } from "./modelEdits.js";
 import { nextRevision, type ModelParts, type ModelSource, type Project, type StepWay } from "./project.js";
-import type { HiddenSet } from "./visibility.js";
+import { hidesObject, type HiddenSet } from "./visibility.js";
 import { editSeen, HiddenPart, sameHidden } from "./visibleEdit.js";
 import type { Sight, VisibleModel } from "./visibleModel.js";
 
@@ -48,7 +48,11 @@ export function touchesHidden(sight: Sight, before: ModelParts, after: ModelPart
   }
 }
 
-/** Throws HiddenPart when the step that an undo or a redo would take touches something hidden, or writes a code file that is closed, by its path or through a link. `code`: the code folder. */
+/**
+ * Throws HiddenPart when the step that an undo or a redo would take touches something hidden, or writes a code file that is closed, by its
+ * path or through a link. The apply of a draft touches what the draft marked Deprecated too: its undo takes away what was made about that,
+ * and brings the mark back. `code`: the code folder.
+ */
 export function needSeenStep(sight: Sight, project: Project, code: CodeSource, way: StepWay): void {
   project.reloadIfChanged();
   const step = (way === "undo" ? project.undoStack : project.redoStack).at(-1);
@@ -58,6 +62,7 @@ export function needSeenStep(sight: Sight, project: Project, code: CodeSource, w
   sameHidden(sight, project, next);
   if (effect?.kind !== "apply") return;
   if (!(effect instanceof AppliedDraft)) throw new HiddenPart(); // which files it writes cannot be told
+  if ([sight.hiddenIn(project), sight.hiddenIn(next)].some((h) => effect.marked.some((id) => hidesObject(h, id)))) throw new HiddenPart();
   if (effect.codeWritten().some(closedFiles(project, code, [sight.hiddenIn(project), sight.hiddenIn(next)]))) throw new HiddenPart();
 }
 

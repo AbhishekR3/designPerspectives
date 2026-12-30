@@ -61,12 +61,13 @@ What is in the model:
 A new demo opens in the **Engineer** lens, on the containers of Internet Banking System. Pick **Architect** in the lens switcher (top right), then press the house button in the bar above the diagram for the **System landscape**: every person and software system, with the lines between them.
 
 - Drag the canvas to pan; scroll to zoom. **Auto-layout** in the top-right toolbar lays the diagram out again.
-- Click **Internet Banking System**, then press **Details** at the right edge of the window. The panel that opens shows its description, owner (Digital Channels team), links, tags and connections. It stays open for the other stops, until you fold it with the button at its top.
+- Click **Internet Banking System**, then press **Details** at the right edge of the window. The panel that opens shows its description, owner (Digital Channels team), links and tags, and its tab **Connections** lists what it is connected to. It stays open for the other stops, until you fold it with the button at its top.
+- While one box is selected, the boxes and lines that are not connected to it fade, and the lines into it and out of it get colours of their own. Press Escape to see everything again, or turn it off with the switch in the **Key**.
 - Notice the dashed lines. They are _derived_: no one drew "Internet Banking System → Monitoring Platform", but containers inside it send telemetry there, so the line appears at this level.
 
 ### 2. Go down a level
 
-C4 diagrams nest. Double-click to go inside; use the breadcrumb (top left) or **Back** (Alt+Left) to come out.
+C4 diagrams nest. Double-click to go inside; use the breadcrumb (top left) or **Back** (Alt+Left) to come out. The small badge on a box lists everything it leads to: the diagram inside, flows, code and decisions.
 
 1. Double-click **Internet Banking System**. These are its containers: the things you deploy. The production parts are here: Payments Service, Notification Service, Payment Events (a Kafka topic), Session Cache (Redis) and Statement Store (S3), next to the web, mobile and API applications.
 2. Look at the diagram list at the left (**Diagrams**, top left, shows and hides it). It lists every diagram by C4 level. The **C1** context diagram for Internet Banking System shows the system on its own with everything it talks to; open it, then come back to the containers.
@@ -77,7 +78,7 @@ The symbol on each box (service, database, queue, cache, storage, cloud) comes f
 
 ### 3. Read an object like an engineer
 
-Go back to the containers diagram and click **Payments Service**. Scroll the panel:
+Go back to the containers diagram and click **Payments Service**. Its panel has three tabs: **Connections** lists each neighbour once, and **Appears in** the diagrams, flows and decisions that point at it. Scroll the **Details** tab:
 
 - **Technology**: TypeScript, Node.js, shown as tags.
 - **Owner** and **links**: the team, plus a runbook, a dashboard and the repository.
@@ -97,7 +98,7 @@ Flows tell a story over the relationships in the model, one step at a time.
 
 1. Open the **Flows** menu (top left, below the breadcrumb) and pick **Make a payment**.
 2. Step through with **Next**. Each step highlights one line and shows who sends what to whom. Many steps include example data: the HTTP request, the Redis command, the MQ message, the Kafka record.
-3. Notice the responses (balance, fraud score, mainframe reference) travelling back along the same lines.
+3. Notice the replies (balance, fraud score, mainframe reference) travelling back along the same lines.
 4. Then play **Payment confirmation**: what happens after the payment, from the event on the topic to a push notification on the customer's phone.
 
 ### 5. Colour the diagram: overlays
@@ -187,7 +188,7 @@ The demo already has one: under **Drafts**, open _Tell customers when a payment 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
 2. On the containers diagram, press **Add** (left of the canvas), drag a **Service / API** from the list and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
 3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **Software system**. Name it _Third-party Provider_ and tick **External (outside our organisation)** in its panel. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
-4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
+4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application. Then say that something is going away without deleting it: on the containers diagram, tick **Deprecated** on the Details tab of **Statement Store**. It gets a mark, your new boxes are marked **Future**, and **Apply** would offer a follow-up for the marked one.
 5. In a draft, **Changes** in the dock is on already: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
 7. **Apply** merges a draft into the main model as one step you can undo; **Discard** throws it away. Press **Discard** here and confirm: later stops count the demo's parts as they were. Stop 32 applies a draft, and shows what happens when the main model changed meanwhile.
@@ -371,8 +372,8 @@ No LLM is needed for any of these.
 1. Open the landscape. Its lines show no technology: the demo turns **Technology on lines** off here. Open the diagram panel and tick **Technology on lines**; the technology appears on every line that has one in the model. Untick it to turn it off again. Other diagrams show it, because the setting is per diagram.
 2. Open the sidebar's tag groups and open **Risk**, **Lifecycle**, **Tier** or **Hosting** in the settings. Each has a short description. Hover a group's name in the sidebar to read it as a tooltip.
 3. Open the **API Application** components diagram and select **Security Component**. It has no owner of its own, so the Owner field shows "Digital Channels team" as a placeholder, with "Inherited from API Application". Press the link to select API Application. Nothing is stored: type an owner in the field and the placeholder goes.
-4. Select **Mainframe Banking System** and look at **Appears in** in its panel. Each entry opens that diagram with the system selected.
-5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: its panel lists the six users in a "Used by 6" line above Incoming.
+4. Select **Mainframe Banking System** and open the **Appears in** tab of its panel. Each entry opens that diagram with the system selected.
+5. On the landscape, **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: the **Connections** tab of its panel lists the six users in a "Used by 6" line at its top.
 6. Open the Download menu and press **Elements as CSV**, then open `elements.csv` in a spreadsheet. In a terminal, run `dp export csv` in the demo folder: the same rows print to standard output. Add `--out elements.csv` to write a file instead.
 7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Click an empty place of the diagram and press Ctrl+S: dp says "Everything is saved; nothing to do". Press Ctrl+Z (Cmd+Z) to take your change back.
 8. Under **Drafts** in the side bar, press **Open** beside **Git**: dp shows the last commit, read-only. Press **Back to main**. At the top of **Drafts**, the list **Recent** now starts with the version you opened.

@@ -14,6 +14,8 @@ test("flow step view shows input, output, files and details", async ({ page }) =
   await expect(data.getByTestId("step-details")).toBeVisible();
   await expect(data.getByTestId("step-example")).toContainText("alice");
   await expect(page.getByTestId("player-io")).toBeVisible();
+  await page.getByTestId("flow-steps").locator('[data-step-control="link"]').first().click();
+  await expect(page.getByTestId("step-summary-0")).toBeVisible();
   await expect(page.getByTestId("step-summary-0")).not.toBeEmpty();
 });
 

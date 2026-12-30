@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21 and PRO-25 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13 and DRF-08 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -124,6 +124,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Back in scope and in decisions.md: the MCP server is in 1.0.0 as Wave 36; the agent reads and proposes drafts, for a project or a hub on one computer. |
 | 2026-12-28 | OQ-PRO-3 answered: three jobs and their tools only; proposals may remove; the agent has a role and may change the person's drafts; one OK per project on the computer; "Use an LLM" off stops the server; not an MCP client in 1.0.0. |
 | 2026-12-29 | Built (Wave 36). Settled by the owner while it was built: two dp processes on one project share a short lock; a draft can be put back to before the agent began, and each of its changes can be edited or taken out alone. A tag that a role's "Cannot see" list names stays out of the agent's reach. |
+| 2026-12-29 | Changed (Wave 38a): an agent neither sets nor sees the Deprecated marks of a draft (DRF-08). |
 
 ## PRO-13 - Sharing: read-only serve now, static export after the deployment stage
 
@@ -325,6 +326,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and rewritten: one parent per element stays.                                                                                         |
 | 2026-12-15 | Kept: one parent per element; a "used by" badge and list on shared elements; wording "shared resource (a library or a service)".          |
 | 2026-12-20 | Built (Wave 27; the owner's answer Q27.2): the "Used by N" badge shows when three or more software elements use a shared resource (people are not counted, nor a line between an element and its own ancestor), under the lens's Usage section, with the users listed at the top of Incoming in the panel. The rule before, two or more incoming lines of any kind, marked 18 of the 56 demo elements; two or more software users would mark 14. |
+| 2026-12-29 | Changed (Wave 38a): the users are listed at the top of the Connections tab of the element panel. |
 
 ## MOD-03 - Groups can nest
 
@@ -378,6 +380,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-010 to MOD-08 (commit 3038bbe).                                                     |
 | 2026-12-14 | Kept and shortened.                                                                                     |
 | 2026-12-20 | Changed (Wave 27): the element and relationship panels have "Appears in", the diagrams that show the object, computed in the browser by `src/shared/appearsIn.ts`, which mirrors `diagrams.ts` and is tested against `compute()` for every diagram. Flows and connector diagrams are listed, code diagrams are not, and levels the lens hides are left out with a count. |
+| 2026-12-29 | Changed (Wave 38a): in the element panel, "Appears in" is a tab, which also lists flows, decisions, sticky notes and checklist items. |
 
 ## MOD-09 - A diagram's cost is the cost of what it is about
 
@@ -447,6 +450,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): a key of everything a diagram draws, and a title and that key on downloaded pictures, with a switch and the day of the download; marks of the app stay out of them. |
 | 2026-12-28 | Built (Wave 37): the legend "Colour" is the **Key**, on every diagram, with rows for the boxes, symbols, overlay values, lines, flow, changes and marks that the diagram draws; the switch is named "Colour by kind". What a downloaded picture shows is an entry of its own, PRO-25. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): the colours of boxes, lines and the key are one set for each theme (MOD-14). |
+| 2026-12-29 | Changed (Wave 38a): the key holds a second switch, Focus on the selected box, and has rows for the statuses of a draft. |
 
 ## CAN-01 - In-app dialogs replace browser prompt and confirm
 
@@ -572,6 +576,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 13): what was checked of a contract is a merge unit of its own (MOD-21); when both sides checked, the draft's stays. |
 | 2026-12-29 | Changed (Wave 36): every save takes the project's lock, so two dp processes lose nothing of each other. An apply is refused when main or the draft is not what its preview showed. The view that dp stores when somebody first opens a diagram is no conflict any more. |
 | 2026-12-29 | Changed (Wave 32b): Undo and Redo of an apply are not offered to a person without `draft.apply`, and say why. |
+| 2026-12-29 | Changed (Wave 38a): an apply can make follow-ups for what the draft marks Deprecated, its undo takes them back, and what a preview showed includes the marks. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -596,6 +601,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 18): updating a draft from main makes main its base, so "main +N" is gone (DRF-01). |
 | 2026-12-26 | Changed (Wave 19): a draft with parts a person's role cannot see is listed for them with a fixed text and a stand-in for its ID; they can look at its visible part and not change it. |
 | 2026-12-29 | Changed (Wave 36): a draft says that a coding agent changed it and for whom, and keeps a copy from before each run of an agent's changes; each change can be edited or taken out, and the whole run put back. |
+| 2026-12-29 | Changed (Wave 38a): `draft.json` holds the Deprecated marks, and a mark on a hidden element makes the draft one with parts a person cannot see. |
 
 ## DRF-04 - The model version is chosen per request
 
@@ -715,6 +721,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 22): the digests of the code are closed to a role with a "Cannot see" list; `dp context --write` takes `--as ROLE`, and its file for a role that sees more than another role must lie outside the project. Fixed: a person whose account or access was taken away while BMO answered still got the answer. |
 | 2026-12-27 | Changed (Wave 20): "Talk it through" (COD-13) is open to a role with a "Cannot see" list, made from what that role sees. Nobody can read another person's talk in dp, whatever they may do. |
 | 2026-12-29 | Changed (Wave 36): a role can be named for a coding agent also with sign-in off, and an agent's changes are refused when they would show people what their role cannot see. |
+| 2026-12-29 | Changed (Wave 38a): the follow-ups of an apply need the permissions of what they make, and a Deprecated mark on a hidden part makes its draft a hidden one. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -810,6 +817,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): the Compliance section can name a rule of dp's by its ID, and dp then says "Possibly violated" where that rule finds something (the owner's answer C7), for accepted decisions only and without an LLM; `GET /api/decisions/compliance` and "Is it followed?" on the Decisions page. BMO can be asked the same in words (`check-decisions`, COD-18). |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main renumbers its decisions as an apply does (DRF-01). |
 | 2026-12-26 | Changed (Wave 19; the owner's answer): a decision is hidden from a role when any part it is about is hidden from it. |
+| 2026-12-29 | Changed (Wave 38a): applying a draft can propose a decision to retire an element. |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 
@@ -829,6 +837,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 20): the starter list "Importing a codebase" has a new last item, "Talk through the system with BMO until you're satisfied.", which only a person ticks. A question of a talk (COD-13) that nobody could answer can become an open task with BMO's words (`source: "bmo"`). |
 | 2026-12-28 | Added, not built (Wave 37), from the owner's answers of 2026-12-27 (word for word in the wave's review file): a third starter list, "Clear diagrams", with six items and no rule. |
 | 2026-12-28 | Built (Wave 37): the starter list "Clear diagrams". The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed (Wave 38a): applying a draft can make tasks in the section "Follow-ups from drafts", which its undo takes back. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -1428,6 +1437,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-28 | Added as a new entry and built (Wave 37); no entry held the picture downloads before. The owner's answers of 2026-12-27 (word for word in the wave's review file): the title and the key can be left off, with a switch that is on by default; the title has the day of the download; marks of the app (comment counts, "N inside" and "open", the frame of a selected box, System Testing) stay out of the picture. Until then a picture was the bare diagram, with those marks in it. |
 | 2026-12-29 | Changed (Wave 32b): a picture takes the theme on screen. |
+| 2026-12-29 | Changed (Wave 38a): the focus on a selected box and the "leads to" badge stay out of a picture, and the status pills of a draft are in it. |
 
 ## Answered questions and where they went
 
@@ -1464,6 +1474,22 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | The verdict on all 81 questions of the stage reviews                                                                                                               | The deleted `reviews.md`, last section "Where every question went" (`git show 24bbca1:docs/reviews.md`); the stage limits it listed are section 31 of the [manual test plan](manual-test-plan.md#31-known-limits-by-area) |
 | **D3** (the 0.6.0 release change), **D8** (where `.gitlab-ci.yml` lives), **D10** (a permission in `.claude/settings.json`), **D11** (the code map in `CLAUDE.md`) | Chores, now in the wave files. D3 has its steps in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release)                                                                                                                    |
 | **D12** (`docs/determinism.md` does not exist yet), **D13** (Prettier is enforced), **D14** (the demo web app page)                                                | Closed: stated in [waves/README.md](waves/README.md), in the STK-05 and RUN-08 rows of this file                                                                                                                          |
+
+## CAN-13 - Selecting a box shows what it is connected to, and a box leads to everything about it
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of this day (word for word in the wave file): the fading happens on every selection, with a switch in the Key. |
+| 2026-12-29 | Built (Wave 38a): the focus on the selected box, the menu of what a box leads to, and the three tabs of the element panel. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks on the pictures (word for word in the wave file): the lines of a selected box keep the colour of their kind, so the colours for in and out are gone; the bar of quick edits can be moved and keeps its place; a neighbour says how many lines it has only from two on. Trade-off: the direction of a line is told by its arrowhead, the glow and the words, and no longer by a colour. |
+
+## DRF-08 - In a draft, each object says what becomes of it; main never holds a status
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of 2026-12-19 (a status in a draft only) and of this day (at apply, a follow-up is offered for each object marked Deprecated, and the mark ends with the draft). |
+| 2026-12-29 | Built (Wave 38a): the four statuses of a draft, the mark Deprecated on elements and the follow-ups at apply. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks: with the Changes overlay on, a box marked Deprecated stays at full strength. |
 
 ## Old DEC numbers
 

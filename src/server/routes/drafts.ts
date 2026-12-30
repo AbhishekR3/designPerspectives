@@ -1,5 +1,6 @@
 /** Draft routes: create, edit, discard, the coding plan, update from main, and apply (with the offer to delete comment
- *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07);
+ *  threads about objects the apply removes, REC-01, the follow-ups for elements the draft marks Deprecated, DRF-08, and the commit after
+ *  it when the project is set to that, DRF-07);
  *  and for people, what their coding agents changed in a draft: look at it, take single changes out, put the draft back (Wave 36, DRF-03).
  *
  *  A person whose role has a "Cannot see" list gets all of it as the version without the hidden parts has it (Wave 19, SEC-04). What they
@@ -17,22 +18,27 @@ import { parseBatch } from "../../core/batch.js";
 import { draftWith, emptyDraft } from "../../core/batchEdit.js";
 import { ApplyConflict, ApplyStale, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
 import type { Workspace } from "../../core/workspace.js";
-import type {
-  AgentChangesResponse,
-  ApplyPreviewResponse,
-  ApplyResponse,
-  ApplyStaleFailure,
-  ApplyThread,
-  CommentThread,
-  NewDraft,
-  PutBackResponse,
-  RebaseChoice,
-  RebasePreview,
-  RebaseSide,
-  TakeOutResponse,
-  WhoToTell,
+import {
+  FOLLOW_UP_KINDS,
+  FOLLOW_UPS_MAX,
+  type AgentChangesResponse,
+  type ApplyFollowUp,
+  type ApplyPreviewResponse,
+  type ApplyResponse,
+  type ApplyStaleFailure,
+  type ApplyThread,
+  type CommentThread,
+  type DeprecatedChange,
+  type NewDraft,
+  type PutBackResponse,
+  type RebaseChoice,
+  type RebasePreview,
+  type RebaseSide,
+  type TakeOutResponse,
+  type WhoToTell,
 } from "../../shared/types.js";
-import { decide, personOf } from "../auth.js";
+import { MARK_ID_MAX } from "../../core/draftStatus.js";
+import { decide, decideRoute, personOf, type Who } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
@@ -72,6 +78,36 @@ async function rebaseChoices(c: Context): Promise<RebaseChoice[]> {
   const list = b.choices === undefined ? [] : b.choices;
   if (!Array.isArray(list) || list.length > MAX_CHOICES) throw new HttpError(422, `"choices" must be a list of at most ${MAX_CHOICES} choices: {key, take, of}.`);
   return list.map(choiceOf);
+}
+
+/** The mark that a PATCH changes: `{id, on}` for one element, or none. */
+function markChange(v: unknown): DeprecatedChange | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v) || Object.keys(v).some((k) => k !== "id" && k !== "on") || !shortText(v.id, MARK_ID_MAX) || typeof v.on !== "boolean") {
+    throw new HttpError(422, '"deprecated" must be an object with only "id" (the ID of one element) and "on" (true or false).');
+  }
+  return { id: v.id, on: v.on };
+}
+
+/** The `followUps` of an apply: what to make for which element that is to be retired, each at most once. */
+function followUpsIn(v: unknown): ApplyFollowUp[] {
+  if (v === undefined) return [];
+  const shape = `"followUps" must be a list of at most ${FOLLOW_UPS_MAX} entries {id, as}, with "as" one of ${FOLLOW_UP_KINDS.map((k) => `"${k}"`).join(" or ")}, and each element once.`;
+  if (!Array.isArray(v) || v.length > FOLLOW_UPS_MAX) throw new HttpError(422, shape);
+  const seen = new Set<string>();
+  return v.map((x: unknown) => {
+    const as = isObj(x) ? FOLLOW_UP_KINDS.find((k) => k === x.as) : undefined;
+    if (!isObj(x) || Object.keys(x).some((k) => k !== "id" && k !== "as") || !as || !shortText(x.id, MARK_ID_MAX) || seen.has(x.id)) throw new HttpError(422, shape);
+    seen.add(x.id);
+    return { id: x.id, as };
+  });
+}
+
+/** Why this person may not make that follow-up, or null. It is made on main, whatever version the request shows. */
+function whyNotMake(who: Who, as: ApplyFollowUp["as"]): string | null {
+  if (as === "checklist") return decide("checklist", who, "main");
+  const route = decideRoute("POST /api/decisions", who, "main");
+  return route === "full" || route === "propose" ? null : route;
 }
 
 const RUN = '"run" must be the number that dp gave a run of the agent\'s changes.';
@@ -156,6 +192,7 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
         description: optStr(b, "description") ?? undefined,
         branch: optStr(b, "branch") ?? undefined,
         link: optStr(b, "link") ?? undefined,
+        deprecated: markChange(b.deprecated),
       },
       sight(),
     );
@@ -238,7 +275,9 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
       mayDelete: whyNotDelete(c, t) === null,
     }));
     const commit = commitAhead(ctx, c, code && preview.code.length > 0);
-    return c.json({ ...preview, ...told(shown), threads, ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
+    const who = ctx.who(c);
+    const mayFollowUp = preview.deprecated && { checklist: whyNotMake(who, "checklist") === null, decision: whyNotMake(who, "decision") === null };
+    return c.json({ ...preview, ...told(shown), threads, ...(mayFollowUp ? { mayFollowUp } : {}), ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
   });
 
   /**
@@ -246,6 +285,8 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
    * this apply and does not have after it (the offer, computed again against the result), and the person may delete it
    * (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with why; it never undoes the
    * apply. Undoing the apply brings the deleted ones back (DRF-01).
+   * `followUps`: what to make for elements the draft marks Deprecated. A permission that is missing for one refuses the whole apply (403),
+   * since the marks go with the draft; a checklist item that cannot be written afterwards is reported in the answer.
    * One that writes code files is refused (409) while dp runs git there.
    * `of`: the preview's. When the draft or main changed since that preview, whoever changed them, nothing is applied (409 with `stale`).
    * `commit`: with "commit when a draft is applied" on, what became of the commit of exactly what the apply wrote (DRF-07).
@@ -256,6 +297,12 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
     const of = isObj(b) ? b.of : undefined;
     if (of !== undefined && !shortText(of, MAX_OF)) throw new HttpError(422, `"of" must be the text of 1 to ${MAX_OF} characters that the preview gave.`);
+    const choices = followUpsIn(isObj(b) ? b.followUps : undefined);
+    const who = ctx.who(c);
+    for (const as of new Set(choices.map((f) => f.as))) {
+      const refused = whyNotMake(who, as);
+      if (refused) throw new HttpError(403, `Nothing was applied. ${refused}`);
+    }
     const id = draftIn(c.req.param("id"));
     const code = codeFlag(isObj(b) ? b.code : undefined);
     if (code && (sight() ? drafts.info(id, sight()).plannedFiles : drafts.codePlan(id).files().size)) noCodeDuringGit(ctx, "apply");
@@ -267,6 +314,8 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
           code,
           sight: sight(),
           of,
+          // Whose name goes on them: never one the request sends.
+          followUps: choices.length ? { choices, checklist: ctx.checklist, author: who.user?.name ?? ctx.gitName() ?? "Anonymous" } : undefined,
           threads: {
             store: comments,
             wanted: [...new Set(sent)],

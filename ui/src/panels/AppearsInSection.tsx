@@ -22,7 +22,9 @@ export function useAppearsInFocus(diagramKey: string | undefined, selection: Sel
     const selected = selection && selection.type !== "nodes" ? selection.id : null;
     if (!p || diagramKey !== p.key || selected !== p.selected) return;
     pressed = null;
-    if (document.activeElement && document.activeElement !== document.body) return;
+    // Nowhere, or at the tab, where an element's panel puts a focus that was lost with the panel before it.
+    const at = document.activeElement;
+    if (at && at !== document.body && !at.matches("[data-focus-home]")) return;
     const panel = document.querySelector('[data-testid="panel"]');
     const entry = panel?.querySelector<HTMLElement>(`[data-testid="appears-in-${CSS.escape(p.key)}"]`);
     if (entry) return entry.focus();
@@ -36,7 +38,7 @@ export function useAppearsInFocus(diagramKey: string | undefined, selection: Sel
 /**
  * "Appears in" (MOD-08): the diagrams an element is drawn on, or a relationship is drawn on as a line. Each entry opens that
  * diagram with the object selected (a connector entry selects nothing, so its panel shows). Levels the current lens hides
- * are left out and counted. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
+ * are left out and counted. For an element, in its "Appears in" tab, the flows have a section of their own. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
  */
 export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen }: { id: string; element: boolean } & Pick<Common, "appearsIn" | "lens" | "diagram" | "onOpen">) {
   const [all, setAll] = useState(() => !!pressed?.all);
@@ -45,43 +47,47 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
   const hidden = entries.length - shown.length;
   const list = all ? shown : shown.slice(0, SHOWN);
   const select = (e: AppearsIn) => (element ? ({ type: "node", id } as const) : e.line ? ({ type: "edge", id: e.line.edgeId } as const) : undefined);
-  return (
+  const entry = (e: AppearsIn) => (
+    <li key={e.key}>
+      <button
+        className="link"
+        onClick={() => {
+          const to = select(e);
+          pressed = { key: e.key, selected: to?.id ?? null, all };
+          // A move that was refused (unsaved changes) leaves nothing to come back to.
+          void onOpen(e.key, to).then((went) => {
+            if (!went) pressed = null;
+          });
+        }}
+        data-testid={`appears-in-${e.key}`}
+      >
+        {e.title}
+        {e.key === diagram.key && " (open)"}
+      </button>{" "}
+      <span className="muted small">{LEVEL_LABEL[e.level]}</span>
+    </li>
+  );
+  const isFlow = (e: AppearsIn) => element && e.level === "flow";
+  const others = list.filter((e) => !isFlow(e));
+  const flows = shown.filter(isFlow).length;
+  // They come last, so with many diagrams none is among the first entries: then their group waits for "Show all".
+  const listedFlows = list.filter(isFlow);
+  const more = !all && shown.length > SHOWN && (
+    <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">
+      Show all {shown.length}
+    </button>
+  );
+  const section = (
     <Section
-      title="Appears in"
-      count={shown.length}
-      testId="appears-in"
+      title={element ? "Diagrams" : "Appears in"}
+      count={shown.length - flows}
+      defaultOpen={element}
+      testId={element ? undefined : "appears-in"}
       footer={
         <>
           {entries.length === 0 && <EmptyNote>No diagram shows it.</EmptyNote>}
-          {list.length > 0 && (
-            <ul className="rel-list">
-              {list.map((e) => (
-                <li key={e.key}>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      const to = select(e);
-                      pressed = { key: e.key, selected: to?.id ?? null, all };
-                      // A move that was refused (unsaved changes) leaves nothing to come back to.
-                      void onOpen(e.key, to).then((went) => {
-                        if (!went) pressed = null;
-                      });
-                    }}
-                    data-testid={`appears-in-${e.key}`}
-                  >
-                    {e.title}
-                    {e.key === diagram.key && " (open)"}
-                  </button>{" "}
-                  <span className="muted small">{LEVEL_LABEL[e.level]}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!all && shown.length > SHOWN && (
-            <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">
-              Show all {shown.length}
-            </button>
-          )}
+          {others.length > 0 && <ul className="rel-list">{others.map(entry)}</ul>}
+          {!element && more}
           {hidden > 0 && (
             <div className="muted small" data-testid="appears-in-hidden">
               {hidden} more on {hidden === 1 ? "a level" : "levels"} this lens hides.
@@ -92,5 +98,17 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
     >
       {null}
     </Section>
+  );
+  if (!element) return section;
+  return (
+    <div className="appears-groups" data-testid="appears-in">
+      {section}
+      {listedFlows.length > 0 && (
+        <Section title="Flows" count={flows} footer={<ul className="rel-list">{listedFlows.map(entry)}</ul>}>
+          {null}
+        </Section>
+      )}
+      {more}
+    </div>
   );
 }

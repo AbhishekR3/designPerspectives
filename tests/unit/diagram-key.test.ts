@@ -268,6 +268,11 @@ test("changes: their colours with the overlay, and what was removed also without
   const d = diagram([box("a", { change: "added" }), box("b"), box("g", { ghost: true, change: "removed" })], [edge("1", { change: "changed" })]);
   const changes = (n: DiagramNode) => ({ overlay: { value: n.change ?? null, color: n.change ? "#22c55e" : null } });
   expect(ids(key(d, { overlay: { kind: "changes" }, decorate: changes })).filter((id) => id.startsWith("change-"))).toEqual(["change-added", "change-changed", "change-removed", "change-none"]);
+  // An unchanged box that a person marked in the draft does not fade, so it is not among the faded ones; with no other left there is no such row.
+  const marked = (lit: string[]) => (n: DiagramNode) => ({ overlay: { ...changes(n).overlay, lit: lit.includes(n.id) }, status: lit.includes(n.id) ? ("deprecated" as const) : null });
+  const two = diagram([box("a"), box("b")], []);
+  expect(row(key(two, { overlay: { kind: "changes" }, decorate: marked(["a"]) }), "change-none")).toMatchObject({ label: "Unchanged (faded)", n: 1 });
+  expect(ids(key(two, { overlay: { kind: "changes" }, decorate: marked(["a", "b"]) }))).not.toContain("change-none");
   const off = key(d).filter((r) => r.group === "changes");
   expect(off.map((r) => [r.id, r.label])).toEqual([["change-removed", "Removed"]]);
   expect(off[0]!.sample).toMatchObject({ struck: true, dash: "6 4" });
@@ -330,6 +335,14 @@ describe("marks", () => {
   test("a lens without those sections draws only what is on the lines, and an overlay takes the cost away", () => {
     expect(marks({ lens: { visibleSections: [] }, decorate: () => ({ costLabel: "€5/mo" }) })).toEqual(["mark-condition", "mark-sens-public"]);
     expect(marks({ decorate: () => ({ costLabel: "€5/mo", overlay: { value: "Core", color: "#22c55e" } }) })).not.toContain("mark-cost");
+  });
+  test("a row for each status pill that is drawn", () => {
+    const rows = key(d, { lens: { visibleSections: [] }, decorate: (n) => ({ status: n.id === "a" ? "deprecated" : "future" }) });
+    expect(rows.filter((r) => r.id.startsWith("mark-status-")).map((r) => r.label)).toEqual(["Future: this draft adds it", "Deprecated: it stays for now, but is going away"]);
+  });
+  test("the status overlay has a row for each value on a box", () => {
+    const rows = key(diagram(two), { overlay: { kind: "status" }, decorate: (n) => ({ overlay: { value: n.id === "a" ? "removed" : "live", color: "#888888" } }) });
+    expect(rows.filter((r) => r.group === "colours").map((r) => r.label)).toEqual(["Status: Removed", "Status: Live"]);
   });
   test("none on what is not drawn", () => {
     expect(marks({ lineFilter: "plain", decorate: (n) => ({ hidden: n.id === "a" }) })).toEqual([]);

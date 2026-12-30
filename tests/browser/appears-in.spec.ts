@@ -1,7 +1,7 @@
 /** "Appears in" (MOD-08): the element and relationship panels list the diagrams that show the object; an entry opens that diagram with the object selected, by mouse or by keyboard; levels the lens hides are counted, not listed; "Show all N" past 10 entries. */
 
 import type { Page } from "@playwright/test";
-import { clickEmptyCanvas, expect, node, openDiagram, test } from "./fixtures.js";
+import { clickEmptyCanvas, expect, node, openDiagram, openTab, test } from "./fixtures.js";
 
 /** In the demo the Mainframe Banking System is drawn on 12 diagrams of the architect lens (landscape, 4 contexts, a container diagram, 2 component diagrams, a connector and 3 flows); no other element is drawn on more than 10. */
 const MAINFRAME = "mainframe-banking-system";
@@ -19,6 +19,7 @@ test("an element's panel lists its diagrams; an entry opens that diagram with th
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, "atm").click();
+  await openTab(page, "appears-in");
   const section = page.getByTestId("appears-in");
   await expect(section).toBeVisible();
   await expect(page.getByTestId("appears-in-landscape")).toContainText("System landscape");
@@ -36,6 +37,7 @@ test("an entry is reached by Tab and opened by Enter", async ({ page }) => {
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, "atm").click();
+  await openTab(page, "appears-in");
   const entry = page.getByTestId("appears-in-context-atm");
   await entry.focus();
   await expect(entry).toBeFocused();
@@ -69,6 +71,7 @@ test('past 10 entries only 10 are listed until "Show all N"; the Mainframe Banki
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, MAINFRAME).click();
+  await openTab(page, "appears-in");
   const entries = page.locator("[data-testid=appears-in] [data-testid^=appears-in-]:not([data-testid=appears-in-all]):not([data-testid=appears-in-hidden])");
   await expect(page.getByTestId("appears-in-all")).toHaveText("Show all 12");
   await expect(entries).toHaveCount(10);
@@ -81,10 +84,36 @@ test('past 10 entries only 10 are listed until "Show all N"; the Mainframe Banki
   await expect(page.getByTestId("appears-in-all")).toHaveCount(0);
 });
 
+test('with ten or more diagrams the flows wait for "Show all": no empty list of flows before it', async ({ page, server }) => {
+  const add = async (path: string, body: object) => {
+    const r = await fetch(`${server.url}api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect(r.status).toBeLessThan(300);
+    return (await r.json()) as { id: string };
+  };
+  for (const name of ["Ledger", "Archive"]) {
+    const { id } = await add("/elements", { kind: "softwareSystem", name });
+    await add("/relationships", { sourceId: id, destinationId: MAINFRAME, description: "Reads bookings from" });
+  }
+  await page.reload();
+  await openDiagram(page, "landscape");
+  await useLens(page, "architect");
+  await node(page, MAINFRAME).click();
+  await openTab(page, "appears-in");
+  const flows = page.locator('[data-testid="appears-in"] [data-testid^="appears-in-flow-"]');
+  const heading = page.getByTestId("appears-in").getByRole("button", { name: /^Flows/ });
+  await expect(page.getByTestId("appears-in-all")).toHaveText(/Show all 1[34]/);
+  await expect(flows).toHaveCount(0);
+  await expect(heading).toHaveCount(0);
+  await page.getByTestId("appears-in-all").click();
+  await expect(flows).toHaveCount(3);
+  await expect(heading).toBeVisible();
+});
+
 test("the Engineer lens leaves out the landscape and the contexts and says how many", async ({ page }) => {
   await openDiagram(page, "containers-internet-banking-system");
   await useLens(page, "engineer");
   await node(page, MAINFRAME).click();
+  await openTab(page, "appears-in");
   await expect(page.getByTestId("appears-in")).toBeVisible();
   await expect(page.getByTestId("appears-in-landscape")).toHaveCount(0);
   await expect(page.getByTestId("appears-in-context-atm")).toHaveCount(0);
@@ -98,6 +127,7 @@ test("after an entry opened its diagram the focus is on the same entry, or on th
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, "atm").click();
+  await openTab(page, "appears-in");
   await page.getByTestId("appears-in-context-atm").focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/d\/context-atm/);

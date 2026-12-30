@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } from "../api";
 import { ratingsSent } from "../common/rateOne";
+import { stepsSent } from "../common/flowSaves";
 import { dialogOpen, typingNow, unsentText, watchDialogs } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, lostApplyKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
@@ -262,8 +263,10 @@ export function useModel(p: {
       const nextKey = opts.key ?? keyRef.current;
       applyVersion({ model, compare });
       setSelection(null);
-      setFilters((fs) => fs.filter((f) => f.spec !== "@changes"));
-      setOverlay((o) => (compare ? { kind: "changes" } : o?.kind === "changes" ? null : o));
+      // The status is of a draft: outside one its overlay and filters end.
+      const draft = model.startsWith("draft:");
+      setFilters((fs) => fs.filter((f) => f.spec !== "@changes" && (draft || f.spec !== "@status")));
+      setOverlay((o) => (compare ? { kind: "changes" } : o?.kind === "changes" || (!draft && o?.kind === "status") ? null : o));
       if (nextKey !== keyRef.current) {
         keyRef.current = nextKey;
         setKey(nextKey);
@@ -458,9 +461,9 @@ export function useModel(p: {
       // It is about the step before this one.
       notify.clearReport();
       try {
-        const stored = await ratingsSent();
+        const stored = (await Promise.all([ratingsSent(), stepsSent()])).every(Boolean);
         try {
-          // A star that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
+          // A star or a change of a flow's steps that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
           if (dir === "undo" && !stored) return;
           applied = (await (dir === "undo" ? api.undo(at) : api.redo(at))).applied;
           if (applied) steps.current.applied = step;

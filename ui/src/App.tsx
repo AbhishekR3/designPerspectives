@@ -11,7 +11,7 @@ import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
+import { COLOUR_KEY, FOCUS_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
 import { exportMeta, inSnapshot, isExport } from "./exportMode";
@@ -104,11 +104,13 @@ import { Sidebar } from "./common/Sidebar";
 import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
+import { useLeadsTo } from "./hooks/useLeadsTo";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useAppearsInFocus } from "./panels/AppearsInSection";
+import type { ElementTab } from "./panels/ElementPanel";
 import { useFocusKept } from "./hooks/useFocusKept";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
@@ -204,6 +206,8 @@ export default function App({
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
   // URL/history sync (useHashSync), flow autoplay, keyboard shortcuts.
   const { selection, setSelection, focusName, setFocusName, renameId, setRenameId, clearRename, select: selectNow, startRename, fresh } = useSelection();
+  /** The tab of the element panel: it stays from box to box, and whatever asks for something on a tab sets it. */
+  const [elementTab, setElementTab] = useState<ElementTab>("details");
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const lensState = useLensState();
@@ -443,7 +447,10 @@ export default function App({
   const [nameAsked, setNameAsked] = useState(focusName);
   if (nameAsked !== focusName) {
     setNameAsked(focusName);
-    if (focusName) showRight();
+    if (focusName) {
+      showRight();
+      setElementTab("details"); // the name field is there
+    }
   }
   // The canvas area: its width decides how the controls on it lay out (data-cw).
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
@@ -459,6 +466,11 @@ export default function App({
   const setColourful = (v: boolean) => {
     storage.set(COLOUR_KEY, v ? "on" : "off");
     setColourfulState(v);
+  };
+  const [focusOn, setFocusOnState] = useState(() => storage.get(FOCUS_KEY) !== "off");
+  const setFocusOn = (v: boolean) => {
+    storage.set(FOCUS_KEY, v ? "on" : "off");
+    setFocusOnState(v);
   };
   const [pictureKey, setPictureKeyState] = useState(() => storage.get(PICTURE_KEY) !== "off");
   const setPictureKey = (v: boolean) => {
@@ -841,6 +853,7 @@ export default function App({
     findingMarks: marks,
     metricMarks: figureMarks,
   });
+  const leads = useLeadsTo({ state, lens, diagram, off: testingOn, page, open: (k) => void open(k), openDecision: (id) => void openDecision(id) });
   // Contracts (Wave 13): one instance, asked while the lens shows them or a list of findings is open.
   const contractsInLens = !!lens?.visibleSections.includes("contracts");
   const contracts = useContracts(state, contractsInLens || findingsOpen || rulesOpen, loading, findingsOpen || rulesOpen ? findings.data : null);
@@ -943,6 +956,7 @@ export default function App({
       if (!ok) return;
       setFocusName(false);
       showRight();
+      setElementTab("details"); // the discussion is there
       if (compose) comments.askFor(target);
     });
   /** A note being written on a diagram (right-click, "Add note here…"); it belongs to that diagram only. */
@@ -1282,7 +1296,10 @@ export default function App({
   /** The same for a page that sends a person to what is only in the details panel: a note, the data letters of a line. */
   const revealDetails = (id: string): Promise<boolean> =>
     revealFromPage(id).then((ok) => {
-      if (ok) showRight();
+      if (ok) {
+        showRight();
+        setElementTab("details");
+      }
       return ok;
     });
 
@@ -1318,6 +1335,7 @@ export default function App({
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
     if (!(await went)) return;
     showRight();
+    setElementTab("details");
     comments.show(id, inList, focus);
   };
 
@@ -1362,9 +1380,13 @@ export default function App({
         key,
         mutate,
         open,
+        leadsTo: leads.submenuOf,
         select,
         setFocusName,
-        showDetails: showRight,
+        showDetails: () => {
+          showRight();
+          setElementTab("details");
+        },
         setRenameId,
         setOpenFile: openFilePlain,
         clip,
@@ -1521,6 +1543,7 @@ export default function App({
   const editAgentChange = (c: ObjectChange) => {
     if (c.type === "decision") return void openDecision(c.id);
     if (c.type === "sticky" && c.homeKey) return openSticky(c.homeKey, c.id);
+    setElementTab("details");
     setAgentEdit(true);
   };
   /** The review of an import draft stays visible whatever is selected: in the diagram's own panel when nothing is, above the object's details otherwise. */
@@ -1938,10 +1961,13 @@ export default function App({
                   <Canvas
                     diagram={diagram}
                     colourful={colourful}
+                    focusOn={focusOn}
                     relKinds={relKinds}
                     lens={lens}
                     usedBy={usedBy}
                     decorate={decorate}
+                    leads={leads.index}
+                    onLeads={leads.openAt}
                     actions={testingOn ? null : nodeActions}
                     archTypes={state.enums.archTypes}
                     renameId={renameId}
@@ -2266,7 +2292,7 @@ export default function App({
                     metrics={metrics.shown ? { marks: figureMarks, data: metrics.data, error: metrics.error, onOpen: () => openMetrics(), onTab: setCouplingTab } : undefined}
                   />
                 )}
-                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} />}
+                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} focusOn={focusOn} setFocusOn={setFocusOn} />}
               </div>
 
               {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}
@@ -2611,7 +2637,7 @@ export default function App({
                 {!showGhost && selectedChange && selectedChange.change !== "added" && !toldAbove && <ChangeDetails change={selectedChange} against={againstLabel} />}
                 {!showGhost && selectedElement && diagram && (
                   <SettledContext.Provider value={settled}>
-                    <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />
+                    <ObjectPanel key={selectedElement.id} element={selectedElement} tab={elementTab} onTab={setElementTab} tasks={checklist.data?.items ?? []} onOpenTask={openTask} {...panelProps} />
                   </SettledContext.Provider>
                 )}
                 {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
@@ -2746,6 +2772,19 @@ export default function App({
           </aside>
 
           {menu && shownMenu.length > 0 && <ContextMenu key={menu.seq} x={menu.x} y={menu.y} items={shownMenu} keyboard={menu.keyboard} onClose={closeMenu} />}
+          {leads.menu && (
+            <ContextMenu
+              key={`leads-${leads.menu.seq}`}
+              x={leads.menu.x}
+              y={leads.menu.y}
+              above={leads.menu.above}
+              back={leads.menu.back}
+              label={leads.menu.label}
+              items={leads.menu.items}
+              keyboard
+              onClose={leads.close}
+            />
+          )}
           {choiceMenu && <ContextMenu key={`choice-${choiceMenu.seq}`} x={choiceMenu.x} y={choiceMenu.y} items={choiceMenu.items} keyboard onClose={() => setChoiceMenu(null)} />}
           {movingEl && canMove(movingEl) && (
             <MoveDialog

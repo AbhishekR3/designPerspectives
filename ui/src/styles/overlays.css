@@ -352,12 +352,30 @@
   font-weight: 600;
   flex: none;
 }
+.diagram-key-switches {
+  flex: none;
+}
 .diagram-key-rows {
   position: relative; /* the hidden words of a row scroll with it */
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
   padding-right: var(--space-2);
+}
+/* In a low window the two switches stand side by side where there is room, so that a row of the key is left to scroll. Where there is none, the card scrolls. */
+:where(:root[data-short]) .diagram-key {
+  max-width: min(480px, 100%);
+}
+:where(:root[data-short]) .diagram-key-switches {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+}
+:where(:root[data-short]) .diagram-key-card {
+  overflow-y: auto;
+}
+:where(:root[data-short]) .diagram-key-rows {
+  min-height: 28px;
 }
 .diagram-key-rows:focus-visible {
   outline: 2px solid var(--accent);

@@ -75,6 +75,8 @@ test("the Key opens and closes with the keyboard, and gives the focus back to it
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("colour-switch")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.getByTestId("focus-switch")).toBeFocused();
+  await page.keyboard.press("Tab");
   const rows = page.getByTestId("key-rows");
   await expect(rows).toBeFocused();
   await page.keyboard.press("End");
@@ -100,7 +102,7 @@ test("the number beside a row says what it counts, and the switch is large enoug
   expect(await higher()).toBe(before);
   // Safari takes a list with no bullets for no list, unless it says that it is one.
   for (const list of await page.getByTestId("key-rows").locator("ul").all()) await expect(list).toHaveAttribute("role", "list");
-  expect((await page.getByTestId("diagram-key").locator("label").boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  for (const label of await page.getByTestId("diagram-key").locator("label").all()) expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(24);
 });
 
 test("Escape in the name of a box just added is for the name, and the Key stays open", async ({ page, server }) => {

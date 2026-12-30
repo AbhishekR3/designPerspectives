@@ -388,6 +388,11 @@ kbd {
   color: var(--muted);
   margin-left: var(--space-3);
 }
+.ctx-note {
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+}
 .ctx-sep {
   height: 1px;
   margin: var(--space-1) var(--space-2);
@@ -1039,4 +1044,26 @@ kbd {
 }
 :where(:root[data-narrow]) .merge-sides {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Apply: the elements that are marked Deprecated, each with what to keep of it. */
+.going-away ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.going-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) 0;
+}
+.going-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.going-all {
+  justify-content: flex-end;
 }

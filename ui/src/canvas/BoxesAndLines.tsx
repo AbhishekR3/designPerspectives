@@ -41,8 +41,12 @@ import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
+import { STATUS_ICON, STATUS_SENTENCE, STATUS_WORD, type PillStatus } from "../common/draftStatus";
+import { useBarPlace } from "../hooks/useBarPlace";
 import { useColours } from "../hooks/useTheme";
+import { BAR_STEP, BAR_STEP_LARGE, gripCovered, keepInside, type BarPlace } from "./quickBarPlace";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
+import type { LineFocus } from "./selectionFocus";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
@@ -92,6 +96,8 @@ export interface OverlayInfo {
   title?: string;
   /** What a screen reader says instead of the chip. */
   spoken?: string;
+  /** The box has no value and still does not fade: something else on it is worth seeing (a mark of the draft, among the unchanged boxes). */
+  lit?: boolean;
 }
 
 export type Rect4 = { x: number; y: number; width: number; height: number };
@@ -127,9 +133,13 @@ export type C4NodeData = {
   sections: Section[];
   flowActive: boolean; // element takes part in the current flow step
   dimmed: boolean;
+  /** While one box is selected (selectionFocus.ts): that box or a neighbour of it ("near"), or any other box. The app's own mark: not in a picture. */
+  focus?: "near" | "faded" | null;
   focused: boolean; // matches an active Focus filter
   editable: boolean;
   costLabel: string | null;
+  /** What will happen to this element when the draft is applied, where the box does not say it already. */
+  status: PillStatus | null;
   /** Comment threads about this box (null: none, or the box is not an element). */
   comments: CommentCount | null;
   /** System testing mode: the breakpoint, point and trace marks of this box. */
@@ -141,12 +151,19 @@ export type C4NodeData = {
   /** This person's role does not show everything: the figures of a box are of the visible parts only. */
   partial: boolean;
   onComments(id: string): void;
+  /** The badge opens a menu of what the box leads to (off in System Testing). */
+  menu: boolean;
+  /** It leads to something besides the diagram inside. */
+  more: boolean;
+  onLeads(id: string, button: HTMLElement): void;
   actions: NodeActions | null;
   archTypes: { id: string; label: string }[];
   /** Part of a selection of several boxes: no quick bar, resize handles or click-to-rename. */
   multi: boolean;
   renameNow: boolean; // start inline rename (new box, or F2)
   onRenameStarted(): void;
+  /** The name field of the box opened or closed. */
+  onNaming(id: string, on: boolean): void;
   /** `from`: the box as it was when the resize began. */
   onResize(id: string, r: Rect4, from: Rect4): void;
   onResizeEnd(id: string, r: Rect4, from: Rect4): void;
@@ -209,7 +226,8 @@ const BAR_MARGIN = 8;
 /**
  * The bar of quick edits next to the selected box. It sits above the box; when that would put it under the
  * top bars (or off the canvas) it goes below the box, and it is moved sideways when the box is near the left or
- * right edge, so it is always whole and inside the canvas.
+ * right edge, so it is always whole and inside the canvas. A person can move it by its grip: then it stays at that
+ * place of the canvas, for every box, until it is put back (quickBarPlace.ts).
  */
 function QuickBar({ visible, children }: { visible: boolean; children: React.ReactNode }) {
   const id = useNodeId();
@@ -217,7 +235,25 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   const dom = useStore((s) => s.domNode);
   const [vx, vy, zoom] = useStore((s) => s.transform);
   const bar = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ pos: Position; dx: number }>({ pos: Position.Top, dx: 0 });
+  const grip = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<{ pos: Position; dx: number; dy: number }>({ pos: Position.Top, dx: 0, dy: 0 });
+  const [kept, setKept] = useBarPlace();
+  const [dragged, setDragged] = useState<BarPlace | null>(null);
+  const held = useRef<{ pointer: number; dx: number; dy: number; from: Pt; active: boolean } | null>(null);
+  /** The place nearest to `p` where the bar is whole inside the canvas, as the bar was measured last. */
+  const inside = useRef((p: BarPlace) => p);
+  /** Its own place is covered, so the bar stands beside the box for now. */
+  const aside = useRef(false);
+  const own = dragged ?? kept;
+  // What a key or the button back did, for a screen reader. Counted, so that the same words twice are read out twice.
+  const [said, setWords] = useState({ words: "", n: 0 });
+  const say = (words: string) => setWords((s) => ({ words, n: s.n + 1 }));
+  // A bar that comes back has nothing old to say.
+  const [was, setWas] = useState(visible);
+  if (was !== visible) {
+    setWas(visible);
+    setWords({ words: "", n: 0 });
+  }
   const nx = node?.internals.positionAbsolute.x;
   const ny = node?.internals.positionAbsolute.y;
   const nw = node?.measured.width ?? node?.width ?? 0;
@@ -232,20 +268,161 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     const left = nx * zoom + vx;
     const top = ny * zoom + vy;
     const cx = left + (nw * zoom) / 2;
-    const fitsAbove = top - BAR_OFFSET - H >= ins.top - BAR_MARGIN * 2;
-    const fitsBelow = top + nh * zoom + BAR_OFFSET + H <= canvas.height - BAR_MARGIN;
-    const pos = fitsAbove || !fitsBelow ? Position.Top : Position.Bottom;
+    const highest = ins.top - BAR_MARGIN * 2;
     const lo = BAR_MARGIN;
     const hi = Math.max(lo, canvas.width - BAR_MARGIN - W);
-    const dx = Math.round(Math.min(hi, Math.max(lo, cx - W / 2)) - (cx - W / 2));
-    setPlace((p) => (p.pos === pos && p.dx === dx ? p : { pos, dx }));
-  }, [visible, dom, nx, ny, nw, nh, vx, vy, zoom, children]);
+    const put = (pos: Position, dx: number, dy: number) => setPlace((p) => (p.pos === pos && p.dx === dx && p.dy === dy ? p : { pos, dx, dy }));
+    inside.current = (p) => keepInside(p, { width: W, height: H }, { left: lo, top: Math.max(lo, highest), right: canvas.width - BAR_MARGIN, bottom: canvas.height - BAR_MARGIN });
+    if (own) {
+      const at = inside.current(own);
+      // Under the open Add list, say, it could not be reached: then it stands beside the box until its place is free again.
+      aside.current = !dragged && gripCovered(at, { width: grip.current?.offsetWidth ?? 0, height: H }, coversOf(area, canvas));
+      if (!aside.current) {
+        return put(Position.Top, Math.round(at.x - (cx - W / 2)), Math.round(at.y - (top - BAR_OFFSET - H)));
+      }
+    }
+    const fitsAbove = top - BAR_OFFSET - H >= highest;
+    const fitsBelow = top + nh * zoom + BAR_OFFSET + H <= canvas.height - BAR_MARGIN;
+    put(fitsAbove || !fitsBelow ? Position.Top : Position.Bottom, Math.round(Math.min(hi, Math.max(lo, cx - W / 2)) - (cx - W / 2)), 0);
+  }, [visible, dom, nx, ny, nw, nh, vx, vy, zoom, children, own, dragged]);
+
+  /** Where the bar stands on the canvas now. */
+  const standing = (): BarPlace | null => {
+    const [b, c] = [bar.current?.getBoundingClientRect(), dom?.getBoundingClientRect()];
+    return b && c ? { x: b.left - c.left, y: b.top - c.top } : null;
+  };
+  const drop = (e?: React.PointerEvent) => {
+    const h = held.current;
+    if (e && h?.pointer !== e.pointerId) return; // another finger
+    held.current = null;
+    setDragged(null);
+    // From the pointer, not from the bar on screen: the last move may not be drawn yet.
+    if (h?.active && e?.type === "pointerup") setKept(inside.current({ x: e.clientX + h.dx, y: e.clientY + h.dy }));
+  };
+  // Escape takes a drag back wherever the focus is: Safari takes it from a button that is pressed.
+  const dragging = !!dragged;
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      held.current = null;
+      setDragged(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+  const gripKeys = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? BAR_STEP_LARGE : BAR_STEP;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    const at = d && standing();
+    if (!d || !at) return;
+    // The keys move the bar, not the box.
+    e.preventDefault();
+    e.stopPropagation();
+    setKept({ x: at.x + d[0]!, y: at.y + d[1]! });
+    // Said once the bar stands: at the edge of the canvas a key does not move it.
+    requestAnimationFrame(() => {
+      const now = standing();
+      if (!now) return;
+      // Only the key's own way counts: with the button back the bar is wider, and near the edge that moves it too.
+      const along = ((now.x - at.x) * d[0]! + (now.y - at.y) * d[1]!) / step;
+      say(aside.current ? "That place is covered. The buttons are beside the box" : along < 1 ? "The buttons cannot go further" : `Buttons moved ${e.key.slice(5).toLowerCase()}`);
+    });
+  };
+  const back = () => {
+    setKept(null);
+    grip.current?.focus();
+    say("Buttons are beside the box again");
+  };
   return (
     <NodeToolbar isVisible={visible} position={place.pos} offset={BAR_OFFSET} className="quick-bar-wrap nodrag nopan" align="center">
-      <div className="quick-bar nodrag nopan" ref={bar} style={place.dx ? { transform: `translateX(${place.dx}px)` } : undefined}>
+      <div className="quick-bar nodrag nopan" ref={bar} style={place.dx || place.dy ? { transform: `translate(${place.dx}px, ${place.dy}px)` } : undefined}>
+        <button
+          className={`ghost icon quick-bar-grip${dragged ? " held" : ""}`}
+          ref={grip}
+          aria-label="Move these buttons"
+          title="Drag to move these buttons, or use the arrow keys. They stay where you put them"
+          data-testid="qb-grip"
+          onKeyDown={gripKeys}
+          onPointerDown={(e) => {
+            const at = standing();
+            if (e.button !== 0 || !at) return;
+            e.preventDefault(); // else Safari takes the focus away again
+            e.currentTarget.focus();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            held.current = { pointer: e.pointerId, dx: at.x - e.clientX, dy: at.y - e.clientY, from: { x: e.clientX, y: e.clientY }, active: false };
+          }}
+          onPointerMove={(e) => {
+            const h = held.current;
+            if (!h || h.pointer !== e.pointerId) return;
+            if (!h.active && Math.hypot(e.clientX - h.from.x, e.clientY - h.from.y) < 4) return;
+            h.active = true;
+            setDragged({ x: e.clientX + h.dx, y: e.clientY + h.dy });
+          }}
+          onPointerUp={drop}
+          onPointerCancel={drop}
+          onLostPointerCapture={drop}
+        >
+          <Icon name="grip" size={14} />
+        </button>
+        {kept && (
+          <button className="ghost icon" onClick={back} title="Put these buttons back beside the box" aria-label="Put these buttons back beside the box" data-testid="qb-back">
+            <Icon name="pin" size={13} />
+          </button>
+        )}
         {children}
+        <span className="visually-hidden" aria-live="polite" data-testid="qb-said">
+          <span key={said.n}>{said.words}</span>
+        </span>
       </div>
     </NodeToolbar>
+  );
+}
+
+/** What lies over the canvas at its sides, in pixels from the canvas's corner. */
+const coversOf = (area: HTMLElement, canvas: DOMRect) =>
+  [...area.querySelectorAll<HTMLElement>('[data-occludes]:not([data-occludes="top"]), .react-flow__controls')].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left - canvas.left, top: r.top - canvas.top, right: r.right - canvas.left, bottom: r.bottom - canvas.top };
+  });
+
+/**
+ * The badge in the corner of a box. A button that opens what the box leads to, without a Tab stop of its own: the keyboard has the quick bar
+ * and the right-click menu. A double-click still reaches the box.
+ */
+function Mark({ data, plain, className, title, testId, children }: { data: C4NodeData; plain?: boolean; className?: string; title: string; testId?: string; children: React.ReactNode }) {
+  const cls = className ? `drill-mark ${className}` : "drill-mark";
+  if (plain || !data.menu)
+    return (
+      <div className={cls} title={title} data-testid={testId}>
+        {children}
+      </div>
+    );
+  const { el } = data;
+  const inside = el.childCount ? `, ${el.childCount} inside${data.partial ? `, ${VISIBLE_ONLY}` : ""}` : "";
+  return (
+    <button
+      type="button"
+      className={`${cls} nodrag nopan`}
+      title={title}
+      aria-label={`What ${el.name} leads to${inside}`}
+      aria-haspopup="menu"
+      tabIndex={-1}
+      data-testid={testId ?? `drill-mark-${el.id}`}
+      // The press takes the focus from nothing: Escape gives it back to what had it.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        // The second click of a double-click that opens the diagram: the menu stays closed.
+        if (e.detail > 1 && el.drillKey) return;
+        data.onLeads(el.id, e.currentTarget);
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -267,6 +444,12 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   useEffect(() => {
     if (!selected || data.multi || dragging) window.clearTimeout(renameTimer.current);
   }, [selected, data.multi, dragging]);
+  const { onNaming } = data;
+  useEffect(() => {
+    if (!renaming) return;
+    onNaming(el.id, true);
+    return () => onNaming(el.id, false);
+  }, [renaming, onNaming, el.id]);
   const isModel = MODEL_KINDS.has(el.kind);
   const act = isModel && data.editable ? data.actions : null;
   // Start renaming once when asked (a new box, or F2); later re-renders must not reopen it.
@@ -317,8 +500,9 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     selected ? "selected" : "",
     data.flowActive ? "flow-active" : "",
     data.dimmed ? "dimmed" : "",
+    data.focus ?? "",
     data.focused ? "focused" : "",
-    overlay && !overlay.color ? "no-value" : "",
+    overlay && !overlay.color && !overlay.lit ? "no-value" : "",
     el.external ? "external" : "",
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
@@ -340,14 +524,25 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
       )}
       {el.drillKey && el.childCount > 0 && (
-        <div className="drill-mark" title={`${el.childCount} inside${ofVisible}; double-click to open`}>
+        <Mark data={data} title={`${el.childCount} inside${ofVisible}; double-click to open`}>
           <Icon name="search" size={11} /> {el.childCount}
-        </div>
+        </Mark>
       )}
       {el.drillKey && el.childCount === 0 && (
-        <div className="drill-mark open-mark" title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"} data-testid={`open-mark-${el.id}`}>
+        <Mark
+          data={data}
+          plain={!data.more}
+          className="open-mark"
+          title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"}
+          testId={`open-mark-${el.id}`}
+        >
           <Icon name="search" size={11} /> open
-        </div>
+        </Mark>
+      )}
+      {!el.drillKey && data.more && (
+        <Mark data={data} className="open-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
+          <Icon name="forward" size={11} /> leads to
+        </Mark>
       )}
       {data.comments && data.comments.open > 0 && (
         <button
@@ -380,6 +575,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {overlay.color && <span className="dot" style={{ background: overlay.color }} />}
           {overlay.chip}
         </div>
+      )}
+      {data.status && (
+        <span className={`status-pill ${data.status}`} title={STATUS_SENTENCE[data.status]} data-testid={`status-${el.id}`}>
+          <Icon name={STATUS_ICON[data.status]} size={10} /> {STATUS_WORD[data.status]}
+        </span>
       )}
       <div className="c4-content" style={{ paddingTop: inset.top, paddingBottom: inset.bottom, paddingLeft: inset.left, paddingRight: inset.right }}>
         <div className="c4-title">
@@ -522,6 +722,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
               <Icon name="search" size={13} /> Open
             </button>
           )}
+          {data.more && (
+            <button className="ghost" onClick={(e) => data.onLeads(el.id, e.currentTarget)} aria-haspopup="menu" data-testid="qb-leads">
+              <Icon name="forward" size={13} /> Leads to
+            </button>
+          )}
           <button className="ghost icon" onClick={() => act.duplicate(el.id)} title="Duplicate (Ctrl/Cmd+D)" aria-label="Duplicate" data-testid="qb-duplicate">
             ⧉
           </button>
@@ -654,6 +859,9 @@ function project(pts: Poly, q: Pt): { t: number; dist: number } {
   return { t: best.t, dist: best.dist };
 }
 
+/** What the title of a line, and its name for a screen reader, begin with while its box is selected. */
+export const FOCUS_WORDS: Record<LineFocus, string> = { in: "In: ", out: "Out: ", both: "In and out: ", faded: "" };
+
 export type C4EdgeData = {
   label: string;
   technologies: string[];
@@ -670,6 +878,10 @@ export type C4EdgeData = {
   highlight: "current" | "past" | null;
   response: boolean;
   dimmed: boolean;
+  /** While one box is selected: the direction of this line, or "faded". The app's own mark: not in a picture. */
+  focus?: LineFocus | null;
+  /** The selected box while the glow runs along its lines; the glow starts anew when it changes. */
+  glow?: string | null;
   testId: string;
   style: Style;
   layout: EdgeLayout;
@@ -899,6 +1111,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     selected ? "selected" : "",
     data.highlight ?? "",
     data.dimmed ? "dimmed" : "",
+    data.focus ? (data.focus === "faded" ? "faded" : `focus-${data.focus}`) : "",
     data.ghost ? "ghost" : "",
     data.variantOnly ? "variant-only" : "",
   ]
@@ -1078,6 +1291,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     if (JSON.stringify(next) !== JSON.stringify(data.layout)) data.onGeom(id, next);
   };
   const editing = !!selected && data.editable && !data.highlight;
+  const look = lineLook(data, colours, !!selected);
+  const way = data.focus ? FOCUS_WORDS[data.focus] : "";
   const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
@@ -1096,7 +1311,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 
   return (
     <>
-      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, colours, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      <BaseEdge id={id} path={path} className={cls} style={look} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      {data.glow && <path key={data.glow} d={path} pathLength={100} className={`edge-glow${data.style.arrow === "start" ? " back" : ""}`} style={{ stroke: look.stroke }} aria-hidden="true" />}
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1138,13 +1354,14 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
+          data-focus={data.focus ?? undefined}
           ref={measureLabel}
           onPointerDown={begin("label")}
           onClick={() => data.onSelect(id)}
           onDoubleClick={() => data.onOpen(id)}
           {...grab}
           title={
-            [data.label.length > 40 ? data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
+            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
               .filter(Boolean)
               .join("\n") || undefined
           }

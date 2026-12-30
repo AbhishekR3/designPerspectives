@@ -116,14 +116,29 @@
 }
 .drill-mark {
   position: absolute;
-  top: 5px;
-  left: 7px;
+  top: 1px;
+  left: 3px;
+  padding: 4px;
   font-size: 10px;
   color: var(--on-fill, var(--accent));
   display: flex;
   align-items: center;
   gap: 2px;
   z-index: var(--z-drill-mark);
+}
+button.drill-mark {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px;
+  line-height: inherit;
+  cursor: pointer;
+}
+button.drill-mark:hover {
+  border-color: currentColor;
+}
+.c4-node.selected button.drill-mark {
+  z-index: var(--z-selected-mark);
 }
 /* A box with a diagram behind it but nothing inside yet: a muted "open" shown on hover or selection. */
 .drill-mark.open-mark {
@@ -178,6 +193,42 @@
 }
 .c4-node.no-value {
   opacity: 0.5;
+}
+/* Status in a draft: under the bottom edge at the left, below the last row of badges, which can reach the edge. */
+.status-pill {
+  position: absolute;
+  bottom: -14px;
+  left: 8px;
+  z-index: var(--z-ov-chip);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--tag-text);
+  background: var(--tag-bg);
+  border: 1px solid;
+  border-radius: 999px;
+  padding: 1px 7px 1px 5px;
+  white-space: nowrap;
+}
+.status-pill.future {
+  border-color: var(--status-future);
+}
+.status-pill.future svg {
+  color: var(--status-future);
+}
+.status-pill.deprecated {
+  border-color: var(--status-deprecated);
+}
+.status-pill.deprecated svg {
+  color: var(--status-deprecated);
+}
+.status-pill.removed {
+  border-color: var(--status-removed);
+}
+.status-pill.removed svg {
+  color: var(--status-removed);
 }
 .c4-node.selected .card-bg,
 .c4-node.selected .shape-svg {
@@ -601,6 +652,14 @@
   width: max-content;
   max-width: calc(100vw - 16px);
 }
+.quick-bar-grip {
+  cursor: grab;
+  touch-action: none;
+  color: var(--muted);
+}
+.quick-bar-grip.held {
+  cursor: grabbing;
+}
 .quick-bar select {
   max-width: 150px;
   padding: 3px 6px;
@@ -671,6 +730,53 @@
 .edge-label.ghost {
   opacity: 0.6;
   text-decoration: line-through;
+}
+
+/* The focus of a selection (selectionFocus.ts), after the looks above so that it wins over them: what is not joined to the selected box fades,
+   and what is joined stands at full strength, also where an overlay has no value for it (an unchanged box in a draft). */
+.c4-node,
+.edge-label,
+.react-flow__edge-path.c4-edge {
+  transition: opacity 0.15s;
+}
+.react-flow .c4-node.near:not(.ghost) {
+  opacity: 1;
+}
+.react-flow .c4-node.faded,
+.edge-label.faded {
+  opacity: 0.3;
+}
+/* A faded box that the keyboard is on has to be read. */
+.react-flow .react-flow__node:focus-visible .c4-node.faded {
+  opacity: 1;
+}
+/* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
+.edge-glow {
+  fill: none;
+  stroke-width: 7;
+  stroke-dasharray: 14 200;
+  opacity: 0;
+  pointer-events: none;
+  animation: edge-glow 2.4s linear 2;
+}
+.edge-glow.back {
+  animation-direction: reverse;
+}
+@keyframes edge-glow {
+  from {
+    stroke-dashoffset: 14;
+    opacity: 0.55;
+  }
+  to {
+    stroke-dashoffset: -100;
+    opacity: 0.55;
+  }
+}
+/* A picture has no focus, so nothing may still be on its way back from it. */
+.canvas[data-picture] .c4-node,
+.canvas[data-picture] .edge-label,
+.canvas[data-picture] .react-flow__edge-path.c4-edge {
+  transition: none;
 }
 
 /* Shift+drag selects several boxes; they are moved, nudged and deleted together (no frame of its own). */

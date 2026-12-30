@@ -12,6 +12,7 @@ import { addBlockedReason } from "./canvas/connectRequired";
 import { automaticLabel } from "./canvas/lineShapes";
 import { paletteItems, type PaletteItem } from "./canvas/Palette";
 import { edgeCommentTarget } from "./common/comments";
+import { inDraft, markOf, mayOfferMark } from "./common/draftStatus";
 import { selectedNodeIds, type AppState, type CommentTarget, type Diagram, type DiagramEdge, type DiagramNode, type EdgeLayout, type Pt, type Selection, type Style } from "./types";
 import type { Clipboard } from "./hooks/useClipboard";
 import { stepRefusal } from "./drafts/undoText";
@@ -111,6 +112,8 @@ export interface MenuContext {
   key: string | null;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
   open(k: string): void;
+  /** What the box leads to besides the diagram inside, as rows of a menu; none: there is nothing else. */
+  leadsTo?(n: DiagramNode): MenuItem[];
   select(s: Selection): void;
   setFocusName: (on: boolean) => void;
   /** Open the details panel for now: "Show details" is a request for it. */
@@ -208,8 +211,10 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const canEdit = !state.readOnly && !frozen && !n.ghost;
     const canEditEl = !!el && canEdit;
     const clip = clipboard.current && state.elements.some((x) => x.id === clipboard.current) ? clipboard.current : null;
+    const leads = c.leadsTo?.(n) ?? [];
     return tidy([
       n.drillKey && { label: "Open", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(n.drillKey!) },
+      leads.length > 0 && { label: "Leads to", icon: "forward", testId: "ctx-leads", submenu: leads },
       n.filePath && { label: "Open file", icon: "file", shortcut: "Double-click", testId: "ctx-open-file", onSelect: () => setOpenFile(n.filePath!) },
       { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), c.showDetails(), setFocusName(canEditEl)) },
       el && !n.ghost && c.canSticky && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: n.id, x: (n.size?.w ?? 225) + 8, y: 0 }) },
@@ -255,6 +260,15 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
           checked: n.external,
           testId: "ctx-external",
           onSelect: () => void mutate(() => api.updateElement(n.id, { external: !n.external })),
+        },
+      canEditEl &&
+        inDraft(state) &&
+        (markOf(state, n.id) || mayOfferMark(n, state)) && {
+          label: "Deprecated",
+          checked: !!markOf(state, n.id),
+          checkbox: true,
+          testId: "ctx-deprecated",
+          onSelect: () => void mutate(() => api.updateDraft(state.model.ref.slice("draft:".length), { deprecated: { id: n.id, on: !markOf(state, n.id) } })),
         },
       { sep: true },
       el && { label: "Copy", icon: "copy", shortcut: keys("Mod+C"), testId: "ctx-copy", onSelect: () => (clipboard.current = n.id) },

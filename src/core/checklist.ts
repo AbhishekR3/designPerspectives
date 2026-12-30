@@ -57,8 +57,8 @@ import { sha1 } from "./codeFiles.js";
 import { cleanTarget } from "./comments.js";
 import { diagramKeyNow, ModelError, newTargets } from "./modelEdits.js";
 import { NotFound } from "./project.js";
-import { RecordFiles } from "./recordFiles.js";
-import { isObj, type Obj } from "./util.js";
+import { RecordFiles, type RecordCopy } from "./recordFiles.js";
+import { isObj, present, type Obj } from "./util.js";
 
 /** The folder of item files in `architecture/`; an earlier dp kept one `checklist.json` instead. */
 export const CHECKLIST_DIR = "checklist";
@@ -78,6 +78,8 @@ export const INTERVIEW_SECTION = "Import interview";
 /** The section of every row of a design review, and the one of the tasks made from such rows. */
 export const REVIEW_SECTION = "Design reviews";
 export const FOLLOW_UP_SECTION = "Follow-ups from design reviews";
+/** The section of the tasks an apply makes for elements that a draft marked Deprecated (Wave 38a). */
+export const RETIRE_SECTION = "Follow-ups from drafts";
 
 /** The error for an item that is not there. */
 export const ITEM_GONE = "That checklist item no longer exists. It may have been deleted by someone else.";
@@ -933,6 +935,49 @@ export class ChecklistStore {
     const ofDraft = new Set(rows.map((r) => r.id));
     for (const task of this.files.records()) if (task.followUpOf && ofDraft.has(task.followUpOf) && task.target) put(task, { ...structuredClone(task), target: at(task.target) });
     return changed;
+  }
+
+  /**
+   * The task "Retire <name>" about an element that a draft marked Deprecated, made by the apply of that draft. Not an item a person
+   * added: its words are dp's, and no import takes them for something a person typed (`typedAnswers`). Returns its ID.
+   */
+  retire(elementId: string, name: string, author: string): string {
+    this.files.load();
+    this.files.refuse();
+    this.room();
+    const at = this.time();
+    const item: StoredItem = {
+      id: this.files.freshIds(1, at)[0]!, // freshIds gives as many as asked for
+      kind: "task",
+      section: RETIRE_SECTION,
+      text: cleanItemText(squash(`Retire ${name}`).slice(0, TEXT_MAX)),
+      status: "open",
+      source: "starter",
+      target: cleanTarget({ type: "element", id: elementId }),
+      author: cleanName(author),
+      at,
+    };
+    this.files.put(item);
+    return item.id;
+  }
+
+  /** Item `id` as its file is, for `compare` and `putBack`. Undefined when there is none. */
+  copyOf(id: string): RecordCopy | undefined {
+    this.files.loadOne(id);
+    return this.files.copyOf(id);
+  }
+
+  /** Whether the file of a copied item holds what it held: "changed" also for one that cannot be read, "gone" when it was deleted. */
+  compare({ id, data }: RecordCopy): "same" | "changed" | "gone" {
+    const now = this.copyOf(id);
+    if (now) return now.data.equals(data) ? "same" : "changed";
+    return present(path.join(this.dir, `${id}.json`)) ? "changed" : "gone";
+  }
+
+  /** Bring back a deleted item as it was. False when something with its ID is there again: that stays. No limit applies: it was there before. */
+  putBack(copy: RecordCopy): boolean {
+    this.files.loadOne(copy.id);
+    return this.files.putBack(copy);
   }
 
   /** Write on a row which comment thread it was turned into. */

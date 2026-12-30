@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { NodeDecor } from "../canvas/Canvas";
 import { decodeSpec, filterKnown, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type FindingMarks, type OverlaySpec } from "../colourOverlays";
 import type { MetricMarks } from "../common/metricsText";
+import { pillOf, statusOf } from "../common/draftStatus";
 import { OFF_DIAGRAM, onlyOffDiagram } from "../drafts/ghostText";
 import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
@@ -15,7 +16,8 @@ export const inLens = (lens: Lens, level: DiagramLevel) => level === "flow" || l
 export function lensOverlay(l: Lens, s: AppState): OverlaySpec | null {
   const spec = decodeSpec(l.defaultOverlay);
   const groups = s.tagGroups.filter((g) => !l.hiddenTagGroups.includes(g.name));
-  return spec && specExists(spec, s, groups) ? spec : null;
+  // The status in a draft is never the default of a lens.
+  return spec && spec.kind !== "status" && specExists(spec, s, groups) ? spec : null;
 }
 
 /** The lens to start in: the saved one if it still exists, else the server's default, else "architect" (a remembered lens that is gone, such as the old Overview). */
@@ -83,6 +85,7 @@ export function useLens(p: {
       const isEl = n.kind !== "stage" && n.kind !== "file";
       if (!state || !isEl) return { overlay: null, hidden: hiddenFiles.has(n.id), focused: false, outOfFocus: false, costLabel: null };
       let ov: NodeDecor["overlay"] = null;
+      const status = pillOf(statusOf(n, state), activeOverlay?.kind);
       if (activeOverlay) {
         const o = overlayOf(activeOverlay, n, state, techs, colours, findingMarks, metricMarks);
         const off = activeOverlay.kind === "changes" && onlyOffDiagram(n, state);
@@ -92,6 +95,7 @@ export function useLens(p: {
           chip: off ? OFF_DIAGRAM : o.chip,
           color: o.color,
           spoken: o.spoken,
+          lit: activeOverlay.kind === "changes" && status === "deprecated",
           ...(off ? { title: OFF_DIAGRAM } : activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
         };
       }
@@ -103,6 +107,7 @@ export function useLens(p: {
         focused,
         outOfFocus: focusFs.length > 0 && !focused,
         costLabel: n.cost?.length || n.costRollup > 0 ? `${formatMoney(n.costRollup, state.costSettings.currency)}/mo` : null,
+        status,
       };
     },
     [state, activeOverlay, filters, techs, colours, hiddenFiles, findingMarks, metricMarks],

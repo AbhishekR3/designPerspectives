@@ -248,6 +248,11 @@ export async function openDiagram(page: Page, key: string): Promise<void> {
 
 export const node = (page: Page, id: string) => page.getByTestId(`node-${id}`);
 
+/** Show a tab of the element panel. It is kept from box to box, so only the first element needs it. */
+export async function openTab(page: Page, tab: "details" | "connections" | "appears-in"): Promise<void> {
+  await page.getByTestId(`tab-${tab}`).click();
+}
+
 /** Click the canvas where no box is: the right edge, mid-height (floating bars and the palette cover the rest). */
 export async function clickEmptyCanvas(page: Page): Promise<void> {
   const box = (await page.getByTestId("canvas").boundingBox())!;

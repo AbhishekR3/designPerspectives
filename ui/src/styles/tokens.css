@@ -88,6 +88,9 @@
   --person-icon: #111;
   --tag-bg: #111316;
   --tag-text: #e8eaed;
+  --status-future: #22c55e; /* status in a draft: the pill on a box (`status` in colours.ts) */
+  --status-deprecated: #c084fc;
+  --status-removed: #ef4444;
   --chip-ink: #ffffff;
   --badge-bg: #2a2e34;
   --badge-text: #d1d5db;
@@ -166,6 +169,7 @@
   --z-drill-mark: 2;
   --z-ov-chip: 3;
   --z-resize: 5;
+  --z-selected-mark: 6; /* the badge of a selected box: above its resize corner, which covers it when the diagram is drawn small */
   --z-handle: 8; /* the connect dots of a box: above its resize edges and corners, so a drag from a dot always draws a line */
   --z-edge-grip: 10;
   --z-note: 12; /* a comment note on the diagram: above lines and boxes, below every floating control */
@@ -274,6 +278,9 @@
   --person-icon: #ffffff;
   --tag-bg: #ffffff;
   --tag-text: #1b1f24;
+  --status-future: #15803d;
+  --status-deprecated: #7e22ce;
+  --status-removed: #dc2626;
   --chip-ink: #000000;
   --badge-bg: #eceef1;
   --badge-text: #3b424c;

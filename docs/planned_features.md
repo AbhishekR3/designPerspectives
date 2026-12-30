@@ -50,6 +50,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
 | RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32, A40                  |
 | DRF - Drafts, compare and history       | Code files                         | A35                            |
+| DRF - Drafts, compare and history       | Drafts                             | A48                            |
 
 ---
 
@@ -857,3 +858,20 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: PRO-18, COD-03, COD-08, SEC-02, SEC-04.
   - Open, and to be decided first: whether the secret check that stops an export is good enough for whole code files, or whether secret values are masked as in BMO's prompts; who may export code (the command reads files, so it asks for no permission today); how large such an export may be, as a folder and as one file.
 - Non-Technical Notes: The owner decided on 2026-12-28 that the three names stay refused and that this is planned work. Until it is built, share code through the repository, whose own access rules hold there.
+
+---
+
+# A48 - Deprecated on lines, and in the coding plan and dp diff
+
+## A48 - 01
+
+- Status: Proposed, no release version
+- Feature Information: A line can be marked Deprecated in a draft as an element can, and the coding plan and `dp diff` say what a draft marks.
+- Feature Value to this tool: A team that plans to drop a connection, and not yet a box, could say so. A person or a coding agent who builds from the plan, or a reviewer who reads the summary in a pull request, would see what is going away.
+- Current Implementation: Only a person, a software system, a container or a component can be marked (DRF-08; `src/core/draftStatus.ts`, `deprecated` in the draft's `draft.json`). The status shows on the diagram, in the Key and in the Status overlay, and Apply offers follow-ups for marked elements. `src/core/codingPlan.ts` and the Markdown of `src/core/cliReports.ts` do not read the marks.
+- Proposal: [interpretation] Let a mark name a relationship too, with a follow-up named after both ends. List the marks in the coding plan under a heading of their own, with no step to tick, and add a short section to `dp diff` when the other side is a draft's model. Validate with a role that cannot see one end of a marked line, and with an update from main that removes a marked line.
+- Technical Notes:
+  - Size: S for the plan, M for lines.
+  - `dp diff` compares with a git ref, and main never holds a mark, so where it would find the marks is open.
+  - Links: DRF-08, DRF-03, SEC-04.
+- Non-Technical Notes: Left out of Wave 38a, which marks elements only.
