@@ -226,6 +226,13 @@ describe("the stylesheet draws the same", () => {
       expect(of(selector, "border-color") ?? of(".badge", "border")!.split(" ").at(-1), selector).toBe(look.border);
       expect(of(selector, "background") ?? base, selector).toBe(look.fill ?? "transparent");
     }
+    for (const status of ["future", "deprecated", "removed"] as const) {
+      const look = c.marks[`status-${status}`];
+      expect(of(`.status-pill.${status}`, "border-color"), status).toBe(look.border);
+      expect(of(`.status-pill.${status} svg`, "color"), status).toBe(look.color);
+      expect(of(".status-pill", "background"), status).toBe(look.fill);
+      expect([look.color, tokens.get(`--status-${status}`)]).toEqual([c.status[status], c.status[status]]);
+    }
     expect(of(".hidden-links", "border")).toBe(`1px dashed ${c.marks["hidden-links"].border}`);
     expect(of(".hidden-links", "color")).toBe(c.marks["hidden-links"].color);
     expect(of(".hidden-links", "background")).toBe(c.marks["hidden-links"].fill);

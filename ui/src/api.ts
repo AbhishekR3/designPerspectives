@@ -63,6 +63,8 @@ import type {
   AppState,
   ApplyPreviewResponse,
   ApplyResponse,
+  ApplyFollowUp,
+  DeprecatedChange,
   RebaseChoice,
   RebasePreview,
   RebaseResponse,
@@ -624,14 +626,15 @@ export const api = {
   setDecisionStatus: (id: string, status: DecisionStatus) => request("PATCH", `/decisions/${enc(id)}/status`, { status }),
   deleteDecision: (id: string) => request("DELETE", `/decisions/${enc(id)}`),
   createDraft: (body: { title: string; description?: string }) => request<{ id: string }>("POST", "/drafts", body),
-  updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string }) => request("PATCH", `/drafts/${enc(id)}`, body),
+  updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string; deprecated?: DeprecatedChange }) => request("PATCH", `/drafts/${enc(id)}`, body),
   deleteDraft: (id: string) => request("DELETE", `/drafts/${enc(id)}`),
   // Update a draft from main. About the draft in the path, so the version on screen (a git version, say) says nothing about it.
   rebasePreview: (id: string, choices: RebaseChoice[]) => request<RebasePreview>("POST", `/drafts/${enc(id)}/rebase-preview`, { choices }, { main: true }),
   rebaseDraft: (id: string, choices: RebaseChoice[]) => request<RebaseResponse>("POST", `/drafts/${enc(id)}/rebase`, { choices }, { main: true }),
   applyPreview: (id: string, code = true) => request<ApplyPreviewResponse>("GET", `/drafts/${enc(id)}/apply-preview${code ? "" : "?code=0"}`),
   /** `of`: what the preview on screen was made of. The server refuses (409, see `isStale`) once the draft or main is another one. */
-  applyDraft: (id: string, code: boolean, deleteThreads: string[], of: string) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads, of }),
+  applyDraft: (id: string, code: boolean, deleteThreads: string[], of: string, followUps: ApplyFollowUp[] = []) =>
+    request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads, of, ...(followUps.length ? { followUps } : {}) }),
   // What a person's coding agent changed in a draft (Wave 36). About the draft in the path, as the update from main.
   agentChanges: (id: string, run?: number, take?: string) => {
     const q = new URLSearchParams({ ...(run === undefined ? {} : { run: String(run) }), ...(take === undefined ? {} : { take }) }).toString();

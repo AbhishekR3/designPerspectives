@@ -41,6 +41,7 @@ import { Shape, shapeInset } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
+import { STATUS_ICON, STATUS_SENTENCE, STATUS_WORD, type PillStatus } from "../common/draftStatus";
 import { useColours } from "../hooks/useTheme";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
 import type { LineFocus } from "./selectionFocus";
@@ -133,6 +134,8 @@ export type C4NodeData = {
   focused: boolean; // matches an active Focus filter
   editable: boolean;
   costLabel: string | null;
+  /** What will happen to this element when the draft is applied, where the box does not say it already. */
+  status: PillStatus | null;
   /** Comment threads about this box (null: none, or the box is not an element). */
   comments: CommentCount | null;
   /** System testing mode: the breakpoint, point and trace marks of this box. */
@@ -392,6 +395,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {overlay.color && <span className="dot" style={{ background: overlay.color }} />}
           {overlay.chip}
         </div>
+      )}
+      {data.status && (
+        <span className={`status-pill ${data.status}`} title={STATUS_SENTENCE[data.status]} data-testid={`status-${el.id}`}>
+          <Icon name={STATUS_ICON[data.status]} size={10} /> {STATUS_WORD[data.status]}
+        </span>
       )}
       <div className="c4-content" style={{ paddingTop: inset.top, paddingBottom: inset.bottom, paddingLeft: inset.left, paddingRight: inset.right }}>
         <div className="c4-title">

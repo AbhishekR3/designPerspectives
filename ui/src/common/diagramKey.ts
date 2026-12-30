@@ -14,6 +14,7 @@ import { FIGURES } from "../../../src/shared/metricFigures.js";
 import type { AppState, Diagram, DiagramEdge, DiagramNode, EdgeConditions, ExportMeta, Lens, NodeKind } from "../../../src/shared/types.js";
 import { badgeWords, STATE_ICON, type ContractMarkKind, type DiagramContractMarks } from "./contractsText.js";
 import type { KeyHead, KeyRow, KeySampleData, PictureHeading } from "./keyTypes.js";
+import { STATUS_ICON, STATUS_SENTENCE, type PillStatus } from "./draftStatus.js";
 import { plural } from "./plural.js";
 
 // ---- what is drawn
@@ -24,6 +25,7 @@ export interface BoxDecor {
   outOfFocus: boolean;
   costLabel: string | null;
   overlay: { value: string | null; color: string | null } | null;
+  status?: PillStatus | null;
 }
 
 /** Whether a box is drawn: no filter hides it. */
@@ -425,6 +427,15 @@ function markRows({ drawn: { boxes }, lines, lens, contracts, state, colours: { 
     ...lines.map((l) => (l.edge.ghost ? undefined : contracts?.edges.get(l.edge.id)?.kind)),
   ]);
   for (const kind of ["breaking", "changed"] as const) add(contractKinds.has(kind), `mark-contract-${kind}`, badgeWords(kind), mark(marks[kind], { icon: STATE_ICON[kind] }));
+
+  for (const status of ["future", "deprecated", "removed"] as const) {
+    add(
+      boxes.some((b) => b.decor.status === status),
+      `mark-status-${status}`,
+      STATUS_SENTENCE[status],
+      mark(marks[`status-${status}`], { icon: STATUS_ICON[status] }),
+    );
+  }
 
   const levels = new Set<string | null>([...(has("sensitive") ? boxes.map((b) => b.node.sensitivityLevel) : []), ...lines.map((l) => l.edge.sensitivityLevel)]);
   for (const level of state.enums.sensitivity) {

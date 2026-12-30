@@ -23,13 +23,14 @@ import type { MetricMarks } from "../common/metricsText";
 import type { AppState, Diagram, MetricLevel, MetricsResponse, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
+import { againstStart, inDraft, statusOf } from "../common/draftStatus";
 import { VisibleOnly } from "../common/Visibility";
 import { removedLabel } from "../drafts/ghostText";
 import { useColours } from "../hooks/useTheme";
 import { shownColour } from "../colours";
 import { EmptyNote } from "../common/Empty";
 
-type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
+type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes" | "status";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "tags", label: "Tags", icon: "tag" },
   { id: "tech", label: "Technology", icon: "code" },
@@ -47,8 +48,10 @@ const TAB_HINT: Record<Tab, string> = {
   findings: "Findings: colour the objects by what dp found about them or inside them",
   coupling: "Coupling: colour the objects by how many depend on them, how many they depend on, instability or cycles",
   changes: "Changes: colour the objects by what changed against the version you compare with",
+  status: "Status: colour the objects by what this draft does to them: Live, Future, Deprecated or Removed",
 };
 const CHANGES_TAB = { id: "changes" as Tab, label: "Changes", icon: "layers" };
+const STATUS_TAB = { id: "status" as Tab, label: "Status", icon: "clock" };
 
 const tabOf = (s: OverlaySpec | null): Tab | null => (s ? (s.kind === "tag" ? "tags" : s.kind === "metric" ? "coupling" : s.kind === "gap" ? "char" : s.kind) : null);
 
@@ -123,6 +126,10 @@ export function Dock({
   useEffect(() => {
     if (!state.compare) setTab((t) => (t === CHANGES_TAB.id ? null : t));
   }, [state.compare]);
+  const draft = inDraft(state);
+  useEffect(() => {
+    if (!draft) setTab((t) => (t === STATUS_TAB.id ? null : t));
+  }, [draft]);
   useEffect(() => {
     if (!menu) return;
     // Not for a press on a chip: its click opens another chip's menu, or closes this one.
@@ -147,37 +154,39 @@ export function Dock({
   const subTabs: { spec: OverlaySpec; label: string; count: number; title?: string; description?: string }[] =
     tab === "changes"
       ? [{ spec: { kind: "changes" }, label: `Against: ${state.compare?.title ?? "—"}`, count: els.filter((n) => n.change).length }]
-      : tab === "tags"
-        ? groups.map((g) => ({
-            spec: { kind: "tag", name: g.name },
-            label: g.name,
-            description: g.description || undefined,
-            title: g.description || undefined,
-            count: els.filter((n) => n.tags[g.name]).length,
-          }))
-        : tab === "char"
-          ? state.characteristics.map((c) => ({
-              spec: { kind: reading, name: c.name },
-              label: c.name,
-              title: c.description,
-              count: els.filter((n) =>
-                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs, colours).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
-              ).length,
+      : tab === "status"
+        ? [{ spec: { kind: "status" }, label: "By status", count: els.filter((n) => (statusOf(n, state) ?? "live") !== "live").length }]
+        : tab === "tags"
+          ? groups.map((g) => ({
+              spec: { kind: "tag", name: g.name },
+              label: g.name,
+              description: g.description || undefined,
+              title: g.description || undefined,
+              count: els.filter((n) => n.tags[g.name]).length,
             }))
-          : tab === "cost"
-            ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]
-            : tab === "tech"
-              ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
-              : tab === "findings" && findings?.marks
-                ? [{ spec: { kind: "findings" }, label: "By severity", count: els.filter((n) => findings.marks!.has(n.id)).length }]
-                : tab === "coupling" && metrics?.marks
-                  ? METRIC_FIGURES.map((f) => ({
-                      spec: { kind: "metric", name: f },
-                      label: FIGURES[f].name,
-                      title: `${FIGURES[f].term}. ${FIGURES[f].formula}`,
-                      count: els.filter((n) => (f === "cycle" ? metrics.marks!.get(n.id)?.row.cycle : metrics.marks!.has(n.id))).length,
-                    }))
-                  : [];
+          : tab === "char"
+            ? state.characteristics.map((c) => ({
+                spec: { kind: reading, name: c.name },
+                label: c.name,
+                title: c.description,
+                count: els.filter((n) =>
+                  reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs, colours).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
+                ).length,
+              }))
+            : tab === "cost"
+              ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]
+              : tab === "tech"
+                ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
+                : tab === "findings" && findings?.marks
+                  ? [{ spec: { kind: "findings" }, label: "By severity", count: els.filter((n) => findings.marks!.has(n.id)).length }]
+                  : tab === "coupling" && metrics?.marks
+                    ? METRIC_FIGURES.map((f) => ({
+                        spec: { kind: "metric", name: f },
+                        label: FIGURES[f].name,
+                        title: `${FIGURES[f].term}. ${FIGURES[f].formula}`,
+                        count: els.filter((n) => (f === "cycle" ? metrics.marks!.get(n.id)?.row.cycle : metrics.marks!.has(n.id))).length,
+                      }))
+                    : [];
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
   const c = active ? counts(active, diagram, state, techs, findings?.marks, metrics?.marks) : null;
@@ -235,7 +244,7 @@ export function Dock({
   return (
     <div className="dock" data-testid="dock" data-occludes="bottom">
       <div className="dock-tabs">
-        {(state.compare ? [CHANGES_TAB, ...TABS] : TABS)
+        {[...(state.compare ? [CHANGES_TAB] : []), ...(draft ? [STATUS_TAB] : []), ...TABS]
           .filter((t) => (t.id !== "findings" || findings) && (t.id !== "coupling" || metrics))
           .map((t) => (
             <button
@@ -360,10 +369,16 @@ export function Dock({
               </button>
             </div>
           )}
+          {tab === "status" && !againstStart(state) && (
+            <div className="dock-note small muted" data-testid="dock-status-note">
+              Future and Removed show when the draft is compared with the main model it started from.
+            </div>
+          )}
           {active && c && (
             <div className="dock-values">
               {items.map((it, i) => chip(it.key, it.label, it.color, c.byKey.get(it.key) ?? 0, active.kind === "cost" ? bandRange(i, state.costSettings) : undefined))}
-              {chip(NONE, noValueLabel(active), null, c.none)}
+              {/* Every box of a draft has a status, but for one that only another compared version has. */}
+              {(active.kind !== "status" || c.none > 0) && chip(NONE, noValueLabel(active), null, c.none)}
               {/* The cost tab says it beside its total. */}
               <VisibleOnly on={!!state.partial && tab !== "cost"} />
             </div>

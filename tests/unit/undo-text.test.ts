@@ -108,3 +108,17 @@ describe("in the Apply dialog", () => {
     expect(undoModelOnly("the disk is full", true)).toBe("Undo will bring back the model, the draft as it was and the comments, not the code files: the disk is full.");
   });
 });
+
+describe("the checklist items an apply made", () => {
+  it("are said to go with the undo, and the ones that stay keep the notice on the screen", () => {
+    expect(historyReport("undo", applied({ itemsRemoved: 2 })).text).toContain("\nThe 2 checklist items it made are gone too.");
+    expect(historyReport("undo", applied({ itemsRemoved: 1 })).text).toContain("The checklist item it made is gone too.");
+    const r = historyReport("undo", applied({ draft: "removed", itemsLeft: 1 }));
+    expect(r.text).toContain("1 checklist item stays, because somebody changed it.");
+    expect(r.stays).toBe(true);
+  });
+  it("are named before the apply only when it makes some", () => {
+    expect(undoBefore(false, false, true).back).toContain("takes away the checklist items this apply makes");
+    expect(undoBefore(false, false).back).not.toContain("checklist");
+  });
+});

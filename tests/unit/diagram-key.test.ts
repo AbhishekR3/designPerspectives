@@ -331,6 +331,14 @@ describe("marks", () => {
     expect(marks({ lens: { visibleSections: [] }, decorate: () => ({ costLabel: "€5/mo" }) })).toEqual(["mark-condition", "mark-sens-public"]);
     expect(marks({ decorate: () => ({ costLabel: "€5/mo", overlay: { value: "Core", color: "#22c55e" } }) })).not.toContain("mark-cost");
   });
+  test("a row for each status pill that is drawn", () => {
+    const rows = key(d, { lens: { visibleSections: [] }, decorate: (n) => ({ status: n.id === "a" ? "deprecated" : "future" }) });
+    expect(rows.filter((r) => r.id.startsWith("mark-status-")).map((r) => r.label)).toEqual(["Future: this draft adds it", "Deprecated: it stays for now, but is going away"]);
+  });
+  test("the status overlay has a row for each value on a box", () => {
+    const rows = key(diagram(two), { overlay: { kind: "status" }, decorate: (n) => ({ overlay: { value: n.id === "a" ? "removed" : "live", color: "#888888" } }) });
+    expect(rows.filter((r) => r.group === "colours").map((r) => r.label)).toEqual(["Status: Removed", "Status: Live"]);
+  });
   test("none on what is not drawn", () => {
     expect(marks({ lineFilter: "plain", decorate: (n) => ({ hidden: n.id === "a" }) })).toEqual([]);
   });
