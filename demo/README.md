@@ -320,14 +320,15 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 
 ### 19. Export a read-only snapshot
 
-Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it.
+Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it. Step 2 is the app, the steps after it are the same in a terminal.
 
 1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
-2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
-3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
-4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
-5. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The last line of the report gives the size (4.3 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder.
-6. The export lists the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because the runbook of **Payments Service** has a made-up key in it:
+2. Run `dp serve bank-export`. Above the canvas open **Download** and choose **Export the project as a page…**. Under **Put in as well** tick **The attached files themselves**, and press **Make the page**. Nothing leaves yet: you read first what you would pass on. **One text may be a secret** is at the top, because the runbook of **Payments Service** has a made-up key in it, and **Download** waits for you. This key is invented, so tick **Leave it in, it is no secret**. Read **Should this leave?**, which lists what usually stays in a team, such as costs and addresses, and press **Download**. Double-click the file that your browser saved: it opens with no dp and no network. Open the containers of **Internet Banking System**, select **Payments Service**, open **Details** at the right and press the runbook. It has the key in it as it is: an export masks nothing.
+3. Now in a terminal. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
+4. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
+5. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
+6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (4.5 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there.
+7. These exports list the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because of the made-up key in the runbook:
 
    ```text
    Secret-looking values
@@ -336,7 +337,7 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
      An attached file is changed by attaching a new one in its place. Without --with attachments none is in the export.
    ```
 
-   This key is invented, so allow this one file by its name: `dp export html bank-export --with attachments --allow-secret-looking attachment:ed1f7739364f --out bank-files --yes`. In `bank-files/index.html` open the containers of **Internet Banking System**, select **Payments Service** and press the runbook. It opens, with the key in it as it is: an export masks nothing.
+   What was a tick in the app is a name here: `dp export html bank-export --with attachments --allow-secret-looking attachment:ed1f7739364f --out bank-files --yes`. In `bank-files/index.html` the runbook of **Payments Service** opens, as in the file from the app.
 
 The export is one project in one version, never a draft. It holds no `.dp/` data, no credentials and no sign-in data. The [user guide](../docs/user-guide.md#static-export) has the rest: what goes in, exports for one role, and publishing from CI.
 

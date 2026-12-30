@@ -162,6 +162,11 @@ export const HELP_HINTS: HelpHint[] = [
     needs: "testing",
     text: "A flow is the plan; System Testing is the run. The Test button watches the real calls between your services, so you can pause them and compare them with the flow.",
   },
+  {
+    id: "hint-download",
+    text: "Download, above the diagram: the diagram as a picture, the elements as CSV and, where dp serves one project to your own computer, the whole project as one page for people who do not have dp.",
+    onlyLooking: "Download, above the diagram: the diagram as a picture, and the elements as CSV.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: OVERLAYS, text: overlayHintText(() => true) },
   { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },
