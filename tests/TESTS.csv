@@ -8018,7 +8018,7 @@ tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the source,us
 tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the source,App.tsx has no hard-coded width test and no PALETTE_OPEN_FROM,always,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,npm test -- tests/unit/layout-limits.test.ts -t 'App\.tsx has no hard-coded width test and no PALETTE_OPEN_FROM'
 tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the source,the old constant names are gone from ui/src,always,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,npm test -- tests/unit/layout-limits.test.ts -t 'the old constant names are gone from ui/src'
 tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the source,"only main.tsx mentions dev/LayoutTuner, in the development-only branch",always,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,"npm test -- tests/unit/layout-limits.test.ts -t 'only main\.tsx mentions dev/LayoutTuner, in the development-only branch'"
-tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the built bundles,"%s holds exactly app.css, app.js, diagram-layout.js and the licences, and the app the files of its typeface",once for each of dirs,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,"npm test -- tests/unit/layout-limits.test.ts -t '.* holds exactly app\.css, app\.js, diagram-layout\.js and the licences, and the app the files of its typeface'"
+tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the built bundles,"%s holds exactly app.css, app.js, diagram-layout.js and the licences, and the app the files of its typeface and the drawings of the logos",once for each of dirs,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,"npm test -- tests/unit/layout-limits.test.ts -t '.* holds exactly app\.css, app\.js, diagram-layout\.js and the licences, and the app the files of its typeface and the drawings of the logos'"
 tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the built bundles,the tuner's markers are in its source and in no bundle,always,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,npm test -- tests/unit/layout-limits.test.ts -t 'the tuner.s markers are in its source and in no bundle'
 tests/unit/layout-limits.test.ts,Unit,Layout limits,layout limits: the built bundles,%s/app.js builds the window queries at run time from the limits (positive control),once for each of dirs,"Wave 32a: the layout limits (ui/src/layoutLimits.ts) reproduce the old screen-size rules exactly, and no stray size limit or dev panel is left in the CSS, the source or the built bundles.",ui/src/layoutLimits.ts,Nothing extra,npm test -- tests/unit/layout-limits.test.ts -t '.*/app\.js builds the window queries at run time from the limits \(positive control\)'
 tests/unit/leads-to.test.ts,Unit,Leads to,what a box leads to,"a box counts what its parts lead to, one thing is named and several are counted",always,"What a box leads to (the menu of its badge): which entries an element gets, their counts, and what is left out.",ui/src/common/leadsTo.ts,Nothing extra,"npm test -- tests/unit/leads-to.test.ts -t 'a box counts what its parts lead to, one thing is named and several are counted'"
@@ -8176,6 +8176,101 @@ tests/unit/local-runtime.test.ts,Unit,Local runtime,the state of the model in th
 tests/unit/local-runtime.test.ts,Unit,Local runtime,the state of the model in the runtime,makes no call when there is nothing to ask,always,"Wave 14a: what the local runtime says about the settings' model (src/assistant/localRuntime.ts): the window from /api/show, loaded and GPU share from /api/ps, odd answers, no call when it cannot matter. No network but one stand-in server.",src/assistant/localRuntime.ts; src/assistant/providerBackend.ts; src/assistant/settings.ts,Nothing extra,npm test -- tests/unit/local-runtime.test.ts -t 'makes no call when there is nothing to ask'
 tests/unit/local-runtime.test.ts,Unit,Local runtime,over a real connection,does not follow a redirect to another address,always,"Wave 14a: what the local runtime says about the settings' model (src/assistant/localRuntime.ts): the window from /api/show, loaded and GPU share from /api/ps, odd answers, no call when it cannot matter. No network but one stand-in server.",src/assistant/localRuntime.ts; src/assistant/providerBackend.ts; src/assistant/settings.ts,Nothing extra,npm test -- tests/unit/local-runtime.test.ts -t 'does not follow a redirect to another address'
 tests/unit/local-runtime.test.ts,Unit,Local runtime,over a real connection,stops at the size cap and at the time limit when the answer never ends,always,"Wave 14a: what the local runtime says about the settings' model (src/assistant/localRuntime.ts): the window from /api/show, loaded and GPU share from /api/ps, odd answers, no call when it cannot matter. No network but one stand-in server.",src/assistant/localRuntime.ts; src/assistant/providerBackend.ts; src/assistant/settings.ts,Nothing extra,npm test -- tests/unit/local-runtime.test.ts -t 'stops at the size cap and at the time limit when the answer never ends'
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,what may stand in a drawing,"lets a drawing through, with short names for its parts",always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logo-drawings.test.ts -t 'lets a drawing through, with short names for its parts'"
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,what may stand in a drawing,stops at %s,"once for each of [
+    [""a script"", ""<script>alert(1)</script>""],
+    [""a script inside a group"", ""<g><script/></g>""],
+    [""something that runs"", '<path onload=""alert(1)"" d=""M0 0""/>'],
+    [""something that runs at a click"", '<g onclick=""x""><path d=""M0 0""/></g>'],
+    [""a link"", '<a href=""https://example.com""><path d=""M0 0""/></a>'],
+    [""a picture"", '<image href=""data:image/png;base64,AAAA""/>'],
+    [""an address of a part"", '<use href=""https://example.com/a.svg#b""/>'],
+    [""an address in a script's words"", '<use href=""javascript:alert(1)""/>'],
+    [""an address in the older form"", '<use xlink:href=""#a""/>'],
+    [""an address as a colour"", '<path fill=""url(https://example.com/#a)"" d=""M0 0""/>'],
+    [""an address as a mask"", '<path mask=""url(//example.com#a)"" d=""M0 0""/>'],
+    [""a style"", '<path style=""fill:url(//example.com)"" d=""M0 0""/>'],
+    [""a style sheet"", ""<style>@import url(//example.com)</style>""],
+    [""a class"", '<path class=""a"" d=""M0 0""/>'],
+    [""other HTML"", ""<foreignObject><p>hi</p></foreignObject>""],
+    [""something that moves"", '<animate attributeName=""href"" to=""javascript:alert(1)""/>'],
+    [""text"", ""<text>AWS</text>""],
+    [""text between the parts"", '<g>AWS<path d=""M0 0""/></g>'],
+    [""a comment"", '<!-- a --><path d=""M0 0""/>'],
+    [""an entity"", '<path d=""M0&#32;0""/>'],
+    [""a path that is none"", '<path d=""M0 0&quot;""/>'],
+    [""a value without marks"", ""<path d=M0/>""],
+    [""an unknown attribute"", '<path data-x=""1"" d=""M0 0""/>'],
+    [""a name of an object"", '<path constructor=""1"" d=""M0 0""/>'],
+    [""an element that is not closed"", '<g><path d=""M0 0""/>'],
+    [""an element that closes another"", ""<g><defs></g></defs>""],
+    [""a part that is not there"", '<path fill=""url(#a)"" d=""M0 0""/>'],
+  ]","The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logo-drawings.test.ts -t 'stops at .*'
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,a logo in one colour,"draws a black one in white and a white one in black, and leaves what is not painted",always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logo-drawings.test.ts -t 'draws a black one in white and a white one in black, and leaves what is not painted'"
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,a logo in one colour,never takes a colour away,always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logo-drawings.test.ts -t 'never takes a colour away'
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,ui/public/assets/logos.json,is what `npm run make-logos` writes from the table,always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logo-drawings.test.ts -t 'is what `npm run make-logos` writes from the table'
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,ui/public/assets/logos.json,"has one drawing for each logo of the table, and no other",always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logo-drawings.test.ts -t 'has one drawing for each logo of the table, and no other'"
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,ui/public/assets/logos.json,"holds the white or black form where the table asks for one, and only there",always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logo-drawings.test.ts -t 'holds the white or black form where the table asks for one, and only there'"
+tests/unit/logo-drawings.test.ts,Unit,Logo drawings,ui/public/assets/logos.json,"nothing in it can run, links anywhere or names an address, and none is large",always,"The drawings of the logos (MOD-23, scripts/make-logos.ts): only drawing elements get through, the committed file is what the script writes, and each logo of the table has one.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logo-drawings.test.ts -t 'nothing in it can run, links anywhere or names an address, and none is large'"
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,%s,"once for each of [
+    [
+      ""PostgreSQL"",
+      ""PostgreSQL"",
+      ""postgresql"",
+      ""POSTGRESQL"",
+      ""Postgres"",
+      ""postgres"",
+      ""Postgre SQL"",
+      ""PostgreSQL 16"",
+      ""PostgreSQL 16.3"",
+      ""PostgreSQL v16"",
+      ""Postgres 9.6.24"",
+      ""postgres:16"",
+      ""  PostgreSQL  "",
+    ],
+    [""Kubernetes"", ""Kubernetes"", ""k8s"", ""K8s"", ""Kubernetes 1.31"", ""kubernetes v1.31""],
+    [""Node.js"", ""Node"", ""Node.js"", ""node.js"", ""NodeJS"", ""node-js"", ""Node JS"", ""Node.js 22"", ""Node 20 LTS"", ""Node.js 20.x""],
+    [""Amazon S3"", ""S3"", ""Amazon S3"", ""AWS S3"", ""amazon s3"", ""Amazon Simple Storage Service""],
+    [""AWS Lambda"", ""AWS Lambda"", ""Amazon Lambda"", ""aws-lambda"", ""Lambda""],
+    [""Azure"", ""Azure"", ""Microsoft Azure"", ""Azure Functions"", ""Microsoft Azure Functions"", ""Azure Service Bus"", ""Azure Kubernetes Service""],
+    ["".NET"", "".NET"", "".NET 8"", "".net 6.0"", ""DotNet"", "".NET Core 3.1"", "".NET Framework 4.8"", ""ASP.NET Core""],
+    [""Spring"", ""Spring"", ""Spring MVC"", ""Spring Framework 6.1"", ""Spring Data JPA""],
+    [""Spring Boot"", ""Spring Boot"", ""SpringBoot"", ""Spring Boot 3.2.1"", ""spring-boot""],
+    [""React"", ""React"", ""React.js"", ""ReactJS"", ""React 19"", ""React 18.2.0"", ""React Native""],
+    [""Angular"", ""Angular"", ""Angular 2"", ""Angular 17"", ""Angular v17+"", ""angular@17.1.0""],
+    [""AngularJS"", ""AngularJS"", ""Angular.js"", ""Angular 1"", ""Angular 1.x"", ""Angular 1.7"", ""Angular 1.8""],
+    [""Java"", ""Java"", ""Java 8"", ""Java 21 LTS"", ""Java SE 17"", ""OpenJDK 21"", ""JDK 17""],
+    [""JavaScript"", ""JavaScript"", ""JS"", ""js"", ""ES6"", ""Java Script""],
+    [""TypeScript"", ""TypeScript"", ""TS"", ""TypeScript 5.4""],
+    [""Python"", ""Python"", ""Python 3"", ""Python3"", ""Python 3.12"", ""Python 3.x""],
+    [""PHP"", ""PHP"", ""PHP 8.3"", ""PHP8.3"", ""php8""],
+    [""C"", ""C"", ""c"", ""C99""],
+    [""C++"", ""C++"", ""c++"", ""C++ 20"", ""C++20"", ""CPP""],
+    [""C#"", ""C#"", ""C# 12"", ""CSharp""],
+    [""Go"", ""Go"", ""go"", ""Golang"", ""Go 1.22"", ""go:1.23""],
+    [""Oracle"", ""Oracle"", ""Oracle Database"", ""Oracle 19c"", ""Oracle Database 23ai""],
+    [""Microsoft SQL Server"", ""SQL Server"", ""SQL Server 2022"", ""MS SQL Server"", ""MSSQL""],
+    [""Apache Kafka"", ""Kafka"", ""Apache Kafka"", ""Kafka 3.7"", ""Kafka Streams""],
+    [""Apache HTTP Server"", ""Apache HTTP Server"", ""Apache httpd""],
+    [""Redis"", ""Redis"", ""redis:7"", ""Redis 7.2""],
+    [""Google Cloud"", ""Google Cloud"", ""GCP"", ""Google Cloud Platform"", ""GKE""],
+    [""Google Cloud Run"", ""Google Cloud Run"", ""Cloud Run"", ""GCP Cloud Run"", ""GCP Run""],
+    [""Databricks"", ""Databricks"", ""Azure Databricks""],
+    [""Snowflake"", ""Snowflake""],
+    [""Swift"", ""Swift"", ""swift"", ""Swift 5.10"", ""SwiftUI""],
+    [""OAuth"", ""OAuth"", ""OAuth2"", ""OAuth 2.0""],
+    [""GitLab"", ""GitLab"", ""GitLab CI"", ""GitLab CI/CD""],
+    [""GitHub Actions"", ""GitHub Actions"", ""github-actions""],
+  ]","Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logos.test.ts -t '.*'
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,"a whole tag decides, never a word in it",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'a whole tag decides, never a word in it'"
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,"a word with other meanings, a protocol and a kind of thing have none",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'a word with other meanings, a protocol and a kind of thing have none'"
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,SWIFT in capitals is the network of the banks and no programming language,always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logos.test.ts -t 'SWIFT in capitals is the network of the banks and no programming language'
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,"of one letter only the whole tag counts, and digits that belong to a name are no version",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'of one letter only the whole tag counts, and digits that belong to a name are no version'"
+tests/unit/logos.test.ts,Unit,Logos,the logo of a technology,"no text of an object, an empty one or a long one breaks it",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'no text of an object, an empty one or a long one breaks it'"
+tests/unit/logos.test.ts,Unit,Logos,the table of logos,"no spelling stands in two rows, and none twice in one",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'no spelling stands in two rows, and none twice in one'"
+tests/unit/logos.test.ts,Unit,Logos,the table of logos,"each name and each spelling finds the logo of its row, and an ID is plain",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t 'each name and each spelling finds the logo of its row, and an ID is plain'"
+tests/unit/logos.test.ts,Unit,Logos,the table of logos,the well-known names of each kind are there,always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,npm test -- tests/unit/logos.test.ts -t 'the well-known names of each kind are there'
+tests/unit/logos.test.ts,Unit,Logos,,"5,000 elements are asked in a few milliseconds, also when each text is another one",always,"Which text gets which logo (MOD-23): spellings, version numbers, and the many words that get none because a wrong logo says something untrue.",src/shared/logoTable.ts; src/shared/logos.ts,Nothing extra,"npm test -- tests/unit/logos.test.ts -t '5,000 elements are asked in a few milliseconds, also when each text is another one'"
 tests/unit/long-whitespace.test.ts,Unit,Long whitespace,reading a value on one line,"turns a run of white space that holds a line break into one space, keeps other runs, and trims",always,"Stored one-line values with long runs of white space (security review of Wave 4): conditions and variant labels are read in linear time through /api/state, an old commit and dp check, the reading matches the old pattern, and a long flow name or label is refused before it is cleaned.",src/core/cliReports.ts; src/core/project.ts; src/core/util.ts,git,"npm test -- tests/unit/long-whitespace.test.ts -t 'turns a run of white space that holds a line break into one space, keeps other runs, and trims'"
 tests/unit/long-whitespace.test.ts,Unit,Long whitespace,reading a value on one line,"gives what the old pattern gave, on 50,000 random strings of letters and white space",always,"Stored one-line values with long runs of white space (security review of Wave 4): conditions and variant labels are read in linear time through /api/state, an old commit and dp check, the reading matches the old pattern, and a long flow name or label is refused before it is cleaned.",src/core/cliReports.ts; src/core/project.ts; src/core/util.ts,git,"npm test -- tests/unit/long-whitespace.test.ts -t 'gives what the old pattern gave, on 50,000 random strings of letters and white space'"
 tests/unit/long-whitespace.test.ts,API,Long whitespace,a stored condition with a long run of white space,is read through /api/state and dp check quickly: ${what},"repeated for each of [ [""100,000 spaces"", SPACES], [""40,000 byte order marks (U+FEFF)"", BO...","Stored one-line values with long runs of white space (security review of Wave 4): conditions and variant labels are read in linear time through /api/state, an old commit and dp check, the reading matches the old pattern, and a long flow name or label is refused before it is cleaned.",src/core/cliReports.ts; src/core/project.ts; src/core/util.ts,git,npm test -- tests/unit/long-whitespace.test.ts -t 'is read through /api/state and dp check quickly: .*'
