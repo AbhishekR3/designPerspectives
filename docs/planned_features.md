@@ -35,6 +35,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42, A44        |
+| MOD - Model and diagrams                | Look of a diagram                  | A50                            |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23 (built, Wave 32b)          |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6, A43   |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
@@ -894,3 +895,22 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - What a role cannot see has to be left out for each project apart (SEC-04), and nothing may say that something was left out in a project the person does not know of.
   - Links: CAN-14, HUB-03, HUB-04, SEC-04, SEC-05, A18.
 - Non-Technical Notes: Left out of Wave 38b on purpose: the wave is about one project.
+
+---
+
+# A50 - Signs of dp's own for technologies
+
+## A50 - 01
+
+- Status: Proposed, no release version
+- Feature Information: A small sign beside each technology, on a box and in the table **Technologies** of the page Model. dp draws the signs itself, one for each kind of technology: a database, a cache, a queue or stream, a language, a web framework, a protocol, a cloud service and so on. Two databases have the same sign, and the name always stands beside it.
+- Feature Value to this tool: On a diagram with many boxes, or in a long table, a person sees which technologies are databases and which are languages before reading a name. It helps most those who do not know every product by its name.
+- Current Implementation: A technology is free text, and nothing is drawn for it. A box has a symbol for what kind of box it is (`ARCH_TYPES` in `src/core/modelEdits.ts`, `iconFor` in `ui/src/common/icons.tsx`), whatever its technology says. The page Model counts how many elements and lines have each technology (MOD-22). Three places know some names: which kind of line a technology means (`src/shared/lineKinds.ts`), the languages of files (`src/core/fileTypes.ts`) and the products that the scan recognises (`src/import/knownServices.ts`). No table says of a technology what kind it is.
+  Why not the logos of the technologies: Wave 38c planned them, small and in one colour. Of the 26 logos that were looked at on December 30, 2026, the terms of 7 allow that: JavaScript, OpenJDK, Angular, C, Kotlin, Python and Rust. The owners of the other 19 ask for permission first, forbid another colour, or allow only the name.
+- Proposal: [interpretation] One table in `src/shared/` from the name of a technology, with its other spellings, to its kind. Only an exact name counts, without regard to capital letters, so that a sign is never a guess; a technology that is not in the table has no sign. About ten signs in `ui/src/common/icons.tsx`, in the colour of the text, so that both themes need nothing more. On a box they stand beside the technology, so they come and go with it (CAN-13). They get rows in the Key and are in a downloaded picture. Validate with the technologies of the demo, a box that has three, one that is in no table, both themes, a picture, and a screen reader, which hears the name and not the sign.
+- Technical Notes:
+  - Size: S.
+  - Trade-off: a sign for a kind says less than a logo that a person knows. For a box that is drawn as a database already, the sign of its technology says the same thing twice.
+  - Open, and to be decided first: whether the owner wants these signs, the 7 logos that are allowed, or names only, as today; whether a sign is left out where the symbol of the box says the same; how many signs a box with several technologies has.
+  - Links: MOD-15, MOD-22, CAN-13, PRO-01, PRO-25.
+- Non-Technical Notes: Comes from Wave 38c, which left the logos out ([wave file](waves/wave-38-ui-revamp.md)). The owner has not decided yet. Nothing is added to the model: a technology stays the text that people type.
