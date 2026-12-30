@@ -170,6 +170,11 @@ button.drill-mark:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Beside the pin of comments, which has the corner. */
+.comment-pin ~ .ov-chip {
+  right: 26px;
+  max-width: calc(100% - 34px);
+}
 .ov-chip.none {
   color: var(--muted);
   font-weight: 500;
@@ -1109,8 +1114,8 @@ button.badge.contract-badge::after {
 }
 
 /* How much the boxes and lines say, by how far the diagram is zoomed out (detail.ts). Near: everything, and no rule here counts. In the middle: the name
-   and the technology, larger. Far: the name, as large as its box holds, and no labels on lines. No box, line or label changes its size or its place. What is
-   not shown is cut to nothing or made clear, never taken away, so that a screen reader says the same at every zoom. A mark that warns or tells a state
+   and the technology, larger. Far: the name, as large as its box holds, and no labels on lines. No box or line changes its size or its place, and a label
+   keeps its middle. What is not shown is cut to nothing or made clear, never taken away, so that a screen reader says the same at every zoom. A mark that warns or tells a state
    stays, as its icon, on the edge of the box. */
 .mark-icon {
   display: none;
@@ -1226,6 +1231,10 @@ button.badge.contract-badge::after {
   scale: var(--mark);
   translate: 0 calc(-65% * var(--mark));
   transform-origin: right top;
+}
+.canvas[data-detail="middle"] .comment-pin ~ .ov-chip {
+  right: 38px;
+  max-width: calc((100% - 46px) / var(--mark));
 }
 /* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected, and the chip of an overlay
    has its corner. */
