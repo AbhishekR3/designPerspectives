@@ -32,6 +32,8 @@ export interface KnownWindow {
 }
 
 const M1: KnownWindow = { window: 1_000_000, output: 128_000 };
+/** Claude Code reaches the same models as the API; for the ones dP offers with it, it reports these limits itself (2.1.358, 2026-12-30). */
+const CLAUDE_CODE = { "claude-sonnet-5-6": M1, "claude-opus-5-6": M1, "claude-haiku-5-5": M1 } as const;
 const GPT6: KnownWindow = { window: 1_050_000, output: 128_000 };
 const GPT41: KnownWindow = { window: 1_047_576, output: 32_768 };
 const GPT4O: KnownWindow = { window: 128_000, output: 16_384 };
@@ -42,6 +44,7 @@ const GPT4O: KnownWindow = { window: 128_000, output: 16_384 };
  * has no known window: a person can type one.
  */
 export const KNOWN_WINDOWS: Readonly<Record<string, Readonly<Record<string, KnownWindow>>>> = {
+  "claude-code": CLAUDE_CODE,
   anthropic: {
     "claude-fable-5-2": M1,
     "claude-fable-5-1": M1,

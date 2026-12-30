@@ -1133,6 +1133,7 @@ export function createHubApp(dir: string, given: ServerOptions = {}): { app: Hon
     dir: hubDir,
     auth,
     readOnly,
+    localAdmin: opts.localAdmin ?? false,
     entries: () => hub.entries(),
     sync: (projects) => hub.syncCatalog(projects),
     updates: () => hub.updates,

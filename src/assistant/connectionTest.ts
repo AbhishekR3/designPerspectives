@@ -14,8 +14,10 @@ import type { CredentialStore } from "../core/credentials.js";
 import { testGitToken } from "../core/gitPush.js";
 import { GIT_TOKENS, isGitTokenProvider, NO_TOKEN_HOST } from "../shared/gitTokens.js";
 import type { CredentialProvider, CredentialTestAnswer, CredentialTestResult } from "../shared/types.js";
+import { claudeReady } from "./claudeAccept.js";
+import { testClaude } from "./claudeBackend.js";
 import { ANTHROPIC_VERSION, cleanError, keyAskedFor, NAME_A_CREDENTIAL, readCapped, type DirectFetch } from "./providerBackend.js";
-import { credentialFor, destination, needsNoKey, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
+import { credentialFor, destination, effectiveModel, needsNoKey, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
 
 export interface TestRequest {
   base: string;
@@ -165,6 +167,11 @@ export async function testDirectRoute(
   opts: { fetch: DirectFetch; root: string; timeoutMs?: number },
 ): Promise<{ result: CredentialTestResult; reason: string }> {
   if (!s.provider) return { result: "refused", reason: "No provider is chosen in the BMO settings." };
+  // It has no list to ask for: one tiny question, which also shows that no file gets into a prompt.
+  if (s.provider === "claude-code") {
+    const ready = claudeReady(opts.root);
+    return ready.ok ? testClaude(ready.program, effectiveModel(s)!) : { result: "refused", reason: ready.reason };
+  }
   const tester = TESTERS[s.provider];
   const base = destination(s);
   if (!tester || !base) return { result: "refused", reason: "The endpoint in the BMO settings is not allowed." };

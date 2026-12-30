@@ -227,6 +227,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/bmo/handoff/result": { own: "as the run; only a pasted reply, never a file of the folder" },
   "POST /api/bmo/test": { own: "routes/bmo.ts: the command, which can read the project folder, is not started for a person with a rule" },
   "POST /api/bmo/runtime": "none",
+  "POST /api/bmo/claude": "none",
   "GET /api/bmo/not-secret": { own: "assistant/sight.ts entriesSeen: without the entries that name a hidden part or a closed file" },
   // It replaces the whole list, and with it what others would not get back.
   "PUT /api/bmo/not-secret": "whole",

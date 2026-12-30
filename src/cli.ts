@@ -75,6 +75,7 @@ import { agrees, confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
 import { isoDay } from "./shared/decisionAlerts.js";
+import { CLAUDE_ADDS, CLAUDE_GOES } from "./shared/claudeWords.js";
 import * as digestWords from "./shared/digestWords.js";
 import { talkKind } from "./shared/talkWords.js";
 import { buildDigests, digestStates } from "./import/digests.js";
@@ -85,6 +86,7 @@ import {
   CODE_SEARCH_LIMIT_MAX,
   CREDENTIAL_PROVIDERS,
   METRIC_LEVELS,
+  type BmoDestination,
   type CodeSearchResult,
   type DigestLevel,
   type ImportChoice,
@@ -161,6 +163,8 @@ import { BmoError } from "./assistant/backend.js";
 import { HANDOFF_KEY, windowKey, WINDOW_LIMITS, WINDOW_SOURCE_WORDS } from "./assistant/contextWindow.js";
 import { readRuntime, reportedWindow } from "./assistant/localRuntime.js";
 import { commandBackend } from "./assistant/commandBackend.js";
+import { choosesClaude, claudeAcceptance, claudeMissing, CLAUDE_NOT_ACCEPTED, findClaude, noteClaude } from "./assistant/claudeAccept.js";
+import { lookAtClaude } from "./assistant/claudeBackend.js";
 import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
 import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
@@ -1733,6 +1737,10 @@ interface AskOptions {
   as?: string;
 }
 
+/** Where a direct run goes, as the end of a sentence. */
+const sentTo = (dest: BmoDestination): string =>
+  dest.provider === "claude-code" ? `to ${CLAUDE_GOES} Model: ${dest.model ?? "?"}. ${CLAUDE_ADDS}` : `to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`;
+
 /**
  * Asks BMO one task, for `dp bmo run` and `dp digest build --summary`: plans the prompt and prints what would be sent, and only with `yesSend` sends
  * it, gives it to the person's program or writes it for their own agent, then prints the answer. What cannot be done ends the command with 1.
@@ -1765,7 +1773,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
     // A command nobody accepted on this machine for this folder (one a cloned or copied folder brought) never runs.
     die(`BMO cannot run: ${routed.ready.ok ? "the command backend is not ready." : routed.ready.reason} (dp bmo status shows the command.)`);
   } else if (!handoff) {
-    const can = canRun(settings, creds);
+    const can = canRun(settings, creds, project.root);
     if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
     if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
   } else if ((HANDOFF_TASKS as readonly string[]).includes(task)) {
@@ -1865,7 +1873,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);
       err(`  timeout:  ${dest.command.timeoutSeconds} s`);
       err("dp runs this program with the prompt on its standard input; no shell.");
-    } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+    } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent ${sentTo(dest)}`);
     if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
     if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (${run === undefined ? "" : `${terminalLine(run)} `}--show-prompt shows the manifest).`);
     const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
@@ -2000,7 +2008,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       }
     } else {
       if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
-      result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
+      result = await runBmo({ ...runDeps, backend: directBackend(settings, creds, { root: project.root }), dest }, plan, pv.hash);
     }
     if (result.usage)
       err(
@@ -2117,7 +2125,7 @@ function bmoCommands(p: Command): void {
       const st = publicStatus(s, creds);
       const r = routeFor(s, creds, root);
       // The command backend (Wave 25b) is ready when a command is set and accepted on this machine; canRun stays the direct route's check.
-      const can = s.backend === "command" ? r.ready : canRun(s, creds);
+      const can = s.backend === "command" ? r.ready : canRun(s, creds, root);
       const cmd = effectiveCommand(s);
       const acceptance = commandAcceptance(root, s);
       // Only --runtime makes a call.
@@ -2133,6 +2141,7 @@ function bmoCommands(p: Command): void {
           ...(keepAlive === undefined ? {} : { keepAliveSeconds: keepAlive }),
           ...(cmd ? { command: cmd } : {}),
           commandAcceptance: acceptance,
+          ...(choosesClaude(s) ? { claudeAcceptance: claudeAcceptance(root, s) } : {}),
           ...(runtime ? { runtime } : {}),
         };
         console.log(JSON.stringify({ ...st, canRun: can, route: r.route, routeReady: r.ready, ...more }, null, 2));
@@ -2157,7 +2166,12 @@ function bmoCommands(p: Command): void {
       } else {
         console.log(`  provider:    ${st.provider ?? "(none)"}`);
         console.log(`  model:       ${st.model ?? "(none)"}`);
-        console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
+        if (choosesClaude(s)) {
+          const program = findClaude();
+          console.log(`  sends to:    ${st.model ? CLAUDE_GOES : "(nowhere)"}`);
+          console.log(`  program:     ${program === null ? "(not found)" : terminalLine(program)}`);
+          console.log(`  chosen here: ${claudeAcceptance(root, s)?.accepted ? "yes, on this computer for this folder" : "no (dp bmo set --provider claude-code)"}`);
+        } else console.log(`  sends to:    ${st.host ?? "(nowhere)"}`);
         console.log(`  credential:  ${needsNoKey(s) ? "(none needed)" : st.credential ? `${st.credential}${st.hasCredential ? "" : " (cannot be used)"}` : "(none found)"}`);
       }
       console.log(`  budget:      ${st.passBudgetTokens} tokens per run`);
@@ -2194,9 +2208,10 @@ function bmoCommands(p: Command): void {
       ]),
     )
     .addOption(
-      new Option("--provider <provider>", "Which service a direct run goes to. openai-compatible: a server of your own that speaks the OpenAI chat API (needs --endpoint and --model).").choices([
-        ...PROVIDERS,
-      ]),
+      new Option(
+        "--provider <provider>",
+        "Which service a direct run goes to. claude-code: the claude program on this computer, with your own sign-in (a Claude plan) and no key; it also sets --backend direct, and naming it is your OK on this computer for this folder. openai-compatible: a server of your own that speaks the OpenAI chat API (needs --endpoint and --model).",
+      ).choices([...PROVIDERS]),
     )
     .option("--model <name>", "The model to ask (Ollama and openai-compatible need one; the cloud providers have a default).")
     .option(
@@ -2231,7 +2246,7 @@ function bmoCommands(p: Command): void {
       "Accept the command in the settings on this machine for this folder (print it with dp bmo status first): dp runs a command only once it was accepted here, so one a cloned or copied folder brings never runs by itself. Give it alone.",
     )
     .action(
-      (
+      async (
         dir: string,
         o: {
           enabled?: boolean;
@@ -2343,6 +2358,11 @@ function bmoCommands(p: Command): void {
           delete next.credential;
         }
         if (o.provider) next.provider = o.provider;
+        // Claude Code is nothing but a direct run, and it does not have the models of the others.
+        const toClaude = o.provider === "claude-code";
+        if (toClaude && !o.backend) next.backend = "direct";
+        const droppedModel = toClaude && changed && !o.model && before.model && !before.model.startsWith("claude-") ? before.model : undefined;
+        if (droppedModel) delete next.model;
         if (o.model) next.model = o.model;
         if (o.endpoint) next.endpoint = o.endpoint;
         if (o.clearEndpoint) delete next.endpoint;
@@ -2396,11 +2416,15 @@ function bmoCommands(p: Command): void {
         }
         let saved: BmoSettings;
         try {
+          const wanted = parseSettings(next).settings;
+          const missing = wanted ? claudeMissing(before, wanted) : null;
+          if (missing) throw new ModelError(missing);
           saved = writeSettings(root, next);
           // A command typed here (--command-arg), or one changed around a command accepted here, is accepted on this machine;
           // the same arguments as a command in the file that nobody accepted here are not (dp bmo set --accept-command does that).
           if (!saved.command) forgetCommand(root);
           else if (savingAccepts(root, before, saved, !!o.commandArg)) acceptCommand(root, saved);
+          noteClaude(root, before, saved, toClaude);
         } catch (e) {
           if (e instanceof ModelError) {
             console.error(e.message);
@@ -2411,7 +2435,14 @@ function bmoCommands(p: Command): void {
         console.log(`Wrote ${path.join(root, ".dp", "bmo.json")}.`);
         if (dropped) console.log(`The address ${terminalLine(dropped)} was for ${before.provider} and is removed (give --endpoint to set one).`);
         if (droppedKey) console.log(`The credential ${terminalLine(droppedKey)} was named for ${before.provider} and is no longer (give --credential to name one). It stays in the store.`);
+        if (droppedModel) console.log(`The model ${terminalLine(droppedModel)} was for ${before.provider} and is removed (give --model to name one).`);
         for (const note of windowNotes) console.log(note);
+        if (toClaude && choosesClaude(saved)) {
+          const look = await lookAtClaude();
+          console.log(`Claude Code: ${terminalLine(look.reason)}`);
+          if (look.program) console.log(`  program:     ${terminalLine(look.program)}${look.version ? ` (${look.version})` : ""}`);
+          console.log(`Each prompt goes to ${CLAUDE_GOES} ${CLAUDE_ADDS}`);
+        } else if (claudeAcceptance(root, saved)?.accepted === false) console.error(CLAUDE_NOT_ACCEPTED);
         const acceptance = commandAcceptance(root, saved);
         if (acceptance && !acceptance.accepted) console.error(`${NOT_ACCEPTED} (dp bmo status shows the command.)`);
       },
@@ -2529,7 +2560,7 @@ function bmoCommands(p: Command): void {
       const creds = credentialStore(root);
       if (settings.backend === "command") die("dp bmo eval does not run the command backend: use --canned, or the backend handoff or direct for --preview and --yes-send.");
       if (!handoff) {
-        const can = canRun(settings, creds);
+        const can = canRun(settings, creds, root);
         if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
       }
       // A handoff calls no provider: its destination is the handoff alone, as `destinationOf` gives for the handoff backend.
@@ -2546,7 +2577,7 @@ function bmoCommands(p: Command): void {
         err(`BMO evaluation: ${built.length} case${built.length === 1 ? "" : "s"}, prompts built with a budget of ${EVAL_BUDGET_TOKENS} tokens.`);
         for (const b of built) err(`  ${b.c.key}  ${b.prompt.template}  about ${b.prompt.estTokens} tokens, ${b.prompt.attachments.length} file${b.prompt.attachments.length === 1 ? "" : "s"}`);
         err(`Estimated input: about ${tokens} tokens in all${cost ? `, about ${cost.input.toFixed(4)} in the price's currency (input only)` : ""}.`);
-        err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+        err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${sentTo(dest)}`);
         err(`Combined hash: ${combined}`);
         const over = built.filter((b) => sizeRefusal(b.plan.task, b.prompt.estTokens, b.plan.context)).length;
         const filters = `${o.task ? ` --task ${shellWord(o.task)}` : ""}${o.case ? ` --case ${shellWord(o.case)}` : ""}`;
@@ -2592,7 +2623,7 @@ function bmoCommands(p: Command): void {
           backendFor: handoff
             ? (b: BuiltCase) => handoffBackendAt(path.join(previewDir(dpDir), b.c.task, b.c.id), previewFolderLabel(b.c.key))
             : (() => {
-                const backend = directBackend(settings, creds);
+                const backend = directBackend(settings, creds, { root });
                 return () => backend;
               })(),
           ...(handoff ? {} : { log: { dpDir, settings, who: gitUserName(root) ?? null, combined }, stopOnBackendError: true }),

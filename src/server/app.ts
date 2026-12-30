@@ -178,5 +178,15 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
 /** A single project seen as a hub of one. */
 function singleHub(root: string, ctx: Ctx): HubCtx {
   const entry = { id: "main", name: "", path: root, root: ctx.project.root, catalog: false, ctx: () => ctx };
-  return { mode: "single", name: () => ctx.project.workspace.name, dir: root, auth: ctx.auth, readOnly: ctx.readOnly, entries: () => [entry], catalogId: null, now: ctx.now };
+  return {
+    mode: "single",
+    name: () => ctx.project.workspace.name,
+    dir: root,
+    auth: ctx.auth,
+    readOnly: ctx.readOnly,
+    localAdmin: ctx.localAdmin,
+    entries: () => [entry],
+    catalogId: null,
+    now: ctx.now,
+  };
 }
