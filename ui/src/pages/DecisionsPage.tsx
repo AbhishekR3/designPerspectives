@@ -215,7 +215,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
           </button>
         )}
         {(canEdit || canPropose) && (
-          <button className="primary" onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
+          <button className={creating || editing ? undefined : "primary"} onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
             <Icon name="plus" size={14} /> {canEdit ? "New decision" : "Propose a decision"}
           </button>
         )}

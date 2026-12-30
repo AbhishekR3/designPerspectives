@@ -525,7 +525,7 @@ export function AddConnection({ direction, self, state, mutate }: { direction: "
         <input type="text" value={description} placeholder="Uses" onChange={(e) => setDescription(e.target.value)} data-testid={`add-${direction}-description`} />
       </label>
       <div className="row">
-        <button className="primary small" disabled={!chosen || busy} aria-busy={busy} onClick={submit} data-testid={`add-${direction}-submit`}>
+        <button className="small" disabled={!chosen || busy} aria-busy={busy} onClick={submit} data-testid={`add-${direction}-submit`}>
           Add
         </button>
         <button className="ghost small" onClick={close} data-testid={`add-${direction}-cancel`}>

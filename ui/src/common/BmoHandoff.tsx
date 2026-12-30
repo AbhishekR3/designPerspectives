@@ -65,6 +65,7 @@ export function BmoHandoffSteps({
   overId,
   warnId,
   kept,
+  main = true,
 }: {
   request: BmoRequest;
   preview: BmoPreview;
@@ -77,6 +78,8 @@ export function BmoHandoffSteps({
   /** The id of what a person should know before the files are written. */
   warnId?: string;
   kept?: RefObject<KeptReplies>;
+  /** No: something else is the step to take here, such as a split of what is too large. */
+  main?: boolean;
 }) {
   const earlier = kept?.current.get(preview.hash) ?? "";
   const [offer, setOffer] = useState<HandoffOffer | null>(null);
@@ -180,7 +183,7 @@ export function BmoHandoffSteps({
   useEffect(() => {
     if (!offer || !goOn.current) return;
     goOn.current = false;
-    steps.current?.querySelector<HTMLElement>(".handoff-offer button.primary, .handoff-offer textarea")?.focus();
+    steps.current?.querySelector<HTMLElement>('.handoff-offer [data-step="read"], .handoff-offer textarea')?.focus();
   }, [offer]);
   const readKept = async () => {
     goOn.current = true;
@@ -197,7 +200,7 @@ export function BmoHandoffSteps({
       )}
       <div className="row wrap">
         <button
-          className={offer ? undefined : "primary"}
+          className={offer || !main ? undefined : "primary"}
           onClick={() => void write()}
           // Not `disabled`: the button keeps the keyboard while it writes, and can be reached to hear why it does nothing.
           aria-disabled={busy !== null || tooLarge || undefined}
@@ -271,7 +274,14 @@ export function BmoHandoffSteps({
               ) : (
                 <div className="row wrap">
                   {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
-                  <button className="primary" onClick={() => busy === null && void read()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+                  <button
+                    className={main ? "primary" : undefined}
+                    data-step="read"
+                    onClick={() => busy === null && void read()}
+                    aria-disabled={busy !== null || undefined}
+                    aria-busy={busy === "read"}
+                    data-testid={t("handoff-read")}
+                  >
                     Read the answer
                   </button>
                 </div>

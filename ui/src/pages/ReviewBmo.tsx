@@ -322,10 +322,10 @@ export function UseForm({
         </p>
       )}
       <div className="dreview-actions">
-        <button type="button" className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+Enter" data-testid={`review-use-save-${item.id}`}>
+        <button type="button" className="small" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+Enter" data-testid={`review-use-save-${item.id}`}>
           Save as my answer
         </button>
-        <button type="button" className="small" onClick={() => void cancel()} data-testid={`review-use-cancel-${item.id}`}>
+        <button type="button" className="ghost small" onClick={() => void cancel()} data-testid={`review-use-cancel-${item.id}`}>
           Cancel
         </button>
       </div>

@@ -171,6 +171,7 @@
   gap: 2px;
 }
 .run-row {
+  font-variant-numeric: tabular-nums;
   width: 100%;
   display: flex;
   align-items: center;
@@ -206,7 +207,7 @@
   overflow-wrap: anywhere;
   flex: 1 1 8em;
   min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 /* Who acted last, and why a call was not paused: lines of their own under the row. */
 .run-more {
@@ -243,7 +244,7 @@
 }
 .msg-edit textarea,
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 .call-actions {
@@ -374,6 +375,7 @@
   background: var(--danger);
 }
 .span-ms {
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .span-error {

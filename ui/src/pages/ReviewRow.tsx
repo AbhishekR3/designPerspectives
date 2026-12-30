@@ -540,10 +540,10 @@ function Note({ item, ctx, onTyped, usedNote }: { item: ChecklistItem; ctx: RowC
       {dirty && ctx.gone && <Gone id={id} what="note" />}
       {dirty && (
         <div className="dreview-actions">
-          <button className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" aria-label={`Save the note: ${item.text}`} data-testid={`review-note-save-${id}`}>
+          <button className="small" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" aria-label={`Save the note: ${item.text}`} data-testid={`review-note-save-${id}`}>
             Save the note
           </button>
-          <button className="small" onClick={() => void cancel()} aria-label={`Cancel the note: ${item.text}`} data-testid={`review-note-cancel-${id}`}>
+          <button className="ghost small" onClick={() => void cancel()} aria-label={`Cancel the note: ${item.text}`} data-testid={`review-note-cancel-${id}`}>
             Cancel
           </button>
         </div>
@@ -683,10 +683,10 @@ function FollowUpForm({ item, taken, ctx, onSend, onDone }: { item: ChecklistIte
         />
       </label>
       <div className="dreview-actions">
-        <button className="small primary" aria-busy={busy} disabled={!text.trim()} onClick={() => void add()} title="Ctrl/Cmd+Enter" data-testid={`review-follow-up-add-${item.id}`}>
+        <button className="small" aria-busy={busy} disabled={!text.trim()} onClick={() => void add()} title="Ctrl/Cmd+Enter" data-testid={`review-follow-up-add-${item.id}`}>
           <Icon name="checklist" size={12} /> Add to the checklist
         </button>
-        <button className="small" onClick={() => void cancel()} data-testid={`review-follow-up-cancel-${item.id}`}>
+        <button className="ghost small" onClick={() => void cancel()} data-testid={`review-follow-up-cancel-${item.id}`}>
           Cancel
         </button>
       </div>

@@ -285,7 +285,16 @@ export function PreviewCard({
         )}
       </div>
       {handoff && !(needed && over) && (
-        <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} kept={handoff.kept} />
+        <BmoHandoffSteps
+          request={handoff.request}
+          preview={preview}
+          onResult={handoff.onResult}
+          onPreviewAgain={handoff.onPreviewAgain}
+          idPrefix="bmo-chat"
+          overId={overId}
+          kept={handoff.kept}
+          main={!needed}
+        />
       )}
     </div>
   );

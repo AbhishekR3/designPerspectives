@@ -263,7 +263,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
               </button>
             )}
             <button
-              className="primary"
+              className={editing !== null || (empty && starterLeft > 0) ? undefined : "primary"}
               onClick={() => setEditing("new")}
               disabled={busy || editing !== null}
               title={editing === null ? undefined : "Save or cancel the note that is open first"}

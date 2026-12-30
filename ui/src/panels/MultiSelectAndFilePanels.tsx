@@ -432,7 +432,7 @@ export function FilePanel({ node, ...p }: Common & { node: DiagramNode }) {
       <div className="panel-kind">File</div>
       <h2 className="panel-title">{node.name}</h2>
       <div className="muted small">{node.filePath}</div>
-      <button className="primary" onClick={() => p.onOpenFile(node.filePath!)} data-testid="open-file">
+      <button onClick={() => p.onOpenFile(node.filePath!)} data-testid="open-file">
         {p.state.model.ref.startsWith("draft:") && !p.state.readOnly ? "Open file to plan a change" : "Open file"}
       </button>
       <div className="connections">

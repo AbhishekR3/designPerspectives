@@ -3,6 +3,7 @@ import type { Colours } from "../colours";
 import { Icon, iconFor } from "../common/icons";
 import type { KeyHead, KeySampleData } from "../common/keyTypes";
 import { OUTLINE_SHAPES } from "./looks";
+import { PICTURE_FONT } from "./picture";
 import { Shape } from "./typeSymbols";
 
 /** The size of a sample, the same for each kind, so that the words of a key stand under one another. */
@@ -12,7 +13,6 @@ export const KEY_SAMPLE_H = 20;
 const W = KEY_SAMPLE_W;
 const H = KEY_SAMPLE_H;
 const MID = H / 2;
-const FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 /** An icon of `size` with its middle at (x, y). Its colour is set here, because the icon draws with `currentColor`. */
 const IconAt = ({ name, size, x, y, color }: { name: string; size: number; x: number; y: number; color: string }) => (
@@ -103,7 +103,7 @@ function drawing(s: KeySampleData, c: Colours): ReactNode {
           <rect x={1} y={2.5} width={W - 2} height={15} rx={4} fill={s.fill ?? "none"} stroke={s.border} strokeWidth={1} strokeDasharray={s.dashed ? "3 2" : undefined} />
           {s.icon && <IconAt name={s.icon} size={11} x={W / 2} y={MID} color={s.color} />}
           {s.text && (
-            <text x={W / 2} y={MID + 3.2} textAnchor="middle" fontSize={9} fontWeight={500} fontFamily={FONT} fill={s.color}>
+            <text x={W / 2} y={MID + 3.2} textAnchor="middle" fontSize={9} fontWeight={500} fontFamily={PICTURE_FONT} fill={s.color}>
               {s.text}
             </text>
           )}

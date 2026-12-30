@@ -8,3 +8,9 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** A font file: its address in the app, its bytes as a data: address in a static export (Vite puts every file into the script there). */
+declare module "*.woff2" {
+  const file: string;
+  export default file;
+}

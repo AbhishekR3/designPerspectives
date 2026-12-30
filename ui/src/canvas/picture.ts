@@ -9,11 +9,12 @@
 import { encodePart } from "../common/encodePart.js";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyHead, type KeyRow, type PictureHeading } from "../common/keyTypes.js";
 import type { Colours } from "../colours.js";
+import { FONT_NAME } from "../fonts/parts.js";
 import type { Rect } from "./makeRoom.js";
 import type { Pt } from "./routing.js";
 
-/** The fonts of the app, without the names that only some browsers know. */
-export const PICTURE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+/** The typeface of the app, which a picture carries inside (`withFont`), and then the fonts of a computer, without the names that only some browsers know. */
+export const PICTURE_FONT = `${FONT_NAME}, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`;
 
 /** The kinds of text in a picture. `line` is the height of one line. */
 export const PICTURE_TEXT = {
@@ -68,7 +69,7 @@ const ROW_GAP = 6;
 const GROUP_GAP = 14;
 /** A group of the key up to this height is kept in one column, also where the picture has room for more columns. */
 const KEEP_TOGETHER = 320;
-/** Texts are taken to be this much wider than measured: the computer that opens the SVG may have another font. */
+/** Texts are taken to be this much wider than measured: a browser reads the font in the SVG, but a drawing program may take one of its own. */
 const FONT_SLACK = 1.08;
 
 /** A text in its place: `y` is the baseline of the first line. The lines put together are the whole text, so a line that ends between two words ends with a space. */
@@ -398,6 +399,12 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
       svg.slice(close),
     ].join(""),
   );
+}
+
+/** The picture with the typeface inside it: `style` is the markup of a <style> with the rules of the font. It stands right behind the name of the picture, before the first text. */
+export function withFont(svg: string, style: string): string {
+  const at = svg.indexOf("</title>") + "</title>".length;
+  return svg.slice(0, at) + style + svg.slice(at);
 }
 
 // ---------------------------------------------------------------- PNG

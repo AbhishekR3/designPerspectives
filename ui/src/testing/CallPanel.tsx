@@ -211,7 +211,7 @@ export function CallPanel({
           <MessageFields form={reqForm} setForm={setReqForm} kind="request" original={detail.request} testId="call-req" />
           {reqForm.body && <SamplePayload text={reqForm.body} previous={rel?.example || undefined} testId="call-req-sample" />}
           <div className="call-actions">
-            <button className="primary" onClick={() => void actions.release(call.id, { do: "continue", ...(hasReq ? { request: reqChanges } : {}) })} data-testid="call-continue">
+            <button onClick={() => void actions.release(call.id, { do: "continue", ...(hasReq ? { request: reqChanges } : {}) })} data-testid="call-continue">
               Continue
             </button>
             <button onClick={() => void actions.release(call.id, { do: "continue", pauseOnReply: true, ...(hasReq ? { request: reqChanges } : {}) })} data-testid="call-continue-pause-reply">
@@ -259,7 +259,7 @@ export function CallPanel({
               <h4>Reply, paused</h4>
               <MessageFields form={resForm} setForm={setResForm} kind="reply" original={detail.response} testId="call-res" />
               <div className="call-actions">
-                <button className="primary" onClick={() => void actions.release(call.id, { do: "continue-response", ...(hasRes ? { response: resChanges } : {}) })} data-testid="call-continue">
+                <button onClick={() => void actions.release(call.id, { do: "continue-response", ...(hasRes ? { response: resChanges } : {}) })} data-testid="call-continue">
                   Continue
                 </button>
                 <button onClick={() => void actions.release(call.id, { do: "continue-response", step: true, ...(hasRes ? { response: resChanges } : {}) })} data-testid="call-step">
@@ -284,7 +284,6 @@ export function CallPanel({
               <MessageFields form={reqForm} setForm={setReqForm} kind="request" original={detail.request} testId="call-again" />
               <div className="call-actions">
                 <button
-                  className="primary"
                   onClick={() => {
                     void actions.resend(call.id, hasReq ? reqChanges : undefined);
                     setAgain(false);

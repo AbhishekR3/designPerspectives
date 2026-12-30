@@ -9,14 +9,17 @@ import {
   composeSvg as compose,
   joinBounds,
   PICTURE_TEXT,
+  PICTURE_FONT,
   pictureHeadId,
   planPicture,
   ratiosToTry,
+  withFont,
   wrapText,
   type Measure,
   type PicturePlan,
   type PlannedText,
 } from "../../ui/src/canvas/picture.js";
+import { FONT_NAME, fontRule, partsFor, type FontPart } from "../../ui/src/fonts/parts.js";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyRow, type PictureHeading } from "../../ui/src/common/keyTypes.js";
 
 /** Every character as wide as 0.6 of the size of the font. */
@@ -226,6 +229,30 @@ describe("arrowheads", () => {
     ];
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9_-]*$/i);
+  });
+});
+
+describe("the typeface in a picture", () => {
+  const ALL: FontPart[] = ["cyrillic-ext", "cyrillic", "greek-ext", "greek", "vietnamese", "latin-ext", "latin"];
+
+  test("only the parts that the text needs are taken, and a character that is in several parts takes the last one", () => {
+    expect(partsFor("Payments Service: 24 calls, 3 % slower", ALL)).toEqual(["latin"]);
+    expect(partsFor("Zażółć", ALL)).toEqual(["latin-ext", "latin"]);
+    expect(partsFor("Оплата and Πληρωμή", ALL)).toEqual(["cyrillic", "greek", "latin"]);
+    expect(partsFor("", ALL)).toEqual([]);
+  });
+
+  test("what no part has, or a part that is not there, takes nothing", () => {
+    expect(partsFor("\u2192\u2605\u4e2d", ALL)).toEqual([]);
+    expect(partsFor("Оплата", ["latin-ext", "latin"])).toEqual([]);
+  });
+
+  test("the font stands right behind the title and is the first one that a text of the picture asks for", () => {
+    const rule = fontRule("latin", "AAAA");
+    expect(rule).toContain(`font-family:${FONT_NAME};`);
+    expect(rule).toContain('url(data:font/woff2;base64,AAAA) format("woff2")');
+    expect(withFont("<svg><title>A</title><g/></svg>", `<style>${rule}</style>`)).toBe(`<svg><title>A</title><style>${rule}</style><g/></svg>`);
+    expect(PICTURE_FONT.startsWith(`${FONT_NAME}, `)).toBe(true);
   });
 });
 

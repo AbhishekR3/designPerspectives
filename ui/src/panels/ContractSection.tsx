@@ -189,7 +189,7 @@ function ContractForm({ initial, label, onSave, onCancel }: { initial?: Contract
       <div className="row">
         <button
           type="submit"
-          className="primary small"
+          className="small"
           disabled={typeof entry === "string"}
           aria-describedby={typeof entry === "string" ? `${id}-why` : undefined}
           aria-busy={busy}
@@ -197,7 +197,7 @@ function ContractForm({ initial, label, onSave, onCancel }: { initial?: Contract
         >
           Save
         </button>
-        <button type="button" className="small" onClick={() => void confirmLeave().then((yes) => yes && onCancel())} data-testid="contract-cancel">
+        <button type="button" className="ghost small" onClick={() => void confirmLeave().then((yes) => yes && onCancel())} data-testid="contract-cancel">
           Cancel
         </button>
         {typeof entry === "string" && (

@@ -493,7 +493,7 @@ kbd {
   width: 100%;
   height: min(60vh, 480px);
   min-height: 160px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.45;
   tab-size: 4;
@@ -1049,7 +1049,7 @@ kbd {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   tab-size: 4;
 }

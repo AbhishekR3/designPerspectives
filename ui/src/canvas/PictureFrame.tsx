@@ -4,9 +4,10 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Colours } from "../colours";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
+import { fontReady, fontRulesFor } from "../fonts/inter";
 import { KEY_SAMPLE_H, KEY_SAMPLE_W, KeySample } from "./KeySample";
 import type { Rect } from "./makeRoom";
-import { composeSvg, drawPng, PICTURE_FONT, PICTURE_TEXT, pictureHeadId, planPicture, type Measure, type PictureHead, type PicturePlan, type PlannedKey, type PlannedText } from "./picture";
+import { composeSvg, drawPng, PICTURE_FONT, PICTURE_TEXT, pictureHeadId, planPicture, withFont, type Measure, type PictureHead, type PicturePlan, type PlannedKey, type PlannedText } from "./picture";
 
 // The title and the key of a downloaded picture, and the run that takes one. Everything is plain SVG with its colours and fonts
 // written on it: a picture has no stylesheet, and no variables.
@@ -263,6 +264,10 @@ export interface Picture {
   height: number;
 }
 
+/** Waits for the font of the title and the key, whose lines are planned by their width. To call before a picture is taken: it can take a moment, and the page may change in it. */
+export const pictureFont = (frame: Pick<PictureRequest, "heading" | "rows"> | null): Promise<void> =>
+  fontReady([frame?.heading?.title, ...(frame?.heading?.lines ?? []), ...(frame?.rows ?? []).map((r) => r.label)].join(" "));
+
 /** Takes a picture of the diagram as it is on the page now. */
 export async function takePicture(o: PictureRequest): Promise<Picture> {
   const plan = planPicture({ bounds: o.bounds, heading: o.heading, rows: o.rows, sample: { w: KEY_SAMPLE_W, h: KEY_SAMPLE_H }, measure: browserMeasure() });
@@ -275,7 +280,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     height,
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${shift.x}px, ${shift.y}px) scale(1)` },
     includeStyleProperties: copiedStyles(),
-    skipFonts: true, // The app has none of its own, and the page policy of a static export does not let a stylesheet be read back.
+    skipFonts: true, // It would look for them in the stylesheets, and the app's is not there: `withFont` puts it in.
     filter: o.keep,
   }).finally(() => {
     wholeTexts();
@@ -286,7 +291,9 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     <PictureTitle title={plan.title} about={plan.about} colours={o.colours} />,
     plan.key && <PictureKey planned={plan.key} width={width} colours={o.colours} />,
   );
-  return { svg: composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after, colours: o.colours }), width, height };
+  const svg = composeSvg({ capture, title: o.heading?.title ?? o.fallbackTitle, defs, before, after, colours: o.colours });
+  const [font = ""] = markupOf(<style>{await fontRulesFor(svg)}</style>);
+  return { svg: withFont(svg, font), width, height };
 }
 
 /** The file of a picture, with the pixels for each unit of it. Null: the browser could not draw the PNG at any size, and an SVG is the way out. */

@@ -180,7 +180,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
         </p>
         {canEdit && (
           <button
-            className="small primary"
+            className="small"
             disabled={busy}
             onClick={() => {
               setBusy(true);
@@ -307,7 +307,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
                   Verify again
                 </button>
                 {!gone.has(key) && (
-                  <button className="small primary" onClick={() => void decide(key, "accept")} disabled={busy} data-testid="review-accept">
+                  <button className="small" onClick={() => void decide(key, "accept")} disabled={busy} data-testid="review-accept">
                     Accept
                   </button>
                 )}

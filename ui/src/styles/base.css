@@ -40,6 +40,12 @@ body > noscript {
 .icon-svg.flip {
   transform: rotate(180deg);
 }
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
 button {
   font: inherit;
   border: 1px solid var(--line-strong);
@@ -66,6 +72,8 @@ button[aria-disabled="true"] {
 button[aria-disabled="true"]:focus-visible {
   opacity: 0.75;
 }
+/* The main button, for the one step that a page or a dialog is there for: at most one in each. What else can be done, the Save of one part
+   of a page and what a panel or a list offers are plain buttons; next to a plain Save, Cancel is a `ghost` one. */
 button.primary {
   background: var(--primary);
   border-color: var(--primary);
@@ -318,6 +326,11 @@ a {
 .spacer {
   flex: 1;
 }
+/* Numbers that stand under each other: every digit is as wide as the next. */
+table,
+.count {
+  font-variant-numeric: tabular-nums;
+}
 .count {
   color: var(--muted);
   font-weight: normal;
@@ -409,6 +422,6 @@ a {
   background: var(--raise);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }

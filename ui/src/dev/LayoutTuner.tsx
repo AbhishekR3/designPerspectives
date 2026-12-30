@@ -255,7 +255,7 @@ function Tuner() {
                 aria-label="Values to copy"
                 value={fallback}
                 rows={10}
-                style={{ ...inputStyle, width: "100%", boxSizing: "border-box", fontFamily: "monospace", marginBottom: 6 }}
+                style={{ ...inputStyle, width: "100%", boxSizing: "border-box", fontFamily: "var(--font-mono)", marginBottom: 6 }}
                 onFocus={(e) => e.currentTarget.select()}
               />
             )}

@@ -295,7 +295,6 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     <button
       key={what}
       type="button"
-      className={main && !next ? "primary" : undefined}
       data-focus={main ? "draft" : undefined}
       aria-disabled={making !== null || planning || undefined}
       aria-busy={making === what}
@@ -434,7 +433,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
                   {!noSend && (
                     <button
                       type="button"
-                      className={t.n === next?.n ? "primary small" : "small"}
+                      className="small"
                       data-focus={t.n === next?.n ? "next" : undefined}
                       aria-label={t.state === "answered" ? `Ask this part again: ${partTitle(t)}` : undefined}
                       aria-disabled={planning || making !== null || undefined}

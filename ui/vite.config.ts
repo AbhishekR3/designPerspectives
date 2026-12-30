@@ -1,9 +1,19 @@
+import fs from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // The build goes into ../static, which ships in the npm package, so users never build the UI.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      // The licence of the typeface goes where its files go.
+      name: "font-licence",
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: "assets/inter-OFL.txt", source: fs.readFileSync(new URL("./src/fonts/OFL.txt", import.meta.url)) });
+      },
+    },
+  ],
   define: { __DP_EXPORT_BUILD__: "false" },
   build: {
     outDir: "../static",

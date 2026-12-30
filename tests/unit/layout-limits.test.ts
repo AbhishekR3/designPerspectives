@@ -320,8 +320,11 @@ describe("layout limits: the built bundles", () => {
   const dirs = ["static/assets", "static-export/assets"];
   const markers = ["dp-layout-tuner", "dp.dev.layoutLimits", "Layout limits (development only)"];
 
-  test.each(dirs)("%s holds exactly app.css, app.js and diagram-layout.js", (dir) => {
-    expect(fs.readdirSync(path.join(ROOT, dir)).sort()).toEqual(["app.css", "app.js", "diagram-layout.js"]);
+  test.each(dirs)("%s holds exactly app.css, app.js and diagram-layout.js, and the app the files of its typeface", (dir) => {
+    // An export has the font in app.js: it is copied as these three files (ASSET_FILES).
+    const font = fs.readdirSync(path.join(ROOT, "ui/src/fonts")).filter((f) => f.endsWith(".woff2"));
+    expect(font).toHaveLength(7);
+    expect(fs.readdirSync(path.join(ROOT, dir)).sort()).toEqual(["app.css", "app.js", "diagram-layout.js", ...(dir === "static/assets" ? [...font, "inter-OFL.txt"] : [])].sort());
   });
 
   test("the tuner's markers are in its source and in no bundle", () => {

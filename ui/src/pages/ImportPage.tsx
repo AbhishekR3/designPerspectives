@@ -361,7 +361,6 @@ function ImportHome({
                 <Section id="scan" title="What the scan found" badge={NO_LLM_BADGE} intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
                   <div className="row wrap">
                     <button
-                      className="primary"
                       onClick={() => !state.codeOff && void scan()}
                       disabled={!canImport || scanning}
                       aria-disabled={state.codeOff ? true : undefined}
@@ -939,7 +938,7 @@ function BringIn({
           <div data-testid="bmo-panel">
             <span className="pill-badge import-badge">{NEEDS_LLM_BADGE}</span>
             <p className="muted small">BMO reads the files the scan found for this level and writes an import file. You see exactly what is sent before it goes.</p>
-            <button className="primary" onClick={() => setSheet(true)} disabled={needsContainer && !chosen} data-testid="bmo-import-level">
+            <button onClick={() => setSheet(true)} disabled={needsContainer && !chosen} data-testid="bmo-import-level">
               Ask BMO to import {level.toUpperCase()}
             </button>
           </div>
@@ -1015,7 +1014,7 @@ function Describe({ box, state, disabled, onDraft, onOpenDraft }: { box: Describ
         {room}
       </span>
       <div className="row wrap">
-        <button className="primary" onClick={() => setSheet(true)} disabled={!text.trim() || tooBig} data-testid="describe-bmo">
+        <button onClick={() => setSheet(true)} disabled={!text.trim() || tooBig} data-testid="describe-bmo">
           Ask BMO
         </button>
       </div>

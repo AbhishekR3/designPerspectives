@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { api, callAs, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
 import { differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
@@ -32,6 +32,8 @@ async function openAgain(page: Page, key: string): Promise<void> {
   await page.reload();
   await openDiagram(page, key);
 }
+/** A picture carries dp's own typeface, and reads it from dp: the file with the Latin letters, which is all that the demo needs. */
+const ofTypeface = (r: Request) => new URL(r.url()).pathname === "/assets/inter-latin.woff2";
 const ids = (svg: SvgPicture) => svg.key!.rows.map((r) => r.id);
 const inside = (svg: SvgPicture, a: Area) => a.x >= 0 && a.y >= 0 && a.x + a.w <= svg.w && a.y + a.h <= svg.h;
 const drawnBoxes = (page: Page) => page.locator(".c4-node").evaluateAll((all) => all.map((n) => n.getAttribute("data-testid")!.slice("node-".length)).sort());
@@ -173,7 +175,7 @@ test.describe("nothing in the file that the picture does not show", () => {
     fs.writeFileSync(sidecar, JSON.stringify(sc, null, 2));
     await openAgain(page, KEY);
     const asked: string[] = [];
-    page.on("request", (r) => asked.push(r.url().slice(0, 100)));
+    page.on("request", (r) => ofTypeface(r) || asked.push(r.url().slice(0, 100)));
     expect(sameFile(await take(page, "png"), plain)).toBe(true);
     // The values of a tag group on the boxes, in the dock and in the key.
     await page.getByTestId("dock-tags").click();
@@ -603,7 +605,7 @@ test.describe("the PNG and the screen", () => {
     const styled = await styles();
     const placesSince = await watchPlaces(page);
     const sent: string[] = [];
-    page.on("request", (r) => sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
+    page.on("request", (r) => ofTypeface(r) || sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
     await take(page, "svg");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
     expect(await styles()).toEqual(styled);

@@ -230,10 +230,16 @@ button.drill-mark:hover {
 .status-pill.removed svg {
   color: var(--status-removed);
 }
+/* A selected box has a firm outline with a gap to it, and the box of the current step a glow and no gap: both can be seen on one box, also by somebody
+   who does not see the colours. The lines are never under 2 screen pixels, however far the diagram is zoomed out. */
+.react-flow__node-c4 {
+  --select-gap: max(3px, calc(1.5px / var(--zoom, 1)));
+  --select-line: max(2px, calc(2px / var(--zoom, 1)));
+}
 .c4-node.selected .card-bg,
 .c4-node.selected .shape-svg {
-  outline: 2px solid var(--amber);
-  outline-offset: 3px;
+  outline: var(--select-line) solid var(--select);
+  outline-offset: var(--select-gap);
   border-radius: 9px;
 }
 .c4-node.flow-active .card-bg {
@@ -321,11 +327,11 @@ button.drill-mark:hover {
   width: 10px !important;
   height: 10px !important;
   background: var(--bg) !important;
-  border: 2px solid var(--amber) !important;
+  border: 2px solid var(--select) !important;
   border-radius: 2px !important;
 }
 .resize-line {
-  border-color: var(--amber) !important;
+  border-color: var(--select) !important;
 }
 .react-flow__resize-control {
   z-index: var(--z-resize);
@@ -375,18 +381,20 @@ button.drill-mark:hover {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-/* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. */
+/* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. The ring and the outline
+   have one colour, so between them is a gap as wide as the outline. */
 .react-flow__node-c4:focus-visible::after {
   --ring: max(3px, calc(2px / var(--zoom, 1))); /* never under 2 screen pixels, however far the diagram is zoomed out */
+  --ring-out: calc(var(--select-gap) + 2 * var(--select-line) + var(--ring));
   content: "";
   position: absolute;
-  inset: calc(-7px - var(--ring));
+  inset: calc(-1 * var(--ring-out));
   border: var(--ring) solid var(--accent);
   border-radius: 14px;
   pointer-events: none;
 }
 .react-flow__node-c4:focus-visible:has(.kind-person)::after {
-  top: calc(-19px - var(--ring)); /* around the badge that stands above the card */
+  top: calc(-12px - var(--ring-out)); /* around the badge that stands above the card */
 }
 .react-flow__edge:focus-visible .react-flow__edge-interaction {
   stroke: var(--accent);
@@ -428,7 +436,7 @@ button.drill-mark:hover {
   stroke-dasharray: 6 5;
 }
 .react-flow__edge-path.c4-edge.selected {
-  stroke: var(--amber);
+  stroke: var(--select);
   stroke-width: 3;
 }
 .react-flow__edge-path.c4-edge.current {
@@ -469,8 +477,11 @@ button.drill-mark:hover {
   border-color: var(--accent);
   box-shadow: 0 0 10px var(--glow);
 }
+/* A selected line: its label has the outline of a selected box, and that of the current step a glow. */
 .edge-label.selected {
-  border-color: var(--amber);
+  border-color: var(--select);
+  outline: 2px solid var(--select);
+  outline-offset: 2px;
 }
 .edge-label.variant-only {
   border-style: dashed;
@@ -546,7 +557,7 @@ button.drill-mark:hover {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid var(--amber);
+  border: 2px solid var(--select);
   background: var(--bg);
   pointer-events: all;
   cursor: move;
@@ -554,7 +565,7 @@ button.drill-mark:hover {
   z-index: var(--z-edge-grip);
 }
 .edge-grip.bend {
-  background: var(--amber);
+  background: var(--select);
   width: 12px;
   height: 12px;
 }
@@ -563,7 +574,7 @@ button.drill-mark:hover {
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: var(--amber);
+  background: var(--select);
 }
 /* react-flow controls, dark */
 .react-flow__controls {
@@ -780,6 +791,10 @@ button.drill-mark:hover {
 }
 
 /* Shift+drag selects several boxes; they are moved, nudged and deleted together (no frame of its own). */
+.react-flow__selection {
+  background: var(--select-soft);
+  border: 1px solid var(--select);
+}
 .react-flow__nodesselection {
   display: none;
 }

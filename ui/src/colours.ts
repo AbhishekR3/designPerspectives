@@ -62,6 +62,7 @@ export interface Colours {
   /** A line of no kind, and one that sums up others. */
   line: string;
   derivedLine: string;
+  /** The line that is selected: --select. */
   selected: string;
   flowCurrent: string;
   flowPast: string;
@@ -102,7 +103,7 @@ const dark: Colours = {
   kindHue: { person: "#f0abfc", softwareSystem: "#60a5fa", container: "#2dd4bf", component: "#a78bfa", stage: "#c4b5fd", file: "#86efac" },
   line: "#6b727c",
   derivedLine: "#5d656f",
-  selected: "#f59e0b",
+  selected: "#5ee1f5",
   flowCurrent: "#5ee1f5",
   flowPast: "#2a7f8f",
   connection: {
@@ -161,7 +162,7 @@ const light: Colours = {
   kindHue: { person: "#a21caf", softwareSystem: "#2563eb", container: "#0f766e", component: "#6d28d9", stage: "#7c3aed", file: "#15803d" },
   line: "#6f7782",
   derivedLine: "#7f8894",
-  selected: "#a84c08",
+  selected: "#0e7490",
   flowCurrent: "#0e7490",
   flowPast: "#438c9e",
   connection: {

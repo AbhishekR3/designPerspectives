@@ -48,6 +48,8 @@ export interface TurnLogProps {
   nameOf(id: string): string | undefined;
   /** Something is being sent or planned: the buttons that would start another wait. */
   busy: boolean;
+  /** A preview stands below, with the button that sends it: that is the main one then. */
+  previewing: boolean;
   canAdmin: boolean;
   askAgain(turn: BmoConversationTurn): AskAgainWith;
   onPreviewTurn(turn: BmoConversationTurn, again?: true): void;
@@ -163,13 +165,7 @@ function TurnAnswer({ turn, block, title, ...p }: { turn: BmoConversationTurn; b
       {again && (
         <div>
           {nothing && <p className="small">This answer has no statement with a valid citation.</p>}
-          <button
-            type="button"
-            className={nothing ? "small primary" : "ghost tiny"}
-            aria-disabled={p.busy || undefined}
-            onClick={() => !p.busy && p.onPreviewTurn(turn, true)}
-            data-testid="bmo-turns-again"
-          >
+          <button type="button" className={nothing ? "small" : "ghost tiny"} aria-disabled={p.busy || undefined} onClick={() => !p.busy && p.onPreviewTurn(turn, true)} data-testid="bmo-turns-again">
             {turn.kind === "combine" ? "Combine the answers again" : "Ask this part again"}
           </button>
         </div>
@@ -241,7 +237,7 @@ function PlanCard({ block, ...p }: { block: SplitBlockData } & TurnLogProps) {
         </p>
       )}
       <div className="row wrap">
-        <button type="button" className="primary small" aria-disabled={p.busy || undefined} onClick={() => !p.busy && p.onPreviewTurn(next)} data-testid="bmo-turns-next">
+        <button type="button" className={p.previewing ? "small" : "primary small"} aria-disabled={p.busy || undefined} onClick={() => !p.busy && p.onPreviewTurn(next)} data-testid="bmo-turns-next">
           {label}
         </button>
         {rest && (

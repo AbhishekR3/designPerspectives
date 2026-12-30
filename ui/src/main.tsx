@@ -11,6 +11,7 @@ import "./styles/dialogs.css";
 import "./styles/testing.css";
 import "./styles/pages.css";
 import "./styles/home.css";
+import { installFonts } from "./fonts/inter";
 import { AuthGate } from "./pages/SignIn";
 import { ErrorBoundary } from "./common/ErrorBoundary";
 import { Tooltip } from "./common/Tooltip";
@@ -23,6 +24,8 @@ import { installWindowClasses } from "./common/windowClasses";
 installNavigationGate();
 // Ctrl/Cmd+S on every page, including those outside App (CAN-12).
 installSaveShortcut();
+// The typeface, before the first text is drawn.
+installFonts();
 // Dark or light, set before the first render so that nothing flashes in the other one (MOD-14).
 installTheme();
 // The window-size attributes on <html> that the CSS rules use, set before the first render (CAN-05).

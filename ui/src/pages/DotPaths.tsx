@@ -125,7 +125,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
             <button type="button" onClick={add} data-testid="dot-paths-add">
               Add
             </button>
-            <button type="button" className="primary" onClick={() => void save()} disabled={!canSaveNow} data-testid="dot-paths-save">
+            <button type="button" onClick={() => void save()} disabled={!canSaveNow} data-testid="dot-paths-save">
               Save
             </button>
           </div>

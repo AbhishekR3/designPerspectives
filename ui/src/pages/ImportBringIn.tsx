@@ -165,7 +165,7 @@ export function ResultNotice({
           )}
         </p>
       )}
-      <button className="primary" onClick={() => onOpenDraft(result.draftId)} data-testid="import-open-draft">
+      <button onClick={() => onOpenDraft(result.draftId)} data-testid="import-open-draft">
         Open the draft
       </button>
     </div>
@@ -269,7 +269,7 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
             <textarea rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder='{"schemaVersion": 1, ...}' data-testid={t("handoff-result-text")} />
           </label>
           <div className="row">
-            <button className="primary" onClick={() => void read()} disabled={disabled || busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+            <button onClick={() => void read()} disabled={disabled || busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
               Read result.json
             </button>
           </div>
@@ -376,7 +376,7 @@ export function PastePanel({ example, disabled, onDraft }: { example: string | n
         <button onClick={() => void doCheck()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "check"} data-testid="paste-check">
           Check
         </button>
-        <button className="primary" onClick={() => void create()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "create"} data-testid="paste-create">
+        <button onClick={() => void create()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "create"} data-testid="paste-create">
           Create draft
         </button>
       </div>

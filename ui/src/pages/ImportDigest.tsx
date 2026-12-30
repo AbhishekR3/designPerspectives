@@ -202,7 +202,7 @@ function Summaries({
               <DecideButtons
                 busy={busy}
                 buttons={[
-                  { what: "accept", label: "Accept", primary: true },
+                  { what: "accept", label: "Accept" },
                   { what: "discard", label: "Discard" },
                 ]}
                 onPress={(what) => choose(what, proposal.hash)}
@@ -231,24 +231,15 @@ function Summaries({
  * The buttons of one summary. They take no press while they are new: they can come into the place of the buttons of another summary between the two
  * presses of a double click, and nobody has read the new one by then. They keep their names and the focus meanwhile.
  */
-function DecideButtons({
-  busy,
-  buttons,
-  onPress,
-}: {
-  busy: SummaryDecision | null;
-  buttons: readonly { what: SummaryDecision; label: string; primary?: true }[];
-  onPress(what: SummaryDecision): void;
-}) {
+function DecideButtons({ busy, buttons, onPress }: { busy: SummaryDecision | null; buttons: readonly { what: SummaryDecision; label: string }[]; onPress(what: SummaryDecision): void }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const wait = setTimeout(() => setReady(true), text.BUTTONS_WAIT_MS);
     return () => clearTimeout(wait);
   }, []);
-  return buttons.map(({ what, label, primary }) => (
+  return buttons.map(({ what, label }) => (
     <button
       key={what}
-      className={primary && "primary"}
       // `detail`: which press of a row of quick ones it is; 0 by keyboard.
       onClick={(e) => ready && e.detail <= 1 && onPress(what)}
       onKeyDown={noRepeat}

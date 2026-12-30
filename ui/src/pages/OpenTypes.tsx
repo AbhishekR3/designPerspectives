@@ -98,7 +98,7 @@ export function OpenTypesSection() {
           <button type="button" onClick={add} data-testid="open-types-add">
             Add
           </button>
-          <button type="button" className="primary" onClick={() => void save()} disabled={!canSaveNow} data-testid="open-types-save">
+          <button type="button" onClick={() => void save()} disabled={!canSaveNow} data-testid="open-types-save">
             Save
           </button>
         </div>

@@ -1,19 +1,49 @@
 /**
  * Estimated size of a line's label box, for placing labels before they are drawn. Calibrated against
  * the `.edge-label` styles (font 10.5px, padding 2px 7px, 1px border, max-width 180px, text clamped
- * to four lines, a technology line in 9.5px, a row of 10px badges). A little generous on width.
+ * to four lines, a technology line in 9.5px, a row of 10px badges) in the typeface dp ships, so it
+ * holds on every computer. A little generous on width: no label is drawn outside its room.
  */
 
 const MAX_W = 180;
 const FRAME_X = 16; // padding 7 + 7, border 1 + 1
 const FRAME_Y = 6; // padding 2 + 2, border 1 + 1
 const TEXT_LINES = 4;
-const CHAR = 5.3; // average glyph width at 10.5px
+const FONT = 10.5;
 const LINE = 13.65; // 10.5px at line-height 1.3
+const TECH_FONT = 9.5;
 const TECH_H = 12.4;
 const TECH_ICON = 13; // icon 10px + gap 3px
+const BADGE_FONT = 10;
+const BADGE_FRAME = 12; // padding 5 + 5, border 1 + 1
 const BADGE_ROW = 15;
 const BADGE_GAP = 3;
+
+/**
+ * How wide the letters of Inter are, as a share of the size of the font: letters of about one width together, each group as wide as its widest.
+ * Measured in a browser at the weights that a label uses, 400 and 500.
+ */
+const LETTERS: readonly (readonly [string, number])[] = [
+  [" Iijl", 0.28],
+  ["!',.:;\u00b7\u2019", 0.32],
+  ["()/[\\]`frt|", 0.4],
+  ['"*-1?^_{}\u201c\u201d', 0.53],
+  ["7FJLabcdeghknopqsuvxyz", 0.62],
+  ["#$&02345689BEPRSTZ", 0.67],
+  ["+<=>ACDGHKNOQUVXY~", 0.78],
+  ["mw", 0.9],
+  ["%@MW", 1.02],
+];
+const WIDTH = new Map(LETTERS.flatMap(([letters, w]) => [...letters].map((c) => [c, w] as const)));
+/** Any other letter: about as wide as the widest of its alphabet, and a Chinese or Japanese one as wide as the font is high. */
+const widthOf = (c: string): number => WIDTH.get(c) ?? (c < "\u0500" ? 0.78 : 1.02);
+
+/** The width of a text in a size of the font, on one line. */
+function textWidth(text: string, size: number): number {
+  let w = 0;
+  for (const c of text) w += widthOf(c);
+  return w * size;
+}
 
 export interface LabelContent {
   text: string;
@@ -27,22 +57,22 @@ export interface LabelContent {
 }
 
 /** Lines needed to wrap `text` into `width` pixels, by words, breaking words that are too long. */
-function wrapLines(text: string, charW: number, width: number): number {
-  const per = Math.max(1, Math.floor(width / charW));
+function wrapLines(text: string, size: number, width: number): number {
+  const space = textWidth(" ", size);
   let lines = 0;
   for (const para of text.split("\n")) {
     let used = 0;
     let n = 1;
     for (const word of para.split(/\s+/).filter(Boolean)) {
-      let len = word.length;
-      if (used > 0 && used + 1 + len <= per) used += 1 + len;
+      let w = textWidth(word, size);
+      if (used > 0 && used + space + w <= width) used += space + w;
       else {
         if (used > 0) n++;
-        while (len > per) {
+        while (w > width) {
           n++;
-          len -= per;
+          w -= width - size / 2; // a line of a broken word ends where the next letter has no room
         }
-        used = len;
+        used = w;
       }
     }
     lines += n;
@@ -51,20 +81,19 @@ function wrapLines(text: string, charW: number, width: number): number {
 }
 
 export function estimateLabelSize(c: LabelContent): { w: number; h: number } {
-  const k = (c.fontSize ?? 10.5) / 10.5;
-  const charW = CHAR * k;
+  const font = c.fontSize ?? FONT;
   const inner = MAX_W - FRAME_X;
-  const textW = c.text.length * charW;
   const tech = c.technologies.join(", ");
-  const techW = tech ? TECH_ICON + (tech.length + 1) * CHAR * (9.5 / 10.5) : 0;
-  const badgeW = c.badges.map((b) => b.length * 5.2 + 12);
+  const techW = tech ? TECH_ICON + textWidth(` ${tech}`, TECH_FONT) : 0;
+  const badge = (text: string) => textWidth(text, BADGE_FONT) + BADGE_FRAME;
+  const badgeW = c.badges.map(badge);
   const badgesW = badgeW.reduce((s, x) => s + x, 0) + BADGE_GAP * Math.max(0, badgeW.length - 1);
-  const chipW = c.chip ? Math.min(inner, c.chip.length * 5.2 + 12) : 0;
-  const w = Math.min(MAX_W, Math.ceil(Math.max(textW, techW, badgesW, chipW)) + FRAME_X);
+  const chipW = c.chip ? Math.min(inner, badge(c.chip)) : 0;
+  const w = Math.min(MAX_W, Math.ceil(Math.max(textWidth(c.text, font), techW, badgesW, chipW)) + FRAME_X);
 
-  const lines = Math.min(TEXT_LINES, wrapLines(c.text, charW, inner));
-  let h = FRAME_Y + lines * LINE * k;
-  if (tech) h += TECH_H;
+  const lines = Math.min(TEXT_LINES, wrapLines(c.text, font, inner));
+  let h = FRAME_Y + lines * LINE * (font / FONT);
+  if (tech) h += TECH_H * wrapLines(tech, TECH_FONT, inner - TECH_ICON);
   if (chipW) h += 2 + BADGE_ROW;
   if (badgeW.length) {
     let rows = 1;

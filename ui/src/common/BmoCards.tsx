@@ -10,6 +10,7 @@ export function BmoCardsResult({
   modelName,
   onGoTo,
   part,
+  main,
 }: {
   made: BmoCardsMade;
   /** What dp says about a pasted reply. */
@@ -20,6 +21,8 @@ export function BmoCardsResult({
   onGoTo?(section: string, page: string): void;
   /** What was asked, where nothing else beside the result names it. */
   part?: string;
+  /** In a dialog of its own the way to the first suggestion is the main button; on a page it is one of several. */
+  main?: boolean;
 }) {
   const about = part ? `${part}: ` : "";
   const said = notes.map((n, i) => (
@@ -47,7 +50,7 @@ export function BmoCardsResult({
       {said}
       {first && onGoTo && (
         <div className="row">
-          <button type="button" className="primary" onClick={() => onGoTo(first.section, first.page)} data-testid="bmo-cards-first">
+          <button type="button" className={main ? "primary" : undefined} onClick={() => onGoTo(first.section, first.page)} data-testid="bmo-cards-first">
             {made.suggestions + made.extras > 0 ? "Go to the first suggestion" : "Go to BMO's first question"}
           </button>
         </div>

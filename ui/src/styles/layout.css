@@ -52,7 +52,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--amber);
+  background: var(--select);
 }
 .sidebar {
   padding: var(--space-4) var(--space-4);
@@ -690,8 +690,9 @@ button.link.tree-link .tree-mark {
   border-left: 1px solid var(--accent-line);
 }
 .draft-strip .seg button.active {
-  background: var(--accent-fill);
-  color: var(--on-primary);
+  background: var(--panel);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--accent);
 }
 .draft-strip .strip-note {
   white-space: normal;

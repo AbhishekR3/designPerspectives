@@ -59,7 +59,7 @@ function BreakpointControls({ testing, targets, actions, subject }: { testing: T
               </button>
               {draft && (
                 <button
-                  className="small primary"
+                  className="small"
                   onClick={() => {
                     void patchBreakpoints(testing, targets, { conditions: draft.filter((c) => c.field.trim()) }, actions);
                     setDraft(null);
@@ -117,7 +117,7 @@ function PointControls({
         <>
           {point?.state === "saved" && <p className="small muted">An intercept point is remembered at port {point.port}. It is not listening.</p>}
           {point?.state === "error" && <p className="small danger">{point.error ?? "The intercept point could not start."}</p>}
-          <button className="primary" disabled={!target} onClick={onOpen} data-testid="point-open">
+          <button disabled={!target} onClick={onOpen} data-testid="point-open">
             Open intercept point
           </button>
           {!target && <span className="muted small"> It needs an address to forward to.</span>}

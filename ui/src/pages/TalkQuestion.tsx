@@ -222,7 +222,7 @@ export function TalkQuestion({ q, at, of, reply, readOnly, why, use, qid, save, 
             </p>
           )}
           <div className="row wrap">
-            <button aria-describedby={qid} type="submit" className="primary" data-testid="talk-save">
+            <button aria-describedby={qid} type="submit" data-testid="talk-save">
               Save answer
             </button>
             <button aria-describedby={qid} type="button" onClick={() => void sendWithout({ skip: true })} data-testid="talk-skip">

@@ -258,7 +258,9 @@ describe("what leaves a project with interview answers", () => {
     expect(files.size).toBeGreaterThan(3);
     const own = [...files].filter(([name]) => name.startsWith("data/") || name.endsWith(".html"));
     expect(own.length).toBeGreaterThan(1);
-    for (const [name, bytes] of files) expect(/zqx/i.exec(bytes.toString("utf8"))?.[0], name).toBeUndefined();
+    // Without the bytes of dp's typeface, in which any three letters can stand by chance.
+    const text = (bytes: Buffer) => bytes.toString("utf8").replace(/data:font\/woff2;base64,[A-Za-z0-9+/=]+/g, "");
+    for (const [name, bytes] of files) expect(/zqx/i.exec(text(bytes))?.[0], name).toBeUndefined();
     expect(own.some(([, bytes]) => /"interview"|"taken"|"mustNotOpen"/.test(bytes.toString("utf8")))).toBe(false);
     expect(/zqx/i.test(JSON.stringify(exportCsv({ root: dir })))).toBe(false);
   });

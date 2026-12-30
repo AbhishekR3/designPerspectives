@@ -415,14 +415,14 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
               </button>
             )}
             {bmo &&
-              shownAsks.map((a) => {
+              shownAsks.map((a, i) => {
                 const why = askBlocked(!!part, a.n, refs);
                 const off = loading || !!error || !!why;
                 return (
                   <button
                     key={a.testId}
                     type="button"
-                    className={canStart ? undefined : "primary"}
+                    className={canStart || i > 0 ? undefined : "primary"}
                     aria-disabled={off || undefined}
                     aria-describedby={why ? "review-ask-why" : undefined}
                     onClick={() => !off && part && bmo.onAsk(a.label, { task: a.task, ...part, ...a.more })}

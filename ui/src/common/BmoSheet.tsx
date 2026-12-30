@@ -285,6 +285,13 @@ export function BmoSheet({
   const errors = phase.name !== "failed" || problem ? [] : phase.errors.slice(plain ? 1 : 0);
   // What the person's own agent wrote and dp did not keep is still theirs: the steps stay, with the reply in its box.
   const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
+  const steps = handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over);
+  // The result has the way on (its draft, the decision, the first suggestion): that is the main button then, not Close.
+  const wayOn =
+    phase.name === "done" &&
+    ((phase.result.output === "import-file" && !!onOpenDraft) ||
+      (phase.result.output === "decision" && !!onOpenDecisions) ||
+      (phase.result.output === "import-cards" && phase.result.stored && !!phase.result.first && !!onGoTo));
 
   // An answer that is rows says that it is there; the region is in the dialog before its text.
   const rows = phase.name === "done" && reviewTools && phase.result.output === "text" ? phase.result : null;
@@ -489,7 +496,7 @@ export function BmoSheet({
       )}
       {phase.name === "preview" && !over && callFolder && <CallFolderWarning folder={callFolder} command={!handoff && !!phase.preview.destination.command} id={folderId} />}
 
-      {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
+      {steps && (
         <BmoHandoffSteps
           key={JSON.stringify(callPart ?? null)}
           request={sent}
@@ -499,6 +506,7 @@ export function BmoSheet({
           overId="bmo-too-large"
           warnId={callFolder ? folderId : undefined}
           kept={keptReplies}
+          main={!needed && !over}
         />
       )}
 
@@ -510,7 +518,7 @@ export function BmoSheet({
             </button>
             {!handoff && !(needed && over) && (
               <button
-                className={needed || lost ? undefined : "primary"}
+                className={needed || lost || over ? undefined : "primary"}
                 onClick={() => (over ? undefined : void send(phase.preview))}
                 onKeyDown={noRepeat}
                 aria-disabled={over || undefined}
@@ -550,7 +558,7 @@ export function BmoSheet({
           </>
         )}
         {(phase.name === "done" || phase.name === "loading" || phase.name === "refused" || blocked || mode === "connect" || statusError) && phase.name !== "failed" && (
-          <button className={phase.name === "done" ? "primary" : undefined} onClick={close} data-testid="bmo-close">
+          <button className={phase.name === "done" && !steps && !wayOn ? "primary" : undefined} onClick={close} data-testid="bmo-close">
             Close
           </button>
         )}
@@ -987,7 +995,7 @@ function ResultView({
       {result.output === "import-cards" && (
         // Takes the keyboard from the Send button that went away, so what came of it is read.
         <div tabIndex={-1} ref={focusHere} data-testid="bmo-cards-made">
-          <BmoCardsResult made={result} modelName={endName} onGoTo={onGoTo} />
+          <BmoCardsResult made={result} modelName={endName} onGoTo={onGoTo} main />
         </div>
       )}
       {result.output === "import-part" && (

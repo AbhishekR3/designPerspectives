@@ -26,7 +26,7 @@ import { flushSync } from "react-dom";
 import type { PillStatus } from "../common/draftStatus";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
-import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
+import { PictureHeads, pictureFile, pictureFont, takePicture } from "./PictureFrame";
 import { useColours } from "../hooks/useTheme";
 import { CUSTOM_HEADS, edgeColor } from "./looks";
 import { FOCUS_WORDS, MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
@@ -243,6 +243,18 @@ function ZoomVar() {
     return () => window.clearTimeout(settled);
   }, [dom, zoom]);
   return null;
+}
+
+/** Between two dots of the canvas, in its own units. */
+const DOT_GAP = 22;
+/**
+ * The dots of the canvas. On the screen they are of one size and 16 to 32 pixels apart, however far the diagram is zoomed: where they would come closer
+ * or go further apart, every second one goes or a new one comes between. Whole pixels between them, else some would be drawn paler than others.
+ */
+function DotGrid() {
+  const zoom = useStore((s) => s.transform[2]);
+  const apart = DOT_GAP * zoom;
+  return <Background gap={Math.round(apart * 2 ** Math.ceil(Math.log2(16 / apart))) / zoom} size={1.6 / zoom} color="var(--dots)" />;
 }
 
 const groupedIds = (d: Diagram) => (d.boundary ? d.nodes.filter((n) => n.inScope).map((n) => n.id) : []);
@@ -1143,6 +1155,7 @@ export function Canvas({
           if (toldOfPicture) notify.clearReport(toldOfPicture);
           if (!nodes.length) return tell("There is nothing to download: the diagram shows no boxes.");
           let picture;
+          await pictureFont(drawnNow.current.pictureFrame());
           flushSync(() => setCapturing(true));
           try {
             await painted();
@@ -1334,7 +1347,7 @@ export function Canvas({
           </svg>
         )}
         <ZoomVar />
-        <Background gap={22} size={1.2} color="var(--dots)" />
+        <DotGrid />
         <Controls
           showInteractive={false}
           position="bottom-right"

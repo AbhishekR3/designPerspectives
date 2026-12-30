@@ -47,7 +47,6 @@ export function ConnectorPanel(p: Common & { pin?: ReactNode }) {
       )}
       {!state.readOnly && (
         <button
-          className="primary"
           data-testid="add-stage"
           onClick={async () => {
             const name = await promptDialog({ title: "Name of the new stage", label: "A step inside this connector", confirmLabel: "Add" });
