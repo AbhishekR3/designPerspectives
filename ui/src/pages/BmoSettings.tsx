@@ -410,11 +410,10 @@ export function BmoSettings({
                   />
                   Allow a custom endpoint (your own {compatible ? "server on another computer" : "gateway or proxy"})
                 </label>
-                {form.allowCustomEndpoint === true && (
-                  <p className="muted small" id="bmo-custom-endpoint-key">
-                    The prompts and the key below go to that address.
-                  </p>
-                )}
+                {/* Always there, so that the tick is answered for a screen reader too. */}
+                <p className="muted small" role="status" id="bmo-custom-endpoint-key">
+                  {form.allowCustomEndpoint === true && "The prompts and the key below go to that address."}
+                </p>
               </>
             )}
             {provider === "ollama" ? (
@@ -422,7 +421,8 @@ export function BmoSettings({
             ) : !credentials ? (
               <div className="field" role="group" aria-labelledby="bmo-credential-label">
                 <span id="bmo-credential-label">Key to use</span>
-                <p className="small bmo-kept-key" data-testid="bmo-credential-kept">
+                {/* Another provider changes it. */}
+                <p className="small bmo-kept-key" role="status" data-testid="bmo-credential-kept">
                   {keptKey(form, savedSettings)}
                 </p>
                 {fieldError("credential")}

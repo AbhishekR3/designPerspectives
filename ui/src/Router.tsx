@@ -125,7 +125,7 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
     setHashProject(null);
     // An unknown project is being asked about (the effect above): nothing to show yet.
     if (!page && wanted) return <div className="loading">Loading…</div>;
-    return <HubShell hub={hub} page={page ?? "home"} onSignOut={onSignOut} onChanged={load} />;
+    return <HubShell hub={hub} page={page ?? "home"} hash={hash} onSignOut={onSignOut} onChanged={load} />;
   }
   const project = isHub ? h.project : null;
   setProject(project);

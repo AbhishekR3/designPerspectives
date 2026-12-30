@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Modal } from "../panels/formParts";
+import { leadsTo } from "../hooks/useArrival";
 import { useThemeChoice } from "../hooks/useTheme";
 import { Icon } from "./icons";
 import type { SettingsLink } from "./settingsText";
@@ -40,6 +41,7 @@ function AppSettings({ links, onGo, onClose }: SettingsProps & { onClose(): void
     // Closed first, so that a question about unsaved text gives the focus back to what is still there.
     flushSync(onClose);
     if (onGo?.(link)) return;
+    leadsTo(link.href);
     // The address is the one on screen already: nothing would hear of it.
     if (window.location.hash === link.href) window.dispatchEvent(new HashChangeEvent("hashchange"));
     else window.location.hash = link.href;
