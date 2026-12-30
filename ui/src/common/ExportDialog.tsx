@@ -1,22 +1,25 @@
 /**
  * "Export the project as a page…" (PRO-18): one HTML file of the whole project, for people who cannot run dp. Three steps in one dialog: what
  * goes in, the wait while dp makes it, and the report of what is in it, with the download. The file is the one that was reported, and it is
- * given only when every text in it that may be a secret was ticked. The words and rules are in exportText.ts and exportFields.ts.
+ * given only when every text in it that may be a secret was ticked. The words and rules are in exportText.ts and exportFields.ts, and where each of
+ * these texts stands is in exportPlaces.ts.
  *
- * What was chosen stays while the dialog is open; ticks belong to one report. Closing the dialog ends what dp makes for it.
+ * What was chosen and ticked is kept until the page is reloaded (`KeptExport`): the way to one of the texts closes the dialog, and whoever comes
+ * back goes on where they were. A tick is about one text and counts for as long as that text is the same. Closing the dialog ends what dp makes for it.
  */
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isoDay } from "../../../src/shared/decisionAlerts";
-import { api } from "../api";
+import { api, changesSoFar } from "../api";
 import { saveBlob } from "../canvas/picture";
 import { Modal } from "../panels/formParts";
 import type { RecentVersion } from "../preferences";
-import { EXPORT_WITH, EXPORT_WITHOUT, type AppState, type ExportConcern, type ExportMade, type RoleDef, type ShownThread } from "../types";
+import { EXPORT_WITH, EXPORT_WITHOUT, type AppState, type ExportConcern, type ExportFacts, type ExportMade, type ExportSecret, type RoleDef, type ShownThread } from "../types";
 import { formatSize } from "./Attachments";
 import { codeSpans } from "./codeSpans";
 import { CopyButton } from "./CopyButton";
-import { exportFields, type ExportField, type ExportGo } from "./exportFields";
+import { exportFields, knownPlaces, type ExportField, type ExportKnown } from "./exportFields";
+import type { ExportOpen } from "./exportPlaces";
 import {
   askOf,
   asksForRole,
@@ -30,6 +33,7 @@ import {
   firstDay,
   FOLDER,
   folderCommand,
+  isTicked,
   missingIn,
   moreText,
   needsRole,
@@ -41,10 +45,13 @@ import {
   versionOf,
   versionText,
   wayOut,
+  withTick,
   WITH_WORDS,
   WITHOUT_WORDS,
   type ExportChange,
   type ExportChoices,
+  type ExportTicks,
+  type KeptExport,
 } from "./exportText";
 import { errorMessage } from "./notify";
 import { gitRefs } from "./versions";
@@ -53,13 +60,25 @@ const OTHER = "__other";
 
 /** Why there is no page: what the server said, or what is still missing in a field. `here`: the focus is in that field already, so nothing else would read it out. */
 type Refusal = { field: "typed" | "role" | null; text: string; here: boolean };
-type Step = { at: "choose" } | { at: "making" } | { at: "report"; made: ExportMade };
+/** `changes`: `KeptExport`. */
+type Step = { at: "choose" } | { at: "making" } | { at: "report"; made: ExportMade; known: ExportKnown; changes: number };
+/** Whether the page can open something now, at an address that says no secret. */
+type CanOpen = (open: ExportOpen, known: ExportKnown) => boolean;
+/** One of the texts of a report, by its number from 0. */
+export interface ExportAt {
+  report: ExportFacts;
+  known: ExportKnown;
+  row: number;
+}
 
 export function ExportDialog({
   state,
   project,
   recent,
   threads,
+  kept,
+  onKeep,
+  can,
   onGo,
   onClose,
 }: {
@@ -67,16 +86,32 @@ export function ExportDialog({
   project: string | null;
   recent: readonly RecentVersion[];
   threads: readonly ShownThread[];
-  /** Open what a text of the report is about. The dialog is to close first. */
-  onGo(to: ExportGo): void;
+  /** What was kept when the dialog was here last. Read when it opens. */
+  kept: KeptExport | undefined;
+  onKeep(k: KeptExport): void;
+  can: CanOpen;
+  /** Lead to a text of the report. The dialog is closed once the person goes. */
+  onGo(to: ExportAt): void;
   onClose(): void;
 }) {
-  const [step, setStep] = useState<Step>({ at: "choose" });
+  const [left] = useState(() => kept?.report ?? null);
+  const [step, setStep] = useState<Step>(() => (left && left.changes === changesSoFar() ? { at: "report", ...left } : { at: "choose" }));
   /** The day it is for the person who opened this. */
   const [today] = useState(() => isoDay());
-  const [choices, setChoices] = useState<ExportChoices>(() => firstChoices(state.model.ref, today));
+  const [choices, setChoices] = useState<ExportChoices>(() =>
+    kept ? { ...kept.choices, ...(kept.ownDay ? {} : { date: firstDay(versionOf(kept.choices), today) }) } : firstChoices(state.model.ref, today),
+  );
   /** The day is as the person set it, also when that is none: it does not follow the version any more. */
-  const ownDay = useRef(false);
+  const ownDay = useRef(kept?.ownDay ?? false);
+  const [ticks, setTicks] = useState<ExportTicks>(kept?.ticks ?? {});
+  const keep = (report: KeptExport["report"]) => onKeep({ choices, ownDay: ownDay.current, ticks, report });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- what is kept changes with these two; whoever leaves for a text keeps the report too
+  useEffect(() => void keep(null), [choices, ticks]);
+  /** The person closes it. The way to a text closes it too, and comes back to the report. */
+  const close = () => {
+    keep(null);
+    onClose();
+  };
   const [roles, setRoles] = useState<RoleDef[]>([]);
   const [rolesProblem, setRolesProblem] = useState<string | null>(null);
   /** The version that the server asked for a role for, though none of the roles as they are now needs one. */
@@ -88,7 +123,7 @@ export function ExportDialog({
   const roleAsked = needsRole(roles) || roleWanted === versionOf(choices);
 
   /** Where the focus goes once the next step is on screen: what had it is gone then. */
-  const goesTo = useRef<string | null>(null);
+  const goesTo = useRef<string | null>(left && step.at === "report" ? `show-${left.row}` : null);
   useLayoutEffect(() => {
     if (goesTo.current === null) return;
     document.getElementById(`${uid}-${goesTo.current}`)?.focus();
@@ -144,19 +179,21 @@ export function ExportDialog({
     backTo(field ?? "refusal");
   };
 
-  const make = async () => {
-    const missing = missingIn(choices, roleAsked);
+  const make = async (forRole = roleAsked) => {
+    const missing = missingIn(choices, forRole);
     if (missing) return refuse(missing.text, missing.field);
     const mine = start();
+    const changes = changesSoFar();
     setRefusal(null);
     setSaid("");
     goesTo.current = "cancel";
     setStep({ at: "making" });
     try {
-      const made = await api.exportMake(askOf(choices, roleAsked), mine.signal);
+      const made = await api.exportMake(askOf(choices, forRole), mine.signal);
+      const known = await knownPlaces(made.report, state, threads);
       if (mine.signal.aborted) return;
       goesTo.current = "report";
-      setStep({ at: "report", made });
+      setStep({ at: "report", made, known, changes });
     } catch (e) {
       if (mine.signal.aborted) return;
       const text = errorMessage(e);
@@ -169,6 +206,14 @@ export function ExportDialog({
       refuse(text, role ? "role" : null);
     }
   };
+  // Something was changed since: the report is made anew, and the person sees what is left.
+  useEffect(() => {
+    // The way to the text can have brought the exported version on screen: what was not found in the one before is there now.
+    if (left && step.at === "report") void knownPlaces(left.made.report, state, threads).then((known) => setStep((s) => (s.at === "report" && s.made === left.made ? { ...s, known } : s)));
+    // The roles are still being read: one was chosen because it was asked for.
+    if (left && step.at === "choose") void make(roleAsked || choices.role !== "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the dialog opens
+  }, []);
   const cancel = () => backTo("make", "Stopped. Nothing was made.");
   const choose = (to: ExportChange) => {
     change(changed(choices, to));
@@ -176,7 +221,7 @@ export function ExportDialog({
   };
 
   return (
-    <Modal title="Export the project as a page" onClose={onClose} wide testId="export-page" describedBy={step.at === "choose" ? `${uid}-about` : undefined}>
+    <Modal title="Export the project as a page" onClose={close} wide testId="export-page" describedBy={step.at === "choose" ? `${uid}-about` : undefined}>
       {/* Always there, so that a screen reader hears what is written into it. */}
       <p className="export-said" role="status" data-testid="export-said">
         {step.at === "making" ? "dp is making the page. That can take half a minute." : said}
@@ -193,7 +238,7 @@ export function ExportDialog({
           refusal={refusal}
           onChange={change}
           onMake={() => void make()}
-          onClose={onClose}
+          onClose={close}
         />
       )}
       {step.at === "making" && (
@@ -213,12 +258,20 @@ export function ExportDialog({
           key={step.made.hash}
           uid={uid}
           made={step.made}
+          known={step.known}
           state={state}
           threads={threads}
           choices={choices}
           roleAsked={roleAsked}
+          ticks={ticks}
+          onTick={(secret, on) => setTicks((t) => withTick(t, secret, on))}
           start={start}
-          onGo={onGo}
+          can={can}
+          onGo={(row) => {
+            const { made, known, changes } = step;
+            keep({ made, known, changes, row });
+            onGo({ report: made.report, known, row });
+          }}
           onChoose={choose}
           onBack={() => backTo("make")}
           onAgain={() => void make()}
@@ -437,11 +490,15 @@ function AsFolder({ root, choices, roleAsked, allowed }: { root: string; choices
 function Report({
   uid,
   made,
+  known,
   state,
   threads,
   choices,
   roleAsked,
+  ticks,
+  onTick,
   start,
+  can,
   onGo,
   onChoose,
   onBack,
@@ -449,19 +506,25 @@ function Report({
 }: {
   uid: string;
   made: ExportMade;
+  known: ExportKnown;
   state: AppState;
   threads: readonly ShownThread[];
   choices: ExportChoices;
   roleAsked: boolean;
+  ticks: ExportTicks;
+  onTick(secret: ExportSecret, on: boolean): void;
   start(): AbortController;
-  onGo(to: ExportGo): void;
+  can: CanOpen;
+  /** `row`: of the text, from 0. */
+  onGo(row: number): void;
   onChoose(to: ExportChange): void;
   onBack(): void;
   onAgain(): void;
 }) {
   const { report, name } = made;
-  const { refused, leftOut } = report;
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const { leftOut, version } = report;
+  const { refused } = known;
+  const ticked = refused.filter((r) => isTicked(ticks, r)).map((r) => r.field);
   /** Download was pressed while a tick was missing. */
   const [told, setTold] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -469,24 +532,23 @@ function Report({
   const [failed, setFailed] = useState<string | null>(null);
   /** dp gives the file once; it stays here for as long as the report does. */
   const file = useRef<Blob | null>(null);
-  const fields = useMemo(() => exportFields(refused, state, report.version, threads), [refused, state, report.version, threads]);
+  const shown = version === state.model.ref;
+  const readOnly = shown ? state.readOnly : version.startsWith("ref:") || state.readOnlyServer || !state.permissions.includes("edit");
+  const fields = exportFields(refused, state, { version, threads, readOnly, can: (o) => can(o, known) });
   const why = sameReason(fields);
-  const open = openTicks(refused.length, ticked.size);
+  const open = openTicks(refused.length, ticked.length);
   const size = formatSize(report.bytes);
   const some = report.mayNotLeave.filter((c) => c.count > 0);
   const none = noneOf(report.mayNotLeave);
-  const tick = (field: string, on: boolean) => {
-    const next = new Set(ticked);
-    if (on) next.add(field);
-    else next.delete(field);
-    setTicked(next);
-    if (!openTicks(refused.length, next.size)) setTold(false);
+  const tick = (secret: ExportSecret, on: boolean) => {
+    onTick(secret, on);
+    if (on && ticked.length + 1 === refused.length) setTold(false);
   };
   const download = async () => {
     if (busy) return;
     if (open) {
       setTold(true);
-      const first = refused.findIndex((r) => !ticked.has(r.field));
+      const first = refused.findIndex((r) => !isTicked(ticks, r));
       document.getElementById(`${uid}-tick-${first}`)?.focus();
       return;
     }
@@ -524,11 +586,11 @@ function Report({
           <p>
             {why && `${fields.length === 1 ? "It" : "Each"} ${why}. `}
             Look at {fields.length === 1 ? "it" : "each of them"} before you tick it: everybody who gets the page can read it.
-            {fields.some((f) => f.go) && " A name leads to the text, and closes this window."}
+            {fields.some((f) => f.way && "go" in f.way) && " “Show it” closes this window and leads to the text. What you chose and ticked here stays."}
           </p>
           <ul>
             {fields.map((f, i) => (
-              <SecretField key={f.field} id={`${uid}-tick-${i}`} field={f} reason={why === null} on={ticked.has(f.field)} onTick={(on) => tick(f.field, on)} onGo={onGo} />
+              <SecretField key={f.field} uid={uid} n={i} field={f} reason={why === null} on={isTicked(ticks, refused[i]!)} onTick={(on) => tick(refused[i]!, on)} onGo={() => onGo(i)} />
             ))}
           </ul>
         </section>
@@ -603,7 +665,7 @@ function Report({
           </>
         )}
       </section>
-      <AsFolder root={state.root} choices={choices} roleAsked={roleAsked} allowed={[...ticked]} />
+      <AsFolder root={state.root} choices={choices} roleAsked={roleAsked} allowed={ticked} />
       <div className="modal-actions export-actions">
         <p className="small" role="status" data-testid="export-status">
           {status}
@@ -659,33 +721,44 @@ function Concern({ concern: c, choices, onChoose }: { concern: ExportConcern; ch
   );
 }
 
-/** A text that may be a secret: which one it is, and the tick that lets it into the page. */
-function SecretField({ id, field: f, reason, on, onTick, onGo }: { id: string; field: ExportField; reason: boolean; on: boolean; onTick(on: boolean): void; onGo(to: ExportGo): void }) {
-  const lead = (text: string) =>
-    f.go ? (
-      <button className="link" onClick={() => onGo(f.go!)} data-testid="export-field-link">
-        {text}
-      </button>
-    ) : (
-      text
-    );
+/** A text that may be a secret: which one it is, the way to it, and the tick that lets it into the page. */
+function SecretField({ uid, n, field: f, reason, on, onTick, onGo }: { uid: string; n: number; field: ExportField; reason: boolean; on: boolean; onTick(on: boolean): void; onGo(): void }) {
+  const id = `${uid}-tick-${n}`;
+  const name = `${f.what}${f.of === null ? "" : ` of ${f.of}`}`;
   return (
     <li>
       <div id={`${id}-what`}>
-        {f.of === null ? (
-          lead(f.what)
-        ) : (
-          <>
-            {f.what} of {lead(f.of)}
-          </>
-        )}
+        {name}
         {f.vague && <code className="muted small"> {f.field}</code>}
         {reason && <span className="muted small"> {f.reason}</span>}
+        <NoWay way={f.way} />
       </div>
+      {f.way && "go" in f.way && (
+        <button className="small" id={`${uid}-show-${n}`} onClick={onGo} aria-label={`Show it: ${name}`} data-testid="export-show">
+          Show it
+        </button>
+      )}
       <label className="check">
         <input type="checkbox" id={id} checked={on} onChange={(e) => onTick(e.target.checked)} aria-describedby={`${id}-what`} data-testid="export-tick" />
         Leave it in, it is no secret
       </label>
     </li>
+  );
+}
+
+/** For a text that the page cannot lead to: where it stands. */
+function NoWay({ way }: { way: ExportField["way"] }) {
+  if (way && "go" in way) return null;
+  return (
+    <p className="muted small" data-testid="export-only-file">
+      {way ? (
+        <>
+          It cannot be shown here. It stands in {way.file.endsWith("/") ? "a file of the folder " : ""}
+          <code>{way.file}</code> <CopyButton text={way.file} label="Copy path" className="tiny" />
+        </>
+      ) : (
+        "dp puts it together from other texts, so it stands in no file by itself."
+      )}
+    </p>
   );
 }

@@ -43,11 +43,15 @@ export interface PageAsk {
   date: string | null;
 }
 
-/** What the process gets: `dir` is the private folder, `parent` the ID of dp's own process. */
+/** What the process gets: `dir` is the private folder, `parent` the ID of dp's own process, `markKey` what the marks of the flagged texts are made with. */
 export interface ExportRequest extends PageAsk {
   dir: string;
   parent: number;
+  markKey: string;
 }
+
+/** One key for as long as dp runs, so that the page knows a text again in the next report. It goes to the process on standard input and nowhere else. */
+const MARK_KEY = crypto.randomBytes(32).toString("hex");
 
 /** What the process answers. */
 export type ExportAnswer = { ok: true; facts: ExportFacts } | { ok: false; why: NotMadeWhy; detail: string };
@@ -187,7 +191,7 @@ async function runExport(ask: PageAsk, dir: string, timeoutMs: number, signal: A
     argv: [process.execPath, ...programArgs()],
     cwd: dir,
     env: { ...childEnv(process.env), TMPDIR: tmp },
-    stdin: JSON.stringify({ ...ask, dir, parent: process.pid } satisfies ExportRequest),
+    stdin: JSON.stringify({ ...ask, dir, parent: process.pid, markKey: MARK_KEY } satisfies ExportRequest),
     timeoutMs,
     maxStdoutBytes: MAX_ANSWER_BYTES,
     stderr: { bytes: 16 * 1024, keep: "end" },

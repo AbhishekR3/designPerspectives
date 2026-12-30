@@ -19,6 +19,7 @@ import {
   firstChoices,
   firstDay,
   folderCommand,
+  isTicked,
   missingIn,
   moreText,
   needsRole,
@@ -29,6 +30,7 @@ import {
   versionOf,
   versionText,
   wayOut,
+  withTick,
   WITH_WORDS,
   WITHOUT_WORDS,
   type ExportChoices,
@@ -386,6 +388,22 @@ describe("the texts that may be secrets", () => {
     expect(sameReason([])).toBeNull();
     expect(sameReason([{ reason: "a" }, { reason: "a" }])).toBe("a");
     expect(sameReason([{ reason: "a" }, { reason: "b" }])).toBeNull();
+  });
+
+  it("a tick is about one text: it counts while the text is the same, and is there again when the text is", () => {
+    const [notes, now] = [
+      { field: "element:web.dp.notes", mark: "a" },
+      { field: "element:web.dp.notes", mark: "b" },
+    ];
+    const other = { field: "constructor", mark: "a" };
+    const ticks = withTick(withTick({}, notes, true), other, true);
+    expect([notes, now, other].map((t) => isTicked(ticks, t))).toEqual([true, false, true]);
+    expect(isTicked({}, other)).toBe(false);
+    // The tick for the text as it is now takes the place of the old one.
+    const again = withTick(ticks, now, true);
+    expect([notes, now, other].map((t) => isTicked(again, t))).toEqual([false, true, true]);
+    expect(withTick(again, now, false)).toEqual({ constructor: "a" });
+    expect(ticks).toEqual({ "element:web.dp.notes": "a", constructor: "a" });
   });
 
   it("says how many are not ticked yet, for one, two and more, and nothing once all are", () => {

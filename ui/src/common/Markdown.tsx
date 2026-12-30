@@ -25,6 +25,8 @@ export interface MarkdownProps {
   links: boolean;
   className?: string;
   "data-testid"?: string;
+  /** The part of its place that this text is, for a way that leads to it (`common/spot.ts`). */
+  part?: string;
 }
 
 function renderInline(nodes: MdInline[], links: boolean): ReactNode[] {
@@ -69,10 +71,10 @@ export function MarkdownInline({ text, links }: { text: string; links: boolean }
 }
 
 /** A Markdown text as blocks: paragraphs, headings (level 3 to 6), lists and code. */
-export function Markdown({ text, links, className, "data-testid": testId }: MarkdownProps) {
+export function Markdown({ text, links, className, "data-testid": testId, part }: MarkdownProps) {
   const inline = (s: string) => renderInline(inlineMarkdown(s), links);
   return (
-    <div className={className ? `md ${className}` : "md"} data-testid={testId}>
+    <div className={className ? `md ${className}` : "md"} data-part={part} data-testid={testId}>
       {markdownBlocks(text).map((b, i) => {
         switch (b.type) {
           case "p":

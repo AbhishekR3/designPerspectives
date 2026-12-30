@@ -57,7 +57,7 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
       if (ok) onClose();
     });
   return (
-    <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose} guard={confirmLeave}>
+    <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose} guard={confirmLeave} spot="tag">
       <label className="field">
         <span>Group name</span>
         <input
@@ -67,6 +67,7 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
           readOnly={keep}
           aria-describedby={keep ? KEEPS_NAMES : undefined}
           data-testid="tg-name"
+          data-part="name"
           autoFocus={!keep}
         />
       </label>
@@ -82,6 +83,7 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
           aria-invalid={tooLong && over ? true : undefined}
           aria-describedby={`${descId}-count${tooLong && over ? ` ${descId}-error` : ""}`}
           data-testid="taggroup-description"
+          data-part="description"
         />
       </label>
       <div className={`muted small${over ? " field-error" : ""}`} id={`${descId}-count`} aria-live="polite" data-testid="taggroup-description-count">
@@ -105,6 +107,7 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
             readOnly={keep && v.previousName !== null}
             aria-describedby={keep && v.previousName !== null ? KEEPS_NAMES : undefined}
             data-testid={`tg-value-${i}`}
+            data-part={`value:${i}`}
           />
           {!(keep && v.previousName !== null) && (
             <button className="icon" onClick={() => setValues(values.filter((_, j) => j !== i))} aria-label="Remove value" title="Remove value">
@@ -173,11 +176,11 @@ export function LensEditor({
       }
     });
   return (
-    <Modal title={readOnly ? `Duplicate "${lens!.name}"` : lens ? "Edit lens" : "New lens"} onClose={onClose} guard={confirmLeave}>
+    <Modal title={readOnly ? `Duplicate "${lens!.name}"` : lens ? "Edit lens" : "New lens"} onClose={onClose} guard={confirmLeave} spot="lens">
       {readOnly && <p className="muted small">Built-in lenses cannot be changed. Saving creates your own copy.</p>}
       <label className="field">
         <span>Lens name</span>
-        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="lens-name" autoFocus />
+        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="lens-name" data-part="name" autoFocus />
       </label>
       <h4>Levels shown in the diagram list (C1 landscape/context, C2 container, C3 component, C4 code)</h4>
       <div className="row wrap">
@@ -317,7 +320,7 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
       if (await mutate(() => api.setCharacteristics(rows.filter((r) => r.name.trim())))) onClose();
     });
   return (
-    <Modal title="Architecture characteristics" onClose={onClose} guard={confirmLeave}>
+    <Modal title="Architecture characteristics" onClose={onClose} guard={confirmLeave} spot="chars">
       <p className="muted small">
         Objects are rated 1–5 on these (1: weak, 5: one of its strongest features), the scale Richards &amp; Ford use for architecture styles. When you rename one, its ratings, its lenses and the
         expected impacts of decisions follow. When you remove one, its ratings and needed stars are deleted, and decisions that name it get a finding.
@@ -327,7 +330,7 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
         A quality is something that diagrams do not show, such as Extensibility. Qualities are grouped at the end of the table.
       </p>
       {rows.map((r, i) => (
-        <div className="stack char-def" key={i}>
+        <div className="stack char-def" key={i} data-part={i}>
           <div className="row">
             <label className="field">
               <span>Name</span>
@@ -339,6 +342,7 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
                 aria-describedby={kept(r) ? KEEPS_NAMES : undefined}
                 aria-invalid={(tried && nameless(r)) || undefined}
                 data-testid={`char-name-${i}`}
+                data-part="name"
               />
             </label>
             {!kept(r) && (
@@ -354,11 +358,11 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
           )}
           <label className="field">
             <span>What it means here (optional)</span>
-            <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" />
+            <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" data-part="description" />
           </label>
           <label className="field">
             <span>How it is measured (optional)</span>
-            <input value={r.measure ?? ""} onChange={(e) => set(i, { measure: e.target.value })} className="small" maxLength={MEASURE_MAX} data-testid={`char-measure-${i}`} />
+            <input value={r.measure ?? ""} onChange={(e) => set(i, { measure: e.target.value })} className="small" maxLength={MEASURE_MAX} data-part="measure" data-testid={`char-measure-${i}`} />
           </label>
           <label className="char-check">
             <input
@@ -398,17 +402,17 @@ export function CostSettingsEditor({ settings, onClose, mutate }: { settings: Co
       if (await mutate(() => api.setCostSettings(draft))) onClose();
     });
   return (
-    <Modal title="Cost settings" onClose={onClose} guard={confirmLeave}>
+    <Modal title="Cost settings" onClose={onClose} guard={confirmLeave} spot="cost">
       <label className="field">
         <span>Currency (ISO code, e.g. USD, EUR, GBP)</span>
-        <input value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value.toUpperCase() })} maxLength={3} data-testid="cost-currency" />
+        <input value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value.toUpperCase() })} maxLength={3} data-part="currency" data-testid="cost-currency" />
       </label>
       <h4>Bands by monthly total</h4>
       <p className="muted small">An object's total includes everything inside it. Each band's limit is its highest amount; the last band has no limit.</p>
       {draft.bands.map((b, i) => (
         <div className="row" key={i}>
           <input type="color" value={b.color} onChange={(e) => setBand(i, { color: e.target.value })} aria-label="Colour" />
-          <input value={b.name} onChange={(e) => setBand(i, { name: e.target.value })} placeholder="Band name" />
+          <input value={b.name} onChange={(e) => setBand(i, { name: e.target.value })} placeholder="Band name" data-part={`band:${i}`} />
           {i < draft.bands.length - 1 ? (
             <input type="number" min={0} value={b.max ?? 0} onChange={(e) => setBand(i, { max: Number(e.target.value) })} aria-label="Up to (monthly)" style={{ width: 100 }} />
           ) : (

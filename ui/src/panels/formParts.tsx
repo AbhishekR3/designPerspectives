@@ -58,8 +58,11 @@ export function TextField({
   onPasteFiles,
   check,
   hint,
+  part,
 }: {
   label: string;
+  /** What the field is a text of, for a way that leads to it (`common/spot.ts`). */
+  part?: string;
   /** The label is for a screen reader only (a column header names the field to the eye). */
   hideLabel?: boolean;
   value: string;
@@ -156,6 +159,7 @@ export function TextField({
     placeholder,
     maxLength,
     "data-testid": testId,
+    "data-part": part,
     // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts): the text differs from the saved value.
     "data-unsaved": draft !== value ? "true" : undefined,
     "aria-invalid": problem ? true : undefined,
@@ -320,8 +324,11 @@ export function Modal({
   wide = false,
   testId,
   describedBy,
+  spot,
 }: {
   title: string;
+  /** What a way leads to (`common/spot.ts`). */
+  spot?: string;
   onClose(): void;
   /** Asked before the backdrop, × or Escape closes the dialog (`useUnsavedGuard`'s `confirmLeave`); false keeps it open. */
   guard?(): Promise<boolean>;
@@ -340,7 +347,17 @@ export function Modal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} tabIndex={-1} ref={box} data-testid={testId}>
+      <div
+        className={`modal${wide ? " wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={describedBy}
+        tabIndex={-1}
+        ref={box}
+        data-spot={spot}
+        data-testid={testId}
+      >
         <div className="modal-head">
           <h2 id={titleId} data-testid={testId ? `${testId}-title` : undefined}>
             {title}
@@ -371,8 +388,11 @@ export function TagInput({
   testId,
   placeholder = "Add a technology…",
   hint,
+  part,
 }: {
   label: string;
+  /** As in `TextField`. */
+  part?: string;
   /** As in `TextField`. */
   hideLabel?: boolean;
   value: string[];
@@ -394,7 +414,7 @@ export function TagInput({
   };
   return (
     // A half-typed name is no value yet, so no form counts it as a change: `data-typing` keeps a page's Escape from closing over it.
-    <div className="field" data-typing={!!text.trim() || undefined} data-testid={testId}>
+    <div className="field" data-typing={!!text.trim() || undefined} data-part={part} data-testid={testId}>
       {!hideLabel && <span>{label}</span>}
       <div className="chips">
         {value.map((t) => (
@@ -436,6 +456,7 @@ export function TagInput({
           onBlur={() => add(text)}
           aria-label={label}
           aria-describedby={hint ? hintId : undefined}
+          data-part-focus={part && true}
           data-testid={testId ? `${testId}-input` : undefined}
         />
         <datalist id={listId}>
@@ -460,8 +481,11 @@ export function Section({
   defaultOpen = false,
   plain = false,
   testId,
+  part,
 }: {
   title: string;
+  /** As in `TextField`: the way to a text in it opens it. */
+  part?: string;
   count?: number;
   children: React.ReactNode;
   /** Shown below the controls, and usable also when the panel is read-only (a button that opens something). */ footer?: React.ReactNode;
@@ -472,8 +496,8 @@ export function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen || (count ?? 0) > 0);
   return (
-    <section className="p-section" data-testid={testId}>
-      <button className="p-section-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <section className="p-section" data-part={part} data-testid={testId}>
+      <button className="p-section-head" onClick={() => setOpen(!open)} aria-expanded={open} data-unfold={part && true}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
         {count ? <span className="count">{count}</span> : null}
       </button>

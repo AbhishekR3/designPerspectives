@@ -13,14 +13,16 @@ import {
   type ExportCounts,
   type ExportFacts,
   type ExportLeftOut,
+  type ExportMade,
   type ExportSecret,
   type ExportWithName,
   type ExportWithoutName,
   type RoleDef,
 } from "../../../src/shared/types.js";
+import type { ExportKnown } from "./exportFields.js";
 import { plural } from "./plural.js";
 
-/** What a person chose. Kept while the dialog is open, also when they come back from the report. */
+/** What a person chose. Kept while the page is open, also when they come back from the report or from a text of it. */
 export interface ExportChoices {
   /** "main" or "ref:<git ref>". */
   version: string;
@@ -32,6 +34,28 @@ export interface ExportChoices {
   without: readonly ExportWithoutName[];
   /** YYYY-MM-DD, or "" for none. */
   date: string;
+}
+
+/** The texts that were ticked as no secret: their marks by the names of their fields. A tick counts for as long as the text is the same. */
+export type ExportTicks = Readonly<Record<string, string>>;
+export const isTicked = (ticks: ExportTicks, { field, mark }: Pick<ExportSecret, "field" | "mark">): boolean => Object.hasOwn(ticks, field) && ticks[field] === mark;
+/** The ticks with this one set or taken away. */
+export function withTick(ticks: ExportTicks, { field, mark }: Pick<ExportSecret, "field" | "mark">, on: boolean): ExportTicks {
+  const rest = Object.fromEntries(Object.entries(ticks).filter(([f]) => f !== field));
+  return on ? { ...rest, [field]: mark } : rest;
+}
+
+/** What stays of the dialog when it is closed, until the page is reloaded or the person signs out: whoever opens it again goes on from there. */
+export interface KeptExport {
+  choices: ExportChoices;
+  /** The person set the day themselves. */
+  ownDay: boolean;
+  ticks: ExportTicks;
+  /**
+   * The report that a person left to look at the text in its `row`. `changes`: how many changes the page had made when it asked for the report
+   * (`changesSoFar`); with none since, the report is shown again as it was. Null: the dialog was closed.
+   */
+  report: { made: ExportMade; known: ExportKnown; changes: number; row: number } | null;
 }
 
 /** The day that a version starts with: today for the main model as it is now. A git version shows the day of its commit, for which the field stays empty. */

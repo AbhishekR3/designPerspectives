@@ -92,6 +92,8 @@ export interface ExportOptions {
   /** YYYY-MM-DD. */
   date?: string | null;
   allowSecretLooking?: readonly string[];
+  /** What the marks of secret-looking texts are made with (`ExportSecret.mark`): the same key gives the same text the same mark in the next export. */
+  markKey?: string;
 }
 
 export interface ExportResult {
@@ -391,6 +393,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
       seen: mat.seen,
       attached,
       folders: [...folders, { label: "the home folder", path: os.homedir() }],
+      markKey: opts.markKey,
     });
     if (outFile === null) return { report, files: sorted, outDir, single: null };
     const page = singleFileHtml(sorted, title, { files: withFiles });

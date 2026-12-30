@@ -784,13 +784,16 @@ kbd {
   display: grid;
   gap: var(--space-2);
 }
-/* Which text it is, and its tick at the right; below it where both do not fit. */
+/* Which text it is, the way to it, and its tick at the right; below it where they do not fit. */
 .export-secrets li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0 var(--space-4);
+}
+.export-secrets li > button {
+  flex: none;
 }
 .export-secrets li > div {
   flex: 1 1 320px;

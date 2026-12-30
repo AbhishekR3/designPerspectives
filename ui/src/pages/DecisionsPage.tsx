@@ -482,8 +482,9 @@ function DecisionsIntro({ state, onSelect }: { state: AppState; onSelect(id: str
   );
 }
 
-function Prose({ text }: { text: string }) {
-  return <Markdown text={text} links className="dec-prose" />;
+/** `part`: the part of the record it is, for a way that leads to it (`common/spot.ts`). */
+function Prose({ text, part }: { text: string; part?: string }) {
+  return <Markdown text={text} links className="dec-prose" part={part} />;
 }
 
 /** The target of a link as shown: a code link keeps its lines. */
@@ -500,7 +501,7 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
           const target = linkTarget(l);
           const named = l.title.trim() !== l.target && l.title.trim() !== target;
           return (
-            <li key={i} data-kind={l.kind}>
+            <li key={i} data-kind={l.kind} data-part={`links:${i}`}>
               {l.kind === "web" && (
                 <a href={l.target} target="_blank" rel="noopener noreferrer" data-testid={`decision-link-${i}`}>
                   {named ? l.title : target}
@@ -612,7 +613,7 @@ function DecisionRecord({
   const conditional = d.kind === "conditional";
   const violated = d.status === "accepted" && isViolated(followed.checks.get(d.id));
   return (
-    <article className="dec-record" data-testid="decision-record">
+    <article className="dec-record" data-spot={`decision:${d.id}`} data-testid="decision-record">
       <div className="dec-record-top">
         <span className="dec-num">{d.id}</span>
         <StatusBadge status={d.status} />
@@ -654,7 +655,9 @@ function DecisionRecord({
           </>
         )}
       </div>
-      <h2 className="dec-title">{d.title}</h2>
+      <h2 className="dec-title" data-part="title">
+        {d.title}
+      </h2>
       {(violated || flags.some((f) => f.tone === "warn")) && (
         <div className="dec-flags big">
           {violated && <Violated />}
@@ -673,13 +676,15 @@ function DecisionRecord({
         {d.deciders.length > 0 && (
           <>
             <dt>Decided by</dt>
-            <dd>{d.deciders.join(", ")}</dd>
+            <dd data-part="deciders">{d.deciders.join(", ")}</dd>
           </>
         )}
         {d.proposedBy && (
           <>
             <dt>Proposed by</dt>
-            <dd data-testid="decision-proposed-by">{d.proposedBy}</dd>
+            <dd data-part="proposedBy" data-testid="decision-proposed-by">
+              {d.proposedBy}
+            </dd>
           </>
         )}
         {d.reviewBy && (
@@ -703,7 +708,7 @@ function DecisionRecord({
         {d.appliesTo && (
           <>
             <dt>Applies to</dt>
-            <dd>{d.appliesTo}</dd>
+            <dd data-part="appliesTo">{d.appliesTo}</dd>
           </>
         )}
         {d.supersedes.length > 0 && (
@@ -733,7 +738,7 @@ function DecisionRecord({
         {d.tags.length > 0 && (
           <>
             <dt>Tags</dt>
-            <dd>
+            <dd data-part="tags">
               {d.tags.map((t) => (
                 <span key={t} className="chip">
                   {t}
@@ -763,18 +768,18 @@ function DecisionRecord({
       {d.extra
         .filter((s) => !s.heading)
         .map((s, i) => (
-          <Prose key={i} text={s.body} />
+          <Prose key={i} text={s.body} part={`extra:${d.extra.indexOf(s)}`} />
         ))}
       <h3>Context</h3>
-      {d.context ? <Prose text={d.context} /> : <EmptyNote>Not written yet.</EmptyNote>}
+      {d.context ? <Prose text={d.context} part="context" /> : <EmptyNote>Not written yet.</EmptyNote>}
       <h3>{d.kind === "deferred" ? "Where it stands" : "Decision"}</h3>
-      {d.decision ? <Prose text={d.decision} /> : <EmptyNote>Not written yet.</EmptyNote>}
+      {d.decision ? <Prose text={d.decision} part="decision" /> : <EmptyNote>Not written yet.</EmptyNote>}
       {d.alternatives.length > 0 && (
         <>
           <h3>{conditional ? "What we would choose instead, and when" : "Alternatives considered"}</h3>
           <div className="dec-alts">
-            {d.alternatives.map((a) => (
-              <div key={a.name} className="dec-alt" data-testid="decision-alternative">
+            {d.alternatives.map((a, i) => (
+              <div key={a.name} className="dec-alt" data-part={`alternatives:${i}`} data-testid="decision-alternative">
                 <div className="dec-alt-name">{a.name}</div>
                 {a.notes && <Prose text={a.notes} />}
                 {a.whyNot && (
@@ -801,16 +806,18 @@ function DecisionRecord({
       {d.consequences && (
         <>
           <h3>Consequences</h3>
-          <Prose text={d.consequences} />
+          <Prose text={d.consequences} part="consequences" />
         </>
       )}
       {(d.impacts.length > 0 || d.impactsRaw !== undefined) && (
         <>
           <h3>Expected impact</h3>
           {d.impactsRaw === undefined ? (
-            <p data-testid="decision-impacts">{impactWords(d.impacts)}</p>
+            <p data-part="impacts" data-testid="decision-impacts">
+              {impactWords(d.impacts)}
+            </p>
           ) : (
-            <p data-testid="decision-impacts">
+            <p data-part="impacts" data-testid="decision-impacts">
               This cannot be read as a list: <code>{d.impactsRaw}</code>
             </p>
           )}
@@ -819,7 +826,7 @@ function DecisionRecord({
       {d.compliance && (
         <>
           <h3>Compliance</h3>
-          <Prose text={d.compliance} />
+          <Prose text={d.compliance} part="compliance" />
         </>
       )}
       {d.status === "accepted" && !isExport() && <FollowedSection d={d} state={state} canEdit={canEdit || mine} followed={followed} onReveal={onReveal} />}
@@ -828,7 +835,9 @@ function DecisionRecord({
       {(d.attachments?.length ?? 0) > 0 && (
         <>
           <h3>Attachments</h3>
-          <AttachmentStrip items={d.attachments} />
+          <div data-part="attachments">
+            <AttachmentStrip items={d.attachments} />
+          </div>
         </>
       )}
       {d.triggers.length > 0 && (
@@ -836,7 +845,7 @@ function DecisionRecord({
           <h3>Revisit when</h3>
           <ul className="dec-triggers">
             {d.triggers.map((t, i) => (
-              <li key={i} className={t.met ? "met" : ""}>
+              <li key={i} className={t.met ? "met" : ""} data-part={`triggers:${i}`}>
                 <label>
                   <input type="checkbox" checked={t.met} disabled={!canEdit} onChange={() => onToggleTrigger(i)} data-testid={`decision-trigger-${i}`} />
                   <span>{t.text}</span>
@@ -850,7 +859,7 @@ function DecisionRecord({
       {d.extra
         .filter((s) => s.heading)
         .map((s) => (
-          <div key={s.heading}>
+          <div key={s.heading} data-part={`extra:${d.extra.indexOf(s)}`}>
             <h3>{s.heading}</h3>
             <Prose text={s.body} />
           </div>

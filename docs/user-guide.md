@@ -2147,10 +2147,19 @@ It is one project in one version: the model on disk, or a git commit. A draft is
    not in it.
 4. Press **Download**. Your browser saves a file such as `Big-Bank-plc-2026-12-30.html`. dp keeps no copy.
 
-- **A text that may be a secret** stands at the top of the report, in most cases with a link to it. Look at it: everybody who gets the page can read it.
-  If it is a secret, change it in the model and make the page again. If it is none, tick **Leave it in, it is no secret**. Until each such text has a
-  tick, **Download** does not work. When the name of a part may be the secret itself, the window names no part at all: each line says only what kind
-  of text it is, and its ID.
+- **A text that may be a secret** stands at the top of the report. **Show it** closes the window and leads to that very text: the field, the row of a
+  list, the step of a flow, the part of a decision or the setting has the focus, and an outline for a moment. Look at it: everybody who gets the page
+  can read it. If it is a secret, change it there. Then press **Back to the export** in the notice: what you chose and ticked is still there, and
+  when something was changed, the page is made again. If it is no secret, tick **Leave it in, it is no secret**. Until each such text has a tick,
+  **Download** does not work.
+- A tick counts for as long as the text is the same. When the text changes, the next report asks about it again. What you chose and ticked is forgotten
+  when you reload the page or sign out.
+- A text that dp cannot lead to has no **Show it**. The line names the file that it stands in, and **Copy path** copies the path. That is so for a
+  few fields of the files that dp only keeps, and for some fields of a git version, which nobody can change.
+- When the export is of another version than the one on screen, **Show it** opens that version. When your lens hides the part that the text is in, that
+  part is shown for this box for now, and the notice says so.
+- When the name of a part may be the secret itself, the window names no part at all: each line says only what kind of text it is, and its ID. The way to
+  such a part writes its name neither into the address nor into the title of the browser's tab.
 - **Where you find it:** when dp serves one project to the computer you sit at, also with `--read-only`. Everybody who can open the project and sees all
   of it can make an export. The entry is not there in a hub, for a role with a "Cannot see" list, in a browser on another computer, or when dp also
   answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
