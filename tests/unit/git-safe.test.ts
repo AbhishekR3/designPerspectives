@@ -32,7 +32,8 @@ const DECISION = "architecture/decisions/0002-publish-payment-events-on-kafka-in
 const HERE = path.resolve(import.meta.dirname, "../..");
 
 const git = (dir: string, args: string[], input?: string, env: NodeJS.ProcessEnv = {}): string =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+  // Nothing tidies up in the background after a commit: it would pack the file of an object that a test takes away, and write into a folder that is being removed.
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args], {
     cwd: dir,
     encoding: "utf-8",
     input,
