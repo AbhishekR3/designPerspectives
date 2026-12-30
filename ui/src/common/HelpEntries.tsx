@@ -10,7 +10,7 @@ import { helpBlocks } from "../../../src/shared/helpText";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, type HelpHint, type HintNeed } from "../../../src/shared/helpHints";
 import { CopyButton } from "./CopyButton";
 import { issueAddress, newsAbout, reportLines, SECURITY_ADDRESS, tourAddress, tourCommand, tourStops } from "./helpCardText";
-import { flowing, licenceTitle, type LicenceEntry } from "./licencesText";
+import { flowing, licenceTitle, sourceWords, type LicenceEntry } from "./licencesText";
 import { Markdown } from "./Markdown";
 import { errorMessage } from "./notify";
 
@@ -204,7 +204,7 @@ export function LicenceText({ entry }: { entry: LicenceEntry }) {
       <p>
         {entry.names.join(", ")}: {entry.licence}.{" "}
         <a href={entry.source} target="_blank" rel="noreferrer">
-          Source code
+          {sourceWords(entry)}
         </a>
       </p>
       <p className="help-licence" data-testid="help-licence-text">

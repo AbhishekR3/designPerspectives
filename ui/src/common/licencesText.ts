@@ -17,6 +17,9 @@ export const licenceEntries = (file: string): LicenceEntry[] =>
     return m ? [{ names: m[1]!.split(", "), licence: m[2]!, source: m[3]!, text: part.slice(m[0].length).trimEnd() }] : [];
   });
 
+/** What the address of an entry leads to. The logos of technologies have no source: theirs is where an owner writes to dp. */
+export const sourceWords = ({ source }: LicenceEntry): string => (source.endsWith("/issues") ? "Open an issue" : "Source code");
+
 /** Where a new line begins something: a list ("a)", "1.", "*") or a row of signs. */
 const STARTS = /^\s*(?:[-*=•]|\(?\w{1,3}[).] )/;
 

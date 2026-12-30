@@ -6,6 +6,8 @@
  * ui/vite.export.config.ts), looks which packages the finished script has code of, and stops the build when the text does not fit them.
  * `npm run licences` (scripts/make-licences.ts) writes the text again; the page has to be built after it.
  *
+ * The logos of technologies are in a file beside the page, not in its script: scripts/logoLicences.ts says what stands here about them.
+ *
  * The text: an introduction, then the entries. An entry starts with a line `=== <names>`, then `Licence:` and `Source:`, an empty line and the
  * text of the licence (read by ui/src/common/licencesText.ts). Packages with the same words share one entry.
  */
@@ -14,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LicenceEntry } from "../ui/src/common/licencesText.js";
+import { logoEntries } from "./logoLicences.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const UI = path.join(ROOT, "ui");
@@ -113,10 +116,12 @@ function fontEntries(): LicenceEntry[] {
     });
 }
 
-/** dp itself, and the demo's model. */
-function ownEntries(): { dp: LicenceEntry; demo: LicenceEntry } {
-  const { repository, license } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { repository: unknown; license: string };
+/** dp itself, the logos of technologies, and the demo's model. */
+function ownEntries(): { dp: LicenceEntry; logos: LicenceEntry[]; demo: LicenceEntry } {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { repository: unknown; license: string; devDependencies: Record<string, string> };
+  const { repository, license } = pkg;
   return {
+    logos: logoEntries(pkg.devDependencies),
     dp: { names: ["designPerspectives"], licence: license, source: sourceOf(repository), text: read(path.join(ROOT, "LICENSE")) },
     demo: {
       names: ["The demo model"],
@@ -138,8 +143,8 @@ Written by "npm run licences" from what the page is built from. Do not change it
 
 /** The whole text, for a page with code of the packages in these folders. */
 export function licencesText(folders: Iterable<string>): string {
-  const { dp, demo } = ownEntries();
-  const entries = [dp, ...fontEntries(), ...together([...folders].map(packageEntry)), demo];
+  const { dp, logos, demo } = ownEntries();
+  const entries = [dp, ...fontEntries(), ...together([...folders].map(packageEntry)), ...logos, demo];
   const text = `${HEAD}\n${entries.map((e) => `=== ${e.names.join(", ")}\nLicence: ${e.licence}\nSource: ${e.source}\n\n${e.text}\n`).join("\n")}`;
   // It is part of a script, which an export can have inside its page (src/export/singleFile.ts); and "=== " starts an entry.
   const odd = /<!--|<\/script|<\/style|\0/i.exec(text)?.[0] ?? (entries.some((e) => /^=== /m.test(e.text)) ? "=== at the start of a line" : null);
