@@ -33,7 +33,7 @@ test("Connections lists each neighbour once, its lines open and are edited there
   await selected(page, "details");
   const head = await headAt(page);
   await openTab(page, "connections");
-  await expect(tab(page, "connections")).toHaveAccessibleName(new RegExp(`^Connections ?, ${NEIGHBOURS.length} neighbours$`));
+  await expect(tab(page, "connections")).toHaveAccessibleName(new RegExp(`^Connections, ${NEIGHBOURS.length} neighbours$`));
   const rows = panel(page).locator("[data-testid^=neighbour-]:not([data-testid=neighbour-add]):not([data-testid=neighbours-empty])");
   expect((await rows.evaluateAll((all) => all.map((e) => e.getAttribute("data-testid")!.slice("neighbour-".length)))).filter((id) => id !== "add").sort()).toEqual([...NEIGHBOURS].sort());
   await expect(page.getByTestId("neighbour-event-stream")).toContainText("1 direct");
