@@ -301,7 +301,7 @@ export function LinePart({
       changed={changed}
       texts={text}
       typed={date ? undefined : text}
-      make={() => (field === "title" && !text.trim() ? "A decision needs a title." : { [field]: text })}
+      make={() => ((field === "title" || field === "date") && !text.trim() ? `A decision needs a ${field}.` : { [field]: text })}
     >
       <label className="field">
         <span className="visually-hidden">{label}</span>
@@ -562,7 +562,7 @@ export function AlternativesPart({ host, part }: PartProps) {
               <span>We would choose it if… (one condition per line)</span>
               <textarea rows={2} value={a.conditions} onChange={(e) => set(i, { conditions: e.target.value })} placeholder="we had a platform team on call" data-testid={`decision-alt-${i}-if`} />
             </label>
-            {(a.notes || d.alternatives[i]?.notes) && (
+            {(a.notes || (a.was !== null && d.alternatives.some((x) => x.name === a.was && x.notes))) && (
               <label className="field">
                 <span>Notes</span>
                 <textarea rows={2} value={a.notes} onChange={(e) => set(i, { notes: e.target.value })} />

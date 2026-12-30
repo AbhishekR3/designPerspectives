@@ -160,6 +160,7 @@ export function DecisionDocument(p: DocumentProps) {
     const { yes, now } = await mayWrite(at, base.current, body, partWhat(part, d), "Go on editing");
     if (!yes) {
       if (now) base.current = now;
+      if (now && alive.current) p.onFresh(now);
       if (!alive.current) notify.error(`${capital(partWhat(part, d))} of decision ${d.id} was not saved.`);
       return false;
     }

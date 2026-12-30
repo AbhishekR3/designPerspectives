@@ -262,7 +262,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       const da = a?.t === "dec" ? a.v : null;
       const db = b?.t === "dec" ? b.v : null;
       const d = (db ?? da)!;
-      const fields = da && db ? fieldChanges(comparedDecision(da), comparedDecision(db), DECISION_FIELDS) : [];
+      const fields = da && db && da.error === undefined && db.error === undefined ? fieldChanges(comparedDecision(da), comparedDecision(db), DECISION_FIELDS) : [];
       if (da && db && !fields.length) fields.push(OTHER);
       decisions.push(objChange("decision", d.kind, d.id, `${d.id} ${d.title}`, !da ? "added" : !db ? "removed" : "changed", fields, null));
       continue;
