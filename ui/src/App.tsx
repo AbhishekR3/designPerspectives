@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { flushSync } from "react-dom";
 import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
-import { confirmMove, confirmScope, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
+import { askDiscard, confirmMove, confirmScope, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { addRecentDiagram, changeRecentDiagrams, COLOUR_KEY, FOCUS_KEY, loadRecentDiagrams, PALETTE_KEY, PICTURE_KEY, recentDiagramsKey, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
@@ -139,7 +139,7 @@ import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useColours } from "./hooks/useTheme";
-import { cancelPrompt, confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
+import { cancelPrompt, confirmDialog, DialogHost, promptDialog, promptTyped } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
 import { TALK_INTRO } from "./common/talkText";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
@@ -1530,10 +1530,9 @@ export default function App({
     notify.report(backNotice.current, { label: "Back to the export", run: () => void openExport() }, { passing: true });
   };
   const openExport = async () => {
-    // A dialog that the export led to can hold typed text.
-    if (!(await confirmScope("dialog"))) return;
+    // A dialog that the export led to can hold typed text, and so can the question for the project's name.
+    if (!(await confirmScope("dialog")) || (promptTyped() && !(await askDiscard("What you typed is not saved.", true)))) return;
     notify.clearReport(backNotice.current);
-    // The question for the project's name, which the export can have led to.
     flushSync(cancelPrompt);
     flushSync(() => setModal(null));
     // The dialog gives the focus back to where it was opened from.

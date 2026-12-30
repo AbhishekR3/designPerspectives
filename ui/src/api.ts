@@ -298,8 +298,8 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
-  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
-  if (method !== "GET" && path !== "/export" && !path.endsWith("?auto=true")) changes++;
+  // An export changes nothing. A diagram that dp lays out by itself when it is opened does: its places are in the export too.
+  if (method !== "GET" && path !== "/export") changes++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,

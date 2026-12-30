@@ -2165,8 +2165,9 @@ It is one project in one version: the model on disk, or a git commit. A draft is
   answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
 - **Day the page shows** starts with today for the main model. Choose another day, or empty the field and the page shows none. For a version
   from git it starts empty, and the page then shows the day of the commit.
-- dp makes one export at a time, and keeps the page for 10 minutes. After that, press **Make it again**. Do so too when something in the project was changed
-  after you ticked a text that may be a secret: dp does not give out the older page then, and the ticks of texts that did not change stay.
+- dp makes one export at a time, and keeps the page for 10 minutes. After that, press **Make it again**. Do so too when a text in it may be a
+  secret and something in the project was changed after the page was made: dp does not give out the older page then, and the ticks of texts that did not
+  change stay.
 - **As a folder, for a web server**, at the foot of the window, shows the command that makes a folder with the same choices.
 
 **In a terminal** `dp export html` makes a folder or one file:

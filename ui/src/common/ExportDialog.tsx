@@ -182,7 +182,8 @@ export function ExportDialog({
     backTo(field ?? "refusal");
   };
 
-  const make = async (forRole = roleAsked) => {
+  /** `from`: the field of the text that the person comes back from. */
+  const make = async (forRole = roleAsked, from?: string) => {
     const missing = missingIn(choices, forRole);
     if (missing) return refuse(missing.text, missing.field);
     const mine = start();
@@ -195,7 +196,8 @@ export function ExportDialog({
       const made = await api.exportMake(askOf(choices, forRole), mine.signal);
       const known = await knownPlaces(made.report, state, threads);
       if (mine.signal.aborted) return;
-      goesTo.current = "report";
+      const row = known.refused.findIndex((r) => r.field === from);
+      goesTo.current = row < 0 ? "report" : `show-${row}`;
       file.current = null;
       setStep({ at: "report", made, known, changes });
     } catch (e) {
@@ -210,12 +212,12 @@ export function ExportDialog({
       refuse(text, role ? "role" : null);
     }
   };
-  // Something was changed since: the report is made anew, and the person sees what is left.
+  // Something was changed since: the report is made anew, and the person sees what is left. The text they come from has the focus while it is one of them.
   useEffect(() => {
     // The way to the text can have brought the exported version on screen: what was not found in the one before is there now.
     if (left && step.at === "report") void knownPlaces(left.made.report, state, threads).then((known) => setStep((s) => (s.at === "report" && s.made === left.made ? { ...s, known } : s)));
     // The roles are still being read: one was chosen because it was asked for.
-    if (left && step.at === "choose") void make(roleAsked || choices.role !== "");
+    if (left && step.at === "choose") void make(roleAsked || choices.role !== "", left.known.refused[left.row]?.field);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the dialog opens
   }, []);
   const cancel = () => backTo("make", "Stopped. Nothing was made.");
