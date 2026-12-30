@@ -97,7 +97,7 @@ export const reportLines = (dp: string | undefined, userAgent: string): { versio
 
 /**
  * A new issue with the headings of `.github/ISSUE_TEMPLATE/bug_report.md` and those two lines. The address does not name the template: GitHub does
- * not say what becomes of a text of our own beside one.
+ * not say what becomes of a text of our own beside one. So the issue comes without the label that the template sets.
  */
 export function issueAddress({ version, environment }: { version: string; environment: string }): string {
   const body = ["## What happened", "", "## What you expected", "", "## Steps to reproduce", "", "1.", "", "## Version", "", version, "", "## Environment", "", environment, ""].join("\n");

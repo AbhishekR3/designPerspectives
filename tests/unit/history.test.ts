@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { fixedKey } from "../../src/core/credentials.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
+import { HISTORY_ITEMS_MAX } from "../../src/shared/types.js";
 import { Client, client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const hasGit = (() => {
@@ -41,10 +42,10 @@ describe.runIf(hasGit)("history", () => {
     expect(first.changes[0].parent).toBeNull();
     expect(first.changes[0].summary.added).toBeGreaterThan(20); // the whole demo, from nothing
     expect((await ok(c.get("/api/history", { limit: "1" }))).commits).toHaveLength(1);
-    // The list is cut at 12 and the summary is not, so the page can say how many more there are: both count the same things.
+    // The list is cut at 100 and the summary is not, so the page can say how many more there are: both count the same things.
     const total = (ch: any) => ch.summary.added + ch.summary.changed + ch.summary.removed;
-    expect(first.changes[0].items).toHaveLength(12);
-    expect(total(first.changes[0])).toBeGreaterThan(12);
+    expect(first.changes[0].items).toHaveLength(HISTORY_ITEMS_MAX);
+    expect(total(first.changes[0])).toBeGreaterThan(HISTORY_ITEMS_MAX);
     expect(latest.changes[0].items).toHaveLength(total(latest.changes[0]));
   });
 

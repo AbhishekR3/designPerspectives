@@ -7,8 +7,8 @@ import { cleanDeep, pictureHeadId, type PictureHead } from "./picture";
 // The boxes and lines of the canvas as a downloaded picture shows them. The canvas draws them like this for the moment of the capture: a line is
 // copied with what is written on it, so nothing can be taken off it later. Made from what is drawn: nothing is planned again and no line moves.
 
-/** What of the diagram's own part of the page stays out of a picture: the connect dots, the grips of a line, the layers of notes, and the marks on boxes that are for working in the app. */
-const LEFT_OUT = ["react-flow__handle", "edge-grip", "canvas-notes", "canvas-stickies", "drill-mark", "comment-pin", "node-testing"];
+/** What of the diagram's own part of the page stays out of a picture: the connect dots, the grips of a line, the layers of notes, the marks on boxes that are for working in the app, and the icons that stand for words only where the diagram is zoomed out. */
+const LEFT_OUT = ["react-flow__handle", "edge-grip", "canvas-notes", "canvas-stickies", "drill-mark", "comment-pin", "node-testing", "mark-icon"];
 export const inPicture = (el: HTMLElement): boolean => !LEFT_OUT.some((c) => el.classList?.contains(c)); // a text has no classes
 
 /** No box is selected or marked by the focus of a selection, and no text holds a character that a picture cannot. A box that is like this already stays the same object. */

@@ -66,6 +66,7 @@ test("the end grips of a selected right-angle line sit on the ends of the drawn 
   const edges: { id: string }[] = diagram.edges;
   expect(edges.length).toBeGreaterThan(3);
   for (const e of edges.slice(0, 4)) {
+    await page.keyboard.press("Escape"); // zoomed out, the label of the selected line is larger and can lie over the next one (Wave 38c)
     await page.getByTestId(`edge-${e.id}`).click({ force: true });
     await expect(page.getByTestId("grip-source")).toBeVisible();
     // the ends of the path in screen coordinates

@@ -170,6 +170,11 @@ button.drill-mark:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Beside the pin of comments, which has the corner. */
+.comment-pin ~ .ov-chip {
+  right: 26px;
+  max-width: calc(100% - 34px);
+}
 .ov-chip.none {
   color: var(--muted);
   font-weight: 500;
@@ -819,7 +824,11 @@ button.drill-mark:hover {
   border-radius: 999px;
   cursor: pointer;
 }
-/* The pin takes the colour of the kind that most needs a look: question, then idea, then comment. */
+/* The pin takes the colour of the kind that most needs a look: question, then idea, then comment. Its count keeps the colour of the canvas
+   (`.ck-question` and the like, in panels.css, are colours for text). */
+.comment-pin:is(.ck-comment, .ck-idea, .ck-question) {
+  color: var(--bg);
+}
 .comment-pin.ck-comment,
 .badge.comments.ck-comment {
   background: var(--link);
@@ -1102,4 +1111,197 @@ button.badge.contract-badge::after {
   content: "";
   position: absolute;
   inset: -6px -1px;
+}
+
+/* How much the boxes and lines say, by how far the diagram is zoomed out (detail.ts). Near: everything, and no rule here counts. In the middle: the name
+   and the technology, larger. Far: the name, as large as its box holds, and no labels on lines. No box or line changes its size or its place, and a label
+   keeps its middle. What is not shown is cut to nothing or made clear, never taken away, so that a screen reader says the same at every zoom. A mark that warns or tells a state
+   stays, as its icon, on the edge of the box. */
+.mark-icon {
+  display: none;
+}
+.canvas[data-detail="middle"] {
+  --mark: 1.5;
+}
+.canvas[data-detail="far"] {
+  --mark: 2.2;
+}
+.canvas[data-detail="middle"] .c4-node {
+  --name: var(--name-middle);
+  --lines: var(--lines-middle);
+}
+.canvas[data-detail="far"] .c4-node {
+  --name: var(--name-far);
+  --lines: var(--lines-far);
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.c4-name, .inline-name) {
+  font-size: var(--name) !important;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-name {
+  line-height: 1.15; /* LINE in detail.ts */
+  -webkit-line-clamp: var(--lines);
+}
+.canvas[data-detail="middle"] .c4-name {
+  max-width: var(--width-middle);
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-content {
+  overflow: visible; /* What is left ends inside the box (detail.ts), and the marks stand on its edge. */
+}
+.canvas[data-detail="middle"] .c4-icon svg {
+  width: calc(var(--name) * 1.15); /* SYMBOL in detail.ts */
+  height: calc(var(--name) * 1.15);
+}
+.canvas[data-detail="middle"] .name-only .c4-icon,
+.canvas[data-detail="far"] .c4-icon {
+  display: none;
+}
+.canvas[data-detail="middle"] .c4-type {
+  font-size: var(--second-middle) !important;
+  line-height: 1.45; /* SECOND_LINE in detail.ts */
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.c4-desc, .c4-more, .c4-kind, .c4-badges > .badge.subtle, .c4-badges > .badge.cost, .boundary-foot, .name-only .c4-type),
+.canvas[data-detail="far"] :is(.c4-type, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge.subtle) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .boundary-label {
+  font-size: calc(11px * var(--mark));
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .boundary-label svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* The marks: larger, and more of them outside the box than in it, so that they leave the name its room. */
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.status-pill, .hidden-links, .c4-badges) {
+  bottom: 0;
+  scale: var(--mark);
+  translate: 0 calc(65% * var(--mark));
+  transform-origin: right bottom;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .status-pill {
+  transform-origin: left bottom;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges {
+  position: absolute;
+  right: 8px;
+  flex-wrap: nowrap;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-content .c4-badges {
+  right: calc(8px + 23px * var(--mark));
+}
+/* As an icon: the words are moved out of sight, and are still there for a screen reader. */
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
+.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  overflow: hidden;
+  text-indent: 24px;
+  white-space: nowrap;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge,
+.canvas[data-detail="far"] .edge-badges .badge {
+  position: relative;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
+.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: auto;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .comment-pin {
+  top: 0;
+  right: 0;
+  scale: var(--mark);
+  translate: 40% calc(-65% * var(--mark));
+  transform-origin: right top;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .ov-chip {
+  top: 0;
+  max-width: calc((100% - 16px) / var(--mark));
+  scale: var(--mark);
+  translate: 0 calc(-65% * var(--mark));
+  transform-origin: right top;
+}
+.canvas[data-detail="middle"] .comment-pin ~ .ov-chip {
+  right: 38px;
+  max-width: calc((100% - 46px) / var(--mark));
+}
+/* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected, and the chip of an overlay
+   has its corner. */
+.canvas[data-detail="far"] .react-flow__node:not(:hover, :focus-within, .selected) .drill-mark {
+  opacity: 0;
+}
+.canvas[data-detail="far"] .ov-chip {
+  right: auto;
+  left: 8px;
+  transform-origin: left top;
+}
+.canvas[data-detail="far"] .comment-pin ~ .ov-chip {
+  max-width: calc((100% - 72px) / var(--mark));
+}
+
+/* Lines, far. The label of the step that is played, of the line that is selected or has the keyboard, and of the lines of the selected box stay, larger; the numbers of the other steps
+   and the marks stand on the line. The place of a label that is not seen still takes a click, a double-click and the menu, and says the label. */
+.canvas[data-detail="far"] .edge-label:is(.focus-in, .focus-out, .focus-both) {
+  --label-scale: 1.6;
+}
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed) {
+  --label-scale: 2;
+  z-index: var(--z-ov-chip); /* It reaches over boxes and other labels, and is the one that is read. */
+}
+/* Larger labels can lie over each other: the one pointed at comes to the front, at a size that can be read. */
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both):hover {
+  --label-scale: 2.8;
+  z-index: var(--z-ov-chip);
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) {
+  background: transparent;
+  border-color: transparent;
+  cursor: pointer;
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) > :is(.edge-text, .edge-tech, .edge-cond) {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .edge-badges {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  scale: var(--mark);
+  pointer-events: none; /* The marks take a click, the room around them does not. */
+}
+.canvas[data-detail="far"] .edge-badges .badge {
+  pointer-events: all;
+}
+.canvas[data-detail="far"] .edge-label[data-steps]:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both)::after {
+  content: attr(data-steps);
+  content: attr(data-steps) / ""; /* Not said twice: a screen reader has the numbers from the label. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1px 10px;
+  font-size: 24px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--edge-label-text);
+  background: var(--edge-label-bg);
+  border: 1px solid var(--edge-label-line);
+  border-radius: 999px;
+}
+.canvas[data-detail="far"] .edge-label.variant-only[data-steps]::after {
+  border: 2px dashed var(--amber);
 }

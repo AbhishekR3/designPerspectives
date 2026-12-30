@@ -21,13 +21,15 @@ import { viewToShow } from "./viewToShow";
 import { selectionFocus } from "./selectionFocus";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import type { PillStatus } from "../common/draftStatus";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, pictureFont, takePicture } from "./PictureFrame";
+import { useLayoutLimits } from "../hooks/useLayoutLimits";
 import { useColours } from "../hooks/useTheme";
+import { detailAt, type Detail } from "./detail";
 import { CUSTOM_HEADS, edgeColor } from "./looks";
 import { FOCUS_WORDS, MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
@@ -242,6 +244,24 @@ function ZoomVar() {
     const settled = window.setTimeout(() => dom?.style.setProperty("--zoom", String(zoom)), 100);
     return () => window.clearTimeout(settled);
   }, [dom, zoom]);
+  return null;
+}
+
+/**
+ * How much the boxes and lines say at this zoom (detail.ts), as `data-detail` on the canvas: the stylesheet shows and hides, and nothing is drawn again.
+ * `whole`: everything, however far out: in a picture, and in System Testing.
+ */
+function DetailLevel({ whole }: { whole: boolean }) {
+  const limits = useLayoutLimits();
+  const dom = useStore((s) => s.domNode);
+  const last = useRef<Detail>("near");
+  const level = useStore((s) => detailAt(s.transform[2], last.current, limits));
+  const shown = whole ? "near" : level;
+  // Before the browser paints, and before a picture is measured.
+  useLayoutEffect(() => {
+    last.current = level;
+    dom?.closest(".canvas")?.setAttribute("data-detail", shown);
+  }, [dom, level, shown]);
   return null;
 }
 
@@ -866,6 +886,7 @@ export function Canvas({
         hasNotes: e.hasNotes,
         stageCount: e.stageCount,
         variantOnly: !!onlyHereSteps && !!e.steps?.some((n) => onlyHereSteps.includes(n)),
+        steps: e.steps?.length ? e.steps.join(", ") : undefined,
         chip: conditionChipText(e.conditions),
         chipTitle: e.conditions.chips.length ? [...new Set(e.relationshipIds.map((id) => conditionTexts[id]).filter(Boolean))].join("; ") : undefined,
         comments: commentsOf(e),
@@ -955,6 +976,8 @@ export function Canvas({
     return () => window.clearTimeout(over);
   }, [selectedBox]);
   const glow = selectedBox === glowOver ? null : selectedBox;
+  /** The line that has the keyboard: far out its label is shown while it does. */
+  const [keyedLine, setKeyedLine] = useState<string | null>(null);
   const madeNodes = useRef(new WeakMap<Node, { key: string; value: Node }>());
   const madeEdges = useRef(new WeakMap<Edge, { key: string; value: Edge }>());
   const shownNodes = useMemo(
@@ -973,17 +996,18 @@ export function Canvas({
       edges.map((e) => {
         const selected = selection?.type === "edge" && selection.id === e.id;
         const of = focus?.lines.get(e.id) ?? null;
-        if (!selected && !of) return e;
+        const keyed = keyedLine === e.id;
+        if (!selected && !of && !keyed) return e;
         const lit = of !== null && of !== "faded";
-        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""}`, () => {
-          if (!of) return { ...e, selected };
-          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null };
+        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""} ${keyed}`, () => {
+          if (!of) return { ...e, selected, data: keyed ? { ...e.data, keyed } : e.data };
+          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null, keyed };
           if (!lit) return { ...e, selected, data };
           // The words in front of the canvas library's own name of a line.
           return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
         });
       }),
-    [edges, selection, focus, glow],
+    [edges, selection, focus, glow, keyedLine],
   );
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
@@ -1201,7 +1225,11 @@ export function Canvas({
       className="canvas"
       ref={wrapper}
       tabIndex={-1}
-      onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
+      onFocusCapture={(e) => {
+        focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null;
+        setKeyedLine(e.target.matches(".react-flow__edge:focus-visible") ? e.target.getAttribute("data-id") : null);
+      }}
+      onBlurCapture={() => setKeyedLine(null)}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"
@@ -1347,6 +1375,7 @@ export function Canvas({
           </svg>
         )}
         <ZoomVar />
+        <DetailLevel whole={capturing || !!testing} />
         <DotGrid />
         <Controls
           showInteractive={false}

@@ -15,7 +15,7 @@ import { lazyFile } from "../../src/export/snapshot.js";
 import type { AppState, Diagram } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
 import { plain as base, sizeTo } from "./fixtures.js";
-import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
+import { asNear, keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 /** The two forms of an export, by the name a test gives them. */
 const FORMS = ["a folder", "one file"] as const;
@@ -297,7 +297,8 @@ test.describe("an exported page", () => {
     // A box with no room for its kind and its marks: their sizes are held while a picture is taken, and let go after it.
     const inside = page.getByTestId("node-api-application").locator(".c4-content");
     await inside.evaluate((e) => (e.style.bottom = "65%"));
-    expect(await inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom))).toBe(true);
+    const noRoom = () => inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom));
+    expect(await asNear(page, noRoom)).toBe(true);
     const before = await inside.evaluate((e) => e.outerHTML);
     const cut = await readSvg(page, await take(page, "svg"));
     expect(cut.boxes["api-application"]!.text).not.toMatch(/Container|Sensitive/);

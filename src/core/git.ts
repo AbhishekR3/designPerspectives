@@ -13,7 +13,7 @@ import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
 import { emptySidecar, parseSidecar, type Sidecar } from "./designPerspectivesFile.js";
-import { blobBytes, blobSizes, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
+import { blobBytes, blobSizes, blobsNamed, checkPaused, GitError, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
 import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { errors } from "./validate.js";
 import { parseRolesText } from "./roles.js";
@@ -487,6 +487,35 @@ export function logFor(cwd: string, paths: string[], limit = 20, from: string | 
       const [sha, date, author, subject] = l.split("\x1f");
       return { sha: sha!, date: date!, author: author ?? "", subject: subject ?? "" };
     });
+}
+
+/** A commit that changed one file of the model folder. */
+export interface FileCommit extends Omit<LogEntry, "subject"> {
+  /** Its first parent, or null. */
+  parent: string | null;
+}
+
+/** The newest commits (at most `limit`) that changed the file `rel` of the model folder, newest first, from the commit `from` on back. The file under this name alone: git does not follow a rename. Throws when git fails. */
+export function fileCommits(repo: Repo, rel: string, limit: number, from: string): FileCommit[] {
+  return git(repo.cwd, ["log", `-n${limit}`, "--format=%H%x1f%P%x1f%aI%x1f%an", checkRef(from), "--", rel])
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => {
+      const [sha, parents, date, author] = l.split("\x1f");
+      return { sha: sha!, parent: parents?.split(" ")[0] || null, date: date!, author: author ?? "" };
+    });
+}
+
+/** Whether this clone holds only the newest part of its history: its oldest commits then look as if they had no parent. Throws when git fails. */
+export const isShallow = (cwd: string): boolean => git(cwd, ["rev-parse", "--is-shallow-repository"]).trim() === "true";
+
+/** The text of one file of the model folder in each of these commits, read at once: null where it is not there, undefined where it is and its content is not in this clone. A link is read as the path that it holds, never followed. Throws when git fails. */
+export function fileTexts(repo: Repo, rel: string, shas: readonly string[]): (string | null | undefined)[] {
+  const found = blobsNamed(
+    repo.cwd,
+    shas.map((sha) => `${checkRef(sha)}:./${rel}`),
+  );
+  return found.map((b, i) => (b ? b.toString("utf-8") : lsTree(repo.cwd, [shas[i]!, "--", rel]).length ? undefined : null));
 }
 
 /** The author date of a commit in milliseconds, or null. A `GitTimeout` when git did not say in time. */

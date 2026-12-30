@@ -151,18 +151,27 @@ test("history: commits with what they changed, and what is not committed", async
   await page.goto(`${hub.url}#/history`);
   await expect(page.getByTestId("history-list")).toContainText("Hub demo");
   await expect(page.getByTestId("uncommitted-payments")).toContainText("not committed yet");
-  await page.getByTestId("history-list").getByText("Hub demo").click();
-  await expect(page.getByTestId("history-list")).toContainText("Customer DB");
-  // The list of a project's part is cut at 12: it says how many more there are, and names plus "more" are what the marks (+N ~N −N) count.
+  // What the commit changed stands under it without a press: the first 8 sentences of each project, and a button with how many more there are.
   const [first] = (await (await fetch(`${hub.url}api/history`)).json()).commits as { changes: { project: string; summary: { added: number; changed: number; removed: number }; items: unknown[] }[] }[];
-  const parts = first!.changes.map((c) => ({ project: c.project, shown: c.items.length, more: c.summary.added + c.summary.changed + c.summary.removed - c.items.length }));
-  expect(parts.some((p) => p.more > 0)).toBe(true);
+  const parts = first!.changes.map((c) => ({ project: c.project, shown: c.items.length, all: c.summary.added + c.summary.changed + c.summary.removed }));
+  expect(parts.some((p) => p.all > 8)).toBe(true);
+  const says = page.getByTestId("history-list").locator(".hist-says li:not(:has(button))");
+  await expect(says).toHaveCount(parts.reduce((n, p) => n + Math.min(8, p.shown), 0));
   for (const p of parts) {
+    const rest = page.getByTestId(`history-rest-${p.project}`);
+    if (p.all <= 8) {
+      await expect(rest).toHaveCount(0);
+      continue;
+    }
+    await expect(rest).toHaveText(`${p.all - 8} more`);
+    await rest.click();
+    // The server sends at most 100: names plus "more" are what the marks (+N ~N −N) count.
     const line = page.getByTestId(`history-more-${p.project}`);
-    if (p.more > 0) await expect(line).toHaveText(`and ${p.more} more`);
+    if (p.all > p.shown) await expect(line).toHaveText(`and ${p.all - p.shown} more: open this version to see them`);
     else await expect(line).toHaveCount(0);
   }
-  await expect(page.getByTestId("history-list").locator(".hist-body li")).toHaveCount(parts.reduce((n, p) => n + p.shown + (p.more > 0 ? 1 : 0), 0));
+  await expect(page.getByTestId("history-list")).toContainText("Customer DB was added.");
+  await expect(says).toHaveCount(parts.reduce((n, p) => n + p.shown + (p.all > p.shown ? 1 : 0), 0));
   // The other projects have no box here, so the page says that more than their models may wait; one project chosen has its box.
   await expect(page.getByTestId("history-may-wait")).toContainText("Only changes to the models show here.");
   await page.getByTestId("history-filter-onboarding").click();

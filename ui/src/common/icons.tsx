@@ -17,6 +17,7 @@ const P: Record<string, string> = {
   room: "M3 7h5v10H3zM16 7h5v10h-5zM10 12h4m-1.5-1.5L14 12l-1.5 1.5m-1-3L10 12l1.5 1.5",
   spread: "M9 9 4 4m0 0h4M4 4v4m11 1 5-5m0 0h-4m4 0v4M9 15l-5 5m0 0h4m-4 0v-4m11-1 5 5m0 0h-4m4 0v-4",
   plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-14v5l3.5 2",
   comment: "M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5",
   close: "M6 6l12 12M18 6 6 18",

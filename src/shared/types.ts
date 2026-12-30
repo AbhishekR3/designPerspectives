@@ -3059,11 +3059,25 @@ export const BACKUP_PASSPHRASE_MAX = 1024;
 
 // ------------------------------------------------------------------ history (DRF-06)
 
-/** One changed object in a commit, as the history lists it. */
+/** The most changed objects of one commit that an answer lists. */
+export const HISTORY_ITEMS_MAX = 100;
+
+/** One changed object in a commit, as the history says it in a sentence. No value of a field is in it, but for a decision's status. */
 export interface HistoryItem {
+  id: string;
   type: ObjectChange["type"];
+  /** As in `ObjectChange`: an element's kind, a setting's kind. */
+  kind: string;
   name: string;
   change: Exclude<ChangeKind, "inner">;
+  /** The names of the fields that differ, of a changed object ("Description", "Technology"). */
+  fields: string[];
+  /** The diagram that shows it, in this commit's version; of a removed object, in the version before. */
+  homeKey: string | null;
+  /** A decision whose status is another one now: which. */
+  status?: DecisionStatus;
+  /** A rule or a preset that was switched. */
+  switched?: "on" | "off";
 }
 
 /** A project's part of one commit: what changed in its main model. */
@@ -3072,7 +3086,7 @@ export interface HistoryChange {
   /** The commit's parent (null: the first commit), to open the comparison. */
   parent: string | null;
   summary: ChangeSummary;
-  /** Up to 12 changed objects, of the `added + changed + removed` that `summary` counts. */
+  /** The first HISTORY_ITEMS_MAX changed objects, of the `added + changed + removed` that `summary` counts: the design first, then the settings and what is beside it. */
   items: HistoryItem[];
 }
 
@@ -3102,6 +3116,36 @@ export interface HistoryList {
   }[];
   /** Newest first. */
   commits: HistoryEntry[];
+}
+
+/** One commit that changed the file of a decision (REC-04). The commit's own words are not in it. */
+export interface DecisionCommit {
+  sha: string;
+  /** ISO 8601. */
+  date: string;
+  author: string;
+  /** What the decision was after it; not there when the file cannot be read in that commit. */
+  status?: DecisionStatus;
+  /** Its status before, when that was another one. Never on the oldest one for a person with a rule. */
+  was?: DecisionStatus;
+  /** The commit that brought the file. Never said to a person with a rule: it would tell whether something older is kept from them. */
+  added?: true;
+  /** The names of what else differs ("Context", "Alternatives"); never for a person with a rule. */
+  fields?: string[];
+}
+
+/** GET /api/decisions/:id/history: the commits that changed one decision, newest first. */
+export interface DecisionHistory {
+  /** False: the model is in no git repository, or git cannot be asked now, and then `problem` says why. */
+  git: boolean;
+  problem?: string;
+  /** Main holds another text than the last commit ("changed"), or the file is in no commit yet ("new"; a person with a rule is told "changed"). */
+  uncommitted?: "changed" | "new";
+  commits: DecisionCommit[];
+  /** There are older ones. */
+  more?: true;
+  /** For a person with a rule, always: these are the changes they can see, whether or not there are others. */
+  partial?: true;
 }
 
 // ------------------------------------------------------------------ committing the model folder (DRF-07, Wave 17a)

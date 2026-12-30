@@ -24,6 +24,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-001 to PRO-01 (commit 3038bbe).                                                                                                                                                                                                                    |
 | 2026-12-14 | Kept and rewritten: the LLM is on by default; many people work on a project through git; the wording "every stage must work without an LLM" and the "local users file" wording were removed.                                                                           |
 | 2026-12-15 | Rewritten: the LLM is on by default; many people work on a project through git; the reason is that the project is open source for all types of users. Online collaboration is the planned feature "Hosted accounts and online collaboration" (A6, which takes in A17). |
+| 2026-12-30 | Added (Wave 38c): the licences of what is in the page are shown in the app and shipped beside it, and the build stops when the text does not fit. Most of these licences ask for that. Before, the package had only dp's own licence and that of the demo model. |
 
 ## PRO-02 - Scope of ambition (from the first design round)
 
@@ -194,6 +195,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-29 | Changed (0.14.0 release walk): who attached a file is left out of an export. The names were in its data, the page did not show them, and the report did not list them. |
 | 2026-12-30 | Changed (Wave 38b): the app makes the one-file form too, from the **Download** menu, where dp serves one project to the computer the person sits at, and never in a hub (the terms are in the wave file, from the owner's answers of 2026-12-29). Before, only the command made an export. Settled in the code: a process of its own without dp's keys, one export at a time, the file given once and kept for at most 10 minutes. Changed for both ways: two flagged texts with one name get two names (`NAME#2`), and a name whose ID looks like a secret, or was made from a name that does, holds a part of a hash (`element:hidden-…`), so a job that allowed such a field by its old name needs the new one, once. Corrected: the entry's list of what the report names was short of four kinds, and said that only owners that look like an e-mail address are listed (all are). |
 | 2026-12-30 | Changed (Wave 38b): the dialog starts with today as the day of the main model; before, it started with none, as the command still does. A new export right after Cancel waits a moment for the one that was told to end; before, it was refused. |
+| 2026-12-30 | Changed (Wave 38c): an export holds dp's typeface as bytes in its script, the Latin letters only, and its help has the entries that need no server. Its page policy is as before. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -443,6 +445,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Built (Wave 11): BMO's proposed stars (COD-18), the last part of this entry that was not built. The owner's answer Q11.3 (word for word in the wave's review file): they are accepted row by row. Accepting records the person and the day, and that BMO proposed the stars is not stored. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): a light theme beside the dark one, which follows the computer; a choice under **Settings** is kept in the browser; "1.0.0 is dark only" no longer holds. Colours that people chose are stored unchanged and drawn darker on the light theme where needed. The texts of the dark theme that were hard to read are a little lighter or stand on darker ground (the owner's mark in the walk-through). On the characteristics page stars are set by pointing and clicking in quarters, with no number field, and the gap is in the details of a row instead of a column (the owner's mark too). |
 | 2026-12-30 | Changed (Wave 38b): the dialog **Settings** is the one way in to all settings and links to the pages that the person may use (the owner's answer of 2026-12-29: links, and no side list on every page). A person who may change BMO's settings and may not see the credentials gets a page with BMO's settings alone; before, only somebody with both permissions could set BMO in the app. |
+| 2026-12-30 | Changed (Wave 38c), from the owner's answers of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)): dp ships a typeface, Inter; before, the page used the one of each computer. The accent of the theme is the one colour of what is selected and of the focus; before, a selected box was orange, which also means a warning. A page or a dialog has one main button at most. The dots behind a diagram keep their distance at every zoom. Trade-off: the typeface adds about 0.4 MB to the package, because the page of an export holds the Latin letters once more. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -455,6 +458,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-28 | Built (Wave 37): the legend "Colour" is the **Key**, on every diagram, with rows for the boxes, symbols, overlay values, lines, flow, changes and marks that the diagram draws; the switch is named "Colour by kind". What a downloaded picture shows is an entry of its own, PRO-25. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): the colours of boxes, lines and the key are one set for each theme (MOD-14). |
 | 2026-12-29 | Changed (Wave 38a): the key holds a second switch, Focus on the selected box, and has rows for the statuses of a draft. |
+| 2026-12-30 | Changed (Wave 38c): a diagram that is zoomed out no longer shows everything it holds (CAN-13); the key goes on saying what it draws close up. |
 
 ## CAN-01 - In-app dialogs replace browser prompt and confirm
 
@@ -489,6 +493,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-072 to CAN-04 (commit 3038bbe).                                                                                   |
 | 2026-12-14 | Kept: box colours in the multi-selection panel decided, not built.                                                                    |
 | 2026-12-15 | Kept: box colours join the multi-selection panel as one all-or-nothing edit; the page tells you every edit is saved at once (CAN-12). |
+| 2026-12-30 | Corrected: the row under "Decided, not built" is gone, because the box colours were built in 0.6.1. |
 
 ## CAN-05 - Layout is built from rows that wrap, with measured insets; the canvas keeps a minimum width
 
@@ -502,6 +507,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: Alt+Left and Alt+Right (back and forward) also go first to the app while the tuning panel has the focus. |
 | 2026-12-26 | Changed (release walk of 0.12.0): the diagram is also fitted when another lens is chosen, because a lens can open the dock over the lowest boxes; a person who moved or zoomed the view keeps it. Fitting stops at 125%. |
 | 2026-12-29 | Changed (Wave 32b): `data-compact` applies below 1100 px, no longer at 1100; window rules that never applied are removed or work by the width of the canvas or the height of the window; Rules and the guided import go by the width of the canvas area too, as Decisions and Talk it through already did; a flow is fitted beside its card when that draws it larger. The Add list and the details panel start folded at every window size, until a person opens them with their own buttons, which is remembered (the owner's mark in the walk-through); before, both started open in a wide window. |
+| 2026-12-30 | Changed (Wave 38c): two limits more in `ui/src/layoutLimits.ts`, the zooms at which a diagram says less (0.65 and 0.40; CAN-13). They can be tried in the tuning panel; a person cannot set them. |
 
 ## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
 
@@ -563,6 +569,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): the number of findings leaves out the empty fields (the owner's answer, MOD-16) and takes in the findings of a rule the project made a problem (MOD-20). |
 | 2026-12-27 | Changed (Wave 13): a notice kind for contracts that changed (MOD-21), for the owner of the part that uses the contract, or for everybody where it has none. |
 | 2026-12-29 | Changed (Wave 32b): Escape works on the Import page, the guided import and Talk it through too, and not while a character is being composed; the New decision form is guarded; what a refused save of a table row or a name on the diagram had is offered to copy; the log of the bell is emptied at a sign-out. |
+| 2026-12-30 | Changed (Wave 38c): the title names the help card, which was there before and had no entry here. The card has six entries in place of one long text, stands on the pages of a hub too, and Escape goes one step back in it. "Report a problem" opens the project's issues on GitHub with two lines filled in, the owner's answer of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)); dp sends nothing. New: the notice that the server runs another version of dp, and the guard of the open part of a decision. The row under "Decided, not built" is gone: the shared guard was built in 0.6.1. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -643,6 +650,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 17a): the page offers **Commit…** (DRF-07) above the commits, so it no longer says that git is only read. |
 | 2026-12-26 | Changed (Wave 17c): each project in git has a line with what is not pushed, **Push…** and **Set remote…**. |
 | 2026-12-26 | Changed (Wave 19): a commit that touched a part a person's role cannot see shows "A change with parts you cannot see" in place of its title; author, date, hash and the visible changes stay. |
+| 2026-12-30 | Changed (Wave 38c), from the owner's answer of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)): a commit says in sentences what it changed, the first 8 and the rest on a press, with moved boxes and restyled lines as one line. The server sends up to 100 changes of a commit; before, it was 12. A commit is always open; before, it opened on a press. |
 
 ## DRF-07 - dp commits a project's architecture history, a project can have its own repository, and dp pushes on request
 
@@ -824,6 +832,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 18): updating a draft from main renumbers its decisions as an apply does (DRF-01). |
 | 2026-12-26 | Changed (Wave 19; the owner's answer): a decision is hidden from a role when any part it is about is hidden from it. |
 | 2026-12-29 | Changed (Wave 38a): applying a draft can propose a decision to retire an element. |
+| 2026-12-30 | Changed (Wave 38c), from the owner's answer of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)): a decision opens as a document and is changed part by part where it stands; before, one form held all fields. A save sends the fields of its part only, and asks when somebody else changed the same part meanwhile. Its history from git stands beside it (`GET /api/decisions/:id/history`), and a role with a "Cannot see" list gets less of it. |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 
@@ -881,6 +890,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 13): the home page reads the contract files of each project (MOD-21) and is worked out again when one of them changes; before, it opened no code file. |
 | 2026-12-29 | Changed (Wave 38b): the page shows the pinned diagrams, which are stored with the model, and the diagrams that this browser opened last. The owner's answer of this day (word for word in the wave file): a pin goes into the version shown, like a lens. Settled in the code: a card shows the first 6 pins, the table of projects none, and the pin of a code diagram without code paths stays in the file and is not shown. |
 | 2026-12-30 | Changed (Wave 38b): a card shows the first 3 pins in one row; before, the first 6. What was opened last stands above the projects, in one row of as many as fit, with its room kept free from the start; before, it stood below them, with all 8. |
+| 2026-12-30 | Changed (Wave 38c): the pages of a hub have the help card; before, only a project had it. Most pages with nothing in them yet show a faded picture of what will stand there. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -1295,6 +1305,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Added as a new entry (not built, Wave 27): every edit is saved to disk at once; Ctrl+S shows "Everything is saved; nothing to do" and stops the browser's Save dialog; commits are the Commit action of Wave 17. |
 | 2026-12-20 | Built (Wave 27): Ctrl+S or Cmd+S works on every page and never opens the browser's Save dialog. It saves a field that saves when left, gives the unsaved-changes message of a form with a Save button, says "Nothing to save: this is a read-only snapshot." in the static export, and otherwise shows "Everything is saved; nothing to do". The code editor keeps its own Ctrl+S. |
 | 2026-12-24 | Changed (Wave 8a): a limit on the Rules page that dp did not take has no Save button, so Ctrl+S says "Correct it, or press Escape in its field." there. |
+| 2026-12-30 | Changed (Wave 38c): Ctrl+S saves the open part of a decision, wherever the keyboard is on that page; before, it pointed to the Save button of the form. The title said "Ctrl+S has nothing to do". |
 
 ## SEC-08 - A symbol shows who can see a thing
 
@@ -1362,6 +1373,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 14b): the entry says that `dp context` does not search the code, so a run can hold pieces that its text does not show (COD-19). |
 | 2026-12-27 | Changed (Wave 22): `dp context --write` writes the model as one file for coding agents, only when somebody asks for it (the open question of import-design.md, section 7, whether it should follow each apply, is answered: no). `dp context --for code` also prints the digests of the code. |
 | 2026-12-29 | Changed (Wave 36): `GET /api/context` also gives a coding agent's view (`for=agent`), the part a file belongs to (`file=`) and the overview; `GET /api/find` takes `kinds` and `limit`; `dp context --for agent`. |
+| 2026-12-30 | Changed (Wave 38c): `GET /api/help/news` gives what is new in the version that runs. The help search is on the pages of a hub too, so the line "Not built: a help-only search on a hub page" is gone. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1446,6 +1458,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-28 | Added as a new entry and built (Wave 37); no entry held the picture downloads before. The owner's answers of 2026-12-27 (word for word in the wave's review file): the title and the key can be left off, with a switch that is on by default; the title has the day of the download; marks of the app (comment counts, "N inside" and "open", the frame of a selected box, System Testing) stay out of the picture. Until then a picture was the bare diagram, with those marks in it. |
 | 2026-12-29 | Changed (Wave 32b): a picture takes the theme on screen. |
 | 2026-12-29 | Changed (Wave 38a): the focus on a selected box and the "leads to" badge stay out of a picture, and the status pills of a draft are in it. |
+| 2026-12-30 | Changed (Wave 38c): a picture holds the letters of dp's typeface that it needs; before, it was drawn in the typeface of whoever opened it. |
+| 2026-12-30 | Changed (Wave 38c): a picture is drawn as close up at every zoom, because the diagram on the screen now says less from far away (CAN-13). |
 
 ## Answered questions and where they went
 
@@ -1490,6 +1504,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of this day (word for word in the wave file): the fading happens on every selection, with a switch in the Key. |
 | 2026-12-29 | Built (Wave 38a): the focus on the selected box, the menu of what a box leads to, and the three tabs of the element panel. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks on the pictures (word for word in the wave file): the lines of a selected box keep the colour of their kind, so the colours for in and out are gone; the bar of quick edits can be moved and keeps its place; a neighbour says how many lines it has only from two on. Trade-off: the direction of a line is told by its arrowhead, the glow and the words, and no longer by a colour. |
+| 2026-12-30 | Changed (Wave 38c), from the owner's answer of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)): a diagram that is zoomed out says less and says it larger, in three levels and with no switch. Before, a box said the same at every zoom, only smaller. Trade-off: from far away the description, the technology and the labels of lines are not on the screen, and a person has to zoom in, point at a line or select a box. |
 
 ## DRF-08 - In a draft, each object says what becomes of it; main never holds a status
 

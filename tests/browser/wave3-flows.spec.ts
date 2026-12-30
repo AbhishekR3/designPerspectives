@@ -12,7 +12,7 @@ import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
-import { api, openDiagram, plain as base, ROLE_USERS, signIn, test as singleTest, testPassword, waitUntil } from "./fixtures.js";
+import { api, openDiagram, openPart, plain as base, ROLE_USERS, savePart, signIn, test as singleTest, testPassword, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -49,22 +49,27 @@ singleTest.describe("a proposer", () => {
     await page.getByTestId("decision-new").click();
     await page.getByTestId("decision-new-title").fill("Use a message queue");
     await page.getByTestId("decision-new-create").click();
-    await expect(page.getByTestId("decision-editor")).toBeVisible();
-    await page.getByTestId("decision-save").click();
     await expect(page.getByTestId("decision-record")).toContainText("Use a message queue");
+    // Its parts are theirs to write; its status is not.
+    await openPart(page, "context");
+    await page.getByTestId("decision-context").fill("Orders come in bursts.");
+    await savePart(page);
+    await expect(page.getByTestId("decision-record")).toContainText("Orders come in bursts.");
     await expect(page.getByTestId("decision-proposed-by")).toHaveText("pat");
-    await expect(page.getByTestId("decision-edit")).toBeVisible();
+    await expect(page.getByTestId("decision-change-title")).toBeVisible();
+    await expect(page.getByTestId("decision-status")).toHaveCount(0);
     await expect(page.getByTestId("decision-delete")).toContainText("Withdraw");
     await expect(page.getByTestId("decision-accept")).toHaveCount(0);
 
-    // Someone else's proposal and an accepted decision show no Edit or Withdraw.
+    // Someone else's proposal and an accepted decision show nothing to change, and no Withdraw.
+    const changes = page.locator("[data-testid^=decision-change-], [data-testid^=decision-add-]");
     await page.getByTestId("decision-0090").click();
     await expect(page.getByTestId("decision-record")).toContainText("Sam's idea");
-    await expect(page.getByTestId("decision-edit")).toHaveCount(0);
+    await expect(changes).toHaveCount(0);
     await expect(page.getByTestId("decision-delete")).toHaveCount(0);
     await expect(page.getByTestId("decision-accept")).toHaveCount(0);
     await page.getByTestId("decision-0003").click();
-    await expect(page.getByTestId("decision-edit")).toHaveCount(0);
+    await expect(changes).toHaveCount(0);
     await expect(page.getByTestId("decision-delete")).toHaveCount(0);
 
     // Withdraw their own: the proposal goes.

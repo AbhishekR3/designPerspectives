@@ -1,4 +1,4 @@
-/** "Expected impact" in the decision editor (MOD-14): which characteristics the decision should move, and by how many stars. */
+/** "Expected impact" of a decision, as fields (MOD-14): which characteristics the decision should move, and by how many stars. */
 
 import { useEffect, useRef } from "react";
 import { impactProblem, newImpactRow, untouched, type ImpactRow } from "../common/impactText";
@@ -46,7 +46,6 @@ export function ImpactFields({
   };
   return (
     <div className="field" data-testid="decision-impacts-edit" ref={root}>
-      <span>Expected impact</span>
       <span className="muted small">Which characteristics this should move, and by how many stars. It sets no stars.</span>
       {unread !== undefined && !replaced ? (
         <div data-testid="impact-unread">
