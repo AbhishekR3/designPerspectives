@@ -17,7 +17,7 @@ import {
 } from "@xyflow/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { boxFit, descSize, footOf, kindSize, roomIn, techWidth, type MarkId } from "./boxFit";
+import { boxFit, cornerOf, descSize, footOf, kindSize, roomIn, techWidth, type MarkId } from "./boxFit";
 import { canvasInsets } from "./coveredEdges";
 import { detailSizes } from "./detail";
 import { estimateLabelSize, textWidth } from "./labelSize";
@@ -574,6 +574,8 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   const more = el.kind === "stage" && el.linkedElementName ? `→ ${el.linkedElementName}` : el.kind === "file" && el.lineCount != null ? plural(el.lineCount, "line") : "";
   const description = data.showDescriptions ? el.description : "";
   const marks = marksOf(data);
+  /** Its badge "3 inside" stands in the upper left corner. */
+  const inside = el.drillKey ? el.childCount : 0;
   // What fits into the box close up, and the sizes of its texts where the diagram is zoomed out (`data-detail`). Worked out again only when one of its texts changes.
   const said = JSON.stringify([techs, marks.map((m) => [m.id, m.text])]);
   const { fit, sizes } = useMemo(() => {
@@ -582,11 +584,15 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     const air = isPerson ? 0 : 4;
     const texts = { name: el.name, size: fs, symbol: !isPerson };
     return {
-      fit: boxFit({ ...texts, description, more: !!more, kind, technologies: techs, marks: marks.map((m) => ({ id: m.id, text: m.text, icon: m.icon?.always })) }, room),
+      fit: boxFit(
+        { ...texts, description, more: !!more, kind, technologies: techs, marks: marks.map((m) => ({ id: m.id, text: m.text, icon: m.icon?.always })) },
+        room,
+        inside ? cornerOf(inside) : undefined,
+      ),
       sizes: detailSizes({ ...texts, second: techs.length ? techWidth(techs) : textWidth(kind, 1), w: room.w, h: room.h - air, spare: room.spare * 2 + air }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [el.name, fs, isPerson, description, !more, kind, said, outline, type, w, h]);
+  }, [el.name, fs, isPerson, description, !more, kind, said, outline, type, w, h, inside]);
   const ofVisible = data.partial ? ` (${VISIBLE_ONLY})` : "";
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
   const symbol = el.kind !== "person" && el.archType ? data.archTypes.find((a) => a.id === el.archType)?.label : undefined;
@@ -596,9 +602,9 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
       ? "Double-click to open the next level"
       : ""
     : selected
-      ? "Click the name to rename"
+      ? "Press F2 to rename, or click the name close up"
       : el.drillKey
-        ? "Double-click to open the next level; select, then click the name to rename"
+        ? "Double-click to open the next level; select, then press F2 to rename"
         : "Double-click to rename";
   const tip =
     [
@@ -753,8 +759,9 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
                 // Clicking the name of a box that is already selected renames it, unless the click
                 // turns out to be part of a double-click (which opens the box, or renames on a box with nothing inside).
                 // A second click (`detail` 2 or more) cancels the pending rename; the wait covers a slow double-click.
+                // Far, the name fills the box, and a click on it only selects the box.
                 window.clearTimeout(renameTimer.current);
-                if (!act || !selected || data.multi || e.detail > 1) return;
+                if (!act || !selected || data.multi || e.detail > 1 || e.currentTarget.closest('.canvas[data-detail="far"]')) return;
                 renameTimer.current = window.setTimeout(() => {
                   timerOpenedAt.current = Date.now();
                   setRenaming(true);

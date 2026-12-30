@@ -174,7 +174,20 @@ function rowsOf(widths: readonly number[], room: number): number {
   return rows;
 }
 
-export function boxFit(t: BoxTexts, room: BoxRoom): BoxFit {
+/** The badge "3" in the upper left corner of a box with something inside: how far its icon and its number reach from there. */
+export const cornerOf = (inside: number): { w: number; h: number } => ({ w: 24 + textWidth(String(inside), MARK_SIZE), h: 22 });
+
+/** `corner`: what stands in the upper left corner. A wide name that would begin under it begins below it. */
+export function boxFit(t: BoxTexts, room: BoxRoom, corner?: { w: number; h: number }): BoxFit {
+  const { fit, x, y } = fitInto(t, room);
+  if (!corner || x >= corner.w || y >= corner.h) return fit;
+  const lower = fitInto(t, { ...room, top: corner.h, h: Math.max(1, room.top + room.h - corner.h), crown: undefined }).fit;
+  // Not at the price of the technology.
+  return fit.kind && !lower.kind ? fit : lower;
+}
+
+/** What fits, and where the symbol or the name begins. */
+function fitInto(t: BoxTexts, room: BoxRoom): { fit: BoxFit; x: number; y: number } {
   const symbol = t.symbol ? t.size + 2 : 0;
   const beside = Math.max(1, room.w - (symbol ? symbol + SYMBOL_GAP : 0));
   // A line can end after a hyphen too.
@@ -190,9 +203,10 @@ export function boxFit(t: BoxTexts, room: BoxRoom): BoxFit {
   const crown = room.crown && name.widest + (symbol ? symbol + SYMBOL_GAP : 0) <= room.crown.w ? room.crown.h : 0;
   const h = room.h + crown;
   const kindH = kindSize(t.size) * KIND_LINE + GAP;
-  /** With the name and the kind: are these lines of the description, the one more line and these rows of marks inside the room? */
-  const fits = (lines: number, more: boolean, rows: number) =>
-    nameHigh(nameNeeds) + kindH + (lines ? lines * desc * DESC_LINE + GAP : 0) + (more ? MORE_SIZE * KIND_LINE + GAP : 0) + rows * (MARK_H + GAP) <= h + 0.01;
+  /** With the name and the kind: how high these lines of the description, the one more line and these rows of marks are, and whether they are inside the room. */
+  const high = (lines: number, more: boolean, rows: number) =>
+    nameHigh(nameNeeds) + kindH + (lines ? lines * desc * DESC_LINE + GAP : 0) + (more ? MORE_SIZE * KIND_LINE + GAP : 0) + rows * (MARK_H + GAP);
+  const fits = (lines: number, more: boolean, rows: number) => high(lines, more, rows) <= h + 0.01;
 
   const width = new Map(t.marks.map((m) => [m.id, markWidth(m)]));
   const ids = t.marks.map((m) => m.id);
@@ -213,9 +227,10 @@ export function boxFit(t: BoxTexts, room: BoxRoom): BoxFit {
 
   const nameWidth = nameNeeds > 1 && name.lines <= nameNeeds ? Math.min(beside, Math.ceil(name.widest) + 1) : null;
   const kindWord = !t.technologies.length || (textWidth(`${t.kind} · `, 1) + techWidth(t.technologies)) * kindSize(t.size) <= room.w;
-  const made = (o: Partial<BoxFit>): BoxFit => {
+  const x = room.left + (room.w - Math.min(room.w, (nameWidth ?? Math.min(beside, name.widest)) + (symbol ? symbol + SYMBOL_GAP : 0))) / 2;
+  const made = (o: Partial<BoxFit>) => {
     const marks = o.marks ?? ids;
-    return {
+    const fit: BoxFit = {
       nameLines: nameNeeds,
       nameWidth,
       descLines: 0,
@@ -232,6 +247,7 @@ export function boxFit(t: BoxTexts, room: BoxRoom): BoxFit {
       marks,
       left: ids.filter((id) => !marks.includes(id)),
     };
+    return { fit, x, y: fit.top + Math.max(0, h - high(fit.descLines, fit.more, fit.rows)) / 2 };
   };
 
   for (const more of t.more ? [true, false] : [false])

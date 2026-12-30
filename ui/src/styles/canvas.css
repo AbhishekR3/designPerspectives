@@ -520,6 +520,8 @@ button.drill-mark:hover {
   overflow-wrap: anywhere;
 }
 .edge-label .edge-text {
+  margin-inline: -2px; /* The last letter leans over the end of its line in a label in italics, and is not cut there. */
+  padding-inline: 2px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -753,6 +755,10 @@ button.drill-mark:hover {
 }
 .c4-node .c4-name {
   cursor: text;
+}
+/* Far, a click on the name only selects the box. */
+.canvas[data-detail="far"] .c4-name {
+  cursor: inherit;
 }
 .react-flow__pane.dragging,
 .react-flow.dragover {

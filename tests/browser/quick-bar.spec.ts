@@ -146,10 +146,8 @@ test("the bar is never out of reach: whole inside a smaller window, and beside t
   await whole();
   await page.setViewportSize({ width: 1100, height: 700 });
   await openDiagram(page, KEY);
-  // The box is still selected here and below: zoomed out its name fills the box (Wave 38c), and a click on the name of a selected box renames it.
-  const select = async () => {
-    if (!(await bar(page).count())) await node(page, API).click();
-  };
+  // The box may still be selected here and below: far away one more click on it changes nothing.
+  const select = () => node(page, API).click();
   await select();
   await whole();
 

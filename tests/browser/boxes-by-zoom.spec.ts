@@ -702,3 +702,51 @@ test("an exported page says as much at each level", async ({ page, site }) => {
   expect((await inBox(page, API)).join(" ")).toContain("Sensitive: confidential");
   expect(await seenLabels(page)).toContain(LINE);
 });
+
+test("far away a second click on the name of a box only selects it, and F2 and the pencil rename it; nearer the second click renames", async ({ page, server }) => {
+  await openDiagram(page, KEY);
+  await page.clock.install();
+  const name = node(page, API).locator(".c4-name");
+  const field = node(page, API).getByRole("textbox", { name: "Name" });
+  /** Two clicks far enough apart to be no double-click, and longer than the second one waits before it renames. */
+  const twice = async () => {
+    await name.click();
+    await expect(node(page, API)).toHaveClass(/selected/);
+    await page.clock.runFor(2000);
+    await expect(field).toHaveCount(0);
+    await name.click();
+    await page.clock.runFor(2000);
+  };
+  for (const [level, zoom] of LEVELS) {
+    await zoomTo(page, zoom, node(page, API));
+    await isAt(page, level);
+    await twice();
+    await expect(field, level).toHaveCount(level === "far" ? 0 : 1);
+    await expect(node(page, API)).toHaveClass(/selected/);
+    if (level !== "far") await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await page.keyboard.press("F2");
+    await expect(field, `F2, ${level}`).toBeFocused();
+    await field.press("Escape");
+    await page.getByTestId("qb-rename").click();
+    await expect(field, `the pencil, ${level}`).toBeFocused();
+    await field.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(node(page, API)).not.toHaveClass(/selected/);
+  }
+
+  // What the box says of it is true at every zoom.
+  await expect(node(page, API)).toHaveAttribute("data-tip", /select, then press F2 to rename$/);
+  await name.click();
+  await expect(node(page, API)).toHaveAttribute("data-tip", /Press F2 to rename, or click the name close up$/);
+
+  // A double-click does there what it does near: it opens a box with a diagram inside, and renames one that has none.
+  const empty = node(page, "personal-banking-customer");
+  await empty.locator(".c4-name").dblclick();
+  await expect(empty.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await page.keyboard.type("Private Customer");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => ((await api(server, "/state")).elements as { id: string; name: string }[]).some((e) => e.name === "Private Customer")).toBe(true);
+  await name.dblclick();
+  await expect(page).toHaveURL(new RegExp(`components-${API}`));
+});
