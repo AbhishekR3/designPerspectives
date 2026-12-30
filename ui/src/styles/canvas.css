@@ -735,6 +735,10 @@ button.drill-mark:hover {
 .edge-label.faded {
   opacity: 0.3;
 }
+/* A faded box that the keyboard is on has to be read. */
+.react-flow .react-flow__node:focus-visible .c4-node.faded {
+  opacity: 1;
+}
 /* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
 .edge-glow {
   fill: none;

@@ -1536,3 +1536,7 @@ button.change-item:disabled {
   flex-direction: column;
   gap: var(--space-3);
 }
+.neighbours button.link,
+.tab-panel .rel-list button.link {
+  min-height: 24px;
+}

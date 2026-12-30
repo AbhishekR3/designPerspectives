@@ -37,11 +37,23 @@ export function useLeadsTo(p: {
   const newest = useRef(p);
   newest.current = p;
 
+  // The menu and what opened it go away with the diagram, and the new one has a canvas of its own: the keyboard goes on there.
+  const toCanvas = useRef<string | null>(null);
+  useEffect(() => {
+    if (!diagram || toCanvas.current !== diagram.key) return;
+    toCanvas.current = null;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(".canvas")?.focus({ preventScroll: true });
+  }, [diagram]);
+
   const itemsOf = useCallback(
     (node: DiagramNode): MenuItem[] =>
       tidy([
         ...(index?.(node) ?? []).map((e): MenuItem => {
-          const go = (id: string) => (e.kind === "decisions" ? newest.current.openDecision(id) : newest.current.open(id));
+          const go = (id: string) => {
+            if (e.kind === "decisions") return newest.current.openDecision(id); // the page takes the keyboard by itself
+            toCanvas.current = id;
+            newest.current.open(id);
+          };
           const row = { label: e.label, icon: ICON[e.kind], testId: `leads-${e.kind}`, ...(e.count === null ? {} : { count: e.count }) };
           return e.to.length === 1 ? { ...row, onSelect: () => go(e.to[0]!.id) } : { ...row, submenu: e.to.map((t) => ({ label: t.name, onSelect: () => go(t.id) })) };
         }),

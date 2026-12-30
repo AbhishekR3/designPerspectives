@@ -266,6 +266,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         (markOf(state, n.id) || mayOfferMark(n, state)) && {
           label: "Deprecated",
           checked: !!markOf(state, n.id),
+          checkbox: true,
           testId: "ctx-deprecated",
           onSelect: () => void mutate(() => api.updateDraft(state.model.ref.slice("draft:".length), { deprecated: { id: n.id, on: !markOf(state, n.id) } })),
         },
