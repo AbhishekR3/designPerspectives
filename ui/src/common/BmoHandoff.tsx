@@ -304,6 +304,7 @@ export function BmoHandoffSteps({
               <textarea
                 rows={4}
                 value={pasted}
+                data-typed={pasted.trim() ? "true" : undefined}
                 onChange={(e) => setPasted(e.target.value)}
                 onPaste={(e) => {
                   // What is pasted is checked at once (after the box holds it); with an agent, Read the answer is pressed.

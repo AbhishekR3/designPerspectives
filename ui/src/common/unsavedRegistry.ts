@@ -169,8 +169,8 @@ async function confirmLeaving(left: Leaves, also?: string): Promise<boolean> {
 /** The own close of what holds the forms of `scope` (a dialog with several forms in it): asks as a move that leaves them does. `also`: what else is lost. */
 export const confirmScope = (scope: GuardScope, also?: string): Promise<boolean> => confirmLeaving([scope], also);
 
-/** Before the page is loaded again: everything on it goes. */
-export const confirmReload = (): Promise<boolean> => confirmLeaving(["*"]);
+/** Before the page is loaded again: everything on it goes. `also`: what else is lost, which no form with a guard holds. One question for all of it. */
+export const confirmReload = (also?: string): Promise<boolean> => (also && !dirtyIn(["*"]).length ? askDiscard(also) : confirmLeaving(["*"], also));
 
 /**
  * A move the person started to `to` (the parts of the place it changes): `go` runs at once when it leaves nothing

@@ -34,6 +34,7 @@ import { mentionTargets } from "./common/bmoChatText";
 import { useBmoChatLog, type BmoRequest } from "./hooks/useBmo";
 import { ImportPage } from "./pages/ImportPage";
 import { emptyDescribe } from "./pages/describeDraft";
+import { holdsText } from "./common/serverVersion";
 import { importRoute, interviewPath, talkPath } from "./pages/importRoute";
 import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
@@ -316,6 +317,7 @@ export default function App({
   const openDraftRef = useRef<(id: string) => void>(() => undefined);
   /** The box "Describe the system" of the Import page: kept when the page is left (Wave 20b). */
   const describeBox = useRef(emptyDescribe());
+  useEffect(() => holdsText(() => describeBox.current.text.trim() !== ""), []);
   const { endComparison, recent, state, diagram, gone, version, versionRef, loading, settled, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -1120,7 +1122,7 @@ export default function App({
     deleteRelationship,
     nodeActions,
     toggleHelp,
-    toggleChecklist: () => (checklistOpen ? setChecklistOpen(false) : openChecklist()),
+    toggleChecklist: () => (checklistOpen && !helpOpen ? setChecklistOpen(false) : openChecklist()),
     canvasRef,
     openMenu: openMenuAsk,
     testing: {
@@ -2305,7 +2307,7 @@ export default function App({
                       )}
                       <button
                         className={`ghost diagrams-btn decisions-btn checklist-btn${checklistOpen ? " on" : ""}`}
-                        onClick={() => (checklistOpen ? setChecklistOpen(false) : openChecklist())}
+                        onClick={() => (checklistOpen && !helpOpen ? setChecklistOpen(false) : openChecklist())}
                         title={`Checklist (L): ${checklist.open} open`}
                         aria-label="Checklist"
                         aria-pressed={checklistOpen}

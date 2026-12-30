@@ -266,7 +266,14 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
             <span>
               Then bring the result back: paste what the agent wrote, or leave this empty to read <code>result.json</code> from that folder
             </span>
-            <textarea rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder='{"schemaVersion": 1, ...}' data-testid={t("handoff-result-text")} />
+            <textarea
+              rows={4}
+              value={pasted}
+              data-typed={pasted.trim() ? "true" : undefined}
+              onChange={(e) => setPasted(e.target.value)}
+              placeholder='{"schemaVersion": 1, ...}'
+              data-testid={t("handoff-result-text")}
+            />
           </label>
           <div className="row">
             <button onClick={() => void read()} disabled={disabled || busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
@@ -337,6 +344,7 @@ export function PastePanel({ example, disabled, onDraft }: { example: string | n
           rows={8}
           className={`paste-box${drag ? " drag" : ""}`}
           value={text}
+          data-typed={text.trim() ? "true" : undefined}
           onChange={(e) => change(e.target.value)}
           onDragOver={(e) => {
             e.preventDefault();

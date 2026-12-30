@@ -329,7 +329,7 @@ function OwnAgent({
     <>
       <label className="field" htmlFor={id}>
         <span>{chat ? "The reply" : "The answer (optional: without it dp reads the file your agent wrote)"}</span>
-        <textarea id={id} ref={box} rows={4} value={reply} onChange={(e) => change({ reply: e.target.value })} data-testid={t("reply")} />
+        <textarea id={id} ref={box} rows={4} value={reply} data-typed={reply.trim() ? "true" : undefined} onChange={(e) => change({ reply: e.target.value })} data-testid={t("reply")} />
       </label>
       {prompt && trouble}
       <div className="row wrap">

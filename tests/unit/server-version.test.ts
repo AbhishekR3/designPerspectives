@@ -81,7 +81,7 @@ vi.mock("../../ui/src/api", () => ({ changesOnTheirWay: () => false }));
 vi.mock("../../ui/src/exportMode", () => ({ isExport: () => inExport }));
 vi.mock("../../ui/src/common/leaveField", () => ({ saveByLeaving: () => undefined }));
 vi.mock("../../ui/src/common/unsavedRegistry", () => ({ askDiscard: async () => false, confirmReload: async () => false }));
-vi.mock("../../ui/src/common/notify", () => ({ notify: { report: (text: string, action: { label: string }) => notes.push({ text, label: action.label }) } }));
+vi.mock("../../ui/src/common/notify", () => ({ notify: { standing: (text: string, action: { label: string }) => notes.push({ text, label: action.label }) } }));
 
 describe("a server with another version than the page", () => {
   let says: (now: string | undefined) => void;

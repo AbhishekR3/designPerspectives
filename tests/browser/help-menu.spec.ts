@@ -208,6 +208,36 @@ test.describe("in a project", () => {
     }
   });
 
+  test("over a page Escape closes the card first and the page after it, wherever the keyboard is", async ({ page, server }) => {
+    await openDiagram(page, "landscape");
+    for (const at of ["review", "decisions", "findings"]) {
+      await page.goto(`${server.url}#/d/landscape?p=${at}`);
+      const heading = page.locator(".page h1");
+      await expect(heading).toBeFocused();
+      await page.keyboard.press("?");
+      await expect(card(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(card(page)).toHaveCount(0);
+      await expect(heading, at).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".page"), at).toHaveCount(0);
+    }
+  });
+
+  test("over the checklist its key shows the checklist again, and the next press closes it", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    const checklist = page.getByTestId("checklist-card");
+    await page.keyboard.press("l");
+    await expect(checklist).toBeVisible();
+    await page.keyboard.press("?");
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press("l");
+    await expect(card(page)).toHaveCount(0);
+    await expect(checklist).toBeVisible();
+    await page.keyboard.press("l");
+    await expect(checklist).toHaveCount(0);
+  });
+
   test("what is new: the version, its day and the words of the changelog; when dp does not answer it says so", async ({ page }) => {
     await openDiagram(page, "landscape");
     await page.route("**/api/help/news", (r) => r.fulfill({ status: 404, json: { detail: "This dp has no list of what is new in it." } }));

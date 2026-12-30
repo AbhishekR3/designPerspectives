@@ -213,6 +213,8 @@ function PartForm({
       className={`dec-fields${line ? " line" : ""}`}
       aria-label={`${DECISION_PARTS[part].what[0]!.toUpperCase()}${partWhat(part, host.d).slice(1)}`}
       data-own-save
+      // A line that is being saved has no guard any more, and its save begins with a look at what is stored: a reload waits for it.
+      data-unsaved={line && busy && changed && !saved ? "true" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (!dialogOpen()) submit(true);

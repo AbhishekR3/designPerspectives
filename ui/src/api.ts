@@ -361,11 +361,12 @@ async function failure(res: Response, method: string): Promise<ApiError> {
 /** Store a file (Wave 16a): the bytes as the body, the name URL-encoded in a header. The server decides what is accepted. */
 async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer> {
   if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
+  changes++;
   const res = await fetch("/api/attachments", {
     method: "POST",
     body: file,
     headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
-  });
+  }).finally(() => changes--);
   if (!res.ok) throw await failure(res, "POST");
   return (await res.json()) as UploadAnswer;
 }

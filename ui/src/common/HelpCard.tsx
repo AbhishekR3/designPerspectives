@@ -224,8 +224,8 @@ export function HelpCard({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       const inCard = !!card.current?.contains(document.activeElement);
-      // A page or a dialog covers the card, and a menu beside it was opened after it. In the card itself the key is for the card.
-      if (!inCard && othersOpen(at === "server")) return;
+      // A dialog covers the card, and a menu beside it was opened after it; a page lies under it. In the card itself the key is for the card.
+      if (!inCard && othersOpen(true)) return;
       e.stopPropagation();
       e.preventDefault(); // one Escape closes one thing (`useDismiss`)
       // With the focus elsewhere on the page it stays there.
@@ -234,7 +234,7 @@ export function HelpCard({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, at, view, back]);
+  }, [onClose, view, back]);
   useLayoutEffect(() => {
     const el = card.current;
     // Still on the page here: what has the focus in the card goes with it.

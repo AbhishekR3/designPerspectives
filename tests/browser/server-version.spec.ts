@@ -85,6 +85,14 @@ test("in a project it is said once, stays gone when it is dismissed, and is said
   await expect(notice(page)).toHaveCount(0);
 });
 
+/** Types into the box "Describe the system" and closes its page: the text is kept for the next time. */
+async function describe(page: Page, text: string): Promise<void> {
+  await page.evaluate(() => (window.location.hash = "#/d/containers-internet-banking-system?p=import/describe"));
+  await page.getByTestId("describe-text").fill(text);
+  await page.evaluate(() => (window.location.hash = "#/d/containers-internet-banking-system"));
+  await expect(page.getByTestId("describe-text")).toHaveCount(0);
+}
+
 test.describe("Reload with something typed", () => {
   test("a field that saves by leaving is saved, by mouse and by keyboard", async ({ page, server }) => {
     await withNotice(page);
@@ -192,6 +200,7 @@ test.describe("Reload with something typed", () => {
         await page.getByTestId("bmo-chat-input").fill("Why does the web application need the API?");
       },
     ],
+    ["what a person writes about the system, also when its page is closed", (page: Page) => describe(page, "Shops order, a warehouse sends")],
   ] as const)
     test(`${what} asks`, async ({ page }) => {
       await withNotice(page);
@@ -231,6 +240,71 @@ test.describe("Reload with something typed", () => {
     expect(await isSame(page)).toBe(true);
     expect(await saved(server)).toBe(before);
   });
+
+  test("a refused text that was copied is not lost any more: Reload asks nothing", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await withNotice(page);
+    await page.route("**/api/elements/**", (r) => (r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 422, json: { detail: "Not now: somebody else is saving." } })));
+    await description(page).fill("Copied in time");
+    await clickEmptyCanvas(page);
+    await page.getByTestId("error-action").click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("Copied in time");
+    await reload(page).click();
+    await reloaded(page);
+  });
+
+  test("a form and a message that were both typed are one question, and Cancel keeps both", async ({ page }) => {
+    await withNotice(page);
+    await clickEmptyCanvas(page);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    await page.getByTestId("bmo-chat-input").fill("Why does the web application need the API?");
+    await page.getByTestId("open-decisions").click();
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("decision-new-title").fill("Keep the queue");
+    await reload(page).click();
+    await expect(page.getByTestId("dialog")).toContainText("The new decision is not made yet. A text on this page is not saved.");
+    await page.getByTestId("dialog-cancel").click();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    expect(await isSame(page)).toBe(true);
+    await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the queue");
+    await expect(page.getByTestId("bmo-chat-input")).toHaveValue("Why does the web application need the API?");
+  });
+
+  test("a file that is being attached is waited for", async ({ page, server }) => {
+    await withNotice(page);
+    await page.route("**/api/attachments", async (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      await new Promise((done) => setTimeout(done, 1000));
+      await r.continue();
+    });
+    const sent = page.waitForRequest((r) => r.url().endsWith("/api/attachments") && r.method() === "POST");
+    const files = page.getByTestId("section-attachments");
+    if (!(await files.getByTestId("attach-input").count())) await files.locator(".p-section-head").click();
+    await files.getByTestId("attach-input").setInputFiles({ name: "sketch.txt", mimeType: "text/plain", buffer: Buffer.from("A sketch of the shop") });
+    await sent;
+    await reload(page).click();
+    await page.waitForTimeout(500);
+    expect(await isSame(page), "the page is still there while the file is on its way").toBe(true);
+    await reloaded(page);
+    await expect.poll(async () => JSON.stringify(await api(server, "/state"))).toContain("sketch.txt");
+  });
+});
+
+test("another report covers it and does not take it away", async ({ page }) => {
+  await withNotice(page);
+  await page.evaluate(() => navigator.clipboard && Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await page.route("**/api/elements/**", (r) => (r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 422, json: { detail: "Not now." } })));
+  await description(page).fill("To be copied by hand");
+  await clickEmptyCanvas(page);
+  await page.getByTestId("error-action").click();
+  await expect(notice(page)).toContainText("Copying is not allowed here.");
+  const dismiss = notice(page).getByRole("button", { name: /dismiss/i });
+  await dismiss.click();
+  await expect(notice(page)).toContainText("The server now runs dp 99.1.0.");
+  await dismiss.click();
+  await expect(notice(page)).toHaveCount(0);
 });
 
 test.describe("somebody else signs in in this tab", () => {
