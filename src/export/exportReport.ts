@@ -231,6 +231,21 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
   return out;
 }
 
+/** How much of a hash stands for something in the report. */
+const HASH_SHOWN = 12;
+
+/**
+ * The name of a field as the report says it. An element that was named like a secret can have it as its ID, and so in the name of each of its
+ * fields: a part of a hash stands there then, the same in every run, so that the field can still be allowed by its name.
+ */
+function sayable(field: string): string {
+  if (secretIn(field) === null) return field;
+  const [kind = ""] = /^[a-z]+:/.exec(field) ?? [];
+  const [end = ""] = /\.[^.]*$/.exec(field) ?? [];
+  const last = secretIn(end) === null ? end : "";
+  return `${kind}hidden-${sha256(field.slice(0, field.length - last.length)).slice(0, HASH_SHOWN)}${last}`;
+}
+
 /**
  * The secret-looking values in what will be exported: the named fields first, then every string of the data files.
  * A data string that a flagged named field explains (one holds the other) is not listed again.
@@ -250,8 +265,9 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
   const textOf = new Map<string, string>();
   /** Two texts can have one name (steps of a flow that run side by side, the texts of a comment). Each that is flagged has its own, so that no tick lets two go. */
   const fieldOf = ({ field, text }: Named): string => {
-    let name = field;
-    for (let n = 2; textOf.has(name) && textOf.get(name) !== text; n++) name = `${field}#${n}`;
+    const said = sayable(field);
+    let name = said;
+    for (let n = 2; textOf.has(name) && textOf.get(name) !== text; n++) name = `${said}#${n}`;
     textOf.set(name, text);
     return name;
   };
@@ -277,8 +293,6 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
 
 /** The start of the field name of a text file. */
 const FILE_FIELD = "attachment:";
-/** How much of a hash names a file in the report. */
-const HASH_SHOWN = 12;
 
 /** The secret-looking text files among the stored ones. `called`: what the reason calls the file. */
 function secretFiles(held: AttachedFiles["held"], called: (hash: string) => string): SecretHit[] {

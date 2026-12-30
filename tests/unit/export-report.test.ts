@@ -283,6 +283,17 @@ describe("the secret check", () => {
     expect(formatReport(report)).not.toContain(TOKEN);
   });
 
+  it("names a field by a part of a hash when the ID in it is a secret, and lets it go by that name", async () => {
+    const { dir, c } = await smallProject();
+    const secret = "xoxb-" + "123456789012-123456789012-abcdefghijklmnopqrstuvwx";
+    await ok(c.post("/api/elements", { kind: "softwareSystem", name: secret, description: `Asks with ${secret}` }));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field).sort();
+    expect(fields).toEqual([expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.description$/), expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.name$/)]);
+    expect(fields[0]!.replace(".description", ".name")).toBe(fields[1]);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: fields })).report;
+    expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
+  });
+
   it("says when an allowed name matches nothing", async () => {
     const { dir } = await smallProject();
     const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });
