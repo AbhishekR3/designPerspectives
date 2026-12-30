@@ -120,13 +120,13 @@ const call = (page: Page, url: string, body: object): Promise<unknown> =>
 const FOLDED = { "dp.leftOpen": "0", "dp.rightOpen": "0", "dp.paletteOpen": "0" };
 
 /** The same boxes of the same diagram, in the lens of one audience: two of these side by side show what a lens does. Cut to the boxes, because each is half as wide on the page. */
-const LENS_ROOM = { x: 60, y: 150, width: 560, height: 400 };
+const LENS_ROOM = { x: 110, y: 150, width: 560, height: 400 };
 const lens = (id: string): Shot => ({
   size: { width: 1100, height: 900 },
   prefs: FOLDED,
   lens: id,
   open: (at) => `${at.bank}#/d/containers-internet-banking-system`,
-  stage: (page) => closeUp(page, ["api-application", "payments-service", "session-cache", "database"], { x: 90, y: 175, width: 500, height: 350 }),
+  stage: (page) => closeUp(page, ["api-application", "payments-service", "session-cache", "database"], { x: 140, y: 175, width: 500, height: 350 }),
   clip: LENS_ROOM,
 });
 
@@ -238,6 +238,19 @@ const SHOTS: Record<string, Shot> = {
     prefs: FOLDED,
     open: (at) => `${at.bank}#/d/landscape?p=characteristics/api-application`,
     stage: (page) => page.getByTestId("characteristics-table").waitFor(),
+  },
+  // The tables of the page Model: the parts, and what is still missing of them.
+  model: {
+    size: { width: 1100, height: 600 },
+    prefs: FOLDED,
+    open: (at) => `${at.bank}#/d/landscape?p=model`,
+    // The parts with the most lines first: they show every column filled.
+    stage: async (page) => {
+      const lines = page.getByRole("columnheader", { name: "Lines" }).getByRole("button");
+      await lines.click();
+      await lines.blur();
+      await settle(page, 300);
+    },
   },
   decisions: { size: { width: 1200, height: 700 }, prefs: FOLDED, open: (at) => `${at.bank}#/d/landscape?p=decisions/0004` },
   ask: {

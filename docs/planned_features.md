@@ -44,6 +44,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | REC - Collaboration and records         | Attachments                        | A34, A36                       |
 | HUB - Hub, home and catalog             | Projects                           | A3, A14                        |
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
+| HUB - Hub, home and catalog             | Search                             | A49                            |
 | COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31, A46          |
 | COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30, A41             |
 | COD - Code import, code reading and BMO | Import                             | A20, A37, A45                  |
@@ -216,7 +217,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: One run of the static export writes a site for a hub: an index page that lists the projects the person chose, and one read-only snapshot per project, each made the way PRO-18 makes a project export.
 - Feature Value to this tool: A team with several projects shares them as one site instead of one export per project.
-- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`): one project, one version, a folder or one file, with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
+- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, and from the app where dp serves one project, not in a hub): one project, one version, a folder or one file, with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
 - Proposal: [interpretation] On top of that export (one project per export; a project where a role has a "Cannot see" list needs `--as ROLE`, and roles are defined per project), run the project export once per project the person names, with the role for each; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
 - Technical Notes:
   - Size: M.
@@ -850,13 +851,13 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, no release version
 - Feature Information: Three more things that a person can add to a static export by name: `--with code` (the code files that the exported parts point to, so that the code diagrams and the code viewer work there), `--with import-review` (how sure each imported item was, on what evidence, and what a person decided) and `--with bmo-runs` (which runs BMO made for the project, with which model and how they ended).
 - Feature Value to this tool: A reviewer or an auditor who cannot run dp could follow a design down to the code, and see how an imported model was checked and where BMO was used.
-- Current Implementation: The export takes `--with attachments`, `--with checklist` and `--with metrics` (PRO-18). The three names above are known and refused with "not available yet" (`NOT_AVAILABLE_YET` in `src/export/options.ts`). They are not there because this data is the team's own work material: source code, answers and notes from an import, and a log with the names of people. An export is made to be passed on, so such data must not go out by accident. The app that builds the snapshot reads no code at all (`noCode` in `src/export/snapshot.ts`), so the code diagrams of an export are empty. The review data is in `architecture/import/reviews/` (`src/import/review.ts`), the record of each direct run in `.dp/bmo/runs/` (`src/assistant/providerBackend.ts`), and the export never reads `.dp/`.
+- Current Implementation: The export takes `--with attachments`, `--with checklist` and `--with metrics` (PRO-18). The three names above are known and refused with "not available yet" (`EXPORT_NOT_YET` in `src/shared/types.ts`); the window of the app does not offer them. They are not there because this data is the team's own work material: source code, answers and notes from an import, and a log with the names of people. An export is made to be passed on, so such data must not go out by accident. The app that builds the snapshot reads no code at all (`noCode` in `src/export/snapshot.ts`), so the code diagrams of an export are empty. The review data is in `architecture/import/reviews/` (`src/import/review.ts`), the record of each direct run in `.dp/bmo/runs/` (`src/assistant/providerBackend.ts`), and the export never reads `.dp/`.
 - Proposal: [interpretation] Build the three apart, each as a choice that is off until someone names it. For code: only the files that an exported part names, read through the gate that BMO's file reads use (`src/assistant/fileGate.ts`), listed one by one in the report. For the review: the level and the checks of each item, and no answer of the guided import. For the runs: task, model, date and result, never a prompt or an answer. Validate with an export whose report names every file that leaves, with a planted key in a code file that refuses the export, and with a role that cannot see the part a file belongs to.
 - Technical Notes:
   - Size: M for the code, S each for the other two.
   - Trade-off: code makes an export much larger and more sensitive. A folder that is on a web host by mistake then shows the source, not only the picture of it.
   - Links: PRO-18, COD-03, COD-08, SEC-02, SEC-04.
-  - Open, and to be decided first: whether the secret check that stops an export is good enough for whole code files, or whether secret values are masked as in BMO's prompts; who may export code (the command reads files, so it asks for no permission today); how large such an export may be, as a folder and as one file.
+  - Open, and to be decided first: whether the secret check that stops an export is good enough for whole code files, or whether secret values are masked as in BMO's prompts; who may export code (the command reads files, so it asks for no permission today, and the export from the app needs `open` only); how large such an export may be, as a folder and as one file.
 - Non-Technical Notes: The owner decided on 2026-12-28 that the three names stay refused and that this is planned work. Until it is built, share code through the repository, whose own access rules hold there.
 
 ---
@@ -875,3 +876,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - `dp diff` compares with a git ref, and main never holds a mark, so where it would find the marks is open.
   - Links: DRF-08, DRF-03, SEC-04.
 - Non-Technical Notes: Left out of Wave 38a, which marks elements only.
+
+---
+
+# A49 - A search over every project of a hub
+
+## A49 - 01
+
+- Status: Proposed, no release version
+- Feature Information: Ctrl/Cmd+K on the pages of a hub (home, catalog, history) finds elements, diagrams, decisions and notes in every project that the person may open, and says of each result in which project it is.
+- Feature Value to this tool: Somebody who knows the name of a service, but not which project holds it, finds it with one search. Today they open one project after the other.
+- Current Implementation: The search works inside one project (CAN-14). What it finds at once comes from the state of that project in the browser (`ui/src/common/searchRows.ts`), the rest from `GET /api/find` of that project (`src/server/routes/help.ts`). `GET /api/home/diagrams` already goes through several projects as one person sees each of them (`src/server/routes/hub.ts`, HUB-03). The pages of a hub have no search at all.
+- Proposal: [interpretation] A hub route that asks each project the person may open, in the way `GET /api/home/diagrams` does, for names only at first (elements, diagrams, flows, decisions), with a time limit and the best matches of each project. The same search box shows them, one group for each project. Validate with a hub of 20 projects, a person with a different role in each, and a project that cannot be read.
+- Technical Notes:
+  - Size: M.
+  - Trade-off: a search over all projects has to load each of them once, which is slow in a large hub (A18); a stored index would be quicker and would have to be kept up to date.
+  - What a role cannot see has to be left out for each project apart (SEC-04), and nothing may say that something was left out in a project the person does not know of.
+  - Links: CAN-14, HUB-03, HUB-04, SEC-04, SEC-05, A18.
+- Non-Technical Notes: Left out of Wave 38b on purpose: the wave is about one project.

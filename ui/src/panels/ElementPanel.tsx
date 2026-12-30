@@ -54,7 +54,7 @@ export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Pr
   const pointing = pointingAt(element.id, p.appearsIn, lens, state, diagram, tasks);
 
   return (
-    <div className="panel-body" data-testid="object-panel" tabIndex={-1} ref={root}>
+    <div className="panel-body" data-testid="object-panel" data-spot={`element:${element.id}`} tabIndex={-1} ref={root}>
       <div className="panel-kind panel-kind-row">
         <span>
           {KIND_LABEL[element.kind]}
@@ -94,6 +94,7 @@ export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Pr
                 state={state}
                 users={p.usedBy(element.id)}
                 onReveal={p.onReveal}
+                onOpenDependencies={() => p.onOpenDependencies(element.id)}
                 editable={editable}
                 showTechnology={has("technology")}
                 mutate={p.mutate}

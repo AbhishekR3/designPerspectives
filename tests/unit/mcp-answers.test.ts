@@ -36,6 +36,7 @@ const finding = (id: string, more: Partial<Finding> = {}): Finding =>
   }) as Finding;
 const found = (findings: Finding[], more: Partial<FindingsResponse> = {}): FindingsResponse => ({ findings, stale: [], notChecked: [], ...more });
 const hits = (list: Partial<BmoFindHit>[], files: FindResponse["files"] = { files: [], cut: null }): FindResponse => ({
+  counts: {},
   query: "x",
   hits: list.map((h) => ({ kind: "element", id: "api", title: "API", snippet: "", score: 1, ...h })) as BmoFindHit[],
   files,

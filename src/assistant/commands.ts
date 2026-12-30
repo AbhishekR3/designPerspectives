@@ -37,6 +37,7 @@ import {
   type CommentThread,
   type Decision,
   type FindFile,
+  type FindCounts,
   type FindFiles,
   type FindKind,
   type ReferenceEntry,
@@ -197,8 +198,8 @@ const aboutText = (t: CommentThread, hidden: VisibilityRule, known: string | und
 
 // ------------------------------------------------------------------ find
 
-/** Everything the search covers, as one ranked list (at most `limit`). `kinds`: only these, each with the score it has among all. */
-export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: ReadonlySet<FindKind> | null = null): BmoFindHit[] {
+/** Everything the search covers, as one ranked list (at most `limit`), and how many there are of each kind. `kinds`: only these, each with the score it has among all. */
+export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: ReadonlySet<FindKind> | null = null): { hits: BmoFindHit[]; counts: FindCounts } {
   const hidden = c.hidden ?? NO_HIDDEN;
   const ws = c.workspace;
   const idx = buildIndex(ws);
@@ -312,12 +313,15 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
   const hits = search(buildWordIndex(docs), query);
   const out = hits.map((h) => ({ ...info.get(h.id)!, key: h.id, score: h.score })).filter((h) => kinds?.has(h.kind) ?? true);
   out.sort((a, b) => b.score - a.score || FIND_KINDS.indexOf(a.kind) - FIND_KINDS.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const counts: FindCounts = {};
+  for (const { kind } of out) counts[kind] = (counts[kind] ?? 0) + 1;
   // Only for what is shown: a section of the docs is read as Markdown for its excerpt.
   const docFiles = new Map(c.corpus.map((s) => [s.id, s.file]));
-  return out.slice(0, limit).map(({ key, ...hit }) => {
+  const shown = out.slice(0, limit).map(({ key, ...hit }) => {
     const body = text.get(key) ?? "";
     return { ...hit, snippet: hit.kind === "doc" ? docSnippet(docFiles.get(hit.id) ?? "", body, words) : snippetOf(c.forAgent ? bodyForAgent(hit, body) : body, words) } as BmoFindHit;
   });
+  return { hits: shown, counts };
 }
 
 function nameOfTarget(idx: Index, ws: Workspace, t: CommentThread): string | undefined {
@@ -355,7 +359,7 @@ function fileLines(f: FindFiles | undefined): BmoCommandLine[] {
 
 function runFind(c: CommandContext, query: string, searchedInstead: boolean): BmoCommandResult {
   if (!tokenize(query).length) return result("find", query, false, lines(["Say what to find: find <words>."]), [], searchedInstead);
-  const hits = findAll(c, query);
+  const { hits } = findAll(c, query);
   const inFiles = fileLines(c.files);
   const found = hits.length > 0 || !!c.files?.files.length;
   const none = found ? "Nothing in the model, its records and dp's docs has these words." : `Nothing found for "${query}".`;

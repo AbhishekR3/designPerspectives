@@ -1,12 +1,14 @@
 /** The frame of the hub-level pages: a left rail (pages, projects, the user) and the page (HUB-03). */
 
 import { SettingsButton } from "../common/AppSettings";
+import { settingsLinks } from "../common/settingsText";
 import { DialogHost } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Toasts } from "../common/notify";
 import { NotificationBell } from "../common/Notifications";
 import { UserChip } from "../common/UserChip";
 import type { HubInfo } from "../types";
+import { useArrival } from "../hooks/useArrival";
 import { projectLink } from "../hooks/useNavigation";
 import { CatalogPage } from "./CatalogPage";
 import { CredentialsPage } from "./CredentialsPage";
@@ -17,9 +19,11 @@ import { HubReferencePage } from "./ReferencePage";
 
 export type HubPage = "home" | "catalog" | "credentials" | "history" | "people" | "reference";
 
-export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; onSignOut(): void; onChanged(): Promise<void> }) {
+/** `hash`: the address that `page` is of. The one of the browser can be another for a moment, while a move waits for a question about unsaved text. */
+export function HubShell({ hub, page, hash, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; hash: string; onSignOut(): void; onChanged(): Promise<void> }) {
   const projects = hub.projects.filter((p) => !p.catalog);
   const catalog = hub.projects.find((p) => p.catalog);
+  useArrival(hash);
   const nav = (id: HubPage, href: string, icon: string, label: string, testId: string) => (
     <a className={`rail-link${page === id ? " on" : ""}`} href={href} aria-current={page === id ? "page" : undefined} data-testid={testId}>
       <Icon name={icon} size={16} /> <span>{label}</span>
@@ -39,7 +43,9 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {nav("history", "#/history", "restart", "History", "rail-history")}
         {hub.canManagePeople && nav("people", "#/people", "person", "People and permissions", "rail-people")}
         {hub.credentials != null && nav("credentials", "#/settings/credentials", "key", "Credentials", "rail-credentials")}
-        <SettingsButton className="rail-link" />
+        {/* The same page: without the credentials it has BMO's settings alone. */}
+        {hub.credentials == null && hub.canSetBmo && nav("credentials", "#/settings/credentials", "comment", "BMO settings", "rail-bmo")}
+        <SettingsButton className="rail-link" links={settingsLinks(hub, null)} />
         <div className="rail-heading">{hub.mode === "hub" ? "Projects" : "Project"}</div>
         <div className="rail-projects">
           {projects.map((p) => (

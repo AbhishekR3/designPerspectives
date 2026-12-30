@@ -49,7 +49,7 @@
 
 import { parseKey, prune, syncViews } from "./diagrams.js";
 import { syncFlows } from "./flows.js";
-import { isBareView, isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameRulesForm, sameUnit, unflatten, unitLabel, withRatersOf, type Unit, type Units } from "./modelUnits.js";
+import { isBareView, isLayoutUnit, onlyRatersDiffer, pinnedOn, PROJECT_HOLDER, sameRulesForm, sameUnit, unflatten, unitLabel, withRatersOf, type Unit, type Units } from "./modelUnits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import type { Conflict, Decision } from "../shared/types.js";
@@ -269,13 +269,13 @@ const scopeOf = (diagramKey: string): string | null => parseKey(diagramKey)?.sco
 /**
  * The units of `theirs` (a draft) to reset to `base` so that resetting `seeds` leaves a consistent model.
  * Downward, for a unit the draft added (it goes away): an element's children and the relationships that
- * touch it; positions, styles, layout entries, acknowledgements, marks and diagram views about an element or
- * relationship; the stored data of a view that goes, its sticky notes and acknowledgements included; with
+ * touch it; positions, styles, layout entries, pins, acknowledgements, marks and diagram views about an element or
+ * relationship; the stored data of a view that goes, its sticky notes, acknowledgements and pin included; with
  * `flows`, flows that step over a relationship that goes; with `decisions`, decisions that name something
  * that goes. Upward, for a unit that comes back as in the base: its parent, the ends of a relationship, the
- * relationships of a flow's steps, the view of a position and the holder of an acknowledgement or a mark, when the
- * draft does not have them. An object the draft removed also brings back the acknowledgements and marks it had: they went
- * with it, nobody took them back. Keys in neither version are ignored.
+ * relationships of a flow's steps, the view of a position, the holder of an acknowledgement or a mark and what a pinned
+ * diagram is about, when the draft does not have them. An object the draft removed also brings back the acknowledgements,
+ * marks and pins it had: they went with it, nobody took them back. Keys in neither version are ignored.
  */
 export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string>, opts: ClosureOptions = {}): RevertSet {
   const keys = new Set<string>();
@@ -338,6 +338,9 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       case "style":
         push(about, u.target, k);
         break;
+      case "pin":
+        for (const on of pinnedOn(u.diagram)) push(on.startsWith("view:") ? viewKids : about, on.slice(on.indexOf(":") + 1), k);
+        break;
       case "dec":
         for (const a of u.v.affects) push(decsAbout, a, k);
         break;
@@ -347,6 +350,7 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
   for (const [k, u] of base) {
     if (u.t === "ack") push(baseSaid, u.holder, k);
     else if (u.t === "seen") push(baseSaid, `rel:${u.rel}`, k);
+    else if (u.t === "pin") for (const on of pinnedOn(u.diagram)) push(baseSaid, on, k);
   }
 
   for (const s of seeds) add(s, null);
@@ -381,6 +385,7 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       else if (b.t === "vel" || b.t === "vrel" || b.t === "stk") need(`view:${b.view}`);
       else if (b.t === "ack" && b.holder !== PROJECT_HOLDER) need(b.holder);
       else if (b.t === "seen") need(`rel:${b.rel}`);
+      else if (b.t === "pin") pinnedOn(b.diagram).forEach(need);
       if (!t) baseSaid.get(k)?.forEach((x) => add(x, k));
     }
   }

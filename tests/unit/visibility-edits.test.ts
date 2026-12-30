@@ -250,6 +250,7 @@ const WRITES: Record<string, (g: Give) => Ask> = {
         { positions: { [g.one("element")]: null } },
       ]),
     ),
+  "PUT /api/diagrams/:key/pin": (g) => ask("PUT", `/api/diagrams/${id(g.one("diagram"))}/pin`, { pinned: g.n(3) > 0 }),
   "PUT /api/diagrams/:key/positions": (g) =>
     ask("PUT", `/api/diagrams/${id(g.one("diagram"))}/positions`, {
       positions: Object.fromEntries([g.one("element"), g.one("element"), g.one("element")].map((x) => [x, { x: g.n(500), y: g.n(500) }])),
@@ -484,8 +485,9 @@ describe("random requests", () => {
         .replace(/\btalk-[0-9a-z-]+/g, "talk-id")
         // A talk's first `rev` is the time it was made.
         .replace(/"rev":\d+/g, '"rev":0')
-        // The hash of a model, which holds the names and IDs above.
+        // The hash of a model, and of the two versions of a conflict, which hold the names, times and IDs above.
         .replace(/"version":"[0-9a-f]{16}"/g, '"version":"hash"')
+        .replace(/"of":"[0-9a-f]{40}"/g, '"of":"hash"')
         .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|"mtime":[\d.]+/g, "time");
     const filesOf = (dir: string): [string, string][] =>
       ["architecture", ...fs.readdirSync(path.join(dir, "architecture", "drafts")).map((d) => `architecture/drafts/${d}`)].flatMap((d) =>

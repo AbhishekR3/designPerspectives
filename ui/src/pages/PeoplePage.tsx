@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../common/icons";
+import { encodePart } from "../common/encodePart";
 import { errorMessage } from "../common/notify";
 import type { HubInfo, PeopleList } from "../types";
 import { PeopleTab } from "./PeopleTab";
@@ -16,7 +17,7 @@ import { RolesTab } from "./RolesTab";
 export type PeopleTabId = "people" | "roles";
 
 /** The address of the page: a tab, and for the Roles tab the project (its ID in a hub). */
-export const peopleLink = (tab: PeopleTabId, project?: string | null): string => `#/people?tab=${tab}${project ? `&project=${encodeURIComponent(project)}` : ""}`;
+export const peopleLink = (tab: PeopleTabId, project?: string | null): string => `#/people?tab=${tab}${project ? `&project=${encodePart(project)}` : ""}`;
 
 const TABS: { id: PeopleTabId; label: string }[] = [
   { id: "people", label: "People" },

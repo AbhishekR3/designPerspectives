@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Connect a coding agent](#connect-a-coding-agent) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts) · [Static export](#static-export)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Connect a coding agent](#connect-a-coding-agent) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [The model as tables](#the-model-as-tables) · [Contracts](#contracts) · [Static export](#static-export) · [Search](#search)
 
 ## At a glance
 
@@ -14,6 +14,10 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences: Engineer, Architect, DevOps, Security, Business, or one of your own.
 - **[A key on every diagram](#the-key-and-downloaded-pictures)** says what its boxes, symbols, colours and lines mean. A picture that you download has a title and that key, so people can read it without dp.
+- **[A page for people without dp](#static-export).** Make one file of the whole project from the **Download** menu, or a folder for a web server with a command. It opens in any browser, to look at only. You see what is in it before you pass it on.
+- **[The model as tables](#the-model-as-tables).** Every element, line, technology and flow in one place, to sort, to filter (what has no description?) and to fill in, cell by cell. For one part, [a page of its own](#dependencies-of-one-element) says what uses it and what it uses.
+- **[One search](#search)** (Ctrl/Cmd+K) over all of a project: elements, lines, diagrams, flows, pages, notes, decisions, comments, dp's own help and the files.
+- **[Pinned diagrams](#pinned-diagrams).** Pin the diagrams that everybody should find: they stand first in the search and, with a small picture, on the home page. The diagrams you opened last are there too.
 - **[What a role cannot see](#what-a-role-cannot-see).** With sign-in on, a role can have a list of tags. dp leaves out the parts with such a tag for the people with that role, so a partner can work in your model without seeing all of it.
 - **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
@@ -82,7 +86,8 @@ The app opens inside the bank's **Internet Banking System**, because a model wit
 2. **See a draft.** Under **Drafts**, open _Tell customers when a payment is held_. It adds a container,
    changes a description and proposes a decision. Turn on the changes view to see each change, and
    switch between **Since it started** and **Against main now**.
-3. **Search.** Press **Ctrl/Cmd+K** and type `fraud`, `redis` or `kafka`.
+3. **Search.** Press **Ctrl/Cmd+K** and type `fraud`, `redis` or `kafka`. The list starts with the elements, lines and
+   diagrams; a moment later the decisions, the help and the files that match follow below. Press Enter to open the first one.
 
 [demo/README.md](../demo/README.md) is a guided tour of the demo, with a stop for each feature. The first eight
 stops take about half an hour.
@@ -141,7 +146,7 @@ and `dp import --schema`, which prints the JSON Schema of the import file.
 ## BMO, the optional assistant
 
 BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
-With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. These are the ways:
+With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, someone with the permission `bmo.settings` connects an LLM in the BMO settings (**Settings**, then **BMO**), or with `dp bmo set`. These are the ways:
 
 - **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
   `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
@@ -186,7 +191,9 @@ decision goes into a draft that you review and apply, what BMO suggests in the g
 `dp bmo eval` measures BMO on fixed cases in `demo/bmo-eval/` over a temporary copy of the demo model: `--canned` scores the shipped answers with no network, `--preview` writes every prompt and one combined hash, and `--yes-send HASH` sends them; a case over the model's context window is not sent. Answers are scored on citations and expected facts, never on wording; reports go to `.dp/bmo/eval/`. Four cases about the search for code have a twin without it (`--case ask/long-file` and `--case ask/long-file-no-search`), so you can see what the search is worth with your model. The fields of a case file are in [demo/bmo-eval/README.md](../demo/bmo-eval/README.md).
 
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
-permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
+permission change them. Open them with **Settings**, then **BMO**. They stand on the **Credentials** page. A person who may not see the
+credentials gets them as a page of their own, **BMO settings**: it names the credential in use, which stays when they save, and only
+someone with `credentials` can choose another. Who may run BMO is the permission `bmo.run` of each project's roles; all three
 presets hold it by default. Text tasks (explain, challenge, the summary, the reviews, the talk) work for every role that holds it,
 viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
 BMO is sent only what the person who asks can see ([What a role cannot see](#what-a-role-cannot-see)).
@@ -215,6 +222,8 @@ run a task first if it says the model is not loaded.
 --model NAME --context-window N`. It must speak the OpenAI chat API (for example LM Studio, llama-server or vLLM; dp has
 been run only against Ollama's own `/v1`). dp reads no window or GPU share from it, so type the window yourself. A server
 on this computer needs no key. One on another computer needs `--allow-custom-endpoint`, https and `--credential NAME`.
+In the BMO settings that is **Allow a custom endpoint**: tick it only for an address you trust, because the prompts and
+the key then go there.
 
 **The context window** is how much a model can read and write in one request. dp uses the number you type
 (`--context-window N`, or the BMO settings), else what Ollama reports, else a table of known Claude API and OpenAI
@@ -571,7 +580,8 @@ it is for, by its ID or its name, and dp leaves out what that role [cannot see](
 `#/home` (the house link at the top of the sidebar) is the home page: a card per project with a
 picture of its landscape, what needs a look (model problems, findings to look at, drafts behind
 main, decisions due or with a trigger met, shared tables written by several projects, copies that drifted from the
-catalog), what is being watched, and the latest decisions.
+catalog), what is being watched, and the latest decisions. It also has the diagrams that somebody
+[pinned](#pinned-diagrams) and the ones you [opened last](#last-opened).
 
 The **Data** page (`#/catalog`) lists each shared table with the elements that read it (R) and the
 elements that write it (C, U or D), and shows the letters next to each name. "Written by several"
@@ -614,6 +624,37 @@ deleted, and the git history dp made for it (see below). A **Code folder** that 
 links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
 trust (see the [security model](CONTRIBUTING.md#security-model)).
+
+### Pinned diagrams
+
+Pin the few diagrams that everybody should find. A pin is part of the model and the same for all who open it.
+
+**Pin one.** Open the diagram or the flow and press the small pin at the end of the path above it. The pin is filled while the diagram is
+pinned. Or press **Details** at the right edge of the window and tick **Pinned**, or right-click the empty canvas and choose **Pin this
+diagram**. Take a pin away in the same three places. Every kind of diagram can have a pin, and so can a flow. You need the right to edit.
+Without it you see what is pinned and can change nothing.
+
+**Where pins show.**
+
+- On the home page, on the project's card, with a small picture: the first three, then "N more". The table view of the projects has no pins.
+- In the search, before you type anything.
+- In the sidebar, as a small mark beside the diagram.
+
+**What happens to a pin.**
+
+- It is saved into the version on screen. A pin that you set in a draft shows in its list of changes, and reaches the main model
+  when the draft is applied. The home page shows the pins of the main model.
+- It stays when the element is renamed, and goes when the diagram goes. Undo brings both back.
+- A code diagram is there only while its element has code paths. Take them away and its pin does not show; give the element code paths again and it does.
+- For someone whose [role cannot see everything](#what-a-role-cannot-see), the pins of hidden diagrams are left out.
+
+### Last opened
+
+Above the projects, the home page has the diagrams and flows that you opened last, newest first. They stand in one row: as many as fit, at
+most eight. In a hub they come from all its projects, with the project's name. The search lists them too, for the project you are in.
+
+Only this browser keeps the list, for each person who signs in on it. Another browser has a list of its own, and nobody else sees yours.
+Diagrams of a draft or of an older version are not in it, and a diagram that is gone drops out.
 
 ### A project's own history and code folder
 
@@ -695,7 +736,7 @@ from that person everywhere in the hub.
 before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)),
 and **Push…** sends the commits to the project's remote ([Pushing to a remote](#pushing-to-a-remote)).
 
-**Credentials** (architects): keys and tokens dp uses to reach other services. Values are always sealed
+**Credentials** (in the list at the left, or **Settings**; for people with the permission `credentials`): keys and tokens dp uses to reach other services. Values are always sealed
 (AES-256-GCM) in `.dp/credentials.json`, never in git, and never shown again after saving; the list shows
 name, provider, scopes, dates and whether a value is locked. The sealing key is `DP_SECRET_KEY` when you
 set it; otherwise dp creates a key file on the first save at `~/.config/dp/credentials.key` (or under
@@ -904,10 +945,10 @@ Each project defines its roles in `architecture/roles.json` (in git). A role is 
 (such as `edit`, `draft.apply`, `bmo.run`, `people.manage`), the lens its holders start in and, if you want, a list of
 [what the role cannot see](#what-a-role-cannot-see). A person holds
 one role per project, or none. A new project has three presets, which hold the rights that the three fixed
-roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from your name at the top
-right, or from the side bar; it is for people who can manage a project's people or the hub): the **People** tab
+roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from **Settings**, from your
+name, or from the list at the left of the home page; it is for people who can manage a project's people or the hub): the **People** tab
 shows who holds which role in which project, the **Roles** tab shows what each role allows in plain words, and
-every change is shown in words before it is sent. "What can I do here?" in the same menu lists your own rights.
+every change is shown in words before it is sent. "What can I do here?" in the menu at your name lists your own rights.
 You can also edit the file and run `dp roles accept`: dp uses a changed file only after it is accepted (the page
 has an Accept button, and people who manage the project get a notice in the bell), so a `git pull` cannot grant
 anyone more rights.
@@ -1013,11 +1054,14 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
   the answer. A chat turn from when their role saw something else is not shown any more; they can delete the conversation. The same holds for a round of [Talk it through](#talk-it-through), which is otherwise open to them.
 - **Home page.** In a hub, each project's card, the history and the data page show what the person sees in that project. They cannot start a new
   project from a copy of one that they see in part.
+- **Tables and search.** [Model](#the-model-as-tables), [Dependencies](#dependencies-of-one-element) and the [search](#search) are made from what the
+  person sees, and say "visible parts only". Model has no filter **No line** or **In no flow** for them, because the line or the flow may be one that they cannot see.
 
 **While a role lists a tag,** nobody can rename or remove that tag group or value, also not by applying a draft or with Undo. The parts
 would show again without anyone having decided it. Change the list first.
 
-**For someone without an account,** make an export for the role: [`dp export html PATH --as ROLE --out DIR`](#for-one-role).
+**For someone without an account,** make an export for the role: in the app with **Role it is for** ([Static export](#static-export)), or with
+[`dp export html PATH --as ROLE --out DIR`](#for-one-role).
 
 **Limits.**
 
@@ -1040,7 +1084,7 @@ would show again without anyone having decided it. Change the list first.
 | `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
 | `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model. A row of a design review is one too, with the review it belongs to, the verdict and the comment made from it.                                                                                                                                                                                                   |
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
-| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics (a name, what it means, how it is measured, and `category: "quality"` for a quality), cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
+| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics (a name, what it means, how it is measured, and `category: "quality"` for a quality), cost settings, which rules run and `pinned`, the keys of the [pinned diagrams](#pinned-diagrams) (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`, `impacts`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
 | `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
 | `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link`, `changed`: who last changed the draft when it was not its author, and when, written only with sign-in on, and `agent`: when a [coding agent](#connect-a-coding-agent) last changed it, and for whom; `deprecated`: the elements the draft marks as Deprecated, each with when and, with sign-in on, by whom) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
@@ -1087,7 +1131,8 @@ tables, topics or buckets they hold) and `dp.catalog` (the shared catalog elemen
 
 The sidecar also holds per-object `styles` (colours, line style, text size) and per-diagram
 `layouts` (box sizes, line anchors/bends/label positions, the default line shape; box positions for
-connector and code diagrams).
+connector and code diagrams). `pinned` is a sorted list of diagram keys, such as `"containers-shop"`. It is there only when something is pinned.
+A key that names no diagram is not shown, and dp takes it out when it next saves the model.
 
 It also holds the project's choice of rules, in the block `rules`. The [Rules page](#drafts-and-review) writes it, and only
 when something differs from what dp does by itself. A project without the block has the preset "C4 basics" on and nothing changed.
@@ -1156,6 +1201,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
     letters.
 - Download a diagram as SVG or PNG, [with a title and a key](#the-key-and-downloaded-pictures), or the model's
   elements as a CSV file (**Elements as CSV**), from the Download menu. `dp export csv` writes the same CSV file.
+  **Export the project as a page…** in the same menu makes a [read-only copy](#static-export) of everything, in one file.
 
 ### The element panel
 
@@ -1167,6 +1213,7 @@ what is inside, duplicate, move, delete) at the bottom, and three tabs between t
 - **Connections**: each neighbour once, with the direction (in, out or both ways). A neighbour with several lines
   says how many go to the element itself and how many to parts inside it, for example "2 direct, 3 from parts
   inside", and **Show N lines** opens them. A single line stands in the row. **Add incoming** and **Add outgoing** are below.
+  **Open as a page** shows the same on a [page of its own](#dependencies-of-one-element), with room for all of it.
 - **Appears in**: the diagrams that show it, the flows through it, the decisions about it, the sticky notes
   about it on this diagram and the checklist items about it. Press **Record a decision** here.
 
@@ -1183,6 +1230,91 @@ when you point at the box or select it. When there is more
 than the diagram inside, the same list is under **Leads to** in the bar above the selected box and in its
 right-click menu (Shift+F10 opens that menu). A double-click still opens the diagram inside. A read-only
 server and a [static export](#static-export) have the badge. System Testing has no such menu.
+
+### The model as tables
+
+Press **Model** in the top bar to see the whole model as tables (`p=model`). A diagram shows how a few parts fit together. A table answers
+other questions: what has no description yet, who owns what, which part has the most lines.
+
+| Tab | One row for each | Columns |
+| --- | --- | --- |
+| **Elements** | person, software system, container and component | Name, Kind, Inside, Technology, Owner, Description, Lines, Flows |
+| **Lines** | line from one element to another | Label, From, To, Technology, Flows |
+| **Technologies** | technology that an element or a line has | Name, Elements, Lines |
+| **Flows** | flow | Title, Steps, Parts passed |
+
+The tables show the version on screen: the main model, a draft or an older version. In the table of elements, **Lines** counts the lines of the
+element and of the parts inside it to anything outside it, and **Flows** the flows that pass it or a part inside it.
+
+**Find a row.**
+
+- **Sort**: press the head of a column. Names start at A, numbers at the highest. Press again to turn the order round, and a third time for the
+  order it had at the start. Rows with nothing in that column come last.
+- **Search**: the field above the table looks in what the row says, also for a piece of a word. For a line that includes the names of both ends,
+  and for a flow the names of the parts it passes.
+- **Filters**: a button for each kind of row that may need a look, with how many there are. Press several to keep the rows that fit all of them. A
+  filter that would find nothing is not there.
+- One hundred rows show at first, with **Show all** below them.
+
+| Filter | It keeps |
+| --- | --- |
+| **No description** | Elements with an empty description |
+| **No label** | Lines with no label, or only "Uses" |
+| **No technology** | Containers and components with no technology; lines from one container to another with none |
+| **No code path** | Containers and components of your own that no code path maps to code |
+| **No line** | Elements with no line to anything outside them. One that does a stage of a pipeline is left out, although it can have the number 0 under **Lines**. |
+| **In no flow** | Elements and lines that no flow passes |
+| **Changed in this draft** | What the draft added or changed, while its changes are shown. When you compare two other versions, it says with which one. What was removed has no row. |
+
+The first five look for the same as dp's [rules](#drafts-and-review) and its checklist. **No line** is not there in the shared
+catalog of a hub or while the model has no line at all, and a sentence says why. **In no flow** is not there while the model has no flow.
+
+**Follow a row.** Press a name to see the element or the line on its diagram, with its panel open. Press a number under **Lines** for its
+[dependencies](#dependencies-of-one-element). In **Technologies**, press a name or a number for the elements or lines that have it. A flow opens
+in the player. **Back** (Alt+Left) brings you to the table as you left it.
+
+**Fill in a cell.** With the right to edit, you can change the name, description, technology and owner of an element, and the label and
+technology of a line, in the table.
+
+1. Press the cell, or go to it with Tab and press Enter. A name and a label are links: press the
+   small pencil that shows beside them when you point at the row.
+2. Type. Suggestions for a technology are the ones the model has.
+3. Press Enter, Tab, or anywhere else to save. In a description, Shift+Enter starts a new line. For a technology, Enter adds what you typed, and
+   Enter with nothing typed closes the cell. Escape leaves the cell and drops what you typed (a technology that you added with Enter stays).
+
+One save is one step for undo. dp refuses what the panel refuses too, such as a name that is already used there, and then offers to copy what
+you typed. A row stays at its place while you work, also when it no longer fits the filter or the order. An owner "from" another
+element is [inherited](#features); type one to give the element its own. The name, description and technology of a linked copy are changed in the
+[shared catalog](#home-page-hub-and-shared-catalog).
+
+For someone whose [role cannot see everything](#what-a-role-cannot-see), the tables hold only what they see. Rows, numbers and filters are worked out from
+that, the page says "visible parts only", and **No line** and **In no flow** are not there. To get the elements as a file, use
+**Elements as CSV** in the Download menu.
+
+### Dependencies of one element
+
+The page **Dependencies** answers two questions about one element: what uses it, and what does it use? The element stands in the
+middle. On the left is **What uses it**, on the right **What it uses**, each with its number.
+
+Open it in one of four ways:
+
+- Press the number under **Lines** in the table of [elements](#the-model-as-tables).
+- Right-click a box and choose **Dependencies**.
+- Select a box, then press **Open as a page** on the **Connections** tab of its panel.
+- Select a box, press Ctrl/Cmd+K and type "dependencies". With no box selected the page says how to choose an element.
+
+**Read it.** Each neighbour stands there once, by name, with what it is and where. It is the element that the line really ends at, such as a
+component, not the box around it. Below its name are its lines, counted: "2 lines", or "3 lines: 1 direct, 2 to parts inside Payments Service". A direct line
+ends at the element in the middle, the others at a part inside it. Press that count to see each line, with its technology and the part it ends at.
+Lines between two parts of the element do not count. A neighbour with lines both ways stands on both sides. Fifty neighbours show at first, then
+**Show all**.
+
+**Walk on.** Press the name of a neighbour to put it in the middle. The name behind "in" does the same for what the element is inside. **Back**
+(Alt+Left) goes back the way you came. The page shows one step only: what stands behind a neighbour shows when you press it.
+
+Press a line's label to see the line on its diagram, or **Open in the diagram** for the element. The page changes nothing, and it shows what the
+model says: a dependency that nobody drew is not there. Its numbers differ from the [coupling figures](#drafts-and-review), which count boxes on one
+diagram.
 
 ### Editing on the canvas
 
@@ -1997,10 +2129,48 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 
 ### Static export
 
-`dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
+A static export is one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
 picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
-set, and has the same **Settings** with the **Theme**.
+set, and its **Settings** have the **Theme** and nothing else.
+
+It is one project in one version: the model on disk, or a git commit. A draft is never exported.
+
+**In the app** you get one file, the same as the command below makes with `--single-file` and the same choices.
+
+1. Open the **Download** menu above the canvas and choose **Export the project as a page…**.
+2. Choose the **Version** (the main model as it is now, or a version from git), what to **Put in as well** and what to **Leave out**. When a
+   role of the project has a ["Cannot see" list](#what-a-role-cannot-see), choose the **Role it is for** too. Press **Make the page**. That can
+   take half a minute. **Cancel**, or closing the window, stops it.
+3. Read **What you would pass on**. **Check before you share it** lists what usually stays in a team, such as names, costs and addresses. A
+   button there, such as **Leave the costs out**, takes you back with that choice made. Below are the counts, whom the page is for and what is
+   not in it.
+4. Press **Download**. Your browser saves a file such as `Big-Bank-plc-2026-12-30.html`. dp keeps no copy.
+
+- **A text that may be a secret** stands at the top of the report. **Show it** closes the window and leads to that very text: the field, the row of a
+  list, the step of a flow, the part of a decision or the setting has the focus, and an outline for a moment. Look at it: everybody who gets the page
+  can read it. If it is a secret, change it there. Then press **Back to the export** in the notice: what you chose and ticked is still there, and
+  when something was changed, the page is made again. If it is no secret, tick **Leave it in, it is no secret**. Until each such text has a tick,
+  **Download** does not work.
+- A tick counts for as long as the text is the same. When the text changes, the next report asks about it again. What you chose and ticked is forgotten
+  when you reload the page or sign out.
+- A text that dp cannot lead to has no **Show it**. The line names the file that it stands in, and **Copy path** copies the path. That is so for a
+  few fields of the files that dp only keeps, and for some fields of a git version, which nobody can change.
+- When the export is of another version than the one on screen, **Show it** opens that version. When your lens hides the part that the text is in, that
+  part is shown for this box for now, and the notice says so.
+- When the name of a part may be the secret itself, the window names no part at all: each line says only what kind of text it is, and its ID. The way to
+  such a part writes its name neither into the address nor into the title of the browser's tab.
+- **Where you find it:** when dp serves one project to the computer you sit at, also with `--read-only`. Everybody who can open the project and sees all
+  of it can make an export. The entry is not there in a hub, for a role with a "Cannot see" list, in a browser on another computer, or when dp also
+  answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
+- **Day the page shows** starts with today for the main model. Choose another day, or empty the field and the page shows none. For a version
+  from git it starts empty, and the page then shows the day of the commit.
+- dp makes one export at a time, and keeps the page for 10 minutes. After that, press **Make it again**. Do so too when a text in it may be a
+  secret and something in the project was changed after the page was made: dp does not give out the older page then, and the ticks of texts that did not
+  change stay.
+- **As a folder, for a web server**, at the foot of the window, shows the command that makes a folder with the same choices.
+
+**In a terminal** `dp export html` makes a folder or one file:
 
 ```bash
 dp export html . --out ../site                              # the report only: nothing is written
@@ -2009,37 +2179,42 @@ dp export html . --single-file --out ../model.html --yes    # one file
 dp export html . --model ref:HEAD --out ../site --yes       # the last commit instead of the files on disk
 ```
 
-It is one project in one version: the model on disk, or a git commit. A draft is never exported.
-
 **A folder or one file.**
 
 - **A folder** is right for a web host, and for opening `index.html` from disk. Name a new or empty folder, or an earlier export, which is
   replaced whole.
 - **One file** (`--single-file`) is right for a mail or a chat. It holds the same as the folder. Name a new file that ends in `.html`, or an
-  earlier export as one file. The demo gives about 4 MB. From 20 MB on the report says that many mail servers refuse such a message, and
+  earlier export as one file. The demo gives about 4.5 MB. From 20 MB on the report says that many mail servers refuse such a message, and
   above 100 MB dp refuses to make the file. When a mail program shows only "This page needs JavaScript", save the file and open it in a browser.
 - An export of one kind never replaces one of the other. `--out` can be in the project (such as `./public`), but not in `architecture/` or
   `.dp/`, not the project or code folder or a folder above them, and not a link.
 
 **The report comes first.** Each run prints what the export holds, what usually should not leave the team (names of people, costs, sensitive
 data, addresses, links, local paths, attached files), who it is for, what was left out, the size and a content hash. Only `--yes` writes.
-For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. A value that looks like a
-secret refuses the export (exit code 1): change it, or name the field as the report does, with `--allow-secret-looking FIELD`. The same model
+For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. The same model
 and options give the same bytes (of attached files in another form in git: see below).
 
-**What is in it.**
+**A value that looks like a secret** refuses the export (exit code 1): change it, or name the field as the report does, with
+`--allow-secret-looking FIELD`. Each name stands for one text. Where two texts have the same name, such as two steps of a flow that run side by side,
+the second is `NAME#2`. Where the ID in a name looks like a secret, or was made from a name that does, the report does not say it either: an element
+called "password: x1y2" is `element:hidden-3f0c12ab9d4e.name`. If a build job allows such a field by its old name, give it the new one, once.
+
+**What is in it.** The window in the app has the same choices, in words.
 
 | How | What |
 | --- | --- |
 | In, until you take it out with `--without` | `notes`, `decisions`, `comments`, `costs`, `links`, `owners`, `addresses`, `local-paths` (the file names stay), `library` (the reference notes), `keycode`, `findings`, `contracts` |
 | Out, until you ask for it with `--with` | `attachments` (below), `checklist` (with the [design reviews](#design-review-by-hand), as text), `metrics` (never the figures from the code scan) |
-| Always in | The model and its diagrams, and the [characteristics table](#drafts-and-review) as text, compared with nothing. It carries who set the stars, and the report lists those names. |
+| Always in | The model and its diagrams, with the marks of the pinned ones; the pages [Model](#the-model-as-tables) and [Dependencies](#dependencies-of-one-element), to read; and the [characteristics table](#drafts-and-review) as text, compared with nothing. It carries who set the stars, and the report lists those names. |
 | Never in | Drafts, sign-in data, `.dp/`, code files, the digests of the code, BMO and its answers, the Rules page, and whether a decision is followed |
 
+- The [search](#search) finds elements, lines, diagrams, flows and pages, by a piece of a word. Notes, decisions, comments and files need a server to
+  search them, so it does not find those.
 - The findings are those of the project's own rules.
 - Contracts are text: the file, the operation and the direction, with no state, no mark and no name of who checked one. The Findings page says
   that contracts were not compared. `--without contracts` leaves them out, with their file names.
-- The page shows the date you give with `--date YYYY-MM-DD`, else the date of the commit. Without a date the ages in Vitality are not counted.
+- The page shows the day you give with `--date YYYY-MM-DD` (in the app: **Day the page shows**), else the day of the commit. The command never fills
+  in today by itself, as the app does: without `--date` an export of the main model shows no day, and counts no ages in Vitality.
 - `--with code`, `--with import-review` and `--with bmo-runs` are not available yet ([planned](planned_features.md), A47).
 
 **Attached files.** The export lists them by name and leaves out who attached them. `--with attachments` puts the files in too: the ones that something in the export
@@ -2059,8 +2234,8 @@ names, and no other.
 - In the page an image or a text file opens in a dialog. A PDF or an Office file is downloaded.
 - More than 200 MB of files is refused. A file that is only referenced on somebody's computer is never in an export.
 
-**For one role.** When a role of the project has a "Cannot see" list, `--as ROLE` says [for which role](#for-one-role) the snapshot is, and
-the export is refused without it. Under **Who it is for** the report names the role, its list and how much was left out. The banner of the
+**For one role.** When a role of the project has a "Cannot see" list, `--as ROLE` says [for which role](#for-one-role) the snapshot is (in the app:
+**Role it is for**), and the export is refused without it. Under **Who it is for** the report names the role, its list and how much was left out. The banner of the
 page names the role too. The files of the parts that this role cannot see are not in the export, and the report does not name them. A file on
 a comment stays, because comments stay.
 
@@ -2068,14 +2243,50 @@ a comment stays, because comments stay.
 push to the default branch. They have not been run yet, so check them first. Such a site can be open to everybody although your repository is
 private: read the notes at the top of the file.
 
+### Search
+
+Press **Ctrl/Cmd+K**, or the magnifier in the top bar, and type. One search looks through everything in the project that you may see. Use the arrow
+keys to choose a row and Enter to open it. Each row says what it is and where. Escape, or the × at the right of the field, closes the search.
+No LLM is used, and nothing leaves your computer.
+
+| When | What it finds | How it matches |
+| --- | --- | --- |
+| Before you type | The [pinned](#pinned-diagrams) diagrams, the ones you [opened last](#last-opened), and the first elements | |
+| At once | Pages of the app, elements, lines, diagrams and flows | A piece of a word will do: `pay` finds Payments Service. Elements also by description and technology, lines by technology and the names of both ends. |
+| After a short pause | Notes and sticky notes, decisions, comments, reference notes, roles, dp's own help, and elements and lines that have only some of the words | Whole words: `decision` does not find "decisions". Of several words, any one will do. |
+| Last | The files: the code, the documents beside it and the attached files | Whole words, with their usual endings. The row shows the line that fits best and opens the file there. |
+
+What is called exactly what you typed stands at the top, in the group **Exactly this name**, whatever kind of thing it is. Capital letters do not
+count. Everything else that comes later goes below what is there. The row that you went to stays chosen when more comes in, and the list scrolls
+along with it. Roles are there only for people who may manage them.
+
+**All of one kind.** Most groups show five rows, elements ten. When a kind has more, a button beside its name shows all of it, for example
+**Show all 34** beside **Files**. The list then has that kind alone, with its name and number above it, and what you type goes on inside it.
+**Back to all kinds**, Escape or an empty field leads back to all of them. The next Escape closes the search; the × closes it at once. With the
+keyboard, Tab leads from the field to the buttons.
+
+- There is no limit for elements, lines, diagrams, flows and pages. Of any other kind dp lists the best 1,000, and of the files the best 200.
+  When there are more, the line above the list says so: "Help, the first 1,000 of 1,480".
+- Each file is there once, with the lines that fit below it, at most five. "Code · 5 of 14 places" says that a file has more of them. At most 100
+  of the files are attached ones.
+- The help here is what you need to use dp: this guide, the how-to for drafts, the README, the commands and the help card. A row opens the help card at that place. The
+  search in the help card and `dp help` look through dp's other documents too, such as the [how-to for drafts](planned-change.md) and the changelog.
+- The search does not look at owners, tags or characteristics. For an owner, use the search of the page [Model](#the-model-as-tables).
+- Files that BMO may not read are not searched, and values that look secret show as •••. The first search in a large code folder may not reach all
+  of it. dp says so; search again to go on.
+- To find one exact name in the code, type `where NAME` in the BMO chat, or run `dp find NAME --code`. `dp find WORDS` searches from a terminal.
+- The search belongs to one project, so the pages of a hub (home, catalog, history) have none. Open a project first. A
+  [static export](#static-export) has the part that answers at once, with the buttons that show all of a kind.
+
 ### Using the app
 
-- **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
   the field you are in, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
-- **Light and dark**: **Settings**, at the foot of the sidebar (on a hub's pages, in the list at the left), has the **Theme**.
-  **Computer**, the start, follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the
-  light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
+- **Settings**, at the foot of the sidebar (on the home pages, in the list at the left), has the theme and, under **More settings**, a
+  link to each settings page that you may open: **Rules** (from a project), **People and permissions**, **BMO** and **Credentials**.
+  The browser's Back button brings you to where you were.
+- **Light and dark**: the **Theme** in **Settings**. **Computer**, the start, follows how your computer is set; **Light** and **Dark**
+  keep that one. This browser remembers it. In the light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes

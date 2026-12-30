@@ -163,7 +163,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
     unknown: "On the code diagram this line has no file, so it ends at the element's own box. Choose the file here to set it.",
   };
   return (
-    <div className="panel-body" data-testid="edge-panel" tabIndex={-1}>
+    <div className="panel-body" data-testid="edge-panel" data-spot={`line:${r.id}`} tabIndex={-1}>
       <div className="panel-kind panel-kind-row">
         <span>Relationship {seenOf(r)}</span>
         <span className="row">
@@ -199,6 +199,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
           value={r.description}
           onCommit={(v) => save({ description: v })}
           testId="field-rel-description"
+          part="description"
           autoFocus={!state.readOnly && p.focusName}
           hint={!state.readOnly && saysNothing(r.description) ? p.hint("labels", r.id) : undefined}
         />
@@ -209,6 +210,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
             suggestions={state.technologies}
             onChange={(v) => save({ technology: v })}
             testId="field-rel-technology"
+            part="technology"
             hint={!state.readOnly && !r.technologies.length ? p.hint("c4/line-technology", r.id) : undefined}
           />
         )}
@@ -237,12 +239,12 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
       <h4>{r.stages.length ? "Data through this connector" : "Example data"}</h4>
       <PipelineData rel={r} state={state} onBacktrack={r.stages.length && p.onBacktrack ? (stage) => p.onBacktrack!({ connector: r.id, stage }) : undefined} />
       {!state.readOnly && (
-        <Section title={r.stages.length ? "Sample entering the connector" : "Edit example data"} count={r.example ? 1 : 0} testId="sec-rel-example">
-          <ExampleFields example={r.example} format={r.format} onSave={save} testId="rel-example" />
+        <Section title={r.stages.length ? "Sample entering the connector" : "Edit example data"} count={r.example ? 1 : 0} testId="sec-rel-example" part="sample">
+          <ExampleFields example={r.example} format={r.format} onSave={save} testId="rel-example" parts={{ example: "dp.example", format: "dp.format" }} />
         </Section>
       )}
       {!state.readOnly && (
-        <Section title="API endpoints" count={r.endpoints.length} testId="sec-rel-endpoints">
+        <Section title="API endpoints" count={r.endpoints.length} testId="sec-rel-endpoints" part="endpoints">
           <TextField
             label="HTTP calls this carries, one per line"
             value={r.endpoints.map((e) => (e.method === "*" ? e.path : `${e.method} ${e.path}`)).join("\n")}
@@ -251,40 +253,41 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
             placeholder={"GET /api/accounts/:id\nPOST /api/payments"}
             onCommit={(v) => save({ endpoints: v })}
             testId="field-rel-endpoints"
+            part="dp.endpoints"
           />
           <p className="muted small">Used to match a call seen in a running system to this relationship. ":name" matches one path segment, a final "*" the rest.</p>
         </Section>
       )}
       {state.readOnly && r.endpoints.length > 0 && (
-        <p className="small">
+        <p className="small" data-part="dp.endpoints">
           Endpoints: <code>{r.endpoints.map((e) => `${e.method === "*" ? "" : e.method + " "}${e.path}`).join(", ")}</code>
         </p>
       )}
       {has("contracts") && <ContractSection key={r.id} rel={r} state={state} mutate={mutate} panel={p.contracts} />}
       {!state.readOnly && (
-        <Section title="Condition" count={r.condition ? 1 : 0} testId="sec-rel-condition" defaultOpen={!!r.condition}>
+        <Section title="Condition" count={r.condition ? 1 : 0} testId="sec-rel-condition" part="dp.condition" defaultOpen={!!r.condition}>
           <p className="muted small">When does this line apply? A feature flag and its value, or a few words.</p>
           <ConditionFields key={r.id} rel={r} save={save} />
         </Section>
       )}
       {state.readOnly && r.condition && (
-        <p className="small" data-testid="cond-readonly">
+        <p className="small" data-part="dp.condition" data-testid="cond-readonly">
           Condition: {conditionText(r.condition)}
         </p>
       )}
       {has("notes") && (
-        <Section title="Notes" count={r.notes ? 1 : 0}>
+        <Section title="Notes" count={r.notes ? 1 : 0} part="notes">
           <NotesEditor value={r.notes} onSave={(v) => save({ notes: v })} canAttach={!state.readOnly && !!state.can.attach} />
         </Section>
       )}
       {has("notes") && <AttachmentsSection target={{ type: "relationship", id: r.id }} items={r.attachments} canEdit={!state.readOnly} canAttach={!!state.can.attach} mutate={mutate} />}
       {has("sensitive") && (
-        <Section title="Sensitive information" count={r.sensitive.length}>
+        <Section title="Sensitive information" count={r.sensitive.length} part="dp.sensitive">
           <SensitiveEditor rows={r.sensitive} levels={state.enums.sensitivity} onSave={(v) => save({ sensitive: v })} />
         </Section>
       )}
       {has("code") && (fromPaths.length > 0 || toPaths.length > 0) && (
-        <Section title="Files at the ends" count={(r.codeFrom ? 1 : 0) + (r.codeTo ? 1 : 0)} testId="sec-rel-code-ends" defaultOpen={diagram.level === "code"}>
+        <Section title="Files at the ends" count={(r.codeFrom ? 1 : 0) + (r.codeTo ? 1 : 0)} testId="sec-rel-code-ends" part="ends" defaultOpen={diagram.level === "code"}>
           {fromPaths.length > 0 && (
             <CodeEndPicker
               label="Leaves from file"
@@ -294,6 +297,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
               readOnly={state.readOnly}
               onChange={(v) => save({ codeFrom: v })}
               testId="field-rel-code-from"
+              part="dp.code.from"
             />
           )}
           {toPaths.length > 0 && (
@@ -305,6 +309,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
               readOnly={state.readOnly}
               onChange={(v) => save({ codeTo: v })}
               testId="field-rel-code-to"
+              part="dp.code.to"
             />
           )}
           <p className="muted small">
@@ -313,7 +318,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         </Section>
       )}
       {has("code") && (
-        <Section title="Code" count={r.codePaths.length} footer={r.codePaths.length > 0 ? <OpenCodeDiagram onOpen={() => p.onOpen(`code-${r.id}`)} /> : undefined}>
+        <Section title="Code" count={r.codePaths.length} part="dp.code.paths" footer={r.codePaths.length > 0 ? <OpenCodeDiagram onOpen={() => p.onOpen(`code-${r.id}`)} /> : undefined}>
           <CodePaths paths={r.codePaths} onSave={(v) => save({ codePaths: v })} />
         </Section>
       )}
@@ -367,9 +372,9 @@ function ConditionFields({ rel, save }: { rel: Relationship; save(patch: object)
   return (
     <>
       <Fields loose>
-        <TextField label="Flag" value={parts.flag} onCommit={(v) => set("flag", v)} testId="cond-flag" maxLength={CONDITION_FLAG_MAX} />
-        <TextField label="Value" value={parts.value} onCommit={(v) => set("value", v)} testId="cond-value" maxLength={CONDITION_VALUE_MAX} />
-        <TextField label="Text" value={parts.text} onCommit={(v) => set("text", v)} testId="cond-text" maxLength={CONDITION_TEXT_MAX} />
+        <TextField label="Flag" value={parts.flag} onCommit={(v) => set("flag", v)} testId="cond-flag" part="flag" maxLength={CONDITION_FLAG_MAX} />
+        <TextField label="Value" value={parts.value} onCommit={(v) => set("value", v)} testId="cond-value" part="value" maxLength={CONDITION_VALUE_MAX} />
+        <TextField label="Text" value={parts.text} onCommit={(v) => set("text", v)} testId="cond-text" part="text" maxLength={CONDITION_TEXT_MAX} />
       </Fields>
       {needsFlag && (
         <p className="muted small" data-testid="cond-hint">

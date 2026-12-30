@@ -80,6 +80,8 @@ function called(u: Unit, units: Units, part: boolean): string {
         return `the sticky note "${shown(u.v.text)}"`;
       case "ack":
         return "an acknowledgement of a finding";
+      case "pin":
+        return `the pin of the diagram "${shown(u.diagram)}"`;
       case "ws":
       case "model":
       case "vel":
@@ -136,7 +138,8 @@ function showsMore(now: Unit, seen: Unit, was: Unit): boolean {
 function* between(before: Look, after: Look, last: (key: string) => Look | undefined): Generator<string> {
   const parts: string[] = [];
   for (const [key, u] of after.seen) {
-    if (isLayoutUnit(u) || u.t === "seen") continue;
+    // A pin comes into view with its diagram, and what that is about is told.
+    if (isLayoutUnit(u) || u.t === "seen" || u.t === "pin") continue;
     const at = before.units.has(key) ? before : last(key);
     const [was, seen] = [at?.units.get(key), at?.seen.get(key)];
     if (!was || seen === was) continue; // new, or nothing of it was left out

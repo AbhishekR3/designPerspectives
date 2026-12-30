@@ -427,8 +427,8 @@ button.link.tree-link .tree-mark {
   color: var(--warn);
 }
 /* The top area: a row with the breadcrumb bar and the search/lens/help bar, and a second row with the flows
-   button and the tools. Nothing is positioned over anything else; what does not fit shrinks (breadcrumb crumbs,
-   the lens label) or wraps (the navigation buttons, the second row), in that order. */
+   button and the tools. Nothing is positioned over anything else; what does not fit gets a row of its own (the
+   breadcrumb), shrinks (its crumbs there, the lens label) or wraps (the navigation buttons, the second row). */
 .topbar {
   position: absolute;
   top: var(--gutter);
@@ -496,20 +496,43 @@ button.link.tree-link .tree-mark {
   flex: 0 1 auto;
   min-width: 0;
 }
+/* The names from the landscape to the diagram on screen, and the pin behind them. */
+.path {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  /* Beside the buttons only where all of the names fit. Else they have a row of their own, so that the diagram on screen keeps its name. */
+  flex: 1 1 auto;
+}
 .breadcrumb {
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 0 var(--space-2);
   min-width: 0;
-  flex: 1 1 140px;
   min-height: var(--control-h);
   white-space: nowrap;
 }
-.breadcrumb .icon-svg {
+/* It lies over the space behind the last name and over the edge of the bar, and needs `--pin-more` beside them. While the browser asks how
+   much room the path would like, the 100% count as nothing, and so does the pin: it never sends the path to a second row. What it needs it
+   gets from the names in the middle, and where there are none from the picture at the start, which is as wide. */
+button.pin-btn {
+  --pin-more: 14px;
   flex: none;
+  width: calc(var(--space-2) + var(--pin-more) + var(--space-1));
+  min-width: 0;
+  margin: 0 calc(-1 * var(--space-1)) 0 calc(min(var(--pin-more), 100%) - var(--pin-more) - var(--space-2));
+  outline-offset: -2px; /* the ring stays clear of the last letter */
+  color: var(--muted);
 }
-/* Narrowing order: the crumbs in the middle shrink first (down to a short ellipsis), then the current crumb. */
+button.pin-btn[aria-pressed="true"] {
+  color: var(--accent);
+}
+/* Narrowing order: the crumbs in the middle shrink first (down to a short ellipsis), then the picture at the start, then the current crumb. */
+.breadcrumb .icon-svg {
+  flex: 0 10000 auto;
+  min-width: 0;
+}
 .breadcrumb .crumb {
   display: inline-flex;
   align-items: center;
@@ -518,7 +541,8 @@ button.link.tree-link .tree-mark {
 }
 .breadcrumb .crumb:not(.last) {
   min-width: 3.4em;
-  flex-shrink: 20;
+  /* So much more than the current crumb that this one does not lose even a part of a pixel, which would cut its last letters. */
+  flex-shrink: 1000000;
 }
 .breadcrumb .crumb.last {
   flex-shrink: 1;

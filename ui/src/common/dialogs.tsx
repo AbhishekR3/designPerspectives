@@ -19,6 +19,8 @@ export interface ConfirmOptions {
   lists?: { title: string; items: string[] }[];
   /** For something to read first: the focus starts on Cancel, and Enter confirms on the confirm button only. */
   startOnCancel?: boolean;
+  /** Asked before the question that is open, which comes back after it as it was. */
+  first?: boolean;
 }
 
 export interface PromptOptions {
@@ -31,7 +33,9 @@ export interface PromptOptions {
   validate?(value: string): string | null;
 }
 
-type Request = ({ kind: "confirm"; id: number; resolve(v: boolean): void } & ConfirmOptions) | ({ kind: "prompt"; id: number; resolve(v: string | null): void } & PromptOptions);
+/** What had the focus before the question came up for the first time: it can give way to another one and come back. */
+type Opened = { id: number; opener?: Element | null };
+type Request = (Opened & { kind: "confirm"; resolve(v: boolean): void } & ConfirmOptions) | (Opened & { kind: "prompt"; resolve(v: string | null): void; typed?: string } & PromptOptions);
 
 let queue: Request[] = [];
 let nextId = 1;
@@ -45,7 +49,8 @@ const current = () => queue[0] ?? null;
 
 export function confirmDialog(o: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
-    queue = [...queue, { ...o, kind: "confirm", id: nextId++, resolve }];
+    const asked: Request = { ...o, kind: "confirm", id: nextId++, resolve };
+    queue = o.first ? [asked, ...queue] : [...queue, asked];
     emit();
   });
 }
@@ -58,13 +63,35 @@ export function promptDialog(o: PromptOptions): Promise<string | null> {
   });
 }
 
+/** What is typed stays with its question, which can give way to one that comes first. */
+const keepTyped = (r: Request, text: string): void => {
+  if (r.kind === "prompt") r.typed = text;
+};
+const openerOf = (r: Request): Element | null => (r.opener === undefined ? (r.opener = document.activeElement) : r.opener);
+/** Whether the question for a text that is open holds another text than the one it came with. */
+export function promptTyped(): boolean {
+  const open = current();
+  return open?.kind === "prompt" && open.typed !== undefined && open.typed.trim() !== (open.initial ?? "").trim();
+}
+
+/** Close the question for a text that is open, as Cancel does: something else takes its place on the screen. */
+export function cancelPrompt(): void {
+  const open = current();
+  if (open?.kind !== "prompt") return;
+  queue = queue.filter((r) => r !== open);
+  open.resolve(null);
+  emit();
+}
+
 export function DialogHost() {
   const req = useSyncExternalStore(subscribe, current);
   return req ? <DialogView key={req.id} req={req} /> : null;
 }
 
 function DialogView({ req }: { req: Request }) {
-  const [value, setValue] = useState(req.kind === "prompt" ? (req.initial ?? "") : "");
+  const [value, setValue] = useState(req.kind === "prompt" ? (req.typed ?? req.initial ?? "") : "");
+  // Read while rendering, before the field takes the focus.
+  const [opener] = useState(() => openerOf(req));
   const trimmed = value.trim();
   const problem = req.kind === "prompt" && trimmed ? (req.validate?.(trimmed) ?? null) : null;
   const canConfirm = req.kind === "confirm" || (!!trimmed && !problem);
@@ -104,7 +131,7 @@ function DialogView({ req }: { req: Request }) {
   });
 
   return (
-    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={described ? messageId : undefined}>
+    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={described ? messageId : undefined} opener={opener}>
       {described && (
         <div id={messageId}>
           {message && <p className="dialog-message">{message}</p>}
@@ -129,7 +156,10 @@ function DialogView({ req }: { req: Request }) {
             autoFocus
             value={value}
             placeholder={req.placeholder}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              keepTyped(req, e.target.value);
+              setValue(e.target.value);
+            }}
             onFocus={(e) => e.currentTarget.select()}
             aria-invalid={problem ? true : undefined}
             data-testid="dialog-input"

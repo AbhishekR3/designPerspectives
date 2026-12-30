@@ -7,7 +7,7 @@ import { findingId } from "../../src/core/ackData.js";
 import { contractKey, storedContracts, storedMarks, writeMarks, type StoredMark } from "../../src/core/contractData.js";
 import { createDecision, deleteDecision, setDecisionStatus, updateDecision } from "../../src/core/decisions.js";
 import { diagramRefs, moveWithLayout, setPositions } from "../../src/core/diagrams.js";
-import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
+import { readPins, type Sidecar } from "../../src/core/designPerspectivesFile.js";
 import { createFlow, deleteFlow, listFlows, makeVariant, updateFlow } from "../../src/core/flows.js";
 import * as ops from "../../src/core/modelEdits.js";
 import { changeRules } from "../../src/core/rules/settings.js";
@@ -133,6 +133,13 @@ const flows = (g: Given): string[] => g.ws.views.dynamicViews.map((v) => v.key);
 const diagrams = (g: Given): string[] => diagramRefs(g.idx).map((r) => r.key);
 const notes = (g: Given): [string, string][] => VIEW_LISTS.flatMap((l) => g.ws.views[l].flatMap((v) => readStickies(v).map((s): [string, string] => [v.key, s.id])));
 const elementsIn = (g: Given): string[] => [...g.idx.elements.keys()];
+/** Every diagram that can be pinned: those with a view of their own, the connector and the code diagrams, and the flows. */
+const pinnable = (g: Given): string[] => [
+  ...diagrams(g),
+  ...lines(g).map((id) => `connector-${id}`),
+  ...[...g.idx.elements, ...g.idx.relationships].flatMap(([id, o]) => (ops.storedCodePaths(o).length ? [`code-${id}`] : [])),
+  ...flows(g),
+];
 
 export const EDITS: Record<string, (g: Given) => unknown> = {
   "new system": (g) => ops.createElement(g.ws, { kind: "softwareSystem", name: `System ${g.word}`, external: g.n(2) === 1 }),
@@ -181,6 +188,8 @@ export const EDITS: Record<string, (g: Given) => unknown> = {
     layout.sizes[g.one(elementsIn(g))] = { w: 200 + g.n(90), h: 100 };
     layout.lineShape = "curved";
   },
+  pin: (g) => ops.setPinned(g.sc, g.one(pinnable(g)), true),
+  "take a pin out": (g) => ops.setPinned(g.sc, g.one(readPins(g.sc).keys), false),
   "new note": (g) => {
     const key = g.one([...diagrams(g), ...flows(g)]);
     return addSticky(g.ws, key, { text: `Sticky ${g.word}`, x: g.n(500), y: g.n(500) }, { id: `st-${g.word}` });

@@ -15,6 +15,7 @@ import {
   type MetricsResponse,
   type ScanCut,
 } from "../../../src/shared/types.js";
+import { nextSort as nextOf, sortedBy, type Sort as TableSort } from "./tableSort.js";
 
 export interface MetricMark {
   row: MetricRow;
@@ -127,14 +128,9 @@ export function wasText(figure: MetricFigureId, row: MetricRow, size: number, wa
 
 export type SortColumn = "name" | "ca" | "ce" | "instability" | "lines" | "cycle";
 /** Null: the default order, Ca + Ce highest first. */
-export type Sort = { column: SortColumn; descending: boolean } | null;
+export type Sort = TableSort<SortColumn>;
 
-/** A column's header pressed: its first direction (names A to Z, numbers highest first), then the other, then the default order. */
-export function nextSort(sort: Sort, column: SortColumn): Sort {
-  const first = column !== "name";
-  if (sort?.column !== column) return { column, descending: first };
-  return sort.descending === first ? { column, descending: !first } : null;
-}
+export const nextSort = (sort: Sort, column: SortColumn): Sort => nextOf(sort, column, (c) => c === "name");
 
 export interface TableRow {
   row: MetricRow;
@@ -143,21 +139,20 @@ export interface TableRow {
   cycle: number;
 }
 
-const byName = (a: TableRow, b: TableRow): number => a.name.localeCompare(b.name) || (a.row.id < b.row.id ? -1 : 1);
+const byId = (a: TableRow, b: TableRow): number => (a.row.id < b.row.id ? -1 : 1);
+const byName = (a: TableRow, b: TableRow): number => a.name.localeCompare(b.name) || byId(a, b);
 
 export function sortRows(rows: readonly TableRow[], sort: Sort): TableRow[] {
   if (!sort) return [...rows].sort((a, b) => b.row.ca + b.row.ce - (a.row.ca + a.row.ce) || byName(a, b));
-  const sign = sort.descending ? -1 : 1;
-  if (sort.column === "name") return [...rows].sort((a, b) => sign * byName(a, b));
-  const column = sort.column;
-  const value = (r: TableRow): number | null => (column === "cycle" ? r.cycle : r.row[column]);
-  // What has no value is last, whichever way the column is sorted.
-  return [...rows].sort((a, b) => {
-    const x = value(a);
-    const y = value(b);
-    if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
-    return sign * (x - y) || byName(a, b);
-  });
+  const { column, descending } = sort;
+  if (column === "name")
+    return sortedBy(
+      rows,
+      descending,
+      (r) => r.name,
+      (a, b) => (descending ? byId(b, a) : byId(a, b)),
+    );
+  return sortedBy(rows, descending, (r) => (column === "cycle" ? r.cycle : r.row[column]), byName);
 }
 
 export const searchRows = (rows: readonly TableRow[], query: string): TableRow[] => {

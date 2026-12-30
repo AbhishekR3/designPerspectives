@@ -101,6 +101,12 @@ const tagged = (ws: Workspace, id: string, tag: string): void => {
   el.tags = [el.tags, tag].filter(Boolean).join(",");
 };
 
+/** The pinned diagrams, more than a card of the home page has room for: open ones, and one of each kind that is hidden. */
+const PINNED = [
+  ...["landscape", "containers-shop", "components-api", "code-orders", "connector-page--orders", "flow-buy"],
+  ...["containers-zqxledgerid", "components-zqxvaultid", "components-zqxlateid", "code-zqxkeysid", "connector-payments--zqxkeysid", "flow-zqxflowtitle"],
+];
+
 /** The first version: `zqxlateid` has no hidden tag yet, and words that it lost since. */
 function firstModel(p: Project): void {
   p.edit((ws, sc, decisions) => {
@@ -216,6 +222,7 @@ function firstModel(p: Project): void {
       ],
     });
     decide("Keep it small", []);
+    for (const key of PINNED) ops.setPinned(sc, key, true);
   });
 }
 
@@ -580,6 +587,7 @@ export const READS: Record<string, (n: Names) => Ask[]> = {
   "GET /api/help/search": (n) => n.words.slice(0, 2).map((w) => get(`/api/help/search?q=${q(w)}`)),
   "GET /api/history": plain("/api/history", "/api/history?limit=2", "/api/history?project=shop"),
   "GET /api/home": plain("/api/home"),
+  "GET /api/home/diagrams": (n) => n.diagram.map((key) => get(`/api/home/diagrams?${["main", "shop"].map((project) => `recent=${project}/${q(key)}`).join("&")}`)),
   "GET /api/home/notices": plain("/api/home/notices", "/api/home/notices?since=2020-01-01T00:00:00.000Z"),
   "GET /api/hub": plain("/api/hub"),
   "GET /api/import": plain("/api/import"),

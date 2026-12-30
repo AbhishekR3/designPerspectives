@@ -1,11 +1,16 @@
+import { encodePart } from "./common/encodePart";
 import { notify } from "./common/notify";
 import { plainPermissions } from "./common/permissionText";
 import { forgetAnswer, inSnapshot, isExport, snapshotAnswer } from "./exportMode";
+import { FIND_KIND_MAX, FIND_MAX } from "./types";
 import type { RulesChange } from "../../src/shared/rules";
 import type { CodeFolderBody } from "./common/projectSettingsText";
 import type { NewProjectBody } from "./startChoice";
 import type {
+  ExportAsk,
   ExportedFile,
+  ExportFileAsk,
+  ExportMade,
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
@@ -34,6 +39,7 @@ import type {
   PushAnswer,
   PushLook,
   PushState,
+  HomeDiagrams,
   HomeNotices,
   HomeSummary,
   HubFoldersAnswer,
@@ -85,7 +91,9 @@ import type {
   BmoTalkChange,
   BmoTaskId,
   ContextResponse,
+  FindKind,
   FindResponse,
+  FindResponseNoFiles,
   HelpSearchResponse,
   HandoffOffer,
   ImportCardsResult,
@@ -266,6 +274,10 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   }
 }
 
+let changes = 0;
+/** How many changes this page has asked for so far, each counted as it is sent: what was worked out before one of them can be out of date. */
+export const changesSoFar = (): number => changes;
+
 async function request<T>(
   method: string,
   path: string,
@@ -286,6 +298,8 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
+  // An export changes nothing. A diagram that dp lays out by itself when it is opened does: its places are in the export too.
+  if (method !== "GET" && path !== "/export") changes++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,
@@ -316,7 +330,7 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
-const enc = encodeURIComponent;
+const enc = encodePart;
 
 /** The headers of a call for a stored file: the model version and the hub project. A file is never compared (see `request`). */
 function fileHeaders(): Record<string, string> {
@@ -351,6 +365,19 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   });
   if (!res.ok) throw await failure(res, "POST");
   return (await res.json()) as UploadAnswer;
+}
+
+/** The export that `made.hash` names, as a file (PRO-18): dp gives it once. A page can be tens of MB, so it comes as it is, not as JSON. */
+async function exportFile(body: ExportFileAsk, signal: AbortSignal): Promise<Blob> {
+  if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
+  const res = await fetch("/api/export/file", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { ...fileHeaders(), "X-DP-Model": "main", "Content-Type": "application/json", "X-DP-Local": "1" },
+    signal,
+  });
+  if (!res.ok) throw await failure(res, "POST");
+  return res.blob();
 }
 
 /** A stored file of an export, from the snapshot (`--with attachments`). Decoded here: the page's policy refuses a fetch of a data: address. */
@@ -405,6 +432,8 @@ export const api = {
     /** A detail of the edit just made (not a separate undo step). */
     auto = false,
   ) => request("PUT", `/diagrams/${enc(key)}/layout${auto ? "?auto=true" : ""}`, patch),
+  /** Pin a diagram or a flow for everybody in the version shown, or take the pin out (HUB-03). */
+  pin: (key: string, pinned: boolean) => request("PUT", `/diagrams/${enc(key)}/pin`, { pinned }),
   styles: (updates: { target: string; patch: Record<string, unknown> | null }[]) => request("POST", "/styles", { updates }),
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
@@ -474,6 +503,9 @@ export const api = {
   saveDotPaths: (added: string[], project: string | null) => request<DotPaths>("PUT", "/code/dot-paths", { added }, { project, main: true }),
   openTypes: () => request<OpenTypes>("GET", "/attachments/open-types", undefined, { main: true }),
   saveOpenTypes: (added: string[]) => request<OpenTypes>("PUT", "/attachments/open-types", { added }, { main: true }),
+  /** Make the export as one file, and say what is in it. It can take minutes; `signal` ends it. The model version is in `ask`, whatever is on screen. */
+  exportMake: (ask: ExportAsk, signal: AbortSignal) => request<ExportMade>("POST", "/export", ask, { main: true, signal, headers: { "X-DP-Local": "1" } }),
+  exportFile,
   attachmentUsage: () => request<AttachmentUsage>("GET", "/attachments", undefined, { main: true }),
   removeUnusedAttachments: () => request<RemoveUnusedAnswer>("POST", "/attachments/remove-unused", {}, { main: true }),
   setAttachments: (target: { type: "element" | "relationship" | "diagram"; id: string }, change: AttachmentChange) =>
@@ -565,6 +597,9 @@ export const api = {
   // Wave 34: the person's notices. `main: true`: a draft on screen never makes it a 404. Only the set parameters are sent.
   notices: (since: string | null, me: string | null) => request<NoticeList>("GET", `/notices${noticeQuery(since, me)}`, undefined, { main: true }),
   homeNotices: (since: string | null, me: string | null) => request<HomeNotices>("GET", `/home/notices${noticeQuery(since, me)}`, undefined, { project: null, hubLevel: true }),
+  /** Titles and pictures of the diagrams that this browser opened last (CAN-14). One that the answer does not name is gone, or not for this person. */
+  homeDiagrams: (recent: readonly { project: string; key: string }[]) =>
+    request<HomeDiagrams>("GET", `/home/diagrams?${recent.map((r) => `recent=${enc(`${r.project}/${r.key}`)}`).join("&")}`, undefined, { project: null, hubLevel: true }),
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
@@ -691,7 +726,14 @@ export const api = {
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
-  find: (q: string) => request<FindResponse>("GET", `/find?q=${enc(q)}`),
+  /**
+   * The search of the page (CAN-14): everything but files, the best of all kinds (null) or of these together, or as many as there can be of a
+   * single one, and of dp's own docs those for who uses it.
+   */
+  find: (q: string, kinds: readonly FindKind[] | null, signal?: AbortSignal) =>
+    request<FindResponseNoFiles>("GET", `/find?q=${enc(q)}&files=0&docs=use${kinds ? `&kinds=${kinds.join(",")}` : ""}&limit=${kinds?.length === 1 ? FIND_KIND_MAX : FIND_MAX}`, undefined, { signal }),
+  /** The files, which take longer: the best places, or `all` files. The hits come with them and are kept to one. */
+  findFiles: (q: string, all: boolean, signal?: AbortSignal) => request<FindResponse>("GET", `/find?q=${enc(q)}&limit=1${all ? "&files=all" : ""}`, undefined, { signal }).then((r) => r.files),
   context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>
     request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
   // `into`: for the cards of the guided import, which is about the main model whatever version is shown.

@@ -372,7 +372,7 @@ export function FindingsList(p: FindingsListProps) {
     const Title = heading(level + (inBlock ? 2 : 1));
     const marking = section === "acknowledged" ? null : (p.mark?.(f.id) ?? null);
     return (
-      <li key={f.id} className="finding" data-row data-rule={f.rule} data-testid={`finding-${f.id}`} tabIndex={-1}>
+      <li key={f.id} className="finding" data-row data-rule={f.rule} data-part={f.id} data-testid={`finding-${f.id}`} tabIndex={-1}>
         <div className="finding-head">
           <span className="finding-severity">
             <span className="dot" style={{ background: colours.severity[f.severity] }} />
@@ -396,7 +396,9 @@ export function FindingsList(p: FindingsListProps) {
         {f.acknowledged && (
           <div className="finding-ack">
             <span className="muted small">{when(f.acknowledged)}</span>
-            <p className="finding-reason">{f.acknowledged.reason}</p>
+            <p className="finding-reason" data-part="reason">
+              {f.acknowledged.reason}
+            </p>
           </div>
         )}
         <div className="finding-foot">
@@ -470,11 +472,13 @@ export function FindingsList(p: FindingsListProps) {
   };
 
   const staleRow = (a: StaleAcknowledgement) => (
-    <li key={a.finding} className="finding" data-row data-rule={a.rule} data-testid={`finding-stale-${a.finding}`}>
+    <li key={a.finding} className="finding" data-row data-rule={a.rule} data-part={a.finding} data-testid={`finding-stale-${a.finding}`}>
       <Target target={a.target} p={p} />
       <div className="finding-ack">
         <span className="muted small">{when(a)}</span>
-        <p className="finding-reason">{a.reason}</p>
+        <p className="finding-reason" data-part="reason">
+          {a.reason}
+        </p>
       </div>
       <div className="finding-actions">
         {can && (
@@ -509,7 +513,7 @@ export function FindingsList(p: FindingsListProps) {
   );
 
   return (
-    <div ref={root} className="findings" data-testid="findings">
+    <div ref={root} className="findings" data-spot="findings" data-testid="findings">
       <p className="visually-hidden" role="status" data-testid="findings-said">
         {said}
       </p>

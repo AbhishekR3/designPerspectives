@@ -349,6 +349,8 @@ export interface Ranked {
   score: number;
   /** The words of the question it has (or its path has), as positions in the query. */
   found: number[];
+  /** One of them stands in the piece itself, not only in the name of the file. */
+  own: boolean;
 }
 
 export interface RankOptions {
@@ -415,21 +417,20 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
   const weight = query.map((w, q) => Math.log(1 + (pieces - having[q]! + 0.5) / (having[q]! + 0.5)) * (w.kind === "pair" ? PAIR_WEIGHT : 1));
   const ranked = hits.flatMap(({ doc, chunk, counts, inName }): Ranked[] => {
     const found = counts.flatMap((n, q) => (n ? [q] : []));
-    if (
-      o.enough &&
-      !o.enough(
-        found,
-        found.filter((q) => counts[q]! > inName[q]!),
-      )
-    )
-      return [];
+    const own = found.filter((q) => counts[q]! > inName[q]!);
+    if (o.enough && !o.enough(found, own)) return [];
     const long = average ? Math.min(LONG_MAX, Math.max(1, doc.entry.length[chunk]! / average)) : 1;
     const norm = 1 - PIECE_B + PIECE_B * long;
     let score = 0;
     for (const q of found) score += (weight[q]! * counts[q]! * (K1 + 1)) / (counts[q]! + K1 * norm);
-    return [{ doc, chunk, found, score: Math.round(score * (doc.cls === "late" ? lateWeight : 1) * 1e6) / 1e6 }];
+    return [{ doc, chunk, found, own: own.length > 0, score: Math.round(score * (doc.cls === "late" ? lateWeight : 1) * 1e6) / 1e6 }];
   });
   ranked.sort((a, b) => b.score - a.score || (a.doc.id < b.doc.id ? -1 : a.doc.id > b.doc.id ? 1 : a.chunk - b.chunk));
+  return bestOf(ranked, o);
+}
+
+/** The first `limit` of what was ranked, at most `perFile` of one file. */
+export function bestOf(ranked: readonly Ranked[], o: Pick<RankOptions, "limit" | "perFile">): Ranked[] {
   if (o.perFile === undefined) return ranked.slice(0, o.limit);
   const seen = new Map<string, number>();
   const out: Ranked[] = [];
@@ -476,13 +477,18 @@ export function saidOf(found: readonly number[], query: readonly QueryWord[]): s
   return [...new Set((single.length ? single : all).map((w) => w.said))];
 }
 
+/** A text as it is now, masked, cut into its pieces. */
+export interface CutUp {
+  lines: string[];
+  chunks: ReturnType<typeof chunksOf>;
+}
+/** `name`: what the text is called, which says how it is cut (`SearchDoc.name`). */
+export const cutUp = (name: string, masked: string): CutUp => ({ lines: masked.split("\n"), chunks: chunksOf(name, masked) });
+
 /**
- * The piece `r` of a text as it is now, masked. `same`: the text is the one the index knows. When it changed, the text is cut again, and the
- * piece with the most words of the question is the one.
+ * The piece `r` of a text. `same`: the text is the one the index knows. When it changed, the piece with the most words of the question is the one.
  */
-export function pieceIn(r: Ranked, masked: string, same: boolean, query: readonly QueryWord[]): Piece | null {
-  const lines = masked.split("\n");
-  const chunks = chunksOf(r.doc.name, masked);
+export function pieceIn(r: Ranked, { lines, chunks }: CutUp, same: boolean, query: readonly QueryWord[]): Piece | null {
   const byForm = new Map<string, number>();
   for (const [q, w] of query.entries()) for (const f of w.forms) if (!byForm.has(f)) byForm.set(f, q);
   const splitter = new CodeWords();

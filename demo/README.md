@@ -173,7 +173,13 @@ To try a live pause on a service of your own: set its **Address it runs at**, op
 
 ### 10. Find anything
 
-Press **Ctrl/Cmd+K** and type `redis`, `fraud` or `kafka`. Search covers names, descriptions and technology; it opens as a dialog. Press **?** for every keyboard shortcut.
+Press **Ctrl/Cmd+K**. Before you type, the list shows the two diagrams that the bank has pinned (stop 39). Now try some words. What the model says shows at once, the rest a moment later:
+
+- `redis` finds the **Session Cache**, although its name does not say Redis, and the two lines to it. Below them are the decision to keep sessions there and the two files that name it.
+- `runbook` is in no name and no description. It finds a note, a sticky note, a line of code and the runbook itself, which is a file attached to the model.
+- `gateway` also finds a question that Sam asked in a comment, and a reference note.
+
+Use the arrow keys and Enter to open a row, or Escape to close the search. Press **?** for every keyboard shortcut.
 
 To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••. To look for words instead of a name, type `/find fraud score`: after what the model says about it, **In files** lists the parts of the code that fit best.
 
@@ -314,14 +320,15 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 
 ### 19. Export a read-only snapshot
 
-Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it.
+Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it. Step 2 is the app, the steps after it are the same in a terminal.
 
 1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
-2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
-3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
-4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
-5. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The last line of the report gives the size (4.3 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder.
-6. The export lists the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because the runbook of **Payments Service** has a made-up key in it:
+2. Run `dp serve bank-export`. Above the canvas open **Download** and choose **Export the project as a page…**. Under **Put in as well** tick **The attached files themselves**, and press **Make the page**. Nothing leaves yet: you read first what you would pass on. **One text may be a secret** is at the top, because the runbook of **Payments Service** has a made-up key in it, and **Download** waits for you. This key is invented, so tick **Leave it in, it is no secret**. Read **Check before you share it**, which lists what usually stays in a team, such as costs and addresses, and press **Download**. Double-click the file that your browser saved: it opens with no dp and no network. Open the containers of **Internet Banking System**, select **Payments Service**, open **Details** at the right and press the runbook. It has the key in it as it is: an export masks nothing.
+3. Now in a terminal. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
+4. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
+5. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
+6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (4.5 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there. That includes the day: the app starts with today, so empty **Day the page shows** there, or give the command `--date` with today's day.
+7. These exports list the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because of the made-up key in the runbook:
 
    ```text
    Secret-looking values
@@ -330,7 +337,7 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
      An attached file is changed by attaching a new one in its place. Without --with attachments none is in the export.
    ```
 
-   This key is invented, so allow this one file by its name: `dp export html bank-export --with attachments --allow-secret-looking attachment:ed1f7739364f --out bank-files --yes`. In `bank-files/index.html` open the containers of **Internet Banking System**, select **Payments Service** and press the runbook. It opens, with the key in it as it is: an export masks nothing.
+   What was a tick in the app is a name here: `dp export html bank-export --with attachments --allow-secret-looking attachment:ed1f7739364f --out bank-files --yes`. In `bank-files/index.html` the runbook of **Payments Service** opens, as in the file from the app.
 
 The export is one project in one version, never a draft. It holds no `.dp/` data, no credentials and no sign-in data. The [user guide](../docs/user-guide.md#static-export) has the rest: what goes in, exports for one role, and publishing from CI.
 
@@ -591,6 +598,19 @@ If an AI app writes code for you, it can ask dp about the bank and propose chang
 10. When you are done, run `dp mcp revoke` in the demo folder. The agent gets nothing from dp any more, whatever is in the settings of its app.
 
 Your agent will use other words than these, and its draft will differ a little each time. What it says about the model comes from dp, and what it makes of that is its own. So look at a draft before you apply it, as you would look at one from a colleague.
+
+### 39. The model as tables, and what depends on what
+
+A diagram shows how a few parts fit together. A table shows all of them. The numbers below are those of a fresh demo.
+
+1. Press **Model** in the toolbar. The bank has 56 elements, 58 lines, 32 technologies and 6 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 20, then **API Application** with 13.
+2. Press **No code path**. It keeps 14 containers that dp cannot connect to code. For the **Database** that is fine: the team did not write it. The **Payments Service** has its code paths on the components inside it.
+3. Fill in a cell. The owner of **Statement Job** says "from Internet Banking System", because the job has none of its own. Press that cell, type _Payments team_ and press Enter. Press Ctrl+Z (Cmd+Z on a Mac) and it is as before.
+4. Open the tab **Technologies**. **TypeScript** is at the top. Press its number, 18, to see the elements that would need work if the bank left it. **Back** (Alt+Left) brings you to the technologies again.
+5. What would a change of the **Payments Service** touch? On the tab **Elements**, press its number under **Lines**. Two apps use it, and it uses five others. Under **Mainframe Banking System**, press "2 lines from parts inside Payments Service": one part of the service checks the balance there, another one sends the payment. Press **Mobile App** to go on from there, and **Back** to return.
+6. Open the draft _Tell customers when a payment is held_ (stop 11) and press **Model**, then **Changed in this draft**. Two elements stay: the **Payments Service** and the new **Held Payment Notifier**.
+7. Go back to the main model and press **Home**. The card of the bank shows its two pinned diagrams, and **Last opened** the ones that you looked at in this browser.
+8. Pin one more. Open the **System landscape**, right-click an empty place and choose **Pin this diagram**. It is on the card for everybody who opens this model. **Unpin this diagram**, in the same menu, takes it away.
 
 ### Start your own
 

@@ -257,6 +257,9 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   ];
   // The landscape hides the technology on its lines, to show the setting.
   sc.layouts.landscape = { ...emptyLayout(), lineTechnology: false };
+  // Two pins, for the home page and the search: what a new person looks at first.
+  ops.setPinned(sc, "containers-internet-banking-system", true);
+  ops.setPinned(sc, "flow-make-a-payment", true);
   const tags: [string, Record<string, string>][] = [
     [ibs, { Risk: "Medium", Lifecycle: "Live" }],
     [mainframe, { Risk: "High", Lifecycle: "Live" }],

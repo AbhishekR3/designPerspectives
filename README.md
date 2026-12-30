@@ -12,7 +12,7 @@ _The demo that comes with the app: a made-up bank. The app can be dark or light 
 
 ## What it is
 
-Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages.
+Even one product is many pieces: an app, a website, databases, and companies that send the text messages.
 
 In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change.
 
@@ -31,15 +31,21 @@ Costs and owners are typed in, not measured.
 
 ## What you can do
 
-Most pictures show one problem of the bank: a payment that looks like fraud waits for a person's check, and customers ask where it is.
+Most pictures show one problem: a payment that looks like fraud waits for a check, and customers ask where it is.
 
 ### See what a part touches
 
-Click a box: what it has nothing to do with fades, and a short glow runs along its lines.
+Click a box: what it has nothing to do with fades.
+
+### Read it as a table
+
+**Model** lists every part and every line. Sort them, find what is missing, and fill it in there.
+
+![The Model page, a table of the bank's parts, those with the most lines first. Each row gives the name, the kind, what the part is inside, its technology, its owner and what it does. "Internet Banking System" has 20 lines. Above the table are tabs for elements, lines, technologies and flows, and two buttons for gaps, "No code path" and "In no flow".](docs/images/model.png)
 
 ### Show each person what they need
 
-A **lens** shows the same boxes with the details that matter to one group. A project starts with five, such as Security, and you add your own.
+A **lens** shows the same boxes with the details that matter to one group. Five are there, such as Security, and you add your own.
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
@@ -57,19 +63,19 @@ A **flow** plays an action on the diagram. Press **Next**: the app lights up the
 
 ### Watch a real call
 
-Run your services on your computer, and the app can hold a call between two of them. Read it, change it, let it go on. This basic testing is called **System Testing**.
+Run your services on your computer, and the app can hold a call between two of them. Read it, change it, let it go on. This is **System Testing**.
 
 ![System Testing on the bank's "Payments Service". The line from the "Fraud Check Client" to the "Fraud Detection System" is lit up and marked "paused". The panel at the right shows the call, POST /score, with an amount of 120 pounds. The account number is hidden. It says "Paused by a breakpoint" and that the call goes on by itself in 117 seconds.](docs/images/testing.png)
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy where you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it, or throw it away. Mark a part **Deprecated**, and applying offers a task to retire it.
+A **draft** is a copy where you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it, or throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
 ### Remember why
 
-Each decision is kept: the reason, what else was considered and which parts it is about. You can put a question on any box, and others reply.
+Each decision is kept: the reason, what else was considered and which parts it is about. Put a question on any box, and others reply.
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
@@ -107,17 +113,17 @@ How fast must a part be, how safe, how easy to change? Your team gives stars for
 
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft you check. It can also sum up each part's code, and say when it changed. This needs no AI.
+The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft you check. It can also sum up each part's code. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
 _"dp" is short for designPerspectives._
 
-### Ask a question
+### Find it, or ask
 
-Search for any name. With an AI connected, ask **BMO**, the assistant. It shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
+One **search** looks through the parts, diagrams, decisions, notes, comments, help and your files. With an AI connected, ask **BMO**, the assistant. It shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
 
-BMO can ask you, too: **Talk it through** asks, part by part, what the code cannot say. Only you see your answers until you save one.
+In **Talk it through** BMO asks you, part by part, what the code cannot say. Only you see your answers until you save one.
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
@@ -132,7 +138,7 @@ An AI app that writes code, such as Claude Code, can ask the model who uses a pa
 A web browser on a computer is enough if a colleague has the app. They can:
 
 - **Send you a picture.** Its key says what colours and lines mean.
-- **Send you a read-only copy.** Open it in your browser. You can break nothing.
+- **Send you a read-only copy,** one file that opens in your browser. You can break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can comment.
 
 Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
@@ -156,7 +162,7 @@ Your browser opens the bank:
 
 **Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 
-**A read-only copy for an e-mail:** run `dp export html --single-file --out ../model.html`. It lists what the copy would hold; `--yes` writes it. Or publish [a website](docs/user-guide.md#static-export).
+**A read-only copy for others:** open **Download** at the top right and choose **Export the project as a page…**. You see what is in it before you save it. Or publish [a website](docs/user-guide.md#static-export).
 
 **For the whole team:** see [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and [serving the app to other computers](docs/user-guide.md#commands).
 

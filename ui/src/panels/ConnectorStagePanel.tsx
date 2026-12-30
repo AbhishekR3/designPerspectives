@@ -27,14 +27,14 @@ export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
   const previousSample = [...stages.slice(0, idx)].reverse().find((s) => s.example)?.example ?? (rel.example || undefined);
   const components = state.elements.filter((e) => e.kind === "component" || e.kind === "container");
   return (
-    <div className="panel-body" data-testid="stage-panel">
+    <div className="panel-body" data-testid="stage-panel" data-spot={`stage:${relId}:${st.id}`} tabIndex={-1}>
       <div className="panel-kind">
         Stage {idx + 1} of {stages.length}
       </div>
       <Fields loose>
-        <TextField label="Name" value={st.name} onCommit={(v) => patch({ name: v })} testId="stage-name" />
-        <TextField label="Description" value={st.description ?? ""} multiline onCommit={(v) => patch({ description: v })} />
-        <TagInput label="Technology" value={st.technologies ?? []} suggestions={state.technologies} onChange={(v) => patch({ technologies: v })} testId="stage-tech" />
+        <TextField label="Name" value={st.name} onCommit={(v) => patch({ name: v })} testId="stage-name" part="name" />
+        <TextField label="Description" value={st.description ?? ""} multiline onCommit={(v) => patch({ description: v })} part="description" />
+        <TagInput label="Technology" value={st.technologies ?? []} suggestions={state.technologies} onChange={(v) => patch({ technologies: v })} testId="stage-tech" part="technologies" />
         <label className="field">
           <span>Symbol</span>
           <select value={st.archType ?? "pipeline"} onChange={(e) => patch({ archType: e.target.value })}>
@@ -69,13 +69,23 @@ export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
       )}
       <h4>Data leaving this stage</h4>
       {st.example ? (
-        <SamplePayload text={st.example} previous={previousSample} testId="stage-sample" />
+        <div data-part={state.readOnly ? "example" : undefined}>
+          <SamplePayload text={st.example} previous={previousSample} testId="stage-sample" />
+        </div>
       ) : (
         <EmptyNote>No sample yet.{!state.readOnly && " Add what this stage produces below."}</EmptyNote>
       )}
       {!state.readOnly && (
-        <Section title="Edit example data" count={st.example ? 1 : 0} testId="sec-stage-example">
-          <ExampleFields example={st.example ?? ""} format={st.format ?? ""} onSave={(v) => patch(v)} testId="stage-example" label="Example data leaving this stage" what={`stage "${st.name}"`} />
+        <Section title="Edit example data" count={st.example ? 1 : 0} testId="sec-stage-example" part="sample">
+          <ExampleFields
+            example={st.example ?? ""}
+            format={st.format ?? ""}
+            onSave={(v) => patch(v)}
+            testId="stage-example"
+            label="Example data leaving this stage"
+            what={`stage "${st.name}"`}
+            parts={{ example: "example", format: "format" }}
+          />
         </Section>
       )}
       {!state.readOnly && (

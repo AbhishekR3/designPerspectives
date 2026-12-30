@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { secretIn } from "../../src/assistant/redact.js";
-import { formatReport, readAnswers } from "../../src/export/exportReport.js";
+import { formatReport, leftOutLines, noteOf, readAnswers } from "../../src/export/exportReport.js";
 import type { FindingsResponse, MetricsResponse } from "../../src/shared/types.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
 import { client, ok, tmpDir } from "./helpers.js";
@@ -75,7 +75,7 @@ describe("--without", () => {
       for (const s of planted) expect(filesWith(before.files, s), s).not.toEqual([]); // the data is there by default
       const after = await runExport(dir, { without: [name] });
       for (const s of planted) expect(filesWith(after.files, s), s).toEqual([]);
-      expect(after.report.leftOut.byChoice.join("\n")).toContain(`--without ${name}`);
+      expect(leftOutLines(after.report.leftOut).byChoice.join("\n")).toContain(`--without ${name}`);
       expect(formatReport(after.report)).toContain("By your choice");
       if (headingName) expect(heading(after.report, headingName).count).toBe(0);
     });
@@ -129,11 +129,11 @@ describe("--with checklist", () => {
     const off = await runExport(dir);
     expect(filesWith(off.files, PLANT.checklist)).toEqual([]);
     expect(off.report.counts.checklistItems).toBeNull();
-    expect(off.report.leftOut.byDefault.join("\n")).toContain("the checklist");
+    expect(leftOutLines(off.report.leftOut).byDefault.join("\n")).toContain("the checklist");
     const on = await runExport(dir, { with: ["checklist"] });
     expect(filesWith(on.files, PLANT.checklist)).toContain("data/index.js");
     expect(on.report.counts.checklistItems).toBe(1);
-    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the checklist");
+    expect(leftOutLines(on.report.leftOut).byDefault.join("\n")).not.toContain("the checklist");
   });
 });
 
@@ -145,7 +145,7 @@ describe("--with metrics", () => {
     const off = await runExport(dir);
     expect(metricsOf(off.files)).toBeUndefined();
     expect(off.report.counts.measuredElements).toBeNull();
-    expect(off.report.leftOut.byDefault.join("\n")).toContain("the Metrics page");
+    expect(leftOutLines(off.report.leftOut).byDefault.join("\n")).toContain("the Metrics page");
     expect(formatReport(off.report)).not.toContain("Metrics: the figures of");
   });
 
@@ -159,7 +159,7 @@ describe("--with metrics", () => {
     // 1 system, 3 containers, 2 components; people have no figures.
     expect(on.report.counts.measuredElements).toBe(6);
     expect(formatReport(on.report)).toContain("Metrics: the figures of 6 elements");
-    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the Metrics page");
+    expect(leftOutLines(on.report.leftOut).byDefault.join("\n")).not.toContain("the Metrics page");
   });
 
   it("never holds the figures of the code scan, though the project has a scan", async () => {
@@ -245,6 +245,99 @@ describe("the secret check", () => {
     expect((await runExport(dir)).report.secrets.refused.map((h) => h.field)).toEqual(["element:web.dp.notes"]);
   });
 
+  it("asks for each of two texts that share a name: two steps side by side in a file of another tool", async () => {
+    const { dir, ids } = await smallProject();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf8")) as { views: Record<string, unknown> };
+    const step = (id: string, order: string, description: string) => ({ id, order, description });
+    const [one, two] = [TOKEN, TOKEN.replace("a1B2", "z9Y8")];
+    ws.views.dynamicViews = [{ key: "flow-side", title: "Side by side", relationships: [step(ids.r1!, "1", "Asks"), step(ids.r2!, "2", `First with ${one}`), step(ids.r3!, "2", `Then with ${two}`)] }];
+    fs.writeFileSync(file, JSON.stringify(ws));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields).toEqual(["view:flow-side.step2.description", "view:flow-side.step2.description#2"]);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: [fields[0]!] })).report;
+    expect(secrets.refused.map((h) => h.field)).toEqual([fields[1]]);
+  });
+
+  it("never prints a name that looks like a secret in front of what a row says", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(
+      c.patch(`/api/elements/${ids.web}`, {
+        name: `Vault ${TOKEN}`,
+        owner: "Payments team",
+        url: "https://wiki.example.org/vault",
+        links: [{ label: "Runbook", url: "https://wiki.example.org/runbook" }],
+        cost: [{ item: "Hosting", monthly: 5 }],
+        runUrl: "http://localhost:4710",
+        data: [{ name: "Orders", kind: "table", description: "", owner: "", sensitive: false }],
+        sensitive: [{ item: "Card numbers", level: "restricted" }],
+      }),
+    );
+    await ok(c.patch(`/api/relationships/${ids.r2}`, { sensitive: [{ item: "Card numbers", level: "restricted" }] }));
+    const { report } = await runExport(dir);
+    const rows = report.mayNotLeave.flatMap((m) => m.examples);
+    for (const h of ["Cost lines", "Sensitive-data markers", "Data and its owners", "Run addresses", "Links", "Owners"])
+      expect(heading(report, h).examples.join(), h).toContain("(hidden: it looks like a secret)");
+    expect(rows.length).toBeGreaterThan(6);
+    expect(JSON.stringify(report)).not.toContain(TOKEN);
+    expect(formatReport(report)).not.toContain(TOKEN);
+  });
+
+  it("names a field by a part of a hash when the ID in it is a secret, and lets it go by that name", async () => {
+    const { dir, c } = await smallProject();
+    const secret = "xoxb-" + "123456789012-123456789012-abcdefghijklmnopqrstuvwx";
+    await ok(c.post("/api/elements", { kind: "softwareSystem", name: secret, description: `Asks with ${secret}` }));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field).sort();
+    expect(fields).toEqual([expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.description$/), expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.name$/)]);
+    expect(fields[0]!.replace(".description", ".name")).toBe(fields[1]);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: fields })).report;
+    expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
+  });
+
+  it("does not say an ID, a key or a file name that was made from a name that looks like a secret", async () => {
+    const { dir, c, ids } = await smallProject();
+    const secret = "password: " + "hunter2correct";
+    const el = await ok(c.post("/api/elements", { kind: "softwareSystem", name: secret, description: `Asks with ${secret}` }));
+    expect(el.id).toBe("password-hunter2correct");
+    await ok(c.post("/api/relationships", { sourceId: ids.api, destinationId: el.id, description: `Sends ${secret}` }));
+    await ok(c.post("/api/decisions", { title: `The team uses ${secret} for every call that goes out to a partner`, status: "accepted" }));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields.length).toBeGreaterThan(3);
+    expect(fields.filter((f) => /hunter2|password/.test(f))).toEqual([]);
+    for (const kind of ["element", "relationship", "decision"])
+      expect(
+        fields.some((f) => new RegExp(`^${kind}:hidden-[0-9a-f]{12}\\.`).test(f)),
+        kind,
+      ).toBe(true);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: fields })).report;
+    expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
+  });
+
+  it.each([
+    ["a decision", "/api/decisions", (secret: string) => ({ title: `The team uses ${secret} for every call that goes out to a partner`, status: "accepted" }), /^decision:hidden-[0-9a-f]{12}\.md$/],
+    ["a reference note", "/api/reference", (secret: string) => ({ title: secret, topic: "pattern", intro: "What it is." }), /^reference:hidden-[0-9a-f]{12}\.md$/],
+    ["a lens", "/api/lenses", (secret: string) => ({ name: secret, visibleLevels: ["container"] }), /^sidecar\.lenses\.hidden-[0-9a-f]{12}\.name$/],
+  ])("does not say the ID of %s that is the only thing named like a secret", async (_what, url, body, said) => {
+    const { dir, c } = await smallProject();
+    await ok(c.post(url, body("password: " + "hunter2correct")));
+    const { refused } = (await runExport(dir)).report.secrets;
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused.filter((h) => /hunter2|password-/.test(`${h.field} ${h.reason}`))).toEqual([]);
+    expect(refused.map((h) => h.field)).toContainEqual(expect.stringMatching(said));
+  });
+
+  it("does not say the ID of an element that is the cut start of a name like a secret", async () => {
+    const { dir, c } = await smallProject();
+    const el = await ok(c.post("/api/elements", { kind: "softwareSystem", name: `password: ${"hunter2correct"} for the payment gateway of the partner bank that sends its statements` }));
+    // As the guided import makes the ID of a second one like it: cut at 78 characters, and a number behind it.
+    const cut = `${el.id.slice(0, 78)}-2`;
+    expect(el.id.length).toBeGreaterThan(80);
+    const file = path.join(dir, "architecture", "workspace.json");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(el.id, cut));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields).toEqual([expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.name$/)]);
+  });
+
   it("says when an allowed name matches nothing", async () => {
     const { dir } = await smallProject();
     const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });
@@ -280,7 +373,7 @@ describe("findings in an export", () => {
     const acks = heading(run.report, "Acknowledgements");
     expect(acks.count).toBe(1);
     expect(acks.examples[0]).toContain("Plantedreason");
-    expect(acks.note).toBe("Leave them out with --without findings.");
+    expect(noteOf(acks)).toBe("Leave them out with --without findings.");
     expect(run.report.secrets.refused).toEqual([]);
   });
 
@@ -329,7 +422,7 @@ describe("findings in an export", () => {
     expect(readAnswers(run.files).answers.has("/findings")).toBe(false);
     expect([...run.files.values()].some((b) => b.toString("utf8").includes(reason))).toBe(false);
     expect(heading(run.report, "Acknowledgements").count).toBe(0);
-    expect(run.report.leftOut.byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
+    expect(leftOutLines(run.report.leftOut).byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
   });
 });
 

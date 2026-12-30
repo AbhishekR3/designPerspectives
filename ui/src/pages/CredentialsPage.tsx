@@ -1,6 +1,7 @@
 /**
  * Integration credentials (SEC-06): tokens dp itself will use for other services. Values are typed
- * once and never shown again; the list shows scopes and dates, never any part of the value.
+ * once and never shown again; the list shows scopes and dates, never any part of the value. BMO's settings are at the foot
+ * of the page, and the whole page for a person who may change them and not see the credentials.
  */
 
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
@@ -9,6 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { GIT_TOKENS, isGitTokenProvider, lacksHost, NO_TOKEN_HOST, type GitTokenProvider } from "../../../src/shared/gitTokens";
 import { api, ApiError } from "../api";
 import { hostHint, hostProblem } from "../common/credentialText";
+import { asksForBmo } from "../common/settingsText";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
@@ -45,7 +47,19 @@ const LABEL: Record<string, string> = {
 
 const RESULT_WORD: Record<CredentialTestResult, string> = { works: "Works", refused: "Refused", unreachable: "Can't reach", locked: "Locked" };
 
+/** How often the address asked for BMO's settings since the page opened: Settings leads to them again and again. */
+function useBmoAsked(): number {
+  const [asked, setAsked] = useState(() => Number(asksForBmo(window.location.hash)));
+  useEffect(() => {
+    const on = () => setAsked((n) => n + Number(asksForBmo(window.location.hash)));
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return asked;
+}
+
 export function CredentialsPage({ hub }: { hub: HubInfo }) {
+  const bmoAsked = useBmoAsked();
   const [list, setList] = useState<CredentialList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -65,6 +79,22 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
   }, [hub.credentials]);
   useEffect(() => load(), [load]);
 
+  const projects = hub.mode === "hub" ? hub.projects.filter((p) => !p.catalog && !p.error).map((p) => ({ id: p.id, name: p.name })) : [];
+  if (!hub.credentials && hub.canSetBmo)
+    return (
+      <div className="home" data-testid="bmo-settings-page">
+        <header className="home-head">
+          <div>
+            <h1>BMO settings</h1>
+            <p className="muted">
+              {hub.mode === "hub" ? "They count for every project of this hub." : "They count for this project."} The credentials that dp has stored are not shown to you: that needs the permission{" "}
+              {permissionWords("credentials")}.
+            </p>
+          </div>
+        </header>
+        <BmoSettings credentials={null} projects={projects} asked={0} />
+      </div>
+    );
   if (!hub.credentials) return <p className="page-pad muted">You cannot see credentials. That needs the permission {permissionWords("credentials")}.</p>;
   const manage = hub.credentials === "manage";
   if (error && !list)
@@ -253,7 +283,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
         </div>
       )}
 
-      <BmoSettings credentials={list.credentials} projects={hub.mode === "hub" ? hub.projects.filter((p) => !p.catalog && !p.error).map((p) => ({ id: p.id, name: p.name })) : []} />
+      <BmoSettings credentials={list.credentials} projects={projects} asked={bmoAsked} />
     </div>
   );
 }

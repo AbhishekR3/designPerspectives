@@ -27,7 +27,7 @@ import { connectorDiagram } from "./connectors.js";
 import { isObj, roundHalfEven, type Obj } from "./util.js";
 import { attachmentsOf, buildIndex, CODE_KEY, conditionOf, elementSummary, endsIn, getJson, idStillValid, moveElement, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies, readStickies } from "./stickyData.js";
-import { edgeLayoutData, isLineShape, styleData, type Sidecar } from "./designPerspectivesFile.js";
+import { edgeLayoutData, isLineShape, readPins, setPins, styleData, type Sidecar } from "./designPerspectivesFile.js";
 import { allViews, VIEW_LISTS, type Relationship, type View, type ViewList, type Workspace } from "./workspace.js";
 import { edgeConditions } from "../shared/conditions.js";
 import type { Crumb, Diagram, DiagramEdge, DiagramInfo, DiagramNode, DrillTarget, Pt, Sticky, Style } from "../shared/types.js";
@@ -204,7 +204,7 @@ export function compute(idx: Index, r: DiagramRef, lines: Iterable<Relationship>
       id: rel.id,
       source: rel.sourceId,
       target: rel.destinationId,
-      description: rel.description || "",
+      description: summ.description,
       technology: summ.technology,
       technologies: summ.technologies,
       kind: summ.kind,
@@ -342,9 +342,11 @@ export function parentKey(idx: Index, r: DiagramRef, drawn: Map<string, string>)
   }
 }
 
+/** An end that is not in the model (a merge in git can leave such a line) has its ID for a name. */
 export function relLabel(idx: Index, relId: string): string {
   const rel = idx.relationships.get(relId)!;
-  return `${idx.elements.get(rel.sourceId)!.name} → ${idx.elements.get(rel.destinationId)!.name}`;
+  const nameOf = (id: string): string => idx.elements.get(id)?.name ?? id;
+  return `${nameOf(rel.sourceId)} → ${nameOf(rel.destinationId)}`;
 }
 
 export function scopeName(idx: Index, r: DiagramRef): string {
@@ -671,7 +673,7 @@ function renumber(ws: Workspace): void {
   }
 }
 
-/** Drop sidecar entries (styles, layouts) that refer to things that no longer exist. */
+/** Drop sidecar entries (styles, layouts, pins) that refer to things that no longer exist. */
 export function prune(ws: Workspace, sidecar: Sidecar): void {
   const idx = buildIndex(ws);
   const keep = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([k]) => idStillValid(idx, k)));
@@ -685,6 +687,11 @@ export function prune(ws: Workspace, sidecar: Sidecar): void {
     layouts[key] = lay;
   }
   sidecar.layouts = layouts;
+  if (sidecar.pinned !== undefined)
+    setPins(
+      sidecar,
+      readPins(sidecar).keys.filter((key) => keyIsValid(ws, idx, key)),
+    );
 }
 
 // --------------------------------------------------------------------------- moving an element

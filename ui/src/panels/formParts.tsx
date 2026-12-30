@@ -48,6 +48,7 @@ export function TextField({
   value,
   onCommit,
   multiline = false,
+  enterSaves = !multiline,
   rows = 3,
   placeholder,
   testId,
@@ -57,8 +58,11 @@ export function TextField({
   onPasteFiles,
   check,
   hint,
+  part,
 }: {
   label: string;
+  /** What the field is a text of, for a way that leads to it (`common/spot.ts`). */
+  part?: string;
   /** The label is for a screen reader only (a column header names the field to the eye). */
   hideLabel?: boolean;
   value: string;
@@ -71,6 +75,8 @@ export function TextField({
   /** May return the save's promise (as `mutate` does): when it resolves to false the save was refused and the field shows the model's value again. */
   onCommit(v: string): unknown;
   multiline?: boolean;
+  /** Enter saves a multiline field too, and Shift+Enter starts a new line (a cell of a table). */
+  enterSaves?: boolean;
   rows?: number;
   placeholder?: string;
   testId?: string;
@@ -153,6 +159,7 @@ export function TextField({
     placeholder,
     maxLength,
     "data-testid": testId,
+    "data-part": part,
     // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts): the text differs from the saved value.
     "data-unsaved": draft !== value ? "true" : undefined,
     "aria-invalid": problem ? true : undefined,
@@ -167,7 +174,9 @@ export function TextField({
     },
     onPaste: onPasteFiles ? (e: React.ClipboardEvent) => onPasteFiles(e, insert) && e.preventDefault() : undefined,
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
+      // Enter and Escape are the input method's own while a character is being composed.
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Enter" && ((enterSaves && !(multiline && e.shiftKey)) || e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         commit();
         leave(e.target as HTMLElement);
@@ -243,20 +252,21 @@ export function useTellClosed(): void {
  * The behaviour every modal dialog shares; attach the returned ref to the element that has role="dialog": focus
  * moves in on open (to the element marked data-autofocus or autoFocus, else the first control) and back to the
  * previous element on close, Tab stays inside, and Escape closes only the top dialog (the event stops there, so
- * it does not also clear the canvas selection).
+ * it does not also clear the canvas selection). `from`: what gets the focus back, when that is not what had it as the dialog opened.
  */
-export function useModalBehavior(onClose: () => void) {
+export function useModalBehavior(onClose: () => void, from?: Element | null) {
   const box = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // Read while rendering, before any child effect (such as an autoFocus) moves the focus.
-  const [opener] = useState(() => document.activeElement);
+  const [opener] = useState(() => from ?? document.activeElement);
 
   useEffect(() => {
     const token = {};
     modalStack.push(token);
     const root = box.current!;
-    const controls = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    // Only what the Tab key reaches: the rows of a list box, say, are for the arrow keys.
+    const controls = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
     if (!root.contains(document.activeElement)) {
       const all = controls();
       const target = root.querySelector<HTMLElement>("[data-autofocus]") ?? all.find((el) => !el.closest(".modal-head")) ?? all[0] ?? root;
@@ -265,6 +275,8 @@ export function useModalBehavior(onClose: () => void) {
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== token) return;
       if (e.key === "Escape") {
+        // It takes back a character that is being composed.
+        if (e.isComposing) return;
         // A small form inside the dialog takes its own Escape (it cancels the form, and the dialog stays).
         if (e.target instanceof Element && root.contains(e.target.closest("[data-own-escape]"))) return;
         e.preventDefault();
@@ -312,8 +324,14 @@ export function Modal({
   wide = false,
   testId,
   describedBy,
+  spot,
+  opener,
 }: {
   title: string;
+  /** As `from` of `useModalBehavior`. */
+  opener?: Element | null;
+  /** What a way leads to (`common/spot.ts`). */
+  spot?: string;
   onClose(): void;
   /** Asked before the backdrop, × or Escape closes the dialog (`useUnsavedGuard`'s `confirmLeave`); false keeps it open. */
   guard?(): Promise<boolean>;
@@ -328,11 +346,21 @@ export function Modal({
     if (!guard) return onClose();
     void guard().then((ok) => ok && onClose());
   };
-  const box = useModalBehavior(close);
+  const box = useModalBehavior(close, opener);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} tabIndex={-1} ref={box} data-testid={testId}>
+      <div
+        className={`modal${wide ? " wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={describedBy}
+        tabIndex={-1}
+        ref={box}
+        data-spot={spot}
+        data-testid={testId}
+      >
         <div className="modal-head">
           <h2 id={titleId} data-testid={testId ? `${testId}-title` : undefined}>
             {title}
@@ -356,14 +384,20 @@ const FieldHint = ({ id, text }: { id: string; text: string }) => (
 /** Technology as tags: pick from known technologies (type to filter) or add a new one. */
 export function TagInput({
   label,
+  hideLabel = false,
   value,
   suggestions,
   onChange,
   testId,
   placeholder = "Add a technology…",
   hint,
+  part,
 }: {
   label: string;
+  /** As in `TextField`. */
+  part?: string;
+  /** As in `TextField`. */
+  hideLabel?: boolean;
   value: string[];
   suggestions: string[];
   onChange(v: string[]): void;
@@ -375,6 +409,7 @@ export function TagInput({
   const [text, setText] = useState("");
   const hintId = useId();
   const listId = useRef(`tags-${Math.random().toString(36).slice(2)}`).current;
+  const input = useRef<HTMLInputElement>(null);
   const add = (t: string) => {
     const v = t.trim();
     if (v && !value.includes(v)) onChange([...value, v]);
@@ -382,18 +417,29 @@ export function TagInput({
   };
   return (
     // A half-typed name is no value yet, so no form counts it as a change: `data-typing` keeps a page's Escape from closing over it.
-    <div className="field" data-typing={!!text.trim() || undefined} data-testid={testId}>
-      <span>{label}</span>
+    <div className="field" data-typing={!!text.trim() || undefined} data-part={part} data-testid={testId}>
+      {!hideLabel && <span>{label}</span>}
       <div className="chips">
         {value.map((t) => (
           <span className="chip" key={t}>
             {t}
-            <button type="button" className="icon edit-only" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>
+            <button
+              type="button"
+              className="icon edit-only"
+              aria-label={`Remove ${t}`}
+              title={`Remove ${t}`}
+              onClick={(e) => {
+                onChange(value.filter((x) => x !== t));
+                // Pressed with a key: the button goes with its tag, and the focus stays in the field.
+                if (e.detail === 0) input.current?.focus();
+              }}
+            >
               ×
             </button>
           </span>
         ))}
         <input
+          ref={input}
           className="chip-input edit-only"
           list={listId}
           value={text}
@@ -413,6 +459,7 @@ export function TagInput({
           onBlur={() => add(text)}
           aria-label={label}
           aria-describedby={hint ? hintId : undefined}
+          data-part-focus={part && true}
           data-testid={testId ? `${testId}-input` : undefined}
         />
         <datalist id={listId}>
@@ -437,8 +484,11 @@ export function Section({
   defaultOpen = false,
   plain = false,
   testId,
+  part,
 }: {
   title: string;
+  /** As in `TextField`: the way to a text in it opens it. */
+  part?: string;
   count?: number;
   children: React.ReactNode;
   /** Shown below the controls, and usable also when the panel is read-only (a button that opens something). */ footer?: React.ReactNode;
@@ -449,8 +499,8 @@ export function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen || (count ?? 0) > 0);
   return (
-    <section className="p-section" data-testid={testId}>
-      <button className="p-section-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+    <section className="p-section" data-part={part} data-testid={testId}>
+      <button className="p-section-head" onClick={() => setOpen(!open)} aria-expanded={open} data-unfold={part && true}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
         {count ? <span className="count">{count}</span> : null}
       </button>

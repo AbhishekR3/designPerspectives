@@ -74,6 +74,7 @@ import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
 import { accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import { nameFinder, readImpact } from "../shared/characteristics.js";
+import { unreadList } from "../shared/connected.js";
 import { HIDDEN_NOT_CHECKED } from "../shared/hidingWords.js";
 import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
@@ -301,7 +302,7 @@ function unreadLists(idx: Index, ws: Workspace): ProducerResult {
   const notRun: NotRun[] = LISTS.flatMap((l) => {
     const first = unread.get(l.key);
     if (first === undefined) return [];
-    return [{ rules: l.rules, reason: `Some of the model's ${l.what} cannot be read (${l.key} is not a list), so the checks saw only the rest.`, restsOn: resting([first]) }];
+    return [{ rules: l.rules, reason: unreadList(l.what, l.key), restsOn: resting([first]) }];
   });
   // The samples of a flow's steps are one object on its view.
   const steps = ws.views.dynamicViews.find((v) => {

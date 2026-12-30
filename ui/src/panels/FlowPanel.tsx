@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Fields, Modal, Section, TextField } from "./formParts";
 import { FlowSteps } from "./FlowSteps";
@@ -21,6 +21,7 @@ export function FlowPanel({
   onBacktrack,
   onOpenDiagram,
   testing,
+  pin,
 }: {
   flow: Flow;
   state: AppState;
@@ -33,19 +34,22 @@ export function FlowPanel({
   onOpenDiagram?(key: string): void;
   /** System testing mode: each step's liveness, its breakpoint, and a way into its pipeline. */
   testing?: FlowTesting;
+  /** The switch "Pinned", for who may set it. */
+  pin?: ReactNode;
 }) {
   const info = flowStep !== null ? stepInfo(state, flow, flowStep) : null;
   return (
-    <div className="panel-body" data-testid="flow-panel" tabIndex={-1}>
+    <div className="panel-body" data-testid="flow-panel" data-spot={`flow:${flow.key}`} tabIndex={-1}>
       {info && <StepView info={info} flow={flow} readOnly={state.readOnly} onBacktrack={onBacktrack} onOpenDiagram={onOpenDiagram} />}
       <div className="panel-kind">Flow</div>
       <Fields loose>
-        <TextField label="Name" value={flow.title} onCommit={(v) => mutate(() => api.updateFlow(flow.key, { title: v }))} />
-        <TextField label="Description" value={flow.description} multiline onCommit={(v) => mutate(() => api.updateFlow(flow.key, { description: v }))} />
+        <TextField label="Name" value={flow.title} onCommit={(v) => mutate(() => api.updateFlow(flow.key, { title: v }))} part="title" />
+        <TextField label="Description" value={flow.description} multiline onCommit={(v) => mutate(() => api.updateFlow(flow.key, { description: v }))} part="description" />
       </Fields>
+      {pin}
       {!state.readOnly && !testing && <VariantSection key={flow.key} flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} />}
       {(state.readOnly || testing) && flow.variant && flow.variantOf && (
-        <p className="small" data-testid="flow-variant-readonly">
+        <p className="small" data-part="variant" data-testid="flow-variant-readonly">
           Variant {flow.variant} of {flow.variantOf}
         </p>
       )}
@@ -223,9 +227,17 @@ function VariantSection({ flow, mutate, onOpenDiagram }: { flow: Flow; mutate(fn
     return mutate(() => api.updateFlow(flow.key, next));
   };
   return (
-    <Section title="Variant" count={flow.variant ? 1 : 0} testId="sec-flow-variant" defaultOpen={!!flow.variant}>
-      <TextField label="Label" value={label} onCommit={(v) => commit("variant", v)} testId="flow-variant-label" maxLength={VARIANT_LABEL_MAX} placeholder="A, B, control" />
-      <TextField label="Group" value={group} onCommit={(v) => commit("variantOf", v)} testId="flow-variant-group" maxLength={VARIANT_GROUP_MAX} placeholder="The name of the path" />
+    <Section title="Variant" count={flow.variant ? 1 : 0} testId="sec-flow-variant" part="variant" defaultOpen={!!flow.variant}>
+      <TextField label="Label" value={label} onCommit={(v) => commit("variant", v)} testId="flow-variant-label" part="dp.variant" maxLength={VARIANT_LABEL_MAX} placeholder="A, B, control" />
+      <TextField
+        label="Group"
+        value={group}
+        onCommit={(v) => commit("variantOf", v)}
+        testId="flow-variant-group"
+        part="dp.variantOf"
+        maxLength={VARIANT_GROUP_MAX}
+        placeholder="The name of the path"
+      />
       {pending && <p className="muted small">Fill in both the label and the group: a variant has both.</p>}
       <button onClick={() => setMaking(true)} disabled={!!pending} data-testid="make-variant">
         Make a variant

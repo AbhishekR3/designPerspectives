@@ -36,7 +36,7 @@ interface Props {
 export function KeyCodeSection(p: Props) {
   const { element } = p;
   return (
-    <Section title="Key code" count={element.keyCode.length} testId="sec-key-code" footer={<KeyCodeBody {...p} />}>
+    <Section title="Key code" count={element.keyCode.length} testId="sec-key-code" part="dp.code.key" footer={<KeyCodeBody {...p} />}>
       {null}
     </Section>
   );
@@ -122,7 +122,13 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
             const c = checkOf(e);
             const line = c?.line ?? e.line;
             return (
-              <li key={`${e.path}:${e.name ?? ""}:${i}`} className="key-code-row" data-testid="key-code-row" data-status={exported ? "export" : codeOff !== null ? "off" : (c?.status ?? "pending")}>
+              <li
+                key={`${e.path}:${e.name ?? ""}:${i}`}
+                className="key-code-row"
+                data-part={i}
+                data-testid="key-code-row"
+                data-status={exported ? "export" : codeOff !== null ? "off" : (c?.status ?? "pending")}
+              >
                 <div className="key-code-main">
                   {textOnly ? (
                     <code className="key-code-text">{keyCodeLabel(e)}</code>

@@ -18,7 +18,7 @@ export function CopyButton({ text, label = "Copy", testId, className, disabled }
   };
   return (
     <>
-      <button className={className} onClick={() => void copy()} disabled={disabled} aria-live="polite" data-testid={testId}>
+      <button type="button" className={className} onClick={() => void copy()} disabled={disabled} aria-live="polite" data-testid={testId}>
         {state === "copied" ? "Copied" : label}
       </button>
       {state === "failed" && (

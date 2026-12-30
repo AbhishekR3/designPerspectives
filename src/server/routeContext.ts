@@ -21,6 +21,7 @@ import type { CommandOptions } from "../assistant/commandBackend.js";
 import * as flows from "../core/flows.js";
 import { cleanAttacher, isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
+import { pinnedDiagrams } from "../core/pins.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
 import { lensData, lensesOf, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { readRules } from "../core/rules/settings.js";
@@ -40,7 +41,7 @@ import { actingAs, Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, pe
 import { AGENT_KEEPS_MAIN, AgentAuth, agentOptions, authFor, keepsHouse, type AgentIdentity } from "./agentAuth.js";
 import { audienceOf } from "./audience.js";
 import { TestSession } from "./testSession.js";
-import { canOpenHere, type Opener } from "./openLocal.js";
+import { canExportHere, canOpenHere, type Opener } from "./openLocal.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
@@ -178,6 +179,7 @@ export function state(
   access?: Access,
   wrong: ReadonlySet<string> = new Set(),
   disk: CodeSource = new DiskCode(null),
+  noLinesExpected = false,
 ): AppState {
   const src = sel?.src ?? project;
   const sight = sel?.sight ?? null;
@@ -194,8 +196,9 @@ export function state(
     checklist: !readOnly,
     reference: !readOnly,
     propose: !readOnly && (sel?.ref ?? "main") === "main",
-    // Opening a file on this computer is decided per request (the request's address): without one, never.
+    // Opening a file on this computer and making an export are decided per request (the request's address): without one, never.
     openLocal: false,
+    exportHere: false,
   };
   const draftList = drafts?.list(sight) ?? [];
   const ws = src.workspace;
@@ -211,13 +214,16 @@ export function state(
   const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
   // Never for a person with a list: it would tell them that there is something, and who sees it.
   const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx) : undefined;
+  const listed = diagrams.diagramList(ws);
   const deprecated = drafts && sel?.ref.startsWith("draft:") && !access?.agent ? drafts.marksIn(sel.ref.slice("draft:".length), ws) : [];
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,
     elements: [...idx.elements.keys()].map((e) => elementSummary(idx, e)),
     relationships: [...idx.relationships.values()].map(relationshipSummary),
-    diagrams: diagrams.diagramList(ws),
+    ...(noLinesExpected ? { noLinesExpected } : {}),
+    diagrams: listed,
+    pinned: pinnedDiagrams(ws, sc, listed).map((d) => d.key),
     tagGroups: sc.tagGroups.map((g) => ({
       name: g.name,
       ...(typeof g.description === "string" && g.description ? { description: g.description } : {}),
@@ -738,9 +744,10 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
   };
 
   const opener = opts.opener ?? null;
+  const served = { projectId: opts.projectId ?? null, localAdmin: opts.localAdmin ?? false };
   const access = (c: Context): Access => {
     const w = who(c);
-    const { ref } = sel();
+    const { ref, sight } = sel();
     const authorOf = (id: string) => {
       try {
         return drafts.info(id).author ?? null;
@@ -752,7 +759,7 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
       me: w.user,
       agent: !!w.agent,
       loginRequired: w.loginRequired,
-      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, canOpenHere(opener, c)),
+      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, { openLocal: canOpenHere(opener, c), exportHere: !sight && canExportHere(served, c) }),
       permissions: heldPermissions(w),
       defaultLens: defaultLensFor(w),
       canDiscard: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).discardDraft,
@@ -819,11 +826,11 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
     catalog: opts.agent ? () => null : (opts.catalog ?? (() => null)),
     credentials,
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
-    projectId: opts.projectId ?? null,
+    projectId: served.projectId,
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
     opener,
-    localAdmin: opts.localAdmin ?? false,
+    localAdmin: served.localAdmin,
     inRepository: opts.inRepository ?? null,
     ruleInHub: opts.ruleInHub ?? null,
     noCode: !!opts.noCode,

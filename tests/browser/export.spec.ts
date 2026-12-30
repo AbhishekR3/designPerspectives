@@ -506,7 +506,7 @@ test.describe("an exported page", () => {
     await expect(hints).toContainText("characteristic, cost or findings;");
     for (const gone of ["Metrics:", "Rules:", "Checklist:", "Comments:", "Your own agent", "Add: drag"]) await expect(hints).not.toContainText(gone);
     const keys = page.getByTestId("help-shortcuts");
-    await expect(keys).toContainText("Find an object");
+    await expect(keys).toContainText("Search this project for anything");
     for (const gone of ["Undo", "Rename", "Delete the selected", "Copy, paste", "checklist"]) await expect(keys).not.toContainText(gone);
     await expect(page.getByTestId("help-testing-shortcuts")).toHaveCount(0);
   });

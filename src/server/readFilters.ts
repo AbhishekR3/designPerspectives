@@ -77,6 +77,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "DELETE /api/hub/reference/:slug": "none",
   "POST /api/hub/reference/starters": "none",
   "GET /api/home": { own: "routes/hub.ts and core/homeSummary.ts: each project's card, lines and numbers of what the person sees there" },
+  "GET /api/home/diagrams": { own: "routes/hub.ts and core/homeSummary.ts homeDiagrams: main of each project as the person sees it; a hidden diagram is left out like one that is gone" },
   "GET /api/home/notices": { own: "routes/notices.ts noticeStores, with the person's role in each project" },
   "GET /api/history": { own: "routes/hub.ts and core/history.ts: each project as the person sees it; a fixed text for a commit that touches a hidden part of any (commitForRole)" },
   "GET /api/catalog": { own: "routes/hub.ts catalogSeen: the catalog as the person's role there sees it" },
@@ -125,6 +126,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/flows/:key/variants": "model",
   "PUT /api/diagrams/:key/positions": "model",
   "PUT /api/diagrams/:key/layout": "model",
+  "PUT /api/diagrams/:key/pin": "model",
   "POST /api/diagrams/:key/stickies": "model",
   "PATCH /api/diagrams/:key/stickies/:id": "model",
   "DELETE /api/diagrams/:key/stickies/:id": "model",
@@ -248,7 +250,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   },
   "GET /api/context": { own: "assistant/sight.ts, as a preview" },
 
-  // ---- the whole project, for good: the code import, System Testing, traces, git
+  // ---- the whole project, for good: the code import, System Testing, traces, git, the export
   "GET /api/import": "whole",
   "POST /api/import/check": "whole",
   "GET /api/import/example": "whole",
@@ -298,6 +300,8 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/push/look": "whole",
   "PUT /api/push/remote": "whole",
   "POST /api/push/accept": "whole",
+  "POST /api/export": "whole",
+  "POST /api/export/file": "whole",
 };
 
 /** Whether a route (its key) is refused to a person with a rule: it is `whole`, or nothing says how it is filtered. */

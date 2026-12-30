@@ -1,5 +1,6 @@
 /**
- * The fixed names of `dp export html --with` and `--without` (PRO-18, Wave 21). Two lists with no overlap:
+ * The fixed names of `dp export html --with` and `--without` (PRO-18, Wave 21). Two lists with no overlap, in shared/types.ts, because an
+ * export made from the page (Wave 38b, server/routes/export.ts) takes the same names:
  * - `EXPORT_WITHOUT`: in an export by default, each removable by name.
  * - `EXPORT_WITH`: left out by default, each added by name. `attachments`, `checklist` and `metrics` can be added; the others
  *   are accepted names that are refused with "not available yet" (`NOT_AVAILABLE_YET`).
@@ -18,15 +19,14 @@ import { ACKS_KEY } from "../core/ackData.js";
 import { CONTRACT_KEY, CONTRACT_SEEN_KEY } from "../core/contractData.js";
 import { COST_KEY, KEY_CODE_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
 import { STICKIES_KEY } from "../core/stickyData.js";
+import { EXPORT_NOT_YET, EXPORT_WITH, EXPORT_WITHOUT, type ExportWithName, type ExportWithoutName } from "../shared/types.js";
 
-export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
-export type WithoutName = (typeof EXPORT_WITHOUT)[number];
-
-export const EXPORT_WITH = ["attachments", "code", "checklist", "import-review", "bmo-runs", "metrics"] as const;
-export type WithName = (typeof EXPORT_WITH)[number];
+export { EXPORT_WITH, EXPORT_WITHOUT };
+export type WithoutName = ExportWithoutName;
+export type WithName = ExportWithName;
 
 /** `--with` names that are accepted but refused for now (the data or its export comes in a later wave). */
-export const NOT_AVAILABLE_YET: readonly WithName[] = ["code", "import-review", "bmo-runs"];
+export const NOT_AVAILABLE_YET = EXPORT_NOT_YET;
 
 /** `--without` names whose data exists today: all of them since Wave 13. One that is added before its data is not in it, and changes nothing until then. */
 export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"];

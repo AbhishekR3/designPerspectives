@@ -124,7 +124,7 @@ export function PipelineData({ rel, state, onSelectStage, onBacktrack }: { rel: 
   let previous: string | undefined;
   const rows: React.ReactNode[] = [];
   rows.push(
-    <div key="src" className="pd-step pd-end">
+    <div key="src" className="pd-step pd-end" data-part={state.readOnly ? "dp.example" : undefined}>
       <div className="pd-head">
         <span className="pd-name">{name(rel.sourceId)}</span>
         <span className="muted small">{rel.stages.length ? "sends" : "sends to " + name(rel.destinationId)}</span>

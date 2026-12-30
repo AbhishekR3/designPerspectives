@@ -19,7 +19,7 @@ import { ruleOf, type StoredAck } from "./ackData.js";
 import type { StoredMark } from "./contractData.js";
 import { asSource, expandPaths, importsAmong, type CodeInput } from "./codeMap.js";
 import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
-import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
+import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, keyIsValid, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
 import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, pathsCover, relationshipSummary, type Index } from "./modelEdits.js";
@@ -291,6 +291,13 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
         if (!fields.length) fields.push(OTHER);
       }
       settings.push(objChange("setting", settingKind(u), key, unitLabel(u), !a ? "added" : !b ? "removed" : "changed", fields, null));
+      continue;
+    }
+    if (u.t === "pin") {
+      // Named by the title that the diagram has in the version with the pin.
+      const { ws, idx, flows: titled } = b ? { ws: after.workspace, idx: ib, flows: fb } : { ws: before.workspace, idx: ia, flows: fa };
+      const name = `Pinned diagram: ${titled.get(u.diagram)?.title ?? diagramName(ws, idx, u.diagram)}`;
+      settings.push(objChange("setting", settingKind(u), key, name, b ? "added" : "removed", [], b && keyIsValid(ws, idx, u.diagram) ? u.diagram : null));
       continue;
     }
     if (u.t === "stk") {

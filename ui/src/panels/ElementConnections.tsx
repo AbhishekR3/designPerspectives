@@ -15,13 +15,15 @@ interface Props {
   state: AppState;
   users: readonly string[];
   onReveal(id: string): void;
+  /** Open the page with the same, a side for each direction, from where one goes on to the next element. */
+  onOpenDependencies(): void;
   /** The shown version can be changed. */
   editable: boolean;
   showTechnology: boolean;
   mutate: Common["mutate"];
 }
 
-export function ElementConnections({ element, neighbours, users, ...p }: Props) {
+export function ElementConnections({ element, neighbours, users, onOpenDependencies, ...p }: Props) {
   const byId = new Map(p.state.elements.map((e) => [e.id, e]));
   return (
     <>
@@ -46,6 +48,9 @@ export function ElementConnections({ element, neighbours, users, ...p }: Props) 
         ) : (
           <p className="muted small">
             {neighboursSaid(neighbours.length)} <VisibleOnly on={!!p.state.partial} testId="neighbours-visible-only" />
+            <button className="link neighbours-page" onClick={onOpenDependencies} data-testid="open-dependencies">
+              Open as a page
+            </button>
           </p>
         )}
         <ul>

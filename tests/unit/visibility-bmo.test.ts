@@ -27,7 +27,7 @@ import { intakePath, readIntake } from "../../src/import/intake.js";
 import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { createHubApp, initHub, servedProjects } from "../../src/server/hub.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
-import type { BmoConversation, BmoPreview, BmoTaskId } from "../../src/shared/types.js";
+import { FIND_KINDS, type BmoConversation, type BmoPreview, type BmoTaskId, type FindResponse } from "../../src/shared/types.js";
 import { Client, client, ok, tmpDir, writeAcceptedSettings, writeTestUsers, type Res } from "./helpers.js";
 import { SECRET, shop } from "./visibleFixture.js";
 
@@ -896,12 +896,32 @@ describe("find, context and the fixed commands", () => {
 
   it("find has no hidden object, note, decision or comment target", async () => {
     const { ada, gina } = await place();
-    const [all, part] = [await ada.get("/api/find", { q: "vault keys big enough many" }), await gina.get("/api/find", { q: "vault keys big enough many" })];
+    const [all, part] = [await ada.get("/api/find", { q: "vault keys big enough many", limit: "50" }), await gina.get("/api/find", { q: "vault keys big enough many", limit: "50" })];
     expect(all.text).toMatch(HIDDEN);
     // The query is the person's own word, and the help docs are dp's.
     const hits = part.json().hits.filter((h: { kind: string }) => h.kind !== "doc");
     saysNothing(JSON.stringify(hits));
     expect(hits).toMatchObject([{ kind: "comment", title: `question by ada about ${HIDDEN_TARGET}`, snippet: "How many are there?" }]);
+  });
+
+  it("find counts only what the person sees, of the model and of the files, however much is asked for", async () => {
+    const { ada, gina } = await place();
+    const ask = async (who: Client, q: string, more: Record<string, string> = {}): Promise<FindResponse> => ok(who.get("/api/find", { q, files: "all", ...more }));
+    // All that has these words is hidden, but for one comment whose target is.
+    const words = "vault keys big enough many";
+    const [all, part] = [await ask(ada, words), await ask(gina, words)];
+    const { doc: _, ...counts } = part.counts;
+    expect(counts).toEqual({ comment: 1 });
+    expect(Object.values(all.counts).reduce((n, x) => n + x, 0)).toBeGreaterThan(Object.values(part.counts).reduce((n, x) => n + x, 0));
+    for (const kind of FIND_KINDS) {
+      const one = await ask(gina, words, { kinds: kind, limit: "1000" });
+      expect(one.hits.length, kind).toBe(part.counts[kind] ?? 0);
+    }
+    // A file of a hidden part is neither listed nor counted.
+    const [seen, closed] = [(await ask(ada, "openVault")).files, (await ask(gina, "openVault")).files];
+    expect(seen.files.map((f) => f.name)).toContain("src/vault/keys.ts");
+    expect(closed.files.filter((f) => f.path)).toEqual([]);
+    saysNothing(JSON.stringify(closed));
   });
 
   it("notes: a thread about something hidden, or gone, says neither which", async () => {

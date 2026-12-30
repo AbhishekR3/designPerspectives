@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checklistPath, ChecklistStore, type NewReviewRow } from "../../src/core/checklist.js";
-import { formatReport, readAnswers, type ExportReport } from "../../src/export/exportReport.js";
+import { formatReport, leftOutLines, readAnswers, type ExportReport } from "../../src/export/exportReport.js";
 import type { ExportOptions } from "../../src/export/exportHtml.js";
 import type { WithoutName } from "../../src/export/options.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
@@ -73,7 +73,7 @@ const inFiles = ({ files }: Exported, word: string): Row[] => ALL.filter((k) => 
 const but = (...out: Row[]): Row[] => ALL.filter((k) => !out.includes(k));
 
 /** The lines of the report about design reviews. */
-const saidOfReviews = (r: Exported): string[] => r.report.leftOut.byDefault.filter((l) => /design review/.test(l));
+const saidOfReviews = (r: Exported): string[] => leftOutLines(r.report.leftOut).byDefault.filter((l) => /design review/.test(l));
 /** How the lines start: the reviews of drafts, the rows of others, the tasks and the comments made from any of these. */
 const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
 const DRAFTS = expect.stringMatching(/^1 design review of drafts: drafts are never exported$/) as string;

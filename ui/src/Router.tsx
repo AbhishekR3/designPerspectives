@@ -2,6 +2,7 @@
  * Below the sign-in: the hub-level pages (home, shared catalog, credentials; HUB-03) or a project's
  * diagrams (App). The URL says which:
  *   #/home  #/catalog  #/history  #/people  #/settings/credentials   pages of the server (a hub, or one project)
+ *   #/settings/credentials?part=bmo                       the last of them, at BMO's settings
  *   #/reference  #/reference/<slug>                       a hub's own reference notes, and one of them
  *   #/d/<diagram>?pr=<project>&…                          a project (no `pr` on a single-project server)
  * An empty hash opens the home page in a hub and the diagrams of a single project, as before.
@@ -12,6 +13,7 @@ import App from "./App";
 import { api, setProject } from "./api";
 import { isExport } from "./exportMode";
 import { HubShell, type HubPage } from "./pages/Shell";
+import type { KeptExport } from "./common/exportText";
 import { errorMessage, notify } from "./common/notify";
 import type { HubInfo } from "./types";
 import { useBmoReviewStore } from "./hooks/useBmoReviews";
@@ -22,7 +24,7 @@ function pageOf(hash: string): HubPage | null {
   if (isExport()) return null;
   if (/^#\/home\/?$/.test(hash)) return "home";
   if (/^#\/catalog(\?.*)?$/.test(hash)) return "catalog";
-  if (/^#\/settings\/credentials\/?$/.test(hash)) return "credentials";
+  if (/^#\/settings\/credentials\/?(\?.*)?$/.test(hash)) return "credentials";
   if (/^#\/history(\?.*)?$/.test(hash)) return "history";
   if (/^#\/reference(\/[^?]*)?(\?.*)?$/.test(hash)) return "reference";
   if (/^#\/people(\?.*)?$/.test(hash)) return "people";
@@ -34,6 +36,8 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const [error, setError] = useState<string | null>(null);
   const [hash, setHash] = useState(window.location.hash);
   const bmoReviews = useBmoReviewStore();
+  /** What was chosen and ticked for an export, by project. */
+  const exports = useRef(new Map<string | null, KeptExport>());
 
   /** Ask the server for the projects again. Resolves with the answer, or null when it failed (`quiet`: the list on screen stays, no error page). */
   const refresh = useCallback(
@@ -124,10 +128,10 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
     setHashProject(null);
     // An unknown project is being asked about (the effect above): nothing to show yet.
     if (!page && wanted) return <div className="loading">Loading…</div>;
-    return <HubShell hub={hub} page={page ?? "home"} onSignOut={onSignOut} onChanged={load} />;
+    return <HubShell hub={hub} page={page ?? "home"} hash={hash} onSignOut={onSignOut} onChanged={load} />;
   }
   const project = isHub ? h.project : null;
   setProject(project);
   setHashProject(project);
-  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} bmoReviews={bmoReviews} onSignOut={onSignOut} />;
+  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} bmoReviews={bmoReviews} exports={exports.current} onSignOut={onSignOut} />;
 }

@@ -106,6 +106,12 @@ export function fromThisMachine(c: Context): boolean {
 /** True if this request may open a file on this computer at all: an opener, and the request came from this computer. */
 export const canOpenHere = (opener: Opener | null, c: Context): boolean => opener !== null && fromThisMachine(c);
 
+/**
+ * True if the app may make an export of its project for this request (routes/export.ts, PRO-18): dp serves this one project to the computer it
+ * runs on alone, and the request came from there. The person has to see the whole project too, which is asked elsewhere.
+ */
+export const canExportHere = (served: { projectId: string | null; localAdmin: boolean }, c: Context): boolean => served.projectId === null && served.localAdmin && fromThisMachine(c);
+
 /** Why an open request is refused before its body is read (403), or null: no opener, not from this computer, no header. */
 export function openRefusal(opener: Opener | null, c: Context): string | null {
   if (opener === null) return NOT_HERE;

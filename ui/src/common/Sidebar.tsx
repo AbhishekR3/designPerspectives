@@ -2,6 +2,7 @@ import { diagramRows } from "./diagramRows";
 import { plural } from "./plural";
 import { Icon } from "./icons";
 import { SettingsButton } from "./AppSettings";
+import type { SettingsLink } from "./settingsText";
 import { LEVEL_LABEL, type AppState, type DiagramInfo, type Lens, type Level, type TagGroup } from "../types";
 
 export function Sidebar({
@@ -23,6 +24,8 @@ export function Sidebar({
   draftsSection,
   snapshot,
   homeLabel,
+  settings,
+  onSettings,
 }: {
   state: AppState;
   lens: Lens;
@@ -45,6 +48,9 @@ export function Sidebar({
   snapshot?: boolean;
   /** The link back to the home page (HUB-03): the hub's name, or "Home". */
   homeLabel?: string;
+  /** The settings pages that Settings links to, and going to one (`SettingsButton`). */
+  settings: readonly SettingsLink[];
+  onSettings(link: SettingsLink): boolean;
 }) {
   // Editing the model (names, lenses, tag groups, ratings): not on a git version, and not for a role that cannot change this version.
   const canEdit = !state.readOnly;
@@ -97,6 +103,12 @@ export function Sidebar({
                   {d.level === "landscape" ? "System landscape" : d.level === "context" ? `${d.label} (context)` : d.label}
                 </span>
                 {empty && <span className="muted tree-mark">(empty)</span>}
+                {state.pinned.includes(d.key) && (
+                  <span className="muted tree-mark" title="Pinned" data-testid={`pinned-${d.key}`}>
+                    <Icon name="pin" size={11} />
+                    <span className="sr-only"> pinned</span>
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -213,7 +225,7 @@ export function Sidebar({
         </section>
       )}
       <div className="footer">
-        <SettingsButton className="ghost sidebar-settings" />
+        <SettingsButton className="ghost sidebar-settings" links={settings} onGo={onSettings} />
         {!snapshot && (
           <div className="footer-files muted small" title={state.root}>
             Files: architecture/ in {state.root.split(/[\\/]/).pop()}

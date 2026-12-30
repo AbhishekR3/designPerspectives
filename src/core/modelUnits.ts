@@ -24,6 +24,8 @@
  *   preset:<id>                   a preset of rules that is not as by default, on or off (rulesData.ts)
  *   rule:<id>                     what was changed of one rule. Both are taken out of the sidecar's rules; a value that is not
  *                                 exactly as dp writes it stays whole, as sc:rules (`sameRulesForm` before a merge)
+ *   pin:<diagram>                 a pinned diagram (HUB-03): it is there or not, so the pins of two people never conflict. Taken out of the
+ *                                 sidecar's pinned; what else a file edited by hand has there stays whole, as sc:pinned
  *   tg:<name> · lens:<id> · style:<target> · lay:<diagram>:<section>:<id> · laymeta:<diagram>
  *   dec:<file>                    a decision record (decisions.ts), by file name
  *   role:<id>                     a role of architecture/roles.json (roles.ts): only when the caller passes roles (History,
@@ -41,7 +43,7 @@ import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAc
 import { contractKey, CONTRACT_SEEN_KEY, markKey, markProblems, marksStoredCanonically, storedMarks, withinMarkLimit, writeMarks, type StoredMark } from "./contractData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { onlyFromDp, parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
-import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
+import { pinsData, readPins, sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { CHARS_KEY, firstRows, isRatingRow, ratingBy, sameStars } from "./modelEdits.js";
 import { rulesFromPieces, rulesPieces, type RulesPieces } from "./rulesData.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
@@ -67,6 +69,7 @@ export type Unit =
   | { t: "sc"; k: string; v: unknown }
   | { t: "preset"; id: string; v: boolean }
   | { t: "rule"; id: string; v: Obj }
+  | { t: "pin"; diagram: string; v: true }
   | { t: "tg"; v: Obj }
   | { t: "lens"; v: Obj }
   | { t: "style"; target: string; v: Obj }
@@ -90,6 +93,18 @@ export const isBareView = (u: Unit): boolean => u.t === "view" && u.mode === "di
 /** Whether a unit is a person's or an agent's work, and not what dp and the page save by themselves. */
 export const isWork = (u: Unit): boolean => !isLayoutUnit(u) && !isBareView(u);
 
+/**
+ * What the pinned diagram with this key is about, as the units one of which has to be there: its element or its line (a code diagram can be
+ * of either), or for any other key the flow itself. Nothing for the landscape, which is always there.
+ */
+export function pinnedOn(diagram: string): string[] {
+  const r = parseKey(diagram);
+  if (!r) return [`view:${diagram}`];
+  if (r.scope === null) return [];
+  const [el, rel] = [`el:${r.scope}`, `rel:${r.scope}`];
+  return r.level === "code" ? [el, rel] : [r.level === "connector" ? rel : el];
+}
+
 /** JSON with sorted object keys, so equal values compare equal whatever their key order. */
 export function canon(v: unknown): string {
   return JSON.stringify(v, (_k, x) =>
@@ -103,8 +118,11 @@ export function canon(v: unknown): string {
   );
 }
 
+/** What somebody typed in place of the list of pinned diagrams is an entry of that list once a pin stands beside it (`pinsData`): the same. */
+const asListed = (u: Unit): Unit => (u.t === "sc" && u.k === "pinned" && !Array.isArray(u.v) ? { ...u, v: [u.v] } : u);
+
 /** (As plain JSON first: nearly all units of two versions are the same with their keys in the same order too, and to sort the keys of a whole model takes five times as long.) */
-export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || canon(a) === canon(b)));
+export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || canon(asListed(a)) === canon(asListed(b))));
 
 type ElementUnit = Extract<Unit, { t: "el" }>;
 
@@ -290,7 +308,11 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   const s = sidecarData(sc);
   for (const [k, v] of Object.entries(s)) {
     const pieces = k === "rules" ? rulesPieces(v) : null;
-    if (pieces) {
+    if (k === "pinned") {
+      const { keys, other } = readPins({ pinned: v });
+      for (const diagram of keys) out.set(`pin:${diagram}`, { t: "pin", diagram, v: true });
+      if (other !== undefined) out.set("sc:pinned", { t: "sc", k, v: other });
+    } else if (pieces) {
       for (const [id, on] of pieces.presets) out.set(`preset:${id}`, { t: "preset", id, v: on });
       for (const [id, o] of pieces.overrides) out.set(`rule:${id}`, { t: "rule", id, v: o });
     } else if (!SIDECAR_SPLIT.has(k)) out.set(`sc:${k}`, { t: "sc", k, v });
@@ -365,6 +387,7 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   const layouts: Record<string, Obj> = {};
   const layout = (d: string) => (layouts[d] ??= { sizes: {}, edges: {}, positions: {} });
   const decisions: Decision[] = [];
+  const pins: string[] = [];
   // Elements and relationships are put in place after all elements exist, so a unit may come
   // before its parent (a merged draft that moved an element to a parent listed later).
   const elUnits: [Extract<Unit, { t: "el" }>, Obj][] = [];
@@ -432,6 +455,9 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
       case "preset":
       case "rule":
         break; // put together below: one value holds them all
+      case "pin":
+        pins.push(u.diagram);
+        break;
       case "tg":
         tagGroups.push(u.v);
         break;
@@ -485,6 +511,7 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   const pieces = rulesIn(units);
   const rules = rulesFromPieces(pieces, sc.rules);
   if ((pieces.presets.length || pieces.overrides.length) && rules) sc.rules = rules;
+  if (pins.length) sc.pinned = pinsData({ keys: pins, other: sc.pinned });
   const ws = toWorkspace(structuredClone({ ...top, model, views }));
   const sidecar = toSidecar(structuredClone({ ...sc, tagGroups, lenses, styles, layouts }));
   decisions.sort((a, b) => a.file.localeCompare(b.file));
@@ -520,11 +547,13 @@ export function unitLabel(u: Unit): string {
     case "views":
       return `View settings "${u.k}"`;
     case "sc":
-      return u.k === "characteristics" ? "Characteristics list" : u.k === "cost" ? "Cost settings" : u.k === "rules" ? "Rules and presets" : `Setting "${u.k}"`;
+      return u.k === "characteristics" ? "Characteristics list" : u.k === "cost" ? "Cost settings" : u.k === "rules" ? "Rules and presets" : u.k === "pinned" ? "Pinned diagrams" : `Setting "${u.k}"`;
     case "preset":
       return `Preset "${isPresetId(u.id) ? presetDef(u.id).title : u.id}"`;
     case "rule":
       return `Rule "${ruleTitle(u.id)}"`;
+    case "pin":
+      return `Pinned diagram: ${u.diagram}`;
     case "tg":
       return `Tag group "${String(u.v.name)}"`;
     case "lens":

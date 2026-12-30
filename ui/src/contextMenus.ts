@@ -6,6 +6,7 @@ import type { CanvasHandle, ContextTarget } from "./canvas/Canvas";
 import type { NodeActions } from "./canvas/BoxesAndLines";
 import { keys, tidy, type MenuItem } from "./canvas/ContextMenu";
 import { stickableLine } from "./canvas/anchors";
+import { canBePinned } from "./common/diagramNames";
 import { iconFor } from "./common/icons";
 import { defaultSize } from "./canvas/layout";
 import { addBlockedReason } from "./canvas/connectRequired";
@@ -155,6 +156,8 @@ export interface MenuContext {
   talkAbout?(id: string): void;
   /** Open the characteristics table of a software system or a container (absent in a static export without it). */
   openCharacteristics?(id: string): void;
+  /** Open the page with what uses an element and what it uses. */
+  openDependencies(id: string): void;
   /** Open the BMO chat about an element or a relationship. */
   askBmo?(target: { element?: string; relationship?: string }): void;
 }
@@ -235,6 +238,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         !n.external &&
         (el.kind === "softwareSystem" || el.kind === "container" || el.kind === "component") &&
         c.talkAbout && { label: "Talk about this part…", icon: "comment", testId: "ctx-talk", onSelect: () => c.talkAbout!(n.id) },
+      el && !n.ghost && { label: "Dependencies", icon: "flows", testId: "ctx-dependencies", onSelect: () => c.openDependencies(n.id) },
       el &&
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container") &&
@@ -393,6 +397,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const clip = clipboard.current ? state.elements.find((x) => x.id === clipboard.current) : undefined;
     // A copy lands where the original's parent is drawn, so only place it here when the original is on this diagram.
     const clipHere = clip && diagram.nodes.some((n) => n.id === clip.id);
+    const pinned = state.pinned.includes(diagram.key);
     const up = diagram.breadcrumb.length > 1 ? diagram.breadcrumb[diagram.breadcrumb.length - 2] : null;
     return tidy([
       c.canSticky && { label: "Add sticky note here", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ x: Math.round(at.x), y: Math.round(at.y) }) },
@@ -400,6 +405,13 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
       c.canComment && { label: "Comment on this diagram…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "diagram", id: diagram.key }, null) },
       c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!({ type: "diagram", id: diagram.key }, null) },
       !frozen && c.reviewWithBmo && { label: "Review this diagram with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ pick: "diagram" }) },
+      canEdit &&
+        canBePinned(state, diagram) && {
+          label: pinned ? "Unpin this diagram" : "Pin this diagram",
+          icon: "pin",
+          testId: "ctx-pin",
+          onSelect: () => void mutate(() => api.pin(diagram.key, !pinned)),
+        },
       addable.length > 0 && {
         label: "Add here",
         icon: "plus",

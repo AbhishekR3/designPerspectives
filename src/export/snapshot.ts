@@ -132,6 +132,7 @@ const NO_PERMISSIONS: Permissions = {
   propose: false,
   // A static export opens no file on the reader's computer: its page offers Copy path only (Wave 16b).
   openLocal: false,
+  exportHere: false,
 };
 
 /**
@@ -148,7 +149,9 @@ const STATE: Clean<AppState> = {
   deprecated: () => undefined, // an export is never of a draft
   elements: "keep",
   relationships: "keep",
+  noLinesExpected: "keep",
   diagrams: "keep",
+  pinned: "keep",
   tagGroups: "keep",
   characteristics: "keep",
   costSettings: "keep",
@@ -193,6 +196,7 @@ const HUB: Clean<HubInfo> = {
   catalog: () => null,
   canAdmin: () => false,
   canManagePeople: () => false,
+  canSetBmo: () => false,
   credentials: () => null,
   loginRequired: () => false,
   me: () => null,

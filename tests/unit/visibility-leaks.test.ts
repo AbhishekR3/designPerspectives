@@ -267,7 +267,7 @@ describe("a hub", () => {
     }
     expect(leaks(said, /zqx(?!entry)/i)).toEqual([]);
     expect(said.filter((s) => s.status === 200).map((s) => s.key)).toEqual(
-      expect.arrayContaining(["GET /api/hub", "GET /api/home", "GET /api/home/notices", "GET /api/history", "GET /api/catalog", "GET /api/catalog/usage"]),
+      expect.arrayContaining(["GET /api/hub", "GET /api/home", "GET /api/home/diagrams", "GET /api/home/notices", "GET /api/history", "GET /api/catalog", "GET /api/catalog/usage"]),
     );
   }, 60_000);
 
@@ -289,7 +289,7 @@ describe("a hub", () => {
 
 describe("a server that answers everybody as one role (the export)", () => {
   /** These ask what the person may see in each project of a hub, and an export has no person: it asks neither, and runs on a folder without the hidden parts. */
-  const OF_A_PERSON = ["GET /api/home", "GET /api/home/notices", "GET /api/catalog/usage"];
+  const OF_A_PERSON = ["GET /api/home", "GET /api/home/diagrams", "GET /api/home/notices", "GET /api/catalog/usage"];
 
   it("says nothing of a hidden part in what it answers about the project, even on the folder that still has them", async () => {
     const dir = copyOf(start, path.join(made.dir, "export"));

@@ -35,7 +35,7 @@ import { diffModels, type Snapshot } from "./diff.js";
 import { keepBoth } from "./keepBoth.js";
 import { changedKeys, DRAFT_ON_MAIN, endsOf, merge3, modelOf, onlyPlaced, stepsOf, type KeyedConflict } from "./merge.js";
 import { buildIndex, CHARS_KEY, fixedIds, followEnds, getJson, hasAutoId, isRatingRow, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, TAG_PREFIX, unique } from "./modelEdits.js";
-import { canon, flatten, isWork, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isWork, pinnedOn, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import { afterRemovals, CHARACTERISTICS, comesBack, namesIn, withBack } from "./removals.js";
 import { isObj } from "./util.js";
 import { addedErrors, errors } from "./validate.js";
@@ -98,6 +98,10 @@ function needs(u: Unit): string[] {
       return u.holder === PROJECT_HOLDER ? [] : [u.holder];
     case "seen":
       return [`rel:${u.rel}`];
+    case "pin": {
+      const on = pinnedOn(u.diagram);
+      return on.length === 1 ? on : []; // a code diagram can be of an element or of a line: `World.needsOf` says which
+    }
     default:
       return [];
   }
@@ -108,6 +112,7 @@ function about(u: Unit): string[] {
   const either = (id: string | null | undefined): string[] => (id ? [`el:${id}`, `rel:${id}`] : []);
   if (u.t === "style") return either(u.target);
   if (u.t === "laymeta") return either(parseKey(u.diagram)?.scope);
+  if (u.t === "pin") return pinnedOn(u.diagram);
   if (u.t !== "lay") return needs(u);
   const ends = u.id.startsWith("derived:") ? u.id.slice("derived:".length).split("->") : [u.id];
   return [...either(parseKey(u.diagram)?.scope), ...ends.flatMap(either)];
@@ -238,12 +243,19 @@ class World {
   /** A unit as a person knows it: `unitLabel`, with the title of a diagram in place of its key. */
   label(u: Unit): string {
     const label = unitLabel(u);
-    const key = u.t === "stk" ? u.view : u.t === "view" && u.mode === "diagram" ? String(u.v.key) : u.t === "ack" && u.holder.startsWith("view:") ? idOf(u.holder) : null;
+    const flow = u.t === "pin" ? this.any(`view:${u.diagram}`) : undefined;
+    if (flow?.t === "view" && flow.mode === "flow") return `Pinned diagram: "${String(flow.v.title || flow.v.description || flow.v.key)}"`; // as `flowTitle`
+    const key = u.t === "stk" ? u.view : u.t === "pin" ? u.diagram : u.t === "view" && u.mode === "diagram" ? String(u.v.key) : u.t === "ack" && u.holder.startsWith("view:") ? idOf(u.holder) : null;
     const ref = key === null ? null : parseKey(key);
     if (!ref || !label.includes(key!)) return label;
     const of = ref.scope === null ? undefined : (this.any(`el:${ref.scope}`) ?? this.any(`rel:${ref.scope}`));
     const title = `"${titleFor(ref, of?.t === "el" ? String(of.v.name) : String((of?.t === "rel" && of.v.description) || ref.scope))}"`;
     return u.t === "view" ? `Diagram ${title}` : `${label.slice(0, label.lastIndexOf(key!))}${title}`;
+  }
+
+  /** `needs`, where a pinned code diagram has the element or the line that it is of too. */
+  needsOf(u: Unit): string[] {
+    return u.t === "pin" ? about(u).filter((key) => this.any(key)) : needs(u);
   }
 
   /** The IDs that a flow has steps over, or that a decision is about. */
@@ -418,11 +430,12 @@ function settle(w: World, chosen: Chosen): Settled {
     const side = w.only(key);
     const u = here(key) ?? (side && w.of(side).get(key));
     if (!u) return;
-    if (needs(u).some(goes)) gone.add(key);
-    else if (!side || !(!here(key) || disputed.has(key)) || !needs(u).every(here)) return;
+    const on = w.needsOf(u);
+    if (on.some(goes)) gone.add(key);
+    else if (!side || !(!here(key) || disputed.has(key)) || !on.every(here)) return;
     else if (about(u).some((a) => back.has(a))) back.add(key);
-    // What comes back only because it is needed has its diagram as dp drew it, and the places on it: that is where its boxes stood.
-    else if (!isWork(u) && about(u).some((a) => needed.has(a))) needed.add(key);
+    // What comes back only because it is needed has its diagram as dp drew it, the places on it, which is where its boxes stood, and its pin.
+    else if ((!isWork(u) || u.t === "pin") && about(u).some((a) => needed.has(a))) needed.add(key);
     else return;
     settleAs(key);
   };
@@ -463,7 +476,7 @@ function settle(w: World, chosen: Chosen): Settled {
   }
   for (const [key, u] of placed) sides.set(key, u);
   for (const key of each("view")) follow(key);
-  for (const key of each("vel", "vrel", "stk", "ack", "seen", "style", "lay", "laymeta")) follow(key);
+  for (const key of each("vel", "vrel", "stk", "ack", "seen", "style", "lay", "laymeta", "pin")) follow(key);
 
   // Decisions stop naming what goes, unless the version without it names it all the same (removing an object leaves its decisions alone).
   for (const key of each("dec")) {
@@ -493,8 +506,9 @@ interface Lost {
 
 /**
  * The work of the draft that is lost, and of main the work on a diagram itself (a title, attached files). A sticky note or an
- * acknowledgement that main put on what the draft removed is told and not asked about: an apply takes it away as well. That a contract
- * was checked for a line that is gone is no loss: nobody reads the contract there any more.
+ * acknowledgement that main put on what the draft removed is told and not asked about: an apply takes it away as well. So is a pin of
+ * either side: it goes with its diagram. That a contract was checked for a line that is gone is no loss: nobody reads the contract
+ * there any more.
  */
 function lostWork(w: World, units: Units, gone: ReadonlySet<string>): Lost[] {
   const memo = new Map<string, string | null>();
@@ -511,20 +525,20 @@ function lostWork(w: World, units: Units, gone: ReadonlySet<string>): Lost[] {
   };
   const out: Lost[] = [];
   const work: [Side, string, Unit][] = [];
-  for (const side of ["theirs", "ours"] as const) for (const [key, u] of w.of(side)) if (["stk", "ack", "vrel", "view"].includes(u.t)) work.push([side, key, u]);
+  for (const side of ["theirs", "ours"] as const) for (const [key, u] of w.of(side)) if (["stk", "ack", "vrel", "view", "pin"].includes(u.t)) work.push([side, key, u]);
   for (const [by, key, t] of work) {
     if (!isWork(t)) continue;
     const [b, o] = [w.B.get(key), w.of(otherSide(by)).get(key)];
     if (sameUnit(b, t) || sameUnit(o, t) || (b?.t === "stk" && onlyPlaced(b, t))) continue;
     let under: string | null = null;
-    for (const n of needs(t)) under ??= missing(n, units.get(n));
+    for (const n of w.needsOf(t)) under ??= missing(n, units.get(n));
     if (under === null || gone.has(key) || gone.has(under) || (by === "ours" && w.only(under) === null)) continue;
     const rows = w.roots(under);
     const top = w.any(rows[0]!);
     const side = w.only(rows[0]!);
     out.push({
       key,
-      rows: by === "theirs" || t.t === "view" ? rows : [],
+      rows: t.t !== "pin" && (by === "theirs" || t.t === "view") ? rows : [],
       reason: `${by === "ours" ? "Main" : "The draft"} ${b ? "changed" : "added"} it, and it goes with ${top ? w.label(top) : under}${side ? `, which ${NAME_OF[otherSide(side)]} removed` : ""}.`,
     });
   }
@@ -628,14 +642,18 @@ function withIt(w: World, has: Side, inside: readonly string[], self: string | n
       if (isWork(H.get(k)!)) rest.push(k);
     }
   }
-  list([...objects, ...rest], (k) => {
+  const say = (k: string): string => {
     const u = H.get(k)!;
     const label = w.label(u);
     if (!taken || u.t !== "rel") return label;
     const far = needs(u).filter((n) => !all.has(n) && !L.has(n));
     return far.length ? `${label} (only when ${far.map((n) => w.label(H.get(n) ?? u)).join(" and ")} comes back too)` : label;
-  });
-  if (taken) return together({ brings, drops, touched }, undoneWith(w, has, all));
+  };
+  // A pin is the least of what goes: it stands last, so that a long list that is cut names the rest first.
+  const isPin = (k: string): boolean => H.get(k)?.t === "pin";
+  const pins = rest.filter(isPin);
+  list([...objects, ...rest.filter((k) => !isPin(k))], say);
+  if (taken) return together(together({ brings, drops, touched }, undoneWith(w, has, all)), { brings: pins.map(say), drops: [], touched: pins });
 
   // Taking the side without it: what was moved into it or connected to it, the steps over its lines, the stages that link to it, and the decisions that name what goes.
   const elsewhere = new Set(inside.flatMap((el) => [...(w.hanging(has).children.get(el) ?? []), ...(lines.get(el) ?? [])]).filter((k) => L.has(k)));
@@ -663,6 +681,7 @@ function withIt(w: World, has: Side, inside: readonly string[], self: string | n
     const names = (decisions.get(k) ?? []).filter((id) => noLongerNamed(w, k, id, all));
     if (names.length) list([k], () => `${w.label(H.get(k)!)} no longer names ${names.map((id) => nameIn(w, H, id)).join(", ")}`);
   }
+  list(pins, say);
   return { brings, drops, touched };
 }
 

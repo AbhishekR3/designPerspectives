@@ -80,8 +80,9 @@ export const notify = {
       set({ report: null });
     }
   },
-  /** A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given. */
-  report: (message: string, action?: ErrorAction) => set({ report: { message, action: action ?? null }, ...logged("info", message.replaceAll("\n", " ")) }),
+  /** A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given. `passing`: it is about this moment only, and nobody has to read it later in the bell. */
+  report: (message: string, action?: ErrorAction, o: { passing?: boolean } = {}) =>
+    set({ report: { message, action: action ?? null }, ...(o.passing ? {} : logged("info", message.replaceAll("\n", " "))) }),
   /** The short messages on screen are no longer true ("Applied …", of an apply that is undone now). */
   clearShort: () => snap.successes.length > 0 && set({ successes: [] }),
   /** `only`: when it is this one. Another report may stand there by now. */

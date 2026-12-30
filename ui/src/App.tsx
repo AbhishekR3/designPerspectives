@@ -9,9 +9,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { flushSync } from "react-dom";
 import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
-import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
+import { askDiscard, confirmMove, confirmScope, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, FOCUS_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
+import { addRecentDiagram, changeRecentDiagrams, COLOUR_KEY, FOCUS_KEY, loadRecentDiagrams, PALETTE_KEY, PICTURE_KEY, recentDiagramsKey, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
 import { exportMeta, inSnapshot, isExport } from "./exportMode";
@@ -39,7 +39,7 @@ import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
 import { canHoldStickies, commentToSticky } from "./canvas/anchors";
-import { AttachmentsSection, ProjectFiles } from "./common/Attachments";
+import { AttachmentsSection, ProjectFiles, useAttachmentOpener } from "./common/Attachments";
 import { StickyContext, type StickyDraft, type StickyFocus, type StickyUi } from "./canvas/stickyState";
 import { StickyList } from "./panels/StickyList";
 import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from "./common/comments";
@@ -55,6 +55,10 @@ import { diagramKey, drawnParts, localDay, pictureHeading } from "./common/diagr
 import type { ContractsPanel } from "./panels/ContractSection";
 import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
+import { ModelPage } from "./pages/ModelPage";
+import { DependenciesPage } from "./pages/DependenciesPage";
+import { dependenciesPage } from "./common/neighbours";
+import { FRESH_VIEWS } from "./common/modelTables";
 import { RulesPage } from "./pages/RulesPage";
 import { noteOfPage, notePage } from "./pages/referenceRoute";
 import { ruleOfPage, rulesPage } from "./common/rulesText";
@@ -100,15 +104,25 @@ import { SettledContext } from "./common/chosen";
 import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
+import { canBePinned, diagramNames } from "./common/diagramNames";
+import type { SearchTarget } from "./common/searchRows";
+import { PinButton, PinSwitch } from "./panels/PinSwitch";
+import { ExportDialog, type ExportAt } from "./common/ExportDialog";
+import { exportFields, flaggedNames, knownPlaces, type ExportKnown } from "./common/exportFields";
+import { fileOf, spotOf, type ExportOpen } from "./common/exportPlaces";
+import type { KeptExport } from "./common/exportText";
+import { showSpot } from "./common/spot";
 import { Sidebar } from "./common/Sidebar";
-import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
+import { settingsLinks } from "./common/settingsText";
+import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Section, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { useLeadsTo } from "./hooks/useLeadsTo";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
-import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { hashFor, revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { useTellsLeft } from "./hooks/useArrival";
 import { useAppearsInFocus } from "./panels/AppearsInSection";
 import type { ElementTab } from "./panels/ElementPanel";
 import { useFocusKept } from "./hooks/useFocusKept";
@@ -125,7 +139,7 @@ import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useColours } from "./hooks/useTheme";
-import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
+import { cancelPrompt, confirmDialog, DialogHost, promptDialog, promptTyped } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
 import { TALK_INTRO } from "./common/talkText";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
@@ -154,6 +168,7 @@ type ModalState =
   | { type: "plan"; draftId: string }
   | { type: "draft"; mode: "new" }
   | { type: "draft"; mode: "rename" | "description"; draftId: string }
+  | { type: "export" }
   | null;
 
 /** A BMO run being shown (the sheet): what it is for, what it is asked, and what the result can do. */
@@ -195,6 +210,7 @@ export default function App({
   project = null,
   initialReveal = null,
   bmoReviews: store,
+  exports: keptExports,
 }: {
   onSignOut(): void;
   hub?: HubInfo;
@@ -202,6 +218,8 @@ export default function App({
   initialReveal?: string | null;
   /** BMO's answers about started reviews, which outlive a visit to another page. */
   bmoReviews: BmoReviewStore;
+  /** What was chosen and ticked for an export, by project. The same. */
+  exports: Map<string | null, KeptExport>;
 }) {
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
   // URL/history sync (useHashSync), flow autoplay, keyboard shortcuts.
@@ -216,6 +234,7 @@ export default function App({
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
   usePageFocus(page);
+  useTellsLeft();
   // Every move names the place it goes to (`Place`: version, diagram, page, selection); one rule in
   // unsavedRegistry says what it leaves (CAN-11). Moves the person starts go through `move` and ask about the unsaved
   // forms there; moves the app makes itself check `mayMove` and leave a part with unsaved work as it is.
@@ -288,10 +307,17 @@ export default function App({
   const reviewShown = !isExport();
   const reviewAt = reviewShown ? reviewOfPage(page) : undefined;
   const reviewOpen = reviewAt !== undefined;
+  /** The page Model (`p=model`, `p=model/<tab>`): from the state alone, so it is in every static export. */
+  const modelOpen = page === "model" || !!page?.startsWith("model/");
+  /** What one element depends on (`p=dependencies/<element>`): the same. */
+  const dependenciesOpen = page === "dependencies" || !!page?.startsWith("dependencies/");
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
   const importOpen = importAt !== null;
+  /** A page lies over the diagram. The one that opens from here takes its place in the history, so that Back leads to the diagram. */
+  const pageOpen =
+    decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen || modelOpen || dependenciesOpen;
   /** Set below, where the move to another version is: `useModel` offers it after an undo. */
   const openDraftRef = useRef<(id: string) => void>(() => undefined);
   /** The box "Describe the system" of the Import page: kept when the page is left (Wave 20b). */
@@ -670,7 +696,7 @@ export default function App({
     const next = id ? `decisions/${id}` : "decisions";
     const go = (clear: boolean) => {
       if (clear) setSelection(null);
-      setPage(next, { replace: /^(decisions|reference|findings|metrics|rules|review|characteristics)/.test(pageRef.current ?? "") });
+      setPage(next, { replace: /^(decisions|reference|findings|metrics|rules|review|characteristics|model|dependencies)/.test(pageRef.current ?? "") });
     };
     if (!opts.app) return move({ page: next, selection: null }, () => go(true));
     if (!mayMove({ page: next })) return Promise.resolve(false);
@@ -681,44 +707,44 @@ export default function App({
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("notes", { replace: pageOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("access", { replace: pageOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("reference", { replace: pageOpen && !referenceOpen });
     });
   /** Follow a link of a page to another one (a finding to its rule, a rule to its note): a step of its own, so Back returns to where the link is. */
-  const followTo = (next: string) =>
-    void move({ page: next, selection: null }, () => {
+  const followTo = (next: string): Promise<boolean> =>
+    move({ page: next, selection: null }, () => {
       setSelection(null);
       setPage(next);
     });
   const openReferenceNote = (at: string) => followTo(notePage(at));
-  const openRule = (rule?: string) => followTo(rulesPage(rule));
+  const openRule = (rule?: string) => void followTo(rulesPage(rule));
   /** Another note of the reference page. After a save the page goes there by itself: its form is done, so nothing is asked. */
-  const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : followTo(notePage(at)));
+  const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : void followTo(notePage(at)));
   /** Open the findings page (the selection goes). */
   const showFindings = () => {
     setSelection(null);
-    setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+    setPage("findings", { replace: pageOpen });
   };
   const openFindings = () => move({ page: "findings", selection: null }, showFindings);
   /** Open the design reviews (the selection goes). */
   const openReviews = () =>
     void move({ page: reviewPage(), selection: null }, () => {
       setSelection(null);
-      setPage(reviewPage(), { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(reviewPage(), { replace: pageOpen });
     });
   /** Another address of the Review page. Another scope in its form is no step of its own. */
-  const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : followTo(next));
+  const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : void followTo(next));
   /**
    * The Review page goes on by itself: a review was started or deleted, which was asked for at `from`. A person who went elsewhere
    * while the server worked stays there, and so does one with unsaved work on the way. True when it went.
@@ -732,25 +758,39 @@ export default function App({
   const openRules = () =>
     void move({ page: "rules", selection: null }, () => {
       setSelection(null);
-      setPage("rules", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("rules", { replace: pageOpen });
     });
   /** Open the metrics page, at a figure's explanation or a tab when named (the selection goes). */
   const openMetrics = (next = "metrics") =>
     void move({ page: next, selection: null }, () => {
       setSelection(null);
-      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(next, { replace: pageOpen });
     });
   /** Open the characteristics table, of a part when named (the selection goes). */
   const openCharacteristics = (id?: string) => {
     const next = id ? `characteristics/${id}` : "characteristics";
     void move({ page: next, selection: null }, () => {
       setSelection(null);
-      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(next, { replace: pageOpen });
     });
   };
+  /** How the tables of the page Model were looked at: Back to the page finds them so, and its button opens it anew. */
+  const modelViews = useRef(FRESH_VIEWS);
+  /** Open the page Model (the selection goes). */
+  const openModel = () =>
+    void move({ page: "model", selection: null }, () => {
+      modelViews.current = FRESH_VIEWS;
+      setSelection(null);
+      setPage("model", { replace: pageOpen });
+    });
+  /** What uses an element and what it uses. A step of its own, also from one element to the next: Back walks back. */
+  const openDependencies = (id: string) => void followTo(dependenciesPage(id));
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
+    else if (p === "model") openModel();
+    // Of the selected element; with none selected the page says how to choose one.
+    else if (p === "dependencies") void followTo(selection?.type === "node" && selectedKind ? dependenciesPage(selection.id) : p);
     else if (p === "notes") openNotes();
     else if (p === "access") openAccess();
     else if (p === "reference") openReference();
@@ -763,15 +803,16 @@ export default function App({
     else if (p === "checklist") openChecklist();
   };
   /** From the notes page: open the diagram that holds a sticky note and show the note there. */
-  const openSticky = (diagram: string, id: string) => {
-    open(diagram);
+  const openSticky = (diagram: string, id: string): Promise<boolean> => {
+    const went = open(diagram);
     setStickyFocus((f) => ({ id, edit: false, seq: (f?.seq ?? 0) + 1 }));
+    return went;
   };
   /** Open the import page (closes the decisions page; the selection goes). */
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("import", { replace: pageOpen && !importOpen });
     });
   /**
    * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
@@ -925,6 +966,17 @@ export default function App({
   const { pasteFrom } = clip;
   const comments = useComments(state);
   const noticeList = useNotices(state);
+  // The diagrams opened last (CAN-14): kept in this browser, of main only, once a diagram is on screen with no page over it.
+  const recentKey = noticeList.scope === null || isExport() ? null : recentDiagramsKey(noticeList.scope, state?.me?.name);
+  const diagramShown = state?.model.ref === "main" && version.model === "main" && page === null && !diagramGone && diagram?.key === key && !diagram?.compare?.removed ? key : null;
+  useEffect(() => {
+    if (!state || !recentKey || !diagramShown) return;
+    const named = diagramNames(state);
+    if (named(diagramShown)) changeRecentDiagrams(recentKey, (list) => addRecentDiagram(list, diagramShown, Date.now(), (k) => named(k) !== null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when another diagram is shown, not at each change of the model
+  }, [recentKey, diagramShown]);
+  /** Opens a stored file that the search found. */
+  const attached = useAttachmentOpener();
   // The checklist card and the BMO chat take the same place: opening one closes the other.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
@@ -936,8 +988,8 @@ export default function App({
       setChecklistOpen(true);
     });
   /** The same, at one item of it. */
-  const openTask = (id: string) =>
-    void move({ page: null }, () => {
+  const openTask = (id: string): Promise<boolean> =>
+    move({ page: null }, () => {
       openChecklist();
       checklist.show(id);
     });
@@ -1007,10 +1059,19 @@ export default function App({
     } else if (!known(selection.id)) setSelectionApp(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable; `selection` itself is checked when the model or the diagram changes
   }, [state, diagram, key, loading]);
+  /** What is shown of an object though the lens hides it, because the person asked for that very text. */
+  const [shownAnyway, setShownAnyway] = useState<{ id: string; section?: Section; tagGroup?: string } | null>(null);
+  /** The notice with the way back to the export, while it is there. */
+  const backNotice = useRef("");
+  /** The way back asks first, and its button can be pressed again meanwhile: that is no second way. */
+  const askingForExport = useRef(false);
+  /** What the export found that led here: the browser's history keeps the title of the page, which must not say a name that looks like a secret. */
+  const [exportedFrom, setExportedFrom] = useState<ExportKnown | null>(null);
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
     const at = importRoute(page);
+    const middle = state.elements.find((e) => dependenciesPage(e.id) === page)?.name;
     const name =
       at !== null
         ? at.view === "interview"
@@ -1020,25 +1081,33 @@ export default function App({
             : "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
-          : page === "access"
-            ? "Data access"
-            : page === "notes"
-              ? "Notes"
-              : referenceOpen
-                ? "Reference notes"
-                : page === "findings"
-                  ? "Findings"
-                  : metricsOpen
-                    ? "Metrics"
-                    : characteristicsOpen
-                      ? "Characteristics"
-                      : rulesOpen
-                        ? "Rules"
-                        : reviewOpen
-                          ? "Design reviews"
-                          : (state.diagrams.find((d) => d.key === key)?.title ?? null);
-    document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
-  }, [state, key, page, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen]);
+          : modelOpen
+            ? "Model"
+            : dependenciesOpen
+              ? middle
+                ? `Dependencies of ${middle}`
+                : "Dependencies"
+              : page === "access"
+                ? "Data access"
+                : page === "notes"
+                  ? "Notes"
+                  : referenceOpen
+                    ? "Reference notes"
+                    : page === "findings"
+                      ? "Findings"
+                      : metricsOpen
+                        ? "Metrics"
+                        : characteristicsOpen
+                          ? "Characteristics"
+                          : rulesOpen
+                            ? "Rules"
+                            : reviewOpen
+                              ? "Design reviews"
+                              : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+    const unsaid = exportedFrom && flaggedNames(exportedFrom, state);
+    const said = [name, state.workspace.name].filter((n) => n && !exportedFrom?.more && !unsaid?.some((u) => n.includes(u)));
+    document.title = [...said, "designPerspectives"].join(" · ");
+  }, [state, key, page, modelOpen, dependenciesOpen, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen, exportedFrom]);
   // The title can name what the next person may not see: it goes with the page (a sign-out, the home page, another project).
   useEffect(() => () => void (document.title = "designPerspectives"), []);
 
@@ -1050,6 +1119,20 @@ export default function App({
       revealApp(movedTo.id, { home: true });
     }
   }, [movedTo, state, revealApp]);
+  /** A text of an export to lead to, in a version that was not on screen: once it is. */
+  const [exportedNext, setExportedNext] = useState<ExportAt | null>(null);
+  const goToExportedRef = useRef<(at: ExportAt) => void>(() => {});
+  useEffect(() => {
+    if (!exportedNext || loading) return;
+    setExportedNext(null);
+    // It could not be opened: that was said.
+    if (!state || state.model.ref !== exportedNext.report.version) return;
+    // The IDs that were not said are those of this version. Never in the effect itself: the way closes and opens things at once.
+    void knownPlaces(exportedNext.report, state, comments.threads).then((known) => goToExportedRef.current({ ...exportedNext, known }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the version is there; the threads are those of the project
+  }, [exportedNext, state, loading]);
+  // The way back to the export is one of this page.
+  useEffect(() => () => void notify.clearReport(backNotice.current), []);
   useShortcuts({
     state: viewState,
     diagram: diagramGone ? null : diagram,
@@ -1134,6 +1217,10 @@ export default function App({
     const sizes = { [id]: size };
     void mutate(() => (place && !inLayout ? api.placeAndSize(key, { [id]: place }, sizes) : api.layout(key, { sizes, ...(place ? { positions: { [id]: place } } : {}) })));
   };
+  const renameProject = () =>
+    void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
+      if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
+    });
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
   /** Who may update a draft from main: who may edit it (the same check as the draft's Rename in its menu). */
@@ -1198,6 +1285,14 @@ export default function App({
           : `Your role cannot change code files here.${needsText(state, "code")}`;
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
+  /** The switch "Pinned" in the panel of each kind of diagram, and the pin at the end of the path. */
+  const pinWith = (Pin: typeof PinSwitch | typeof PinButton) =>
+    canEditHere && diagram && canBePinned(state, diagram) ? (
+      <SettledContext.Provider value={settled}>
+        <Pin key={diagram.key} state={state} diagram={diagram.key} mutate={mutate} />
+      </SettledContext.Provider>
+    ) : null;
+  const pin = pinWith(PinSwitch);
   /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
   const startCard =
     diagram?.level === "landscape" && !testingOn && !diagram.compare?.removed && !exportView && !state.readOnlyServer
@@ -1212,8 +1307,7 @@ export default function App({
         })
       : null;
   /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
-  const startCovered =
-    importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen || (chatOpen && cw !== "lg");
+  const startCovered = pageOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -1264,11 +1358,20 @@ export default function App({
   };
   /** Select a relationship's line, on this diagram or another one (`lineToShow`): whether the move went ahead; null when no diagram draws it. */
   const revealLine = (id: string, own = false): Promise<boolean> | null => {
-    const line = lineToShow(id, diagram?.key === key ? diagram : null, appearsIn?.(id) ?? [], (level) => inLens(lens, level), own);
-    if (!line) return null;
-    const edge = { type: "edge", id: line.edgeId } as const;
-    return line.key === key && !page ? select(edge) : open(line.key, edge);
+    const line = lineAt(id, own);
+    return line && openAt(line.key, { type: "edge", id: line.edgeId });
   };
+  /** `but`: diagrams to leave out. */
+  const lineAt = (id: string, own: boolean, but: (key: string) => boolean = () => false) =>
+    lineToShow(
+      id,
+      diagram?.key === key ? diagram : null,
+      (appearsIn?.(id) ?? []).filter((e) => !but(e.key)),
+      (level) => inLens(lens, level),
+      own,
+    );
+  /** Select something on a diagram, which is opened when another one is on screen or a page lies over it. */
+  const openAt = (at: string, what: { type: "node" | "edge"; id: string }): Promise<boolean> => (at === key && !page ? select(what) : open(at, what));
   /** Whether the version shown has this element or relationship: what is cited or linked may be gone. */
   const inVersion = (id: string): boolean => state.elements.some((e) => e.id === id) || state.relationships.some((r) => r.id === id);
   /** There is nothing to show: a page over the diagram stays. */
@@ -1314,29 +1417,211 @@ export default function App({
     return revealLine(id, true) ?? revealLine(id) ?? reveal(rel.sourceId);
   };
 
+  /** From a page about elements and lines: an element on the diagram it is drawn in, or a line, with what is said of it in the panel. */
+  const revealHome = (id: string) => {
+    void (state.elements.some((e) => e.id === id) ? reveal(id, { home: true }) : revealFromPage(id));
+    showRight();
+  };
+
   /**
    * From the bell or a BMO cite (REC-03): show a comment thread. One about a diagram opens that diagram; one about an object
    * selects the object, whose panel holds its discussion. What has no panel here (a relationship that no diagram draws as a line of
    * its own, an object that is not in this version) is shown in the list of the open diagram. Nothing is shown when the person stays
    * with unsaved changes. `focus`: the thread takes the focus (from the Review page, which closes with the button).
    */
-  const openThread = async (id: string, focus = false) => {
+  const openThread = async (id: string, focus = false): Promise<boolean> => {
     const t = comments.threads.find((x) => x.id === id);
-    if (!t) return;
+    if (!t) return false;
     if (t.target.type === "hidden") {
       // About a part this person's role does not show: only the list holds it.
-      if (!(await (key ? open(key) : true))) return;
+      if (!(await (key ? open(key) : true))) return false;
       showRight();
-      return comments.show(id, true, focus);
+      comments.show(id, true, focus);
+      return true;
     }
     const { type, id: about } = t.target;
     const line = type === "relationship" && !t.missing ? revealLine(about, true) : null;
     const inList = !!t.missing || (type === "relationship" && !line);
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
-    if (!(await went)) return;
+    if (!(await went)) return false;
     showRight();
     setElementTab("details");
     comments.show(id, inList, focus);
+    return true;
+  };
+
+  /**
+   * How this page opens what a text of an export stands in (`exportPlaces.ts`); the answer of it is whether the person went. Null: it cannot, or only at
+   * an address that holds an ID which may be a secret.
+   */
+  const wayToExported = (o: ExportOpen, known: ExportKnown): (() => Promise<boolean>) | null => {
+    const tells = (at: string) => known.more || known.telling.some((id) => at.includes(id));
+    const drawn = (k: string) => !tells(k) && (state.diagrams.some((d) => d.key === k) || state.flows.some((f) => f.key === k));
+    /** What stands in the details panel, on its first tab. */
+    const inPanel = (go: () => Promise<boolean>) => () =>
+      go().then((ok) => {
+        if (!ok) return false;
+        showRight();
+        setElementTab("details");
+        return true;
+      });
+    const dialog = (m: ModalState) => () => {
+      setModal(m);
+      return Promise.resolve(true);
+    };
+    switch (o.to) {
+      case "element": {
+        if (!state.elements.some((e) => e.id === o.id)) return null;
+        const home = revealTarget(state, diagram, o.id);
+        if (home === null || !tells(home)) return inPanel(() => reveal(o.id));
+        const other = appearsIn?.(o.id).find((e) => !tells(e.key));
+        return other ? inPanel(() => openAt(other.key, { type: "node", id: o.id })) : null;
+      }
+      case "line": {
+        const line = lineAt(o.id, true, tells);
+        return line && inPanel(() => openAt(line.key, { type: "edge", id: line.edgeId }));
+      }
+      case "diagram":
+      case "flow":
+        return drawn(o.key) ? inPanel(() => open(o.key)) : null;
+      case "stage": {
+        const at = `connector-${o.line}`;
+        return drawn(at) ? inPanel(() => openAt(at, { type: "node", id: `stage:${o.line}:${o.id}` })) : null;
+      }
+      case "sticky":
+        return drawn(o.diagram) ? () => openSticky(o.diagram, o.id) : null;
+      case "decision":
+        return () => openDecision(o.id);
+      case "reference":
+        return referenceShown && !tells(o.slug) ? () => openReferenceNote(o.slug) : null;
+      case "comment": {
+        const t = comments.threads.find((x) => x.id === o.id);
+        return t && !(t.target.type !== "hidden" && tells(t.target.id)) ? () => openThread(o.id, true) : null;
+      }
+      case "task": {
+        const review = checklist.data?.items.find((i) => i.id === o.id)?.review;
+        return review ? () => followTo(reviewPage(review.id)) : () => openTask(o.id);
+      }
+      case "findings":
+        return openFindings;
+      case "project":
+        return () => {
+          renameProject();
+          return Promise.resolve(true);
+        };
+      case "tag": {
+        const group = state.tagGroups[Number(o.id)];
+        return group ? dialog({ type: "tag", group }) : null;
+      }
+      case "lens": {
+        const shown = state.lenses.find((l) => l.id === o.id);
+        return shown ? dialog({ type: "lens", lens: shown }) : null;
+      }
+      case "chars":
+      case "cost":
+        return dialog({ type: o.to });
+      default: {
+        const unknown: never = o;
+        return unknown;
+      }
+    }
+  };
+  /** Said beside the text that the export led to, with the way back. */
+  const offerExport = (...says: string[]) => {
+    backNotice.current = says.filter(Boolean).join(" ") || "You came here from the export.";
+    notify.report(backNotice.current, { label: "Back to the export", run: () => void openExport() }, { passing: true });
+  };
+  const openExport = async () => {
+    if (askingForExport.current) return;
+    askingForExport.current = true;
+    // A dialog that the export led to can hold typed text, and so can the question for the project's name.
+    const may = await confirmScope("dialog")
+      .then((ok) => ok && (!promptTyped() || askDiscard("What you typed is not saved.", true)))
+      .finally(() => (askingForExport.current = false));
+    if (!may) return;
+    notify.clearReport(backNotice.current);
+    flushSync(cancelPrompt);
+    flushSync(() => setModal(null));
+    // The dialog gives the focus back to where it was opened from.
+    exportButton.current?.focus();
+    setModal({ type: "export" });
+  };
+  /** Lead to a text of the export: to the very field, with the focus in it. */
+  const goToExported = async (at: ExportAt): Promise<void> => {
+    const { report, known, row } = at;
+    const { version } = report;
+    const only = (file: string) => `This text cannot be shown here. It stands in ${file}.`;
+    if (version !== state.model.ref) {
+      if (!(await confirmMove({ version: versionKey(version, null), selection: null }))) return;
+      flushSync(() => setModal(null));
+      setExportedFrom(known);
+      await switchVersion(version, null);
+      return setExportedNext(at);
+    }
+    const [field] = exportFields(known.refused.slice(row, row + 1), panelState, { version, readOnly: panelState.readOnly, can: (o) => wayToExported(o, known) !== null });
+    const way = field!.way;
+    if (!way || "file" in way) return offerExport(way ? only(way.file) : "This text stands nowhere by itself.");
+    const { open: to, part, line, section, tagGroup } = way.go;
+    const inDialog = ["project", "tag", "lens", "chars", "cost"].includes(to.to);
+    // A move can be refused for typed text, and the person stays in the export then. A dialog comes after it: its focus goes on from there.
+    if (inDialog) flushSync(() => setModal(null));
+    setExportedFrom(known);
+    if (!(await wayToExported(to, known)!())) return;
+    if (!inDialog) flushSync(() => setModal(null));
+    const inPanel = ["element", "line", "stage", "diagram", "flow", "comment"].includes(to.to);
+    const hidden = (!!section && !lens.visibleSections.includes(section)) || (!!tagGroup && lens.hiddenTagGroups.includes(tagGroup));
+    setShownAnyway(hidden && (to.to === "element" || to.to === "line") ? { id: to.id, section, tagGroup } : null);
+    offerExport(
+      ...(inPanel && noPanels ? ["The text is in the details panel, and the window is too narrow for it. Make it wider, or zoom out."] : []),
+      ...(hidden ? [`You came here from the export. The lens “${lens.name}” hides this part of the panel. It is shown here for now.`] : []),
+    );
+    if (to.to === "project" || (inPanel && noPanels)) return;
+    showSpot({ spot: spotOf(to), part, line }, () => offerExport(only(fileOf(field!.place!, field!.telling))));
+  };
+  goToExportedRef.current = (at) => void goToExported(at);
+  /** Open what the search found. It closes first: its focus goes back, so that a window that opens now gives the focus on from there. */
+  const goToFound = (to: SearchTarget): void => {
+    flushSync(() => setSearchOpen(false));
+    switch (to.to) {
+      case "page":
+        return openPageByName(to.page);
+      case "element":
+        return void reveal(to.id);
+      case "line":
+        return revealRef(to.id);
+      case "note":
+        return void revealDetails(to.id);
+      case "diagram":
+        return void open(to.key);
+      case "sticky":
+        return void openSticky(to.diagram, to.id);
+      case "decision":
+        return void openDecision(to.id);
+      case "comment":
+        if (comments.threads.some((t) => t.id === to.id)) return void openThread(to.id, true);
+        // Written since the page asked for them.
+        void comments.reload();
+        return notify.info("The comments on this page were out of date and are read again now. Search once more to open this one.");
+      case "reference":
+        return void openReferenceNote(to.slug);
+      case "role":
+        return void (window.location.hash = peopleLink("roles", project));
+      case "help":
+        // A page would cover the help card.
+        return void move({ page: null }, () => {
+          setPage(null);
+          openHelpOn(to.id, to.heading);
+          window.requestAnimationFrame(() => document.querySelector<HTMLElement>(".help-card input")?.focus());
+        });
+      case "file":
+        return openFileViewOnly(to.path, to.lines);
+      case "attachment":
+        return void attached.open(to);
+      default: {
+        const unknown: never = to;
+        return unknown;
+      }
+    }
   };
 
   /** From the bell (Wave 34): show what a notice is about. */
@@ -1414,6 +1699,7 @@ export default function App({
         // A review needs the right to change the checklist, and a version that is not from git.
         ...(checklist.can && reviewShown && !state.model.ref.startsWith("ref:") ? { reviewDesign: (id: string) => followTo(newReviewPage(id)) } : {}),
         ...(characteristicsShown ? { openCharacteristics } : {}),
+        openDependencies,
         ...(mayBmo && reviewShown ? { reviewWithBmo: openReviewForm } : {}),
         ...(mayBmo ? { talkAbout: (id: string) => void talkAbout(id) } : {}),
         placeNote: (at) => key && setNoteDraft({ key, at }),
@@ -1443,10 +1729,19 @@ export default function App({
       setContractFocus({ relationshipId, seq: ++focusSeq.current });
     });
   const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: showConsumer, focus: contractFocus };
+  /** The lens as the panel gets it: what an export led to is shown while its object is selected, also when the lens hides it. */
+  const anyway = shownAnyway && (selectedElement?.id === shownAnyway.id || selectedEdge?.relationshipIds.includes(shownAnyway.id)) ? shownAnyway : null;
+  const panelLens = !anyway
+    ? lens
+    : {
+        ...lens,
+        visibleSections: anyway.section && !lens.visibleSections.includes(anyway.section) ? [...lens.visibleSections, anyway.section] : lens.visibleSections,
+        hiddenTagGroups: lens.hiddenTagGroups.filter((g) => g !== anyway.tagGroup),
+      };
   const panelProps = {
     state: panelState,
     diagram: diagram!,
-    lens,
+    lens: panelLens,
     mutate,
     onSelect: select,
     onDeleteElement: (id: string) => nodeActions?.remove(id),
@@ -1459,6 +1754,7 @@ export default function App({
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onOpenTable: characteristicsShown ? openCharacteristics : undefined,
+    onOpenDependencies: openDependencies,
     coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
     contracts: contractsPanel,
     hint,
@@ -1782,7 +2078,7 @@ export default function App({
           onClick={() => setExportOpen(!exportOpen)}
           aria-haspopup="menu"
           aria-expanded={exportOpen}
-          title="Download the diagram"
+          title="Download"
           aria-label="Download"
           data-testid="export"
         >
@@ -1818,6 +2114,18 @@ export default function App({
             >
               Elements as CSV
             </button>
+            {state.can.exportHere && (
+              <button
+                role="menuitem"
+                data-testid="export-page-open"
+                onClick={() => {
+                  leaveExport();
+                  void openExport();
+                }}
+              >
+                Export the project as a page…
+              </button>
+            )}
           </div>
         )}
       </span>
@@ -1850,6 +2158,12 @@ export default function App({
               onEditCost={() => setModal({ type: "cost" })}
               homeLabel={hub?.mode === "hub" ? hub.name : "Home"}
               snapshot={exportView}
+              settings={hub && !exportView ? settingsLinks(hub, hashFor(key ?? "landscape", version.model, version.compare, rulesPage())) : []}
+              onSettings={(link) => {
+                // A page of this project; the others are pages of the server.
+                if (link.id === "rules") openRules();
+                return link.id === "rules";
+              }}
               draftsSection={
                 exportView ? null : (
                   <DraftList
@@ -1868,11 +2182,7 @@ export default function App({
                   />
                 )
               }
-              onRenameWorkspace={() => {
-                void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
-                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
-                });
-              }}
+              onRenameWorkspace={renameProject}
             />
           ) : (
             <div />
@@ -2036,6 +2346,17 @@ export default function App({
                         <Icon name="panel" size={14} /> <span className="diagrams-label">Diagrams</span>
                       </button>
                       <button
+                        className={`ghost diagrams-btn decisions-btn${modelOpen || dependenciesOpen ? " on" : ""}`}
+                        onClick={() => (modelOpen || dependenciesOpen ? closePage() : openModel())}
+                        title="Model: every element, line, technology and flow as a table"
+                        aria-label="Model"
+                        aria-pressed={modelOpen || dependenciesOpen}
+                        data-page="model dependencies"
+                        data-testid="model-btn"
+                      >
+                        <Icon name="container" size={14} /> <span className="diagrams-label">Model</span>
+                      </button>
+                      <button
                         className={`ghost diagrams-btn decisions-btn${decisionsOpen ? " on" : ""}`}
                         onClick={() => (decisionsOpen ? closePage() : openDecision(null))}
                         title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
@@ -2150,22 +2471,25 @@ export default function App({
                       </button>
                       <span className="divider" />
                     </div>
-                    <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
-                      <Icon name="layers" size={14} className="muted" />
-                      {diagram?.breadcrumb.map((c, i, all) => (
-                        <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
-                          {i > 0 && <span className="sep">/</span>}
-                          <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
-                            {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
-                            <span className="crumb-label">{c.label}</span>
-                          </button>
-                        </span>
-                      ))}
-                    </nav>
+                    <div className="path">
+                      <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
+                        <Icon name="layers" size={14} className="muted" />
+                        {diagram?.breadcrumb.map((c, i, all) => (
+                          <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
+                            {i > 0 && <span className="sep">/</span>}
+                            <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
+                              {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
+                              <span className="crumb-label">{c.label}</span>
+                            </button>
+                          </span>
+                        ))}
+                      </nav>
+                      {pinWith(PinButton)}
+                    </div>
                   </div>
                   <div className="topbar-right">
                     <div className="float bar" data-testid="bar-actions">
-                      <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Find an object (Ctrl/Cmd+K)" aria-label="Find an object" data-testid="search">
+                      <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Search this project (Ctrl/Cmd+K)" aria-label="Search this project" data-testid="search">
                         <Icon name="search" /> <span className="kbd">⌘K</span>
                       </button>
                       <span className="divider" />
@@ -2412,6 +2736,35 @@ export default function App({
                   onAskReview={(review, title, request) => setBmoSheet({ title, request, review })}
                 />
               )}
+              {modelOpen && (
+                <SettledContext.Provider value={settled}>
+                  <ModelPage
+                    state={panelState}
+                    changes={changes}
+                    page={page!}
+                    kept={modelViews}
+                    onPage={(next) => setPage(next, { replace: true })}
+                    onFollow={followTo}
+                    onClose={closePage}
+                    onReveal={revealHome}
+                    onOpenDiagram={(k) => void open(k)}
+                    onDependencies={openDependencies}
+                    onRename={renameElement}
+                    onElement={(id, patch) => mutate(() => api.updateElement(id, patch))}
+                    onLine={(id, patch) => mutate(() => api.updateRelationship(id, patch))}
+                  />
+                </SettledContext.Provider>
+              )}
+              {dependenciesOpen && (
+                <DependenciesPage
+                  state={panelState}
+                  elementId={page!.slice("dependencies/".length) || null}
+                  onElement={openDependencies}
+                  onModel={() => followTo("model")}
+                  onClose={closePage}
+                  onReveal={revealHome}
+                />
+              )}
               {metricsOpen && (
                 <MetricsPage
                   state={panelState}
@@ -2654,19 +3007,21 @@ export default function App({
                     onBacktrack={exportView ? undefined : setBacktrackQ}
                     onOpenDiagram={open}
                     testing={flowTesting}
+                    pin={pin}
                   />
                 )}
-                {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
+                {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} pin={pin} />}
                 {!selection && diagram?.level === "code" && (
                   <CodeDiagramPanel
                     {...panelProps}
                     state={diagramPanelState}
                     linkedOnly={linkedOnly}
+                    pin={pin}
                     onResolveImports={exportView ? undefined : (id, name) => setBmoSheet({ title: `Which file is meant: ${name}`, request: { task: "resolve-imports", element: id } })}
                   />
                 )}
                 {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
-                  <div className="panel-body">
+                  <div className="panel-body" data-spot={`diagram:${diagram.key}`}>
                     <div className="panel-kind">
                       {diagram.c4 && `${diagram.c4} · `}
                       {LEVEL_LABEL[diagram.level]} diagram
@@ -2691,6 +3046,7 @@ export default function App({
                       )}
                     </dl>
                     <VisibleOnly on={!!state.partial} testId="diagram-visible-only" />
+                    {pin}
                     {hasConditions && (
                       <label className="field inline">
                         <span>Show lines</span>
@@ -2818,19 +3174,11 @@ export default function App({
           {searchOpen && (
             <SearchBox
               state={state}
+              recent={recentKey ? loadRecentDiagrams(recentKey).map((d) => d.key) : []}
+              here={key}
+              roles={!!hub?.canManagePeople && !exportView}
               onClose={() => setSearchOpen(false)}
-              onPick={(id) => {
-                setSearchOpen(false);
-                reveal(id);
-              }}
-              onOpen={(k) => {
-                setSearchOpen(false);
-                open(k);
-              }}
-              onPickPage={(p) => {
-                setSearchOpen(false);
-                openPageByName(p);
-              }}
+              onGo={goToFound}
               hidePages={[
                 ...(referenceShown ? [] : ["reference"]),
                 ...(findings.shown ? [] : ["findings"]),
@@ -2841,6 +3189,7 @@ export default function App({
               ]}
             />
           )}
+          {attached.dialog}
           {modal?.type === "apply" && (
             <ApplyDialog
               beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}
@@ -2920,6 +3269,19 @@ export default function App({
                 if (modal.mode === "new") return createDraft(title, description);
                 else await updateDraft(modal.draftId, modal.mode === "rename" ? { title } : { description });
               }}
+            />
+          )}
+          {modal?.type === "export" && (
+            <ExportDialog
+              state={panelState}
+              project={project}
+              recent={recent}
+              threads={comments.threads}
+              kept={keptExports.get(project)}
+              onKeep={(k) => void keptExports.set(project, k)}
+              can={(o, known) => wayToExported(o, known) !== null}
+              onGo={(at) => void goToExported(at)}
+              onClose={() => setModal(null)}
             />
           )}
           {modal?.type === "tag" && <TagGroupEditor group={modal.group} partial={!!state.partial} onClose={() => setModal(null)} mutate={mutate} />}

@@ -100,6 +100,16 @@ export const HELP_HINTS: HelpHint[] = [
     onlyLooking: "Reference notes: the Reference notes button in the top bar opens a library of patterns and anti-patterns.",
   },
   {
+    id: "hint-model-page",
+    text: "Model: the Model button in the top bar shows every element, line, technology and flow as a table. Filter it for what is empty, such as No description, and press a cell to fill it in. Press a number under Lines to see what uses a part and what it uses.",
+    onlyLooking: "Model: the Model button in the top bar shows every element, line, technology and flow as a table. Press a number under Lines to see what uses a part and what it uses.",
+  },
+  {
+    id: "hint-pinned-diagrams",
+    needs: "edit",
+    text: "Pinned diagrams: right-click the empty canvas and choose Pin this diagram. It then stands first in the search and, with a small picture, on the home page, for everybody who opens this model.",
+  },
+  {
     id: "hint-data-access-page",
     text: "Data access: the Data access button in the top bar shows, for each person and each container, which letters (create, read, update, delete) they have on which data, and what they can reach by following lines. These are the people of your model, not dp's own roles. A cell opens its lines, and the CSV button saves what the filters show.",
     link: { text: "People and permissions (dp's own roles)", to: "people-roles" },
@@ -152,6 +162,11 @@ export const HELP_HINTS: HelpHint[] = [
     needs: "testing",
     text: "A flow is the plan; System Testing is the run. The Test button watches the real calls between your services, so you can pause them and compare them with the flow.",
   },
+  {
+    id: "hint-download",
+    text: "Download, above the diagram: the diagram as a picture, the elements as CSV and, where dp serves one project to your own computer, the whole project as one page for people who do not have dp.",
+    onlyLooking: "Download, above the diagram: the diagram as a picture, and the elements as CSV.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: OVERLAYS, text: overlayHintText(() => true) },
   { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },
@@ -161,7 +176,7 @@ export const HELP_HINTS: HelpHint[] = [
 export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-help", keys: "?", text: "Show or hide this help" },
   { id: "hint-key-checklist", needs: "checklist", keys: "L", text: "Show or hide the checklist" },
-  { id: "hint-key-search", keys: "{MOD}+K", text: "Find an object, a diagram or a page" },
+  { id: "hint-key-search", keys: "{MOD}+K", text: "Search this project for anything: a part, a line, a diagram, a page and more" },
   { id: "hint-key-rename", needs: "edit", keys: "F2", text: "Rename the selected box (a line: its name in the panel)" },
   { id: "hint-key-delete", needs: "edit", keys: "Delete", text: "Delete the selected box, boxes or line" },
   { id: "hint-key-move", needs: "edit", keys: "Arrow keys", text: "Move the selected box or boxes by 10 (Shift: 40)" },
@@ -171,7 +186,7 @@ export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-save", needs: "edit", keys: "{MOD}+S", text: "Nothing to save: every change is saved at once" },
   { id: "hint-key-zoom", keys: "{MOD}+0, {MOD}+plus, {MOD}+minus", text: "Fit the diagram to the window, zoom in, zoom out" },
   { id: "hint-key-menu", keys: "Shift+F10, Menu key", text: "Open the right-click menu for the selection" },
-  { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams" },
+  { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams and pages" },
   { id: "hint-key-escape", keys: "Escape", text: "Close a menu or dialog, or clear the selection" },
 ];
 

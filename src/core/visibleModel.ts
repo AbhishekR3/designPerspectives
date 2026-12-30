@@ -15,7 +15,7 @@
 
 import { findingId, isAbout, onContract, ruleOf } from "./ackData.js";
 import { emptySidecar, type Sidecar } from "./designPerspectivesFile.js";
-import { boxOn, diagramsOfLine, inScope } from "./diagrams.js";
+import { boxOn, diagramsOfLine, inScope, parseKey } from "./diagrams.js";
 import { STEP_DATA_PROPERTY } from "./flows.js";
 import { modelOf } from "./merge.js";
 import { ATTACHMENTS_KEY, attachmentsOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, KEY_CODE_KEY, STAGES_KEY, storedCodePaths, TAG_PREFIX } from "./modelEdits.js";
@@ -71,6 +71,8 @@ interface Cut {
   closed: (path: string) => boolean;
   /** Numbers of decisions that are hidden, and that no shown decision has. */
   numbers: ReadonlySet<string>;
+  /** Whether an element or a line, by its ID, names files or folders and all of them are closed. */
+  codeClosed: (id: string) => boolean;
   /** Whether an acknowledgement says something about a hidden thing. */
   ack: (u: UnitOf<"ack">) => boolean;
 }
@@ -250,6 +252,7 @@ export const CLEANED: {
     styles: { names: "elements and lines (`style`)" },
     layouts: { names: "diagrams, elements and lines (`lay`, `laymeta`)" },
     rules: NOTHING,
+    pinned: { names: "diagrams. The keys in it are units (`pin`); anything else that somebody typed there may name anything", clean: gone },
   },
   workspace: {
     id: NOTHING,
@@ -284,6 +287,7 @@ export const CLEANED: {
     style: { names: "an element or a line", clean: (u, cut) => (hidesObject(cut.hidden, u.target) ? undefined : u) },
     lay: { names: "a diagram, and an element or a line on it", clean: (u, cut) => (hidesDiagram(cut.hidden, u.diagram) || hidesObject(cut.hidden, u.id) ? undefined : u) },
     laymeta: { names: "a diagram", clean: (u, cut) => (hidesDiagram(cut.hidden, u.diagram) ? undefined : u) },
+    pin: { names: "a diagram", clean: (u, cut) => (hidesPin(u.diagram, cut) ? undefined : u) },
     dec: { names: "what it is about, and what its fields name", clean: (u, cut) => (cut.hidden.decisions.has(u.v.file) ? undefined : cleanDecision(u, cut)) },
     role: { names: "tags, in the list of what it cannot see: roles are no part of a version", clean: gone },
   },
@@ -294,6 +298,12 @@ const ELEMENT_FIELDS: ReadonlySet<string> = new Set(["id", "name", "description"
 const LINE_FIELDS: ReadonlySet<string> = new Set(["id", "sourceId", "destinationId", "description", "technology", "tags", "url"]);
 /** `relationships` are the steps of a flow (`cleanView`). */
 const VIEW_FIELDS: ReadonlySet<string> = new Set(["key", "order", "title", "description", "relationships"]);
+
+/** Whether a pinned diagram is hidden. One of the code of something visible is as well when all of that code is closed: the pin would tell that there is some. */
+function hidesPin(diagram: string, cut: Cut): boolean {
+  const r = parseKey(diagram);
+  return hidesDiagram(cut.hidden, diagram) || (r?.level === "code" && r.scope !== null && cut.codeClosed(r.scope));
+}
 
 function cleanUnit(u: Unit, cut: Cut): Unit | undefined {
   const part = CLEANED.unit[u.t] as Part<Unit>;
@@ -470,7 +480,12 @@ function cutOf(units: Units, hidden: HiddenSet): Cut {
   const number = (file: string): string => /^\d+/.exec(file)?.[0] ?? "";
   const numbers = new Set([...hidden.decisions].map(number).filter(Boolean));
   for (const u of units.values()) if (u.t === "dec" && !hidden.decisions.has(u.v.file)) numbers.delete(u.v.id);
-  return { hidden, closed, numbers, ack: ackTest(units, hidden, closed) };
+  const codeClosed = (id: string): boolean => {
+    const u = units.get(`el:${id}`) ?? units.get(`rel:${id}`);
+    const paths = u?.t === "el" || u?.t === "rel" ? storedCodePaths(u.v as Holder) : [];
+    return paths.length > 0 && paths.every(closed);
+  };
+  return { hidden, closed, numbers, codeClosed, ack: ackTest(units, hidden, closed) };
 }
 
 /** The units of a version that a person sees, those that name something hidden without it. Nothing is put in step yet: see `modelOf`. */

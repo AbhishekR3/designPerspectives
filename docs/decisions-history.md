@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13 and DRF-08 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22 and CAN-14 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -192,6 +192,9 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Built (Wave 13): `--without contracts` leaves the contracts out; before, the name changed nothing. The marks of who checked what are never in an export. |
 | 2026-12-28 | Built (Wave 21b): `--single-file`, `--with attachments`, and example jobs for GitHub Pages and GitLab Pages. New with it: the `--out` rules for one file, the limits (100 MB for one file, 200 MB of attached files), the secret check of attached text files, and what the report says of each file. Decided by the owner on this day: `--with code`, `import-review` and `bmo-runs` stay refused and are planned work (A47). |
 | 2026-12-29 | Changed (0.14.0 release walk): who attached a file is left out of an export. The names were in its data, the page did not show them, and the report did not list them. |
+| 2026-12-30 | Changed (Wave 38b): the app makes the one-file form too, from the **Download** menu, where dp serves one project to the computer the person sits at, and never in a hub (the terms are in the wave file, from the owner's answers of 2026-12-29). Before, only the command made an export. Settled in the code: a process of its own without dp's keys, one export at a time, the file given once and kept for at most 10 minutes. Changed for both ways: two flagged texts with one name get two names (`NAME#2`), and a name whose ID looks like a secret, or was made from a name that does, holds a part of a hash (`element:hidden-…`), so a job that allowed such a field by its old name needs the new one, once. Corrected: the entry's list of what the report names was short of four kinds, and said that only owners that look like an e-mail address are listed (all are). |
+| 2026-12-30 | Changed (Wave 38b): the dialog starts with today as the day of the main model; before, it started with none, as the command still does. A new export right after Cancel waits a moment for the one that was told to end; before, it was refused. |
+| 2026-12-30 | Changed (Wave 38b): a text that may be a secret has the button **Show it**, which leads to the very field, on the owner's wish ("give a button that quickly takes the user to the specific location of that particular secret"); before, its name was a link to the box, line, diagram, decision, note or comment that holds it, and a text of the settings, of the checklist or of a step had none. A tick now stays in the next report while the text is the same; before, no tick did. The dialog remembers the choices until the page is reloaded; before, it forgot them when it closed. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -277,6 +280,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Changed (Wave 27): two additive sidecar keys, a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`); an older dp keeps them. |
 | 2026-12-24 | Changed (Wave 8a): a third additive sidecar key, `rules`, the rules settings of MOD-20, written only when a project changed something; an older dp keeps it. |
 | 2026-12-24 | Changed (Wave 9): `target`, `by` and `date` of a rating row and `category` and `measure` of an entry of the characteristics list are additive. |
+| 2026-12-29 | Changed (Wave 38b): a fourth additive sidecar key, `pinned`, the pinned diagrams of HUB-03, written only when there is one; an older dp keeps it. |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 
@@ -439,6 +443,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Added (Wave 9, after its review): who set the stars stays through a rename of the characteristic; the list takes at most 200 entries and a name is one line of at most 80 characters; a rename onto a name that a decision uses for another, removed characteristic is refused; the dock switches between current stars and the gap. |
 | 2026-12-24 | Built (Wave 11): BMO's proposed stars (COD-18), the last part of this entry that was not built. The owner's answer Q11.3 (word for word in the wave's review file): they are accepted row by row. Accepting records the person and the day, and that BMO proposed the stars is not stored. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): a light theme beside the dark one, which follows the computer; a choice under **Settings** is kept in the browser; "1.0.0 is dark only" no longer holds. Colours that people chose are stored unchanged and drawn darker on the light theme where needed. The texts of the dark theme that were hard to read are a little lighter or stand on darker ground (the owner's mark in the walk-through). On the characteristics page stars are set by pointing and clicking in quarters, with no number field, and the gap is in the details of a row instead of a column (the owner's mark too). |
+| 2026-12-30 | Changed (Wave 38b): the dialog **Settings** is the one way in to all settings and links to the pages that the person may use (the owner's answer of 2026-12-29: links, and no side list on every page). A person who may change BMO's settings and may not see the credentials gets a page with BMO's settings alone; before, only somebody with both permissions could set BMO in the app. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -577,6 +582,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-29 | Changed (Wave 36): every save takes the project's lock, so two dp processes lose nothing of each other. An apply is refused when main or the draft is not what its preview showed. The view that dp stores when somebody first opens a diagram is no conflict any more. |
 | 2026-12-29 | Changed (Wave 32b): Undo and Redo of an apply are not offered to a person without `draft.apply`, and say why. |
 | 2026-12-29 | Changed (Wave 38a): an apply can make follow-ups for what the draft marks Deprecated, its undo takes them back, and what a preview showed includes the marks. |
+| 2026-12-29 | Changed (Wave 38b): a pinned diagram is a merge unit of its own (HUB-03). |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -722,6 +728,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 20): "Talk it through" (COD-13) is open to a role with a "Cannot see" list, made from what that role sees. Nobody can read another person's talk in dp, whatever they may do. |
 | 2026-12-29 | Changed (Wave 36): a role can be named for a coding agent also with sign-in off, and an agent's changes are refused when they would show people what their role cannot see. |
 | 2026-12-29 | Changed (Wave 38a): the follow-ups of an apply need the permissions of what they make, and a Deprecated mark on a hidden part makes its draft a hidden one. |
+| 2026-12-30 | Changed (Wave 38b): the export from the app (PRO-18) is one more area that is closed to a role with a "Cannot see" list. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -873,6 +880,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): that item leaves out the empty fields and counts the findings of a rule the project made a problem, as the bell does (CAN-11); a card is worked out again when the files of the code import change too. |
 | 2026-12-26 | Changed (Wave 19): each card, number and list is made of what the person's role sees in that project; such a card says "visible parts only". |
 | 2026-12-27 | Changed (Wave 13): the home page reads the contract files of each project (MOD-21) and is worked out again when one of them changes; before, it opened no code file. |
+| 2026-12-29 | Changed (Wave 38b): the page shows the pinned diagrams, which are stored with the model, and the diagrams that this browser opened last. The owner's answer of this day (word for word in the wave file): a pin goes into the version shown, like a lens. Settled in the code: a card shows the first 6 pins, the table of projects none, and the pin of a code diagram without code paths stays in the file and is not shown. |
+| 2026-12-30 | Changed (Wave 38b): a card shows the first 3 pins in one row; before, the first 6. What was opened last stands above the projects, in one row of as many as fit, with its room kept free from the start; before, it stood below them, with all 8. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -1422,6 +1431,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---- | ------ |
 | 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
 | 2026-12-26 | Changed and built in its second step (Wave 14b), from the owner's answers of this day: BMO's prompts get pieces of code found by the words of the question. A question that names objects searches their code, one that names none the whole code folder, and files that git ignores are left out. |
+| 2026-12-30 | Changed (Wave 38b): `GET /api/find?files=all` lists every file that matches, at most 200, each with at most five places; the search of the page asks for it when somebody wants to see all files. |
 
 ## MOD-21 - Contracts: what a line carries, who uses it, and who hears when it changes
 
@@ -1490,6 +1500,22 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of 2026-12-19 (a status in a draft only) and of this day (at apply, a follow-up is offered for each object marked Deprecated, and the mark ends with the draft). |
 | 2026-12-29 | Built (Wave 38a): the four statuses of a draft, the mark Deprecated on elements and the follow-ups at apply. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks: with the Changes overlay on, a box marked Deprecated stays at full strength. |
+
+## MOD-22 - The model as tables, and what one element depends on
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Added as a new entry (Wave 38b), from the owner's answers of this day (word for word in the wave file): one cell at a time is edited; "No line" and "In no flow" take the place of a filter "in no diagram", which would never find anything; Dependencies looks one step far. |
+| 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: the lines have a filter "No label" and can be edited too (label and technology); "In no flow" is not offered in a model with no flow; each filter for an empty field is one function with the rule that looks for the same; the name, description and technology of a linked copy stay text. |
+
+## CAN-14 - One search finds everything, and shows what was opened last
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
+| 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
+| 2026-12-30 | Changed (Wave 38b): what is called exactly what was typed stands above all other groups, also when a later answer brings it; before, an answer only added groups below. The help rows are from the user guide, the how-to for drafts, the README, the commands and the help card (`docs=use`); before, also from the security model, the changelog and these decisions. |
+| 2026-12-30 | Changed (Wave 38b): a button beside the heading of a kind shows all of it, up to 1,000 of a kind that the server finds and 200 files; before, the heading said how many more match, and only another word led to them. |
 
 ## Old DEC numbers
 

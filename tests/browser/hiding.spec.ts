@@ -198,6 +198,8 @@ test.describe("one diagram, two people", () => {
     await expect(p.page.getByTestId("open-import")).toHaveCount(0);
     await expect(p.page.getByRole("button", { name: "Test", exact: true })).toHaveCount(0);
     for (const [page, heading] of [
+      ["model", "Model"],
+      ["dependencies/api-application", "Dependencies"],
       ["metrics", "Metrics"],
       ["findings", "Findings"],
       ["access", "Data access"],

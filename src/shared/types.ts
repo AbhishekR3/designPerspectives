@@ -418,6 +418,8 @@ export interface Relationship {
   sensitive: SensitiveItem[];
   sensitivityLevel: string | null;
   stages: Stage[];
+  /** Set when the stored stages (`dp.stages`) cannot be read, so that `stages` is empty and says nothing. */
+  stagesUnread?: true;
   codePaths: string[];
   /** A file in the source element's code where this relationship leaves it (`dp.code.from`), or "". Normally under one of the source's code paths. */
   codeFrom: string;
@@ -643,6 +645,11 @@ export interface Permissions {
    * from it. When false the page offers Copy path only. Also on a --read-only server: opening changes nothing here.
    */
   openLocal: boolean;
+  /**
+   * Make the export of this project as one file and download it (`POST /api/export`, PRO-18): dp serves this one project to the reader's own
+   * computer alone, this request came from it, and the person sees the whole project. Also on a --read-only server: nothing here changes.
+   */
+  exportHere: boolean;
 }
 
 // ------------------------------------------------------------------ decision records (REC-04)
@@ -1520,7 +1527,11 @@ export interface AppState {
   codeOff?: string;
   elements: ElementSummary[];
   relationships: Relationship[];
+  /** Set for a hub's shared catalog, whose boxes are not expected to have a line, so that dp does not look for the ones without (`c4/unconnected`). */
+  noLinesExpected?: true;
   diagrams: DiagramInfo[];
+  /** The keys of the pinned diagrams and flows (HUB-03) that this version has, in the order of `diagrams` and then of `flows`. */
+  pinned: string[];
   tagGroups: TagGroup[];
   characteristics: CharacteristicDef[];
   costSettings: CostSettings;
@@ -2650,6 +2661,8 @@ export interface HubInfo {
   /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
    *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
   credentials: "manage" | "check" | null;
+  /** They may change BMO's settings, which a hub has once for all its projects: the hub permission `bmo.settings`, and no role with a "Cannot see" list. */
+  canSetBmo: boolean;
   loginRequired: boolean;
   me: SessionUser | null;
   /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
@@ -2811,12 +2824,27 @@ export interface HubProject {
   role: Role | null;
 }
 
-/** A small picture of a project's landscape: boxes and lines in a 0..w × 0..h space. */
+/** A small picture of a diagram: boxes and lines in a 0..w × 0..h space. */
 export interface Thumb {
   w: number;
   h: number;
   boxes: { x: number; y: number; w: number; h: number; kind: string; external: boolean }[];
   lines: [number, number, number, number][];
+}
+
+/** A diagram or a flow as the home page lists it. */
+export interface DiagramPicture {
+  key: string;
+  title: string;
+  level: DiagramLevel;
+  /** Null when there is nothing to draw: a diagram with no box, or one of code files, which the home page does not read. */
+  thumb: Thumb | null;
+}
+
+/** `GET /api/home/diagrams`: of the diagrams asked for (`recent=<project ID>/<diagram key>`, at most 12), those that are there and that the person sees, in the order asked. Nothing is said of the others. */
+export interface HomeDiagrams {
+  /** `project`: its ID, as in `HubInfo.projects`. */
+  diagrams: (DiagramPicture & { project: string; projectName: string })[];
 }
 
 export interface ProjectCard {
@@ -2833,6 +2861,10 @@ export interface ProjectCard {
   problems: { errors: number; warnings: number };
   lastCommit: { sha: string; date: string; author: string; subject: string } | null;
   thumb: Thumb | null;
+  /** The pinned diagrams (HUB-03) in the order of `AppState.pinned`, the first 3 at most. */
+  pins: DiagramPicture[];
+  /** How many more are pinned. */
+  morePins: number;
   /** The key the browser keeps "seen" notices under for this project: the same as NoticeList.scope (Wave 34). */
   noticeScope: string;
   /** For a person with a rule there: every number and the picture are of what they see. */
@@ -5749,6 +5781,157 @@ export interface ExportedFile {
   base64: string;
 }
 
+/** What is in an export unless it is left out by one of these names (`--without`, `ExportAsk.without`). What each does: src/export/options.ts. */
+export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
+export type ExportWithoutName = (typeof EXPORT_WITHOUT)[number];
+
+/** What is in an export only when it is added by one of these names (`--with`, `ExportAsk.with`). */
+export const EXPORT_WITH = ["attachments", "code", "checklist", "import-review", "bmo-runs", "metrics"] as const;
+export type ExportWithName = (typeof EXPORT_WITH)[number];
+
+/** The names of EXPORT_WITH that no export can hold yet: they are refused. */
+export const EXPORT_NOT_YET: readonly ExportWithName[] = ["code", "import-review", "bmo-runs"];
+
+/** POST /api/export (PRO-18, Wave 38b): make the export as one file. The server keeps it for the person who asked until it is downloaded, at most 10 minutes. */
+export interface ExportAsk {
+  /** "main" (default) or "ref:<git ref>"; never a draft. */
+  version?: string;
+  /** The role the export is for: its ID or its name. Needed as soon as a role of the project has a "Cannot see" list. */
+  role?: string;
+  with?: ExportWithName[];
+  without?: ExportWithoutName[];
+  /** The date the page shows, YYYY-MM-DD. Without it: the commit's for a git version, none for main. */
+  date?: string;
+}
+
+/** The answer of POST /api/export. */
+export interface ExportMade {
+  /** Names the file for POST /api/export/file: the SHA-256 of its bytes. */
+  hash: string;
+  /** What the file is called when it is downloaded. */
+  name: string;
+  report: ExportFacts;
+}
+
+/** POST /api/export/file: the file that was reported, given once. */
+export interface ExportFileAsk {
+  hash: string;
+  /** The field of every `ExportFacts.refused`: what the person ticked. No other name. */
+  allow: string[];
+}
+
+/** What an export holds, by numbers. */
+export interface ExportCounts {
+  elements: { label: string; count: number }[];
+  relationships: number;
+  diagrams: number;
+  flows: number;
+  decisions: { status: string; count: number }[];
+  notes: number;
+  commentThreads: number;
+  commentReplies: number;
+  /** The reference notes (the library); 0 with `without: ["library"]`. */
+  referenceNotes: number;
+  /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path), and with
+   *  `with: ["attachments"]` also the stored files that are only shown or linked in a text (listed by the start of their hash). */
+  attachments: number;
+  /** With `attachments`: how many of these are in the export, with their size, and why the others are not. Null without it: none is. */
+  attachedFiles: { held: number; bytes: number; missing: number; changed: number; local: number } | null;
+  /** Null when the checklist is not in the export (`with: ["checklist"]` adds it). */
+  checklistItems: number | null;
+  /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
+  designReviews: { reviews: number; rows: number } | null;
+  /** The elements with figures on the Metrics page; null when it is not in the export (`with: ["metrics"]` adds it). */
+  measuredElements: number | null;
+}
+
+/** One kind of thing in an export that commonly should not leave a team. */
+export interface ExportConcern {
+  heading: string;
+  /** How many there are. */
+  count: number;
+  /** The first of them, as "object: value" with the value shortened, and never one that looks like a secret. */
+  examples: string[];
+  /** What there is to know about them, in whole sentences, or null. */
+  about: string | null;
+  /** The name of `without` that leaves them out ("local-paths" leaves the file names). Null: there is none, only a change of the model leaves them out. */
+  leaveOut: ExportWithoutName | null;
+  /** What leaving them out does not change, as a whole sentence, or null. */
+  stays: string | null;
+}
+
+/** What is not in an export, and what stays in it although something else was left out. */
+export interface ExportLeftOut {
+  /** By the person's choice. */
+  byChoice: { name: ExportWithoutName; what: string }[];
+  /** Without a choice. `add`: the name of `with` that adds it, or null when nothing does; `notYet`: that name is in EXPORT_NOT_YET. */
+  byDefault: { what: string; add: ExportWithName | null; notYet: boolean }[];
+  /** In the export, though it can repeat what is left out. `leaveOut`: the name of `without` that leaves it out, or null. */
+  stillIn: { what: string; leaveOut: ExportWithoutName | null }[];
+  /** Never in any export. */
+  never: string[];
+}
+
+/** What a text of an export belongs to. "project": the workspace itself; "settings": designperspectives.json. */
+export type ExportPlaceKind = "project" | "element" | "relationship" | "diagram" | "decision" | "reference" | "comment" | "checklist" | "settings";
+
+/**
+ * Where a text of an export stands, so that the page can lead to it: IDs, names of fields and numbers, never a text. For an ID that may be a secret
+ * itself `hidden-` and the first 12 digits of its SHA-256 stand here: the page has the IDs, and finds the one that is meant (`knownPlaces`).
+ */
+export interface ExportPlace {
+  kind: ExportPlaceKind;
+  /** The ID of the thing: a diagram's key, a decision's file, a note's file without ".md". "" for the project and its settings. */
+  id: string;
+  /**
+   * The way to the text in it. The field is first ("dp.notes"); then, in a field that holds more than a text, the names of its parts, with the `id`
+   * or `key` of an item of a list, or its number where it has none. A step of a flow is `steps`, its order, its relationship and `description`. It
+   * can end early, and is empty when only the thing is known.
+   */
+  path: (string | number)[];
+  /** The line of the text that it is about, from 1, when the text has several. */
+  line?: number;
+}
+
+/** A text of an export that looks like it holds a secret. */
+export interface ExportSecret {
+  /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. One that starts with `attachment:` is the text of an attached file. */
+  field: string;
+  /** Why it was flagged, in words; never the value. */
+  reason: string;
+  /** Null: dp made this text itself, out of others. The command does not print it. */
+  place: ExportPlace | null;
+  /**
+   * The same for the same text under the same name, for as long as this dp runs, and another one as soon as the text changes: so a tick is known to be
+   * about this very text. Made with a key that never leaves dp, so it says nothing about the text.
+   */
+  mark: string;
+}
+
+/** The report of an export as the page shows it before the file is downloaded: no path of this computer but those that stand in the model, and no option of a command. */
+export interface ExportFacts {
+  /** The project's name; null: it looks like a secret, so it is not repeated here. */
+  project: string | null;
+  /** "main" or "ref:<git ref>". */
+  version: string;
+  commit: string | null;
+  date: string | null;
+  counts: ExportCounts;
+  mayNotLeave: ExportConcern[];
+  /** Who it is for. */
+  audience: { role: string | null; lines: string[] };
+  leftOut: ExportLeftOut;
+  /** The texts that look like a secret: the file is given only when every one of them was ticked. */
+  refused: ExportSecret[];
+  /** What stands for the IDs of elements, relationships and diagrams that may be secrets themselves, as in `ExportPlace`: no address may hold one. */
+  hiddenIds: string[];
+  bytes: number;
+  /** Many mail servers refuse a file this large. */
+  largeForMail: boolean;
+  /** The SHA-256 of the file. */
+  hash: string;
+}
+
 // ---------------------------------------------------------------- notes page (Wave 2a): GET /api/notes
 
 /** What a note is attached to: people and software systems are "landscape" (shown from the landscape and context diagrams). */
@@ -5785,6 +5968,12 @@ export interface NotesResponse {
 /** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, a reference note, or a section of dp's own docs. In the order of a tie. */
 export const FIND_KINDS = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"] as const;
 export type FindKind = (typeof FIND_KINDS)[number];
+/** The most hits that `GET /api/find` gives: of all kinds together, and when it is asked for one kind alone. And the most files with `files=all`. */
+export const FIND_MAX = 50;
+export const FIND_KIND_MAX = 1000;
+export const FIND_FILES_MAX = 200;
+/** How many hits there are of each kind that was looked for, with those that the limit left out. A kind with none is not in it. */
+export type FindCounts = Partial<Record<FindKind, number>>;
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
@@ -5817,11 +6006,15 @@ export interface FindFile {
   text: string;
   /** The words of the search that are in the piece or in the file's name, in small letters. */
   words: string[];
+  /** In how many places of this file the words are, when that is more than are listed. */
+  places?: number;
 }
 
 /** The files behind a `find`, best first: pieces of the code folder, then attached files. */
 export interface FindFiles {
   files: FindFile[];
+  /** How many files match, of those that were gone through, when that is more than are listed. */
+  total?: number;
   /** Why not every file was gone through, in words; null when all were. Files too large to index, minified and binary ones count as gone through. */
   cut: string | null;
   /** Why the code folder, or the attached files, could not be searched, in words. */
@@ -5888,8 +6081,14 @@ export interface HelpSearchHit {
 export interface FindResponse {
   query: string;
   hits: BmoFindHit[];
+  counts: FindCounts;
   /** Wave 14b: pieces of the code and the docs in the code folder, and attached files. */
   files: FindFiles;
+}
+
+/** The same with `files=0`: the files were not searched. */
+export interface FindResponseNoFiles extends Omit<FindResponse, "files"> {
+  files: null;
 }
 
 /** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */

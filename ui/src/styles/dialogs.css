@@ -523,35 +523,132 @@ kbd {
   flex: 1;
   border: none;
   background: transparent;
+  min-width: 0;
   font-size: 15px;
   outline: none;
 }
-.search-results {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-2);
-  max-height: min(50vh, 420px);
-  overflow-y: auto;
+.search-input button {
+  flex: none;
+  margin-right: calc(-1 * var(--space-1));
+  color: var(--muted);
 }
-.search-results button {
+.search-input button:hover {
+  color: var(--text);
+}
+/* The ring of the other fields is cut off by the box here: the line under the field says that it has the focus. */
+.search-box > .search-input:focus-within {
+  outline: none;
+}
+.search-box > .search-input:has(> input:focus) {
+  border-bottom-color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+/* A row for each group. The buttons are no part of the list box, so they stand beside it in the document and take the same rows. */
+.search-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  padding: 0 var(--space-2) var(--space-2);
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  /* SearchBox.tsx keeps the chosen row in place itself. */
+  overflow-anchor: none;
+}
+.search-results:focus {
+  outline: none;
+}
+.search-groups {
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+}
+/* It stays in sight above the rows of its group, and so does the button at its right. */
+.search-group-head,
+.search-only {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  background: var(--float);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.search-group-head {
+  position: sticky;
+  top: 0;
+}
+.search-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 var(--space-2);
+}
+/* As tall as the group, so that its button stays in sight as long as the heading does. What is pressed beside the button is the row below. */
+.search-all {
+  grid-column: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.search-all button {
+  position: sticky;
+  top: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  pointer-events: auto;
+}
+.search-all button,
+.search-only button {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: inherit;
+  white-space: nowrap;
+}
+.search-only button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  margin: calc(-1 * var(--space-1)) 0;
+}
+/* One row: the icon, the name with what it is at the right, and where it is below them. */
+.search-results [role="option"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 0;
   width: 100%;
   min-width: 0;
   border: none;
   background: transparent;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   text-align: left;
   border-radius: 6px;
+  /* Below the heading when the arrow keys bring it into sight. */
+  scroll-margin-top: 36px;
 }
-.search-results button.on {
+/* The keyboard is on this row while the field has the focus: the bar shows it where the ground alone is too faint. */
+.search-results [role="option"].on {
+  border-left: 3px solid var(--accent);
+  padding-left: calc(var(--space-3) - 3px);
   background: var(--raise);
 }
-.search-results button > .truncate {
-  flex: 0 1 auto;
+.search-results .search-kind {
+  max-width: 220px;
 }
-.search-results button .muted {
-  margin-left: auto;
-  flex: 0 100 auto;
-  max-width: 50%;
+.search-results .search-where {
+  grid-column: 2 / -1;
+}
+/* Another place in the file above: as far in as the text of that row, whose icon it does without. */
+.search-results [role="option"].under {
+  grid-template-columns: 15px minmax(0, 1fr);
+  min-height: 24px;
+}
+.search-foot {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  border-top: 1px solid var(--line);
 }
 .modal:focus {
   outline: none;
@@ -561,11 +658,181 @@ kbd {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-2);
+}
+/* Tall enough to press: they stand close to each other. */
+.theme-choice .check {
+  min-height: 24px;
 }
 .theme-choice legend {
   padding: 0 0 var(--space-2);
   font-weight: 600;
+}
+/* The pages with the other settings: a line for each, its words below its name. */
+.settings-pages {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.settings-pages h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+}
+.settings-pages ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.settings-pages a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+}
+.settings-pages li > .muted {
+  display: block;
+  padding-left: var(--space-6); /* in line with the name: the icon and its gap */
+}
+/* "Export the project as a page…". What is said stands at the top, and takes no room while there is nothing to say. */
+.export-said {
+  font-weight: 600;
+}
+.export-said:empty {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+.export-form,
+.export-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.export-form p,
+.export-report p {
+  margin: 0;
+}
+.export-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.export-fields .field > label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.export-choices {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.export-choices.many {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.export-choices legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
+}
+.export-folder > summary {
+  cursor: pointer;
+}
+.export-folder > p {
+  margin: var(--space-2) 0;
+}
+.export-command {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.export-command code {
+  flex: 1 1 320px;
+}
+.export-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.export-report h4 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+}
+.export-report h5 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* It stands in a line of text, where its colour alone would tell it. */
+.export-report button.link {
+  text-decoration: underline;
+}
+.export-report section ul {
+  margin: 0;
+  padding-left: var(--list-indent);
+  overflow-wrap: anywhere;
+}
+.export-secrets {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+.export-report .export-secrets ul {
+  list-style: none;
+  padding: 0;
+  margin-top: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+/* Which text it is, the way to it, and its tick at the right; below it where they do not fit. */
+.export-secrets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+.export-secrets li > button {
+  flex: none;
+}
+.export-secrets li > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.export-concerns + p {
+  margin-top: var(--space-3);
+}
+.export-concerns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--space-4);
+}
+.export-concern {
+  min-width: 0;
+}
+.export-concern.long {
+  grid-column: 1 / -1;
+}
+.export-concern-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+.export-concern-head button {
+  flex: none;
+}
+/* What is said of the download stands beside its button. */
+.export-actions {
+  align-items: center;
+}
+.export-actions > p {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.export-actions > p:empty {
+  flex: none;
 }
 .dialog-message {
   margin: 0;

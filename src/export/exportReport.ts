@@ -18,17 +18,23 @@
  * against a person who makes two files with the same start.) A text file that holds a folder of
  * this computer is listed under "Local paths" and does not refuse the export. dp cannot look inside images, PDF files and Office files,
  * and the report says so.
+ *
+ * The report is data, with no word of a command in it: `formatReport` adds the options for the terminal, and `factsOf` is the report as the
+ * page gets it (Wave 38b), without where the export is written.
+ *
+ * Each hit also says for the page where its text stands (`ExportPlace`: IDs, names of fields and numbers, with a part of a hash for an ID that may be
+ * a secret itself) and has a mark that is another one as soon as the text is (`ExportSecret.mark`). The terminal shows neither.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { secretIn } from "../assistant/redact.js";
-import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
-import { isReferenceFile, referencePath } from "../core/reference.js";
+import { redactText, secretIn } from "../assistant/redact.js";
+import { DECISION_FILE_RE, DECISIONS_DIR, parseDecision } from "../core/decisions.js";
+import { isReferenceFile, parseReference, referencePath } from "../core/reference.js";
 import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
-import { buildIndex, splitTech } from "../core/modelEdits.js";
+import { buildIndex, slugify, splitTech } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
 import { matchesNothing } from "../core/visibility.js";
 import { builtFor } from "../shared/hidingWords.js";
@@ -40,8 +46,14 @@ import {
   type ChecklistResponse,
   type CommentList,
   type Decision,
+  type ExportConcern,
+  type ExportCounts,
   type ExportData,
+  type ExportFacts,
+  type ExportLeftOut,
   type ExportMeta,
+  type ExportPlace,
+  type ExportSecret,
   type FindingsResponse,
   type LocalAttachment,
   type MetricsResponse,
@@ -52,65 +64,20 @@ import type { AsRole } from "./asRole.js";
 import { MAIL_BYTES, sizeWords } from "./limits.js";
 import { folderFinder, isStoredFilePath, localPathsInExtra, readLazy, type AttachedFiles, type LocalFolder } from "./snapshot.js";
 import type { LeftOutRows, SeenVersion } from "./materialise.js";
-import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
+import { EXISTS_NOW, EXPORT_WITH, NOT_AVAILABLE_YET, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
 
-export interface SecretHit {
-  /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. */
-  field: string;
-  /** Why it was flagged, in words; never the value. */
-  reason: string;
-}
+export type SecretHit = ExportSecret;
 
-export interface MayNotLeave {
-  heading: string;
-  /** How many there are. */
-  count: number;
-  /** The first five (of the attached files, when they are in the export: the first ATTACHED_SHOWN), as "object: value" with the value shortened. */
-  examples: string[];
-  /** A sentence after the list: how to leave them out, or that there is no switch. */
-  note: string;
-}
-
-export interface ExportReport {
+/** The report as the command has it: what the page gets (`factsOf`), and where the export is written, in which form, and what the person allowed. */
+export interface ExportReport extends Omit<ExportFacts, "project" | "refused" | "largeForMail"> {
   project: string;
-  /** "main" or "ref:<git ref>". */
-  version: string;
-  commit: string | null;
-  date: string | null;
   out: string;
-  counts: {
-    elements: { label: string; count: number }[];
-    relationships: number;
-    diagrams: number;
-    flows: number;
-    decisions: { status: string; count: number }[];
-    notes: number;
-    commentThreads: number;
-    commentReplies: number;
-    /** The reference notes (the library); 0 with `--without library`. */
-    referenceNotes: number;
-    /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path), and with
-     *  `--with attachments` also the stored files that are only shown or linked in a text (listed by the start of their hash). */
-    attachments: number;
-    /** With `--with attachments`: how many of these are in the export, with their size, and why the others are not. Null without it: none is. */
-    attachedFiles: { held: number; bytes: number; missing: number; changed: number; local: number } | null;
-    /** Null when the checklist is not in the export (no `--with checklist`). */
-    checklistItems: number | null;
-    /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
-    designReviews: { reviews: number; rows: number } | null;
-    /** The elements with figures on the Metrics page; null when it is not in the export (no `--with metrics`). */
-    measuredElements: number | null;
-  };
-  mayNotLeave: MayNotLeave[];
-  audience: { role: string | null; lines: string[] };
-  leftOut: { byChoice: string[]; byDefault: string[]; never: string[] };
   secrets: { refused: SecretHit[]; allowed: SecretHit[]; allowNotFound: string[] };
   /** A folder, or one file (`--single-file`). */
   form: "folder" | "file";
   files: number;
-  bytes: number;
   /** For a folder: SHA-256 over the sorted lines `<relPath>\0<sha256 hex of the bytes>\n` of every file the export writes. For one file: the SHA-256 of its bytes. */
   hash: string;
 }
@@ -135,6 +102,8 @@ export interface ReportInput {
   attached: AttachedFiles | null;
   /** The folders of this computer to look for in the text files. */
   folders: readonly LocalFolder[];
+  /** What the marks of the hits are made with. Without it they are the same in this one report only. */
+  markKey?: string;
 }
 
 // ---------------------------------------------------------------- reading the data files back
@@ -170,69 +139,96 @@ export function contentHash(files: ReadonlyMap<string, Buffer>): string {
 
 // ---------------------------------------------------------------- the secret check
 
+/** The way to a string inside a value: the last part, and what comes before it. */
+interface Way {
+  part: string | number;
+  before: Way | null;
+}
+
+/** As many parts of a way as lead somewhere on a page. */
+const WAY_MAX = 8;
+
+function partsOf(way: Way | null): (string | number)[] {
+  const out: (string | number)[] = [];
+  for (let w = way; w; w = w.before) out.push(w.part);
+  return out.reverse().slice(0, WAY_MAX);
+}
+
 interface Named {
   field: string;
   text: string;
+  /** Where the text stands. */
+  place: Omit<ExportPlace, "line">;
+  /** What the text holds, for a text that dp reads as more than words. */
+  read?: () => unknown;
 }
 
-/** Every string inside `value`, with its path: an array item with a string `id` or `key` is named by it, else by its index. */
-function walkStrings(value: unknown, at: string, visit: (at: string, text: string) => void): void {
+/**
+ * Every string inside `value`, with its path and the way to it: an array item with a string `id` or `key` is named by it, else by its index.
+ * `visit` ends the walk by returning true.
+ */
+function walkStrings(value: unknown, at: string, visit: (at: string, text: string, way: Way | null) => boolean | void): void {
   // With a list of its own, not by calling itself: a JSON text can be nested deeper than calls can be. The last one added is next.
-  const todo = [{ value, at }];
+  const todo: { value: unknown; at: string; way: Way | null }[] = [{ value, at, way: null }];
   for (let next = todo.pop(); next; next = todo.pop()) {
-    const { value, at } = next;
+    const { value, at, way } = next;
     if (typeof value === "string") {
-      if (value) visit(at, value);
+      if (value && visit(at, value, way) === true) return;
     } else if (Array.isArray(value)) {
       for (let i = value.length - 1; i >= 0; i--) {
         const x: unknown = value[i];
-        const id = isObj(x) ? (typeof x.id === "string" && x.id ? x.id : typeof x.key === "string" && x.key ? x.key : null) : null;
-        todo.push({ value: x, at: `${at}[${id ?? i}]` });
+        const text = (k: string): string | null => (isObj(x) && typeof x[k] === "string" && x[k] ? (x[k] as string) : null);
+        const id = text("id") ?? text("key");
+        // An acknowledgement is known by its finding. Only the way says so: the names of fields stay as they are.
+        todo.push({ value: x, at: `${at}[${id ?? i}]`, way: { part: id ?? text("finding") ?? i, before: way } });
       }
-    } else if (isObj(value)) for (const [k, x] of Object.entries(value).reverse()) todo.push({ value: x, at: `${at}.${k}` });
+    } else if (isObj(value)) for (const [k, x] of Object.entries(value).reverse()) todo.push({ value: x, at: `${at}.${k}`, way: { part: k, before: way } });
+  }
+}
+
+/** What `text` holds when it is JSON of more than one value (a dp.* property), else undefined. */
+function jsonIn(text: string): unknown {
+  const t = text.trim();
+  if (!t.startsWith("[") && !t.startsWith("{")) return undefined;
+  try {
+    return JSON.parse(t) as unknown;
+  } catch {
+    return undefined;
   }
 }
 
 /** The strings of a field's text: the text, and the string leaves when it holds JSON (a dp.* property). */
 function piecesOf(text: string): string[] {
   const out = [text];
-  const t = text.trim();
-  if (t.startsWith("[") || t.startsWith("{")) {
-    try {
-      walkStrings(JSON.parse(t), "", (_at, s) => out.push(s));
-    } catch {
-      /* not JSON: the text alone */
-    }
-  }
+  walkStrings(jsonIn(text), "", (_at, s) => void out.push(s));
   return out;
 }
 
 /** Every text field of the exported model, named stably (see the file header). */
 export function namedTexts(project: Project, answers: ReadonlyMap<string, unknown>): Named[] {
   const out: Named[] = [];
-  const add = (field: string, text: unknown) => {
-    if (typeof text === "string" && text) out.push({ field, text });
-  };
-  const props = (prefix: string, p: Record<string, string> | null | undefined) => {
-    for (const [k, v] of Object.entries(p ?? {})) add(`${prefix}.${k}`, v);
+  const add = (field: string, text: unknown, kind: ExportPlace["kind"], id: string, path: ExportPlace["path"], read?: Named["read"]) => {
+    if (typeof text === "string" && text) out.push({ field, text, place: { kind, id, path }, ...(read ? { read } : {}) });
   };
   const ws = project.workspace;
-  add("workspace.name", ws.name);
-  add("workspace.description", ws.description);
-  props("workspace", ws.properties);
+  add("workspace.name", ws.name, "project", "", ["name"]);
+  add("workspace.description", ws.description, "project", "", ["description"]);
+  for (const [k, v] of Object.entries(ws.properties ?? {})) add(`workspace.${k}`, v, "project", "", [k]);
 
   const idx = buildIndex(ws);
-  const plain = (prefix: string, o: Element | WsRelationship) => {
-    for (const f of ["name", "description", "technology", "url", "tags", "location"] as const) add(`${prefix}.${f}`, (o as unknown as Record<string, unknown>)[f]);
-    props(prefix, o.properties);
+  const plain = (kind: "element" | "relationship", o: Element | WsRelationship) => {
+    for (const f of ["name", "description", "technology", "url", "tags", "location"] as const) add(`${kind}:${o.id}.${f}`, (o as unknown as Record<string, unknown>)[f], kind, o.id, [f]);
+    for (const [k, v] of Object.entries(o.properties ?? {})) add(`${kind}:${o.id}.${k}`, v, kind, o.id, [k]);
   };
-  for (const el of idx.elements.values()) plain(`element:${el.id}`, el);
-  for (const r of idx.relationships.values()) plain(`relationship:${r.id}`, r);
+  for (const el of idx.elements.values()) plain("element", el);
+  for (const r of idx.relationships.values()) plain("relationship", r);
   for (const v of allViews(ws)) {
-    add(`view:${v.key}.title`, v.title);
-    add(`view:${v.key}.description`, v.description);
-    props(`view:${v.key}`, v.properties);
-    for (const rv of v.relationships ?? []) add(`view:${v.key}.${rv.order ? `step${rv.order}` : rv.id}.description`, rv.description);
+    const text = (name: string, value: unknown, path: ExportPlace["path"]) => add(`view:${v.key}.${name}`, value, "diagram", v.key, path);
+    text("title", v.title, ["title"]);
+    text("description", v.description, ["description"]);
+    for (const [k, x] of Object.entries(v.properties ?? {})) text(k, x, [k]);
+    for (const rv of v.relationships ?? [])
+      text(`${rv.order ? `step${rv.order}` : rv.id}.description`, rv.description, rv.order ? ["steps", String(rv.order), rv.id, "description"] : ["relationships", rv.id, "description"]);
   }
 
   // The decision files as they are (every field of a record is in its text).
@@ -243,7 +239,11 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
   } catch {
     /* none */
   }
-  for (const name of names) if (DECISION_FILE_RE.test(name)) add(`decision:${name}`, fs.readFileSync(path.join(ddir, name), "utf8"));
+  for (const name of names)
+    if (DECISION_FILE_RE.test(name)) {
+      const text = fs.readFileSync(path.join(ddir, name), "utf8");
+      add(`decision:${name}`, text, "decision", name, [], () => parseDecision(name, text));
+    }
 
   // The reference notes as they are.
   const rdir = referencePath(project.root);
@@ -253,26 +253,130 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
   } catch {
     /* none */
   }
-  for (const name of refs) if (isReferenceFile(name)) add(`reference:${name}`, fs.readFileSync(path.join(rdir, name), "utf8"));
+  for (const name of refs)
+    if (isReferenceFile(name)) {
+      const text = fs.readFileSync(path.join(rdir, name), "utf8");
+      const slug = name.slice(0, -".md".length);
+      add(`reference:${name}`, text, "reference", slug, [], () => parseReference(slug, text));
+    }
 
   const comments = answers.get("/comments") as CommentList | undefined;
   for (const t of comments?.threads ?? []) {
     const { replies, ...thread } = t;
-    walkStrings(thread, "", (_at, s) => add(`comment:${t.id}`, s));
-    for (const r of replies ?? []) walkStrings(r, "", (_at, s) => add(`comment:${t.id}.${r.id}`, s));
+    walkStrings(thread, "", (_at, s, way) => add(`comment:${t.id}`, s, "comment", t.id, partsOf(way)));
+    for (const r of replies ?? []) walkStrings(r, "", (_at, s, way) => add(`comment:${t.id}.${r.id}`, s, "comment", t.id, ["replies", r.id, ...partsOf(way)]));
   }
   const checklist = answers.get("/checklist") as ChecklistResponse | undefined;
-  for (const item of checklist?.items ?? []) walkStrings(item, "", (_at, s) => add(`checklist:${item.id}`, s));
+  for (const item of checklist?.items ?? []) walkStrings(item, "", (_at, s, way) => add(`checklist:${item.id}`, s, "checklist", item.id, partsOf(way)));
 
-  walkStrings(project.sidecar, "sidecar", add);
+  walkStrings(project.sidecar, "sidecar", (at, s, way) => add(at, s, "settings", "", partsOf(way)));
   return out;
 }
+
+/** What is looked for in a text: whether a piece of it is meant, and in which line of that piece it stands. */
+interface Sought {
+  is(piece: string): boolean;
+  line(piece: string): number | undefined;
+}
+
+/** Where in the field `n` the first text stands that is `sought`: the way goes on into what the field holds, as far as one text of it is meant by itself. */
+function placeOf({ text, place, read }: Named, sought: Sought): ExportPlace {
+  let [way, piece]: [Way | null, string] = [null, text];
+  try {
+    const inner = read ? read() : jsonIn(text);
+    walkStrings(inner, "", (_at, s, to) => {
+      if (!sought.is(s)) return false;
+      [way, piece] = [to, s];
+      return true;
+    });
+    // No text by itself, but a key with its value: the item of the list that they are in.
+    if (way === null && !read && Array.isArray(inner)) {
+      const i = inner.findIndex((x) => isObj(x) && sought.is(JSON.stringify(x)));
+      if (i >= 0) way = { part: i, before: null };
+    }
+  } catch {
+    // A file dp cannot read, or a value nested too deep to write out: the field is known all the same.
+  }
+  // Example data that is JSON over several lines is shown as it is written, so the line is one of the whole text.
+  const lines = piece.includes("\n") ? piece : read ? "" : text;
+  const line = lines.includes("\n") ? sought.line(lines) : undefined;
+  return { ...place, path: [...place.path, ...partsOf(way)].slice(0, WAY_MAX), ...(line === undefined ? {} : { line }) };
+}
+
+/** The lists of `/state` whose items have a place of their own. */
+const STATE_LISTS: Readonly<Record<string, ExportPlace["kind"]>> = { elements: "element", relationships: "relationship", diagrams: "diagram", flows: "diagram", decisions: "decision" };
+
+/** What the text of an answer is about, for a text that is in no field, such as an ID: the thing alone. Null: nothing of the project. */
+function placeInAnswer(key: string, way: Way | null): ExportPlace | null {
+  const diagram = "/diagrams/";
+  if (key.startsWith(diagram)) return { kind: "diagram", id: decodeURIComponent(key.slice(diagram.length)), path: [] };
+  const [list, id] = partsOf(way);
+  const kind = key === "/state" && typeof list === "string" && Object.hasOwn(STATE_LISTS, list) ? STATE_LISTS[list]! : null;
+  return kind && typeof id === "string" ? { kind, id, path: [] } : null;
+}
+
+/** How much of a hash stands for something in the report. */
+const HASH_SHOWN = 12;
+
+/** The field that is a thing's own name, with its ID: an element, a diagram, and what the settings of the project list (a lens). */
+const OWN_NAME = /^(?:element:(.+)\.name|view:(.+)\.title|sidecar\.\w+\[(.+)\]\.name)$/s;
+/** From this length on, an ID can be the cut start of a name. */
+const CUT_ID = 60;
+
+/**
+ * The IDs that were made from a name that looks like a secret: "password: hunter2" gives the ID "password-hunter2", which looks like none any more and
+ * says as much. The file of a decision or a reference note has its title as its name, cut at its end, and the title stands in it as a heading.
+ */
+function idsOfSecrets(named: readonly Named[], looksSecret: (text: string) => boolean): string[] {
+  const out: string[] = [];
+  for (const { field, text } of named) {
+    const own = OWN_NAME.exec(field);
+    const file = /^(?:decision:\d+-|reference:)(.+)\.md$/s.exec(field);
+    const id = own?.slice(1).find((x) => x !== undefined) ?? file?.[1];
+    if (!id) continue;
+    const names = own ? [text] : text.split("\n").flatMap((l) => (l.startsWith("# ") ? [l.slice(2).trim()] : []));
+    // The number that makes an ID its own ("-2") stands behind the cut.
+    const start = id.replace(/-\d+$/, "");
+    const fits = (slug: string): boolean => id.includes(slug) || ((!!file || start.length >= CUT_ID) && slug.startsWith(start));
+    if (names.some((name) => name && fits(slugify(name)) && looksSecret(name))) out.push(id);
+  }
+  return out;
+}
+
+/** Whether a name or an ID may be a secret itself, or says one (`idsOfSecrets`). */
+type Tells = (part: string) => boolean;
+
+/** What stands for an ID that may be a secret itself where the page has to find it again: it knows the IDs, and this is a part of the hash of one. */
+const standIn = (id: string): string => `hidden-${sha256(id).slice(0, HASH_SHOWN)}`;
+
+/** A place with none of these in it. */
+function sayablePlace(place: ExportPlace | null, tells: Tells): ExportPlace | null {
+  const said = <T extends string | number>(part: T) => (typeof part === "string" && tells(part) ? standIn(part) : part);
+  return place && { ...place, id: String(said(place.id)), path: place.path.map(said) };
+}
+
+/**
+ * The name of a field as the report says it. An element that was named like a secret can have it as its ID, and so in the name of each of its
+ * fields: a part of a hash stands there then, the same in every run, so that the field can still be allowed by its name.
+ */
+function sayable(field: string, tells: Tells): string {
+  if (!tells(field)) return field;
+  // What it is a field of stays: an element, or a list of the project's settings ("sidecar.lenses.hidden-….name").
+  const list = /^sidecar\.\w+(?=\[)/.exec(field)?.[0];
+  const kind = /^[a-z]+:/.exec(field)?.[0] ?? (list && !tells(list) ? `${list}.` : "");
+  const [end = ""] = /\.[^.]*$/.exec(field) ?? [];
+  const last = tells(end) ? "" : end;
+  return `${kind}hidden-${sha256(field.slice(0, field.length - last.length)).slice(0, HASH_SHOWN)}${last}`;
+}
+
+/** The mark of a text under the name of its field (`ExportSecret.mark`). */
+const markOf = (key: string, field: string, text: string): string => crypto.createHmac("sha256", key).update(`${field}\0${text}`).digest("hex").slice(0, 32);
 
 /**
  * The secret-looking values in what will be exported: the named fields first, then every string of the data files.
  * A data string that a flagged named field explains (one holds the other) is not listed again.
  */
-export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string, unknown>, meta: ExportMeta): SecretHit[] {
+function findSecrets(named: readonly Named[], answers: ReadonlyMap<string, unknown>, meta: ExportMeta, markKey: string): { hits: SecretHit[]; tells: Tells } {
   const memo = new Map<string, string | null>();
   const check = (text: string): string | null => {
     let r = memo.get(text);
@@ -282,35 +386,49 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
     }
     return r;
   };
-  const hits = new Map<string, string>();
+  const secret: Sought = { is: (piece) => check(piece) !== null, line: (piece) => redactText(piece).items[0]?.line };
+  const unsaid = idsOfSecrets(named, (text) => check(text) !== null);
+  const tells: Tells = (part) => check(part) !== null || unsaid.some((id) => part.includes(id));
+  const hits = new Map<string, SecretHit>();
+  const hit = (field: string, text: string, reason: string, place: ExportPlace | null) => {
+    // A text that stands twice under one name (the title of a comment and of its file) is one: the first of them is led to.
+    if (!hits.has(field)) hits.set(field, { field, reason, place, mark: markOf(markKey, field, text) });
+  };
+  /** Which text each name stands for. */
+  const textOf = new Map<string, string>();
+  /** Two texts can have one name (steps of a flow that run side by side, the texts of a comment). Each that is flagged has its own, so that no tick lets two go. */
+  const fieldOf = (field: string, text: string): string => {
+    const said = sayable(field, tells);
+    let name = said;
+    for (let n = 2; textOf.has(name) && textOf.get(name) !== text; n++) name = `${said}#${n}`;
+    textOf.set(name, text);
+    return name;
+  };
   const flagged: string[] = [];
   for (const n of named) {
     // The text, and each string inside it when it holds JSON: a multi-line value is one line in its JSON text.
     // Only the pieces that are flagged themselves explain a data string: a harmless piece ("JSON") would explain too much.
     const pieces = piecesOf(n.text).filter((p) => check(p) !== null);
     if (!pieces.length) continue;
-    if (!hits.has(n.field)) hits.set(n.field, check(pieces[0]!)!);
+    hit(fieldOf(n.field, n.text), n.text, check(pieces[0]!)!, placeOf(n, secret));
     flagged.push(...pieces);
   }
   const explained = (s: string) => flagged.some((p) => p.includes(s) || s.includes(p));
-  const backstop = (at: string, s: string) => {
+  const backstop = (at: string, s: string, place: () => ExportPlace | null) => {
     const why = check(s);
     if (!why || explained(s)) return;
-    const field = `data:${at}`;
-    if (!hits.has(field)) hits.set(field, why);
+    hit(fieldOf(`data:${at}`, s), s, why, place());
   };
-  walkStrings(meta, "meta", backstop);
-  for (const key of [...answers.keys()].sort(byText)) walkStrings(answers.get(key), key, backstop);
-  return [...hits].map(([field, reason]) => ({ field, reason }));
+  walkStrings(meta, "meta", (at, s) => backstop(at, s, () => null));
+  for (const key of [...answers.keys()].sort(byText)) walkStrings(answers.get(key), key, (at, s, way) => backstop(at, s, () => placeInAnswer(key, way)));
+  return { hits: [...hits.values()], tells };
 }
 
 /** The start of the field name of a text file. */
 const FILE_FIELD = "attachment:";
-/** How much of a hash names a file in the report. */
-const HASH_SHOWN = 12;
 
-/** The secret-looking text files among the stored ones. `called`: what the reason calls the file. */
-function secretFiles(held: AttachedFiles["held"], called: (hash: string) => string): SecretHit[] {
+/** The secret-looking text files among the stored ones. `called`: what the reason calls the file. Each is led to where it hangs, or where a text shows it. */
+function secretFiles(held: AttachedFiles["held"], called: (hash: string) => string, named: readonly Named[], markKey: string): SecretHit[] {
   const starts = new Map<string, number>();
   for (const { hash } of held) starts.set(hash.slice(0, HASH_SHOWN), (starts.get(hash.slice(0, HASH_SHOWN)) ?? 0) + 1);
   return held.flatMap(({ hash, text }) => {
@@ -318,8 +436,17 @@ function secretFiles(held: AttachedFiles["held"], called: (hash: string) => stri
     if (piece === undefined) return [];
     // Two files whose hashes start alike get their whole hash: a name never lets two files through.
     const start = hash.slice(0, HASH_SHOWN);
-    return [{ field: `${FILE_FIELD}${starts.get(start) === 1 ? start : hash}`, reason: `the attached file ${called(hash)} ${secretIn(piece)}` }];
+    const field = `${FILE_FIELD}${starts.get(start) === 1 ? start : hash}`;
+    const holder = named.find((n) => n.text.includes(hash));
+    const place = holder ? placeOf(holder, { is: (s) => s.includes(hash), line: (s) => s.slice(0, s.indexOf(hash)).split("\n").length }) : null;
+    return [{ field, reason: `the attached file ${called(hash)} ${secretIn(piece)}`, place, mark: markOf(markKey, field, hash) }];
   });
+}
+
+/** The place in the project itself, for an export without what a role cannot see: an item that was left out of a list moved the ones behind it, so a number says nothing. */
+function placeForRole(place: ExportPlace | null): ExportPlace | null {
+  const n = place?.path.findIndex((p) => typeof p === "number") ?? -1;
+  return place && n >= 0 ? { ...place, path: place.path.slice(0, n) } : place;
 }
 
 // ---------------------------------------------------------------- counts and lists
@@ -359,18 +486,31 @@ const KIND_LABEL: Record<string, [string, string]> = {
 };
 const KIND_ORDER = ["person", "softwareSystem", "container", "component"];
 
+const HIDDEN = "(hidden: it looks like a secret)";
+
 /** A value as the report shows it: one line, at most 60 characters, and never a value that looks like a secret. */
 function shown(value: string): string {
-  if (secretIn(value)) return "(hidden: it looks like a secret)";
+  if (secretIn(value)) return HIDDEN;
   const one = value.replace(/\s+/g, " ").trim();
   return one.length > 60 ? `${one.slice(0, 57)}...` : one;
 }
 
+/** What a row is about, whole: a name that looks like a secret is not said here either. */
+const called = (name: string): string => (secretIn(name) ? HIDDEN : name);
+
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
-function list(heading: string, items: string[], note: string, most = 5): MayNotLeave {
-  return { heading, count: items.length, examples: items.slice(0, most), note };
+/** One part of `mayNotLeave`: its first five rows, or the first `most`. */
+function list(
+  heading: string,
+  items: string[],
+  leaveOut: WithoutName | null,
+  { about = null, stays = null, most = 5 }: Partial<Pick<ExportConcern, "about" | "stays">> & { most?: number } = {},
+): ExportConcern {
+  return { heading, count: items.length, examples: items.slice(0, most), about, leaveOut, stays };
 }
+
+const ATTACHED_FILES = "Attached files";
 
 /** How many attached files are listed when they are in the export: whoever passes it on should see which files go with it. */
 const ATTACHED_SHOWN = 50;
@@ -394,10 +534,9 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     const bytes = file?.size ?? ref?.size;
     return `${called(hash)} (${bytes === undefined ? "shown or linked in a text" : what + sizeWords(bytes)})`;
   };
-  const keepNames = "Keep only the file names of paths on someone's computer with --without local-paths";
   if (!attached) {
     const rows = listed.map((a) => (isStored(a) ? withSize(a.hash) : onSomeonesComputer(a)));
-    return { called, count: rows.length, figures: null, list: list("Attached files", rows, `Listed by name and size: the files themselves are not in the export. ${keepNames}.`) };
+    return { called, count: rows.length, figures: null, list: list(ATTACHED_FILES, rows, "local-paths", { about: "Listed by name and size: the files themselves are not in the export." }) };
   }
   // In the order of the answers, then those that are only shown or linked in a text.
   const all = [...new Set([...refs.keys(), ...held.keys(), ...attached.missing, ...attached.changed])];
@@ -418,14 +557,18 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     ),
     ...local,
   ];
-  const note = held.size
-    ? `The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken. ${keepNames}; it does not change what is inside a file.`
-    : `None of the files is in the export. ${keepNames}.`;
+  const says = held.size
+    ? {
+        about:
+          "The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken.",
+        stays: "It does not change what is inside a file.",
+      }
+    : { about: "None of the files is in the export." };
   return {
     called,
     count: rows.length,
     figures: { held: held.size, bytes: attached.held.reduce((n, f) => n + f.size, 0), missing: missing.length, changed: changed.size, local: local.length },
-    list: list("Attached files", rows, note, ATTACHED_SHOWN),
+    list: list(ATTACHED_FILES, rows, "local-paths", { ...says, most: ATTACHED_SHOWN }),
   };
 }
 
@@ -445,28 +588,30 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
 };
 
 const WITH_WORDS: Record<WithName, string> = {
-  attachments: "the attached files themselves: the page lists them by name only (add with --with attachments)",
-  code: "code files from the code folder (add with --with code: not available yet)",
-  checklist: "the checklist (add with --with checklist)",
-  "import-review": "the import review data (add with --with import-review: not available yet)",
-  "bmo-runs": "the assistant's runs (add with --with bmo-runs: not available yet)",
-  metrics: "the Metrics page: the figures of the model (add with --with metrics)",
+  attachments: "the attached files themselves: the page lists them by name only",
+  code: "code files from the code folder",
+  checklist: "the checklist",
+  "import-review": "the import review data",
+  "bmo-runs": "the assistant's runs",
+  metrics: "the Metrics page: the figures of the model",
 };
 
 export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing state, the assistant's settings)", "credentials", "users and role assignments", "drafts", "sign-in data"];
 
-/** What of the design reviews is not in the export, and what was made from it. */
-function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }: LeftOutRows): string[] {
+/** What of the design reviews is not in the export, and what was made from it and is. */
+function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }: LeftOutRows): { out: string[]; stillIn: ExportLeftOut["stillIn"] } {
   const out: string[] = [];
+  const stillIn: ExportLeftOut["stillIn"] = [];
   if (draftReviews) out.push(`${plural(draftReviews, "design review")} of drafts: drafts are never exported`);
   if (rows) out.push(`${plural(rows, "row")} of design reviews with the title of a finding, a reference note or a decision that is left out`);
   if (followUps) out.push(`${plural(followUps, "follow-up")} made from these rows of design reviews`);
   if (comments)
-    out.push(
-      `NOT left out: ${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding, a reference note or a decision): they can repeat it. Leave all comments out with --without comments`,
-    );
-  if (bmoWords) out.push(`NOT left out: ${plural(bmoWords, "task or comment", "tasks and comments")} made from BMO's answers: they can repeat what you leave out`);
-  return out;
+    stillIn.push({
+      what: `${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding, a reference note or a decision): they can repeat it`,
+      leaveOut: "comments",
+    });
+  if (bmoWords) stillIn.push({ what: `${plural(bmoWords, "task or comment", "tasks and comments")} made from BMO's answers: they can repeat what you leave out`, leaveOut: null });
+  return { out, stillIn };
 }
 
 /** Who the export is for, and what it leaves out for them. The report is read by the person who exports, who has every file: it is not in the export. */
@@ -520,7 +665,7 @@ export function buildReport(input: ReportInput): ExportReport {
   }
 
   // What commonly should not leave the team.
-  const name = new Map(state.elements.map((e) => [e.id, e.name]));
+  const name = new Map(state.elements.map((e) => [e.id, called(e.name)]));
   const relName = (r: { sourceId: string; destinationId: string; description: string }) => `${name.get(r.sourceId) ?? r.sourceId} -> ${name.get(r.destinationId) ?? r.destinationId}`;
   const authors = new Map<string, number>();
   const count = (a: string | undefined) => {
@@ -534,23 +679,23 @@ export function buildReport(input: ReportInput): ExportReport {
   // Who set the stars of a rating (MOD-14): each name once.
   const raters = [...new Set(state.elements.flatMap((e) => e.characteristics.flatMap((r) => (typeof r.by === "string" && r.by ? [r.by] : []))))].sort(byText);
   const cur = state.costSettings?.currency ?? "";
-  const costs = state.elements.flatMap((e) => e.cost.map((c) => `${e.name}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
+  const costs = state.elements.flatMap((e) => e.cost.map((c) => `${name.get(e.id)}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
   const sensitive = [
-    ...state.elements.flatMap((e) => e.sensitive.map((s) => `${e.name}: ${shown(s.item)} (${s.level})`)),
+    ...state.elements.flatMap((e) => e.sensitive.map((s) => `${name.get(e.id)}: ${shown(s.item)} (${s.level})`)),
     ...state.relationships.flatMap((r) => r.sensitive.map((s) => `${relName(r)}: ${shown(s.item)} (${s.level})`)),
   ];
   const data = state.elements.flatMap((e) =>
-    (e.data ?? []).map((d) => `${e.name}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
+    (e.data ?? []).map((d) => `${name.get(e.id)}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
   );
-  const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${e.name}: ${shown(e.runUrl)}`);
+  const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${name.get(e.id)}: ${shown(e.runUrl)}`);
   const links = [
-    ...state.elements.flatMap((e) => e.links.map((l) => `${e.name}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`)),
-    ...state.elements.filter((e) => e.url).map((e) => `${e.name}: ${shown(e.url)}`),
+    ...state.elements.flatMap((e) => e.links.map((l) => `${name.get(e.id)}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`)),
+    ...state.elements.filter((e) => e.url).map((e) => `${name.get(e.id)}: ${shown(e.url)}`),
     ...[...buildIndex(input.project.workspace).relationships.values()]
       .filter((r) => r.url)
       .map((r) => `${relName({ sourceId: r.sourceId, destinationId: r.destinationId, description: r.description ?? "" })}: ${shown(r.url ?? "")}`),
   ];
-  const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
+  const owners = state.elements.filter((e) => e.owner).map((e) => `${name.get(e.id)}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
   const listed = attachmentsIn(answers);
   const files = attachedPart(listed, input.attached);
@@ -575,7 +720,7 @@ export function buildReport(input: ReportInput): ExportReport {
     const t = f.target;
     const rel = t.type === "relationship" ? state.relationships.find((r) => r.id === t.id) : undefined;
     const view = t.type === "diagram" ? [...state.diagrams, ...state.flows].find((d) => d.key === t.id) : undefined;
-    const about = t.type === "project" ? "The project" : rel ? relName(rel) : (view?.title ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
+    const about = t.type === "project" ? "The project" : rel ? relName(rel) : ((view && called(view.title)) ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
   // What a stranger would look for first: all of it can be read from the model too, but here it is a list.
@@ -587,41 +732,49 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   // The start is enough: a long one is cut in the title.
   const hidden = [...new Set(named.map((n) => n.trim()))].filter((n) => secretIn(n)).map((n) => n.slice(0, 40));
-  const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? "(hidden: it looks like a secret)" : shown(title));
+  const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? HIDDEN : shown(title));
   const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shownTitle(f.title));
   const mayNotLeave = [
-    list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),
-    list("Findings about security and sensitive data", aboutSecurity, "Leave them out with --without findings."),
+    list("Acknowledgements", acknowledgements, "findings"),
+    list("Findings about security and sensitive data", aboutSecurity, "findings"),
     list(
       "Comment authors",
       [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),
-      "Leave the comments out with --without comments.",
+      "comments",
     ),
-    list("Names of people who set stars", raters.map(shown), "There is no switch: change the model to leave them out."),
-    list("Cost lines", costs, "Leave them out with --without costs."),
-    list("Sensitive-data markers", sensitive, "There is no switch: change the model to leave them out."),
-    list("Data and its owners", data, "There is no switch: change the model to leave them out."),
-    list("Run addresses", addresses, "Leave them out with --without addresses."),
-    list("Links", links, "Leave them out with --without links."),
-    list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
-    list(
-      "Local paths",
-      localPaths,
-      `A path can hold a user name. Keep only the file names with --without local-paths${pathsInFiles.length ? "; it does not change the text of an attached file" : ""}.`,
-    ),
+    list("Names of people who set stars", raters.map(shown), null),
+    list("Cost lines", costs, "costs"),
+    list("Sensitive-data markers", sensitive, null),
+    list("Data and its owners", data, null),
+    list("Run addresses", addresses, "addresses"),
+    list("Links", links, "links"),
+    list("Owners", owners, "owners", { about: emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address.` : null }),
+    list("Local paths", localPaths, "local-paths", {
+      about: "A path can hold a user name.",
+      stays: pathsInFiles.length ? "It does not change the text of an attached file." : null,
+    }),
     files.list,
   ];
 
   const audience = { role: input.role?.name ?? null, lines: audienceLines(input) };
 
-  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
-  const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
-  byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
-  if (state.relationships.some((r) => r.contracts.length)) byDefault.push("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
-  byDefault.push(...leftOutOfReviews(input.leftOutRows));
+  const byChoice = [...input.choices.without].sort(byText).map((name) => ({ name, what: WITHOUT_WORDS[name] }));
+  const byDefault: ExportLeftOut["byDefault"] = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => ({ what: WITH_WORDS[n], add: n, notYet: NOT_AVAILABLE_YET.includes(n) }));
+  const always = (what: string): void => void byDefault.push({ what, add: null, notYet: false });
+  always("the import review and the assistant's handoff files (architecture/import/)");
+  if (state.relationships.some((r) => r.contracts.length)) always("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
+  const { out: ofReviews, stillIn } = leftOutOfReviews(input.leftOutRows);
+  ofReviews.forEach(always);
 
   // The secret check: named fields, then every string of the data files, then the text files by themselves.
-  const hits = [...findSecrets(namedTexts(input.project, answers), answers, meta), ...secretFiles(input.attached?.held ?? [], files.called)];
+  const texts = namedTexts(input.project, answers);
+  const markKey = input.markKey ?? crypto.randomBytes(32).toString("hex");
+  const { hits: found, tells } = findSecrets(texts, answers, meta, markKey);
+  const hits = [...found, ...secretFiles(input.attached?.held ?? [], files.called, texts, markKey)].map((h) => ({
+    ...h,
+    place: sayablePlace(input.seen ? placeForRole(h.place) : h.place, tells),
+  }));
+  const ids = [...state.elements, ...state.relationships].map((o) => o.id).concat([...state.diagrams, ...state.flows].map((d) => d.key));
   const allow = new Set(input.allow);
   const refused = hits.filter((h) => !allow.has(h.field));
   const allowed = hits.filter((h) => allow.has(h.field));
@@ -653,8 +806,9 @@ export function buildReport(input: ReportInput): ExportReport {
     },
     mayNotLeave,
     audience,
-    leftOut: { byChoice, byDefault, never: [...NEVER_EXPORTED] },
+    leftOut: { byChoice, byDefault, stillIn, never: [...NEVER_EXPORTED] },
     secrets: { refused, allowed, allowNotFound },
+    hiddenIds: ids.filter(tells).map(standIn),
     form: "folder",
     files: input.files.size,
     bytes,
@@ -665,16 +819,52 @@ export function buildReport(input: ReportInput): ExportReport {
 /** The report of an export as one file, made from the report of the files that `page` holds. */
 export const forOneFile = (report: ExportReport, page: Buffer): ExportReport => ({ ...report, form: "file", files: 1, bytes: page.length, hash: sha256(page) });
 
+/** The report of an export as one file as the page gets it. */
+export const factsOf = ({ project, version, commit, date, counts, mayNotLeave, audience, leftOut, secrets, hiddenIds, bytes, hash }: ExportReport): ExportFacts => ({
+  project: secretIn(project) ? null : project,
+  version,
+  commit,
+  date,
+  counts,
+  mayNotLeave,
+  audience,
+  leftOut,
+  refused: secrets.refused,
+  hiddenIds,
+  bytes,
+  largeForMail: bytes >= MAIL_BYTES,
+  hash,
+});
+
 // ---------------------------------------------------------------- as text
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The line of the attached files under "In the export". */
-function attachedLine({ attachments, attachedFiles: f }: ExportReport["counts"]): string {
+function attachedLine({ attachments, attachedFiles: f }: ExportCounts): string {
   if (!attachments) return "0";
   if (!f) return `${attachments} (listed by name; the files themselves are not in the export)`;
   const others = [f.missing && `${f.missing} missing`, f.changed && `${f.changed} changed`, f.local && `${f.local} on someone's computer`].filter(Boolean);
   return `${attachments} (${plural(f.held, "file")} in the export, ${sizeWords(f.bytes)}${others.length ? `; not in it: ${others.join(", ")}` : ""})`;
+}
+
+/** How a kind of thing is left out with the command, and what there is to know about it. */
+export function noteOf({ heading, about, leaveOut, stays }: ExportConcern): string {
+  const them = leaveOut === "comments" ? "the comments" : "them";
+  const names = heading === ATTACHED_FILES ? "the file names of paths on someone's computer" : "the file names";
+  const how = leaveOut === null ? "There is no switch: change the model to leave them out" : `${leaveOut === "local-paths" ? `Keep only ${names}` : `Leave ${them} out`} with --without ${leaveOut}`;
+  return `${about ? `${about} ` : ""}${how}${stays ? `; ${stays[0]!.toLowerCase()}${stays.slice(1)}` : "."}`;
+}
+
+/** What is left out, with the options of the command: by choice, and by default. */
+export function leftOutLines({ byChoice, byDefault, stillIn }: ExportLeftOut): { byChoice: string[]; byDefault: string[] } {
+  return {
+    byChoice: byChoice.map(({ name, what }) => `--without ${name}: ${what}${EXISTS_NOW.includes(name) ? " left out" : ": nothing of this kind exists yet"}`),
+    byDefault: [
+      ...byDefault.map(({ what, add, notYet }) => (add === null ? what : `${what} (add with --with ${add}${notYet ? ": not available yet" : ""})`)),
+      ...stillIn.map(({ what, leaveOut }) => `NOT left out: ${what}${leaveOut === null ? "" : `. Leave all ${leaveOut} out with --without ${leaveOut}`}`),
+    ],
+  };
 }
 
 /** The report as plain text for the terminal. */
@@ -706,19 +896,20 @@ export function formatReport(r: ExportReport): string {
     if (!m.count) continue;
     for (const e of m.examples) line(`    - ${e}`);
     if (m.count > m.examples.length) line(`    ... and ${m.count - m.examples.length} more`);
-    line(`    ${m.note}`);
+    line(`    ${noteOf(m)}`);
   }
   line();
   line("Who it is for");
   for (const l of r.audience.lines) line(`  ${l}`);
   line();
   line("Left out");
-  if (r.leftOut.byChoice.length) {
+  const { byChoice, byDefault } = leftOutLines(r.leftOut);
+  if (byChoice.length) {
     line("  By your choice:");
-    for (const l of r.leftOut.byChoice) line(`    - ${l}`);
+    for (const l of byChoice) line(`    - ${l}`);
   }
   line("  By default:");
-  for (const l of r.leftOut.byDefault) line(`    - ${l}`);
+  for (const l of byDefault) line(`    - ${l}`);
   line("  Never exported:");
   for (const l of r.leftOut.never) line(`    - ${l}`);
   line();

@@ -3,6 +3,7 @@
  * what is being watched (revisit triggers and dates), the latest decisions, and the shared catalog.
  */
 
+import { encodePart } from "../common/encodePart";
 import { plural } from "../common/plural";
 import { codeProblemText } from "../common/projectSettingsText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { Modal } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { AUTHOR_KEY, HOME_VIEW_KEY, countNewNotices, loadNoticeSeen, noticeSeenKey, storage } from "../preferences";
-import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard, type Thumb } from "../types";
+import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
@@ -23,6 +24,7 @@ import { isExport } from "../exportMode";
 import { VisibleOnly } from "../common/Visibility";
 import type { BmoStatus } from "../types";
 import { EmptyNote, EmptyPage } from "../common/Empty";
+import { DiagramPictures, LastOpened, ThumbView } from "./DiagramPictures";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -37,28 +39,6 @@ export function ago(iso: string): string {
   return unit(Math.round(s / (86400 * 365)), "year");
 }
 
-export function ThumbView({ thumb }: { thumb: Thumb | null }) {
-  if (!thumb) return <div className="thumb empty">No diagram yet</div>;
-  return (
-    <svg className="thumb" viewBox={`0 0 ${thumb.w} ${thumb.h}`} role="img" aria-label="The project's landscape">
-      {thumb.lines.map(([x1, y1, x2, y2], i) => (
-        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} className="thumb-line" />
-      ))}
-      {thumb.boxes.map((b, i) => (
-        <rect
-          key={i}
-          x={b.x}
-          y={b.y}
-          width={Math.max(2, b.w)}
-          height={Math.max(2, b.h)}
-          rx={b.kind === "person" ? Math.min(b.w, b.h) / 2 : 2}
-          className={`thumb-box k-${b.kind}${b.external ? " ext" : ""}`}
-        />
-      ))}
-    </svg>
-  );
-}
-
 /** Where an attention item leads. */
 function hrefOf(hub: HubInfo, a: { project: string; target: AttentionItem["target"] }): string | null {
   const pr = hub.mode === "hub" ? a.project : null;
@@ -69,7 +49,7 @@ function hrefOf(hub: HubInfo, a: { project: string; target: AttentionItem["targe
   if (t.type === "draft") return projectLink(pr, { model: `draft:${t.id}`, compare: "base" });
   if (t.type === "element") return projectLink(pr, { reveal: t.id });
   if (t.type === "page") return projectLink(pr, { page: t.id });
-  return `#/catalog?a=${encodeURIComponent(t.id)}`;
+  return `#/catalog?a=${encodePart(t.id)}`;
 }
 
 const SEV_ICON = { error: "warning", warn: "warning", info: "dots" } as const;
@@ -198,63 +178,74 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       </header>
 
       <div className="home-grid">
-        <section className="home-projects" aria-label="Projects">
-          <div className="home-toolbar">
-            <h2>{home.mode === "hub" ? "Projects" : "Project"}</h2>
-            <span className="grow" />
-            {home.projects.length > 3 && <input type="search" placeholder="Find a project…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a project" />}
-            <div className="seg" role="group" aria-label="View">
-              <button className={`ghost icon${view === "grid" ? " on" : ""}`} onClick={() => setV("grid")} aria-pressed={view === "grid"} title="Cards" data-testid="view-grid">
-                <Icon name="layout" size={14} />
-              </button>
-              <button className={`ghost icon${view === "list" ? " on" : ""}`} onClick={() => setV("list")} aria-pressed={view === "list"} title="List" data-testid="view-list">
-                <Icon name="panel" size={14} />
-              </button>
+        <div>
+          <LastOpened hub={hub} home={home} />
+          <section className="home-projects" aria-label="Projects">
+            <div className="home-toolbar">
+              <h2>{home.mode === "hub" ? "Projects" : "Project"}</h2>
+              <span className="grow" />
+              {home.projects.length > 3 && <input type="search" placeholder="Find a project…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a project" />}
+              <div className="seg" role="group" aria-label="View">
+                <button className={`ghost icon${view === "grid" ? " on" : ""}`} onClick={() => setV("grid")} aria-pressed={view === "grid"} title="Cards" data-testid="view-grid">
+                  <Icon name="layout" size={14} />
+                </button>
+                <button className={`ghost icon${view === "list" ? " on" : ""}`} onClick={() => setV("list")} aria-pressed={view === "list"} title="List" data-testid="view-list">
+                  <Icon name="panel" size={14} />
+                </button>
+              </div>
             </div>
-          </div>
-          {cards.length === 0 ? (
-            q ? (
-              <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
+            {cards.length === 0 ? (
+              q ? (
+                <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
+              ) : (
+                <EmptyPage title="No projects yet" testId="home-empty">
+                  {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
+                </EmptyPage>
+              )
+            ) : view === "grid" ? (
+              <div className="p-cards">
+                {cards.map((p) => (
+                  <ProjectTile
+                    key={p.id}
+                    p={p}
+                    hub={hub}
+                    newCount={newCounts[p.id] ?? 0}
+                    role={hub.projects.find((x) => x.id === p.id)?.role ?? null}
+                    onRemove={setRemoving}
+                    onSettings={setSettings}
+                  />
+                ))}
+              </div>
             ) : (
-              <EmptyPage title="No projects yet" testId="home-empty">
-                {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
-              </EmptyPage>
-            )
-          ) : view === "grid" ? (
-            <div className="p-cards">
-              {cards.map((p) => (
-                <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} onSettings={setSettings} />
-              ))}
-            </div>
-          ) : (
-            <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
-          )}
+              <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
+            )}
 
-          {home.decisions.length > 0 && (
-            <>
-              <h2 className="home-h2">Latest decisions</h2>
-              <table className="home-table" data-testid="home-decisions">
-                <tbody>
-                  {home.decisions.slice(0, 10).map((d) => (
-                    <tr key={`${d.project}/${d.file}`}>
-                      <td className="muted nowrap">{d.date}</td>
-                      {hub.mode === "hub" && <td className="muted">{projectName(d.project)}</td>}
-                      <td>
-                        <a href={projectLink(hub.mode === "hub" ? d.project : null, { page: `decisions/${d.id}` })}>
-                          <span className="dec-num">{d.id}</span> {d.title}
-                        </a>
-                      </td>
-                      <td className="muted small nowrap">{DECISION_KIND_INFO[d.kind]?.label}</td>
-                      <td>
-                        <StatusBadge status={d.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </section>
+            {home.decisions.length > 0 && (
+              <>
+                <h2 className="home-h2">Latest decisions</h2>
+                <table className="home-table" data-testid="home-decisions">
+                  <tbody>
+                    {home.decisions.slice(0, 10).map((d) => (
+                      <tr key={`${d.project}/${d.file}`}>
+                        <td className="muted nowrap">{d.date}</td>
+                        {hub.mode === "hub" && <td className="muted">{projectName(d.project)}</td>}
+                        <td>
+                          <a href={projectLink(hub.mode === "hub" ? d.project : null, { page: `decisions/${d.id}` })}>
+                            <span className="dec-num">{d.id}</span> {d.title}
+                          </a>
+                        </td>
+                        <td className="muted small nowrap">{DECISION_KIND_INFO[d.kind]?.label}</td>
+                        <td>
+                          <StatusBadge status={d.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
+        </div>
 
         <aside className="home-side">
           <section className="home-box" data-testid="home-attention">
@@ -469,7 +460,7 @@ interface Manage {
 function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: ProjectCard; hub: HubInfo; role: string | null; newCount: number } & Manage) {
   const href = projectLink(hub.mode === "hub" ? p.id : null);
   return (
-    <div className="p-card-wrap">
+    <div className={`p-card-wrap${p.pins.length ? " with-pins" : ""}`}>
       <a className={`p-card${p.catalog ? " catalog" : ""}`} href={href} data-testid={`project-${p.id}`}>
         <ThumbView thumb={p.thumb} />
         <div className="p-card-body">
@@ -497,6 +488,7 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           </p>
         </div>
       </a>
+      {/* Before the pins, as on the screen: they lie over the top of the card. */}
       {canManage(hub, p) && (
         <div className="p-card-tools">
           <button
@@ -511,6 +503,15 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           <button className="ghost small p-card-settings" aria-label={`Settings… (${p.name})`} onClick={() => onSettings({ id: p.id, name: p.name })} data-testid={`project-settings-${p.id}`}>
             Settings…
           </button>
+        </div>
+      )}
+      {p.pins.length > 0 && (
+        <div className="p-pins">
+          <div className="p-pins-head muted small">
+            <span>Pinned</span>
+            {p.morePins > 0 && <span>{p.morePins} more</span>}
+          </div>
+          <DiagramPictures list={p.pins.map((d) => ({ ...d, project: hub.mode === "hub" ? p.id : null }))} label={`Pinned diagrams of ${p.name}`} testId={`pins-${p.id}`} />
         </div>
       )}
     </div>

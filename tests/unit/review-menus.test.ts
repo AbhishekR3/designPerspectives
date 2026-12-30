@@ -30,7 +30,7 @@ type Asked = { pick?: string; scope?: string };
 function entries(target: unknown, o: { may?: boolean; readOnly?: boolean; removed?: boolean; selected?: string[] } = {}) {
   const asked: Asked[] = [];
   const context = {
-    state: { model: { ref: "main", title: "" }, readOnly: o.readOnly ?? false, elements, enums: { archTypes: [] } },
+    state: { model: { ref: "main", title: "" }, readOnly: o.readOnly ?? false, elements, pinned: [], enums: { archTypes: [] } },
     diagram: { key: "k", level: "container", nodes, edges: [edge], breadcrumb: [], addable: [], ...(o.removed ? { compare: { removed: true } } : {}) },
     key: "k",
     selection: o.selected ? { type: "nodes", ids: o.selected } : null,

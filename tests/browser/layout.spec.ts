@@ -130,6 +130,34 @@ for (const size of SIZES) {
   });
 }
 
+test("the path at the top says the name of the diagram on screen at every width, however many buttons stand before it", async ({ page }) => {
+  await openDiagram(page, "components-api-application");
+  const last = byId(page, "breadcrumb").locator(".crumb.last .crumb-label");
+  await expect(last).toHaveText("API Application");
+  const cut: string[] = [];
+  for (const width of [1100, 1160, 1240, 1320, 1440, 1600, 1760, 1920, 2200]) {
+    await sizeTo(page, width, 800);
+    const part = await last.evaluate((e) => e.clientWidth / e.scrollWidth);
+    if (part < 0.5) cut.push(`${width}: ${Math.round(part * 100)}%`);
+  }
+  expect(cut).toEqual([]);
+});
+
+test("the names before it in the path are cut first, and the name of the diagram on screen only when they are as short as they get", async ({ page }) => {
+  await openDiagram(page, "components-api-application");
+  const labels = byId(page, "breadcrumb").locator(".crumb-label");
+  await expect(labels).toHaveCount(4);
+  const seen: string[] = [];
+  for (let width = 1100; width <= 1500; width += 25) {
+    await sizeTo(page, width, 800);
+    // A few pixels of the whole path missing: the names before it give way, not a letter of the last one.
+    const whole = await labels.nth(3).evaluate((e) => e.clientWidth >= e.scrollWidth);
+    const before = await labels.nth(0).evaluate((e) => e.clientWidth);
+    if (!whole && before > 60) seen.push(`${width}`);
+  }
+  expect(seen).toEqual([]);
+});
+
 test("the tools stay in one place through the steps of a flow, beside its card", async ({ page }) => {
   for (const width of [1280, 1440, 1700]) {
     await sizeTo(page, width, 900);
@@ -928,7 +956,22 @@ test.describe("the app never scrolls as a page: each screen scrolls inside itsel
       await expectStill(page, hash);
       await expect(top, hash).toBeInViewport({ ratio: 1 });
     };
-    for (const p of ["decisions", "notes", "findings", "metrics", "rules", "review/new", "characteristics", "access", "reference", "import", "import/describe", "import/talk"])
+    for (const p of [
+      "model",
+      "dependencies/api-application",
+      "decisions",
+      "notes",
+      "findings",
+      "metrics",
+      "rules",
+      "review/new",
+      "characteristics",
+      "access",
+      "reference",
+      "import",
+      "import/describe",
+      "import/talk",
+    ])
       await go(`#/d/${KEY}?p=${p}`, page.locator(".page .page-head").first());
     for (const p of ["home", "catalog", "history", "settings/credentials"]) await go(`#/${p}`, byId(page, "rail-home"));
   });

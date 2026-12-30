@@ -27,6 +27,10 @@ export interface HelpSection {
 /** Repo-relative files in the corpus (CONTRIBUTING is cut to its security model). */
 export const HELP_FILES = ["README.md", "docs/user-guide.md", "docs/planned-change.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.md", "docs/decisions.md"] as const;
 
+/** What a person who uses dp reads of the corpus: the README, the user guide, the how-to for drafts, the commands and the help card. The rest is about how dp is made. */
+const FOR_USE: ReadonlySet<string> = new Set<string>(["README.md", "docs/user-guide.md", "docs/planned-change.md", "cli", "ui"]);
+export const helpForUse = (corpus: readonly HelpSection[]): HelpSection[] => corpus.filter((s) => FOR_USE.has(s.file));
+
 /** GitHub-style heading slug: lowercase, punctuation removed (letters, digits, "-" and "_" kept), spaces to "-". */
 export function slugify(heading: string): string {
   return heading

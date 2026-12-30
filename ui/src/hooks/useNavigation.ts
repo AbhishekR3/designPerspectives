@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { encodePart } from "../common/encodePart";
 import { homeDiagramOf } from "../types";
 import type { AppState, Diagram, Selection } from "../types";
 
@@ -31,7 +32,7 @@ export function fromHash(): HashState {
   const h = window.location.hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(h);
   // A page with no diagram yet: `#/decisions...` (a link someone typed or shared).
-  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
+  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics|model|dependencies)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
   const model = q.get("m") || "main";
   const compare = q.get("c") || null;
@@ -69,7 +70,7 @@ export function projectLink(project: string | null, o: { key?: string; page?: st
   if (o.page) q.set("p", o.page);
   if (o.reveal) q.set("reveal", o.reveal);
   const qs = q.toString().replace(/%2F/g, "/");
-  return `#/d/${encodeURIComponent(o.key ?? "landscape")}${qs ? `?${qs}` : ""}`;
+  return `#/d/${encodePart(o.key ?? "landscape")}${qs ? `?${qs}` : ""}`;
 }
 
 export function hashFor(key: string, model: string, compare: string | null, page: string | null = currentPage): string {
@@ -80,7 +81,7 @@ export function hashFor(key: string, model: string, compare: string | null, page
   if (page) q.set("p", page);
   if (currentTesting) q.set("t", "1");
   const qs = q.toString().replace(/%2F/g, "/");
-  return `#/d/${encodeURIComponent(key)}${qs ? `?${qs}` : ""}`;
+  return `#/d/${encodePart(key)}${qs ? `?${qs}` : ""}`;
 }
 
 /** The spot of the page (`data-return`: a row of a review, a question of a talk) that a link of it took the person from. The history entry of the page holds it. */
@@ -199,7 +200,8 @@ export function usePageFocus(page: string | null): void {
       stop();
       noteSpot(undefined);
       there.scrollIntoView({ block: "start" });
-      there.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+      // A place made for the focus, or the first button there: the row's name in a table or a list.
+      (there.querySelector<HTMLElement>('[tabindex="-1"]') ?? there.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
     };
     const watch = new MutationObserver(take);
     watch.observe(document.body, { childList: true, subtree: true });

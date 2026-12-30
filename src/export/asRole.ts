@@ -14,8 +14,18 @@ import { ruleFor, type HideRule } from "../core/visibility.js";
 import { sightOf, type Sight, type VisibleModel } from "../core/visibleModel.js";
 import type { RoleDef } from "../shared/permissions.js";
 
-/** An export that is refused: a bad option, an out folder it may not use, a missing or an unknown role (exit 1). */
-export class ExportRefused extends Error {}
+/** What stands against an export, for whoever says it in other words than a command does (server/routes/export.ts). "other": an option, or where to write. */
+export type RefusedWhy = "roles-broken" | "roles-pending" | "role-needed" | "commit-roles-broken" | "role-unknown" | "main-unreadable" | "same-id" | "attached-too-large" | "page-too-large" | "other";
+
+/** An export that is refused: a bad option, an out folder it may not use, a missing or an unknown role (exit 1). The message is the command's. */
+export class ExportRefused extends Error {
+  constructor(
+    message: string,
+    readonly why: RefusedWhy = "other",
+  ) {
+    super(message);
+  }
+}
 
 /** The role a command works for. */
 export interface AsRole {
@@ -36,23 +46,27 @@ const named = (r: RoleDef): string => `${r.id} (${r.name}${r.cannotSee.length ? 
  */
 export function asRole(root: string, as: string | null | undefined, commit: { roles: RoleDef[] | null | undefined; sha: string } | null = null): AsRole | null {
   const state = hidingState(root);
-  if (state.problem !== null) throw new ExportRefused(state.problem);
+  if (state.problem !== null) throw new ExportRefused(state.problem, "roles-broken");
   const { hiding, settled } = state;
   const roles = rolesFor(root);
   if (!settled)
     throw new ExportRefused(
       "This project has hiding rules (roles that cannot see some tags), and architecture/roles.json is not what was accepted on this computer, so it is not settled what each role cannot see. `dp roles list` shows the difference and `dp roles accept` accepts it.",
+      "roles-pending",
     );
   if (!as) {
     const whose = hiding || !commit ? "This project" : `The project in commit ${commit.sha.slice(0, 7)}`;
     if (hiding || someHide(commit?.roles))
-      throw new ExportRefused(`${whose} has hiding rules (roles that cannot see some tags), so say which role this is for: --as ROLE, one of ${roles.map(named).join("; ")}.`);
+      throw new ExportRefused(`${whose} has hiding rules (roles that cannot see some tags), so say which role this is for: --as ROLE, one of ${roles.map(named).join("; ")}.`, "role-needed");
     if (commit && commit.roles === undefined)
-      throw new ExportRefused(`architecture/roles.json in commit ${commit.sha.slice(0, 7)} is not valid, so its hiding rules cannot be checked. Say which role this is for with --as ROLE.`);
+      throw new ExportRefused(
+        `architecture/roles.json in commit ${commit.sha.slice(0, 7)} is not valid, so its hiding rules cannot be checked. Say which role this is for with --as ROLE.`,
+        "commit-roles-broken",
+      );
     return null;
   }
   const role = roleNamed(roles, as);
-  if (!role) throw new ExportRefused(`There is no role "${as}" in this project.${roles.length ? ` Roles: ${roles.map((r) => `${r.id} (${r.name})`).join(", ")}.` : ""}`);
+  if (!role) throw new ExportRefused(`There is no role "${as}" in this project.${roles.length ? ` Roles: ${roles.map((r) => `${r.id} (${r.name})`).join(", ")}.` : ""}`, "role-unknown");
   return { id: role.id, name: role.name, rule: ruleFor(role), hiding };
 }
 
@@ -65,7 +79,7 @@ export function sightFrom(root: string, rule: HideRule, main?: ModelSource): Sig
     return sightOf(main ?? new Project(root), rule);
   } catch (e) {
     const why = e instanceof NotFound ? "there is no model on disk" : `the model on disk cannot be read (${(e as Error).message})`;
-    throw new ExportRefused(`What the role ${rule.name} cannot see is worked out from the model as it is now, and ${why}.`);
+    throw new ExportRefused(`What the role ${rule.name} cannot see is worked out from the model as it is now, and ${why}.`, "main-unreadable");
   }
 }
 
@@ -74,6 +88,6 @@ export const versionFor = (sight: Sight, version: ModelSource, ...withThese: (Mo
 
 /** `view`; refused when the version cannot be taken apart, which would show nothing at all. */
 export function checkApart(view: VisibleModel): VisibleModel {
-  if (view.hidden.everything) throw new ExportRefused("Two objects of the model share an ID, so it cannot be told what a role does not see. `dp check` names them.");
+  if (view.hidden.everything) throw new ExportRefused("Two objects of the model share an ID, so it cannot be told what a role does not see. `dp check` names them.", "same-id");
   return view;
 }

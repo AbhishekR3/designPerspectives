@@ -183,6 +183,8 @@ button.rail-link:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: var(--space-4);
+  /* Each as tall as what it holds. */
+  align-items: start;
 }
 .p-card {
   display: flex;
@@ -231,6 +233,56 @@ button.rail-link:hover {
 .thumb-box.ext {
   fill: var(--thumb-ext);
   stroke: var(--thumb-ext-stroke);
+}
+/* A small picture of a diagram with its title: the pins of a card, and the diagrams opened last. */
+.d-pics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: var(--space-4);
+}
+.d-pic {
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 1.35;
+  border-radius: var(--radius);
+}
+.d-pic .thumb {
+  height: 76px;
+  margin-bottom: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.d-pic:hover .thumb,
+.d-pic:focus-visible .thumb {
+  border-color: var(--accent-line);
+}
+/* Three lines: the end of a title says which diagram of a system it is. */
+.d-pic .d-pic-title {
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+}
+.d-pic-project {
+  font-size: 11px;
+}
+/* One row above the projects. It is as tall from the start as three lines of a title need, so that nothing below it moves when the pictures come. */
+.last-opened {
+  margin-bottom: var(--space-4);
+}
+.last-opened .home-h2 {
+  margin-top: 0;
+}
+.last-opened .d-pic {
+  min-height: calc(76px + var(--space-1) + 3 * 1.35em);
+}
+/* With the name of the project below the title. */
+.last-opened.of-hub .d-pic {
+  min-height: calc(76px + var(--space-1) + 3 * 1.35em + 1.35 * 11px);
 }
 .p-card-body {
   padding: var(--space-4);
@@ -523,7 +575,7 @@ a.home-link:hover {
   display: none;
 }
 :where(:root[data-narrow]) .home-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* History (DRF-06). */
@@ -609,12 +661,45 @@ a.home-link:hover {
 .p-card-wrap > .p-card {
   flex: 1;
 }
+/* A card with pins: one frame around the link to the project and the links to its diagrams. */
+.p-card-wrap.with-pins {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--float);
+}
+.p-card-wrap.with-pins > .p-card {
+  flex: none;
+  margin: -1px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.p-card-wrap.with-pins:has(> .p-card.catalog) {
+  border-style: dashed;
+}
+.p-pins {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.p-pins-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+/* One row: a card has three of them at most. */
+.p-pins .d-pics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.p-pins .d-pic .thumb {
+  height: 60px;
+}
 .p-card-tools {
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);
   display: flex;
   gap: var(--space-2);
+}
+.with-pins > .p-card-tools {
+  margin: -1px;
 }
 /* They lie over the card's picture. The element in the selector beats `button.ghost`, which has no ground of its own. */
 .p-card-tools button {

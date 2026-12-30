@@ -22,11 +22,12 @@ import { computeFindings, type FindingsInput } from "./findingChecks.js";
 import { logFor } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
 import type { HiddenOf } from "./history.js";
-import { listFlows } from "./flows.js";
+import { flowDiagram, listFlows } from "./flows.js";
 import { logError } from "./logContext.js";
-import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
+import { buildIndex, CATALOG_KEY, getProps, type Index } from "./modelEdits.js";
 import { checkProject, type CheckResult } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
+import { diagramNamed, pinnedDiagrams, type NamedDiagram } from "./pins.js";
 import type { ModelSource, Project } from "./project.js";
 import { readRules } from "./rules/settings.js";
 import { SeenPlaces } from "./seenPlaces.js";
@@ -34,7 +35,18 @@ import type { Sight } from "./visibleModel.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
 import { CANNOT_FILTER, HIDDEN_COMMIT } from "../shared/hidingWords.js";
 import { inTheNumber } from "../shared/rules.js";
-import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type DraftInfo, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
+import {
+  KEY_CODE_RULES,
+  type AttentionItem,
+  type DecisionSummary,
+  type DiagramPicture,
+  type DraftInfo,
+  type HomeDiagrams,
+  type HomeSummary,
+  type ProjectCard,
+  type Thumb,
+  type WatchItem,
+} from "../shared/types.js";
 
 /** One project as the home page sees it. `load` throws when the model cannot be read. */
 export interface HomeProject {
@@ -60,6 +72,8 @@ export interface SeenAtHome {
 
 const THUMB_W = 240;
 const THUMB_H = 140;
+/** Pinned diagrams on a project's card: one row (home.css). */
+const PINS_ON_CARD = 3;
 /** Upcoming dates within this many days are listed under "Watching". */
 const WATCH_DAYS = 120;
 
@@ -104,11 +118,11 @@ function shownCommit(dir: string, hidden: readonly HiddenOf[]): ProjectCard["las
   return partial ? { ...last, subject: HIDDEN_COMMIT } : last;
 }
 
-/** The landscape as boxes and lines scaled into a small frame (stored positions; a grid where there are none). */
-export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">): Thumb | null {
+/** A diagram or a flow as boxes and lines scaled into a small frame (stored positions; a grid where there are none). Null when there is nothing to draw: no code is read here, so a code diagram has no boxes. */
+export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">, key = "landscape"): Thumb | null {
   let d;
   try {
-    d = staticDiagram(main.workspace, "landscape", main.sidecar, NO_CODE);
+    d = staticDiagram(main.workspace, key, main.sidecar, NO_CODE) ?? flowDiagram(main.workspace, key, main.sidecar);
   } catch {
     return null;
   }
@@ -120,7 +134,7 @@ export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">): Thu
     const p = n.position ?? { x: (i % cols) * 280, y: Math.floor(i / cols) * 180 };
     return { id: n.id, x: p.x, y: p.y, w, h, kind: n.kind, external: n.external };
   });
-  // Not Math.min(...all of them): that throws for a landscape of a hundred thousand boxes.
+  // Not Math.min(...all of them): that throws for a diagram of a hundred thousand boxes.
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const b of raw) {
     minX = Math.min(minX, b.x);
@@ -129,7 +143,7 @@ export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">): Thu
     maxY = Math.max(maxY, b.y + b.h);
   }
   const pad = 8;
-  // Capped, so a landscape of three boxes still looks like a small picture of a diagram.
+  // Capped, so a diagram of three boxes still looks like a small picture of a diagram.
   const s = Math.min((THUMB_W - 2 * pad) / Math.max(1, maxX - minX), (THUMB_H - 2 * pad) / Math.max(1, maxY - minY), 0.3);
   const ox = (THUMB_W - (maxX - minX) * s) / 2;
   const oy = (THUMB_H - (maxY - minY) * s) / 2;
@@ -144,6 +158,8 @@ export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">): Thu
   }
   return { w: THUMB_W, h: THUMB_H, boxes, lines };
 }
+
+const pictureOf = (main: ModelSource, d: NamedDiagram): DiagramPicture => ({ ...d, thumb: thumbnail(main, d.key) });
 
 /** The decision summaries, read afresh each time: the checklist (assumptions marked wrong) is not part of the model's revision. */
 const summaries = (root: string, main: ModelSource): DecisionSummary[] => {
@@ -239,6 +255,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   const ws = main.workspace;
   let counts: ProjectCard["counts"] = { people: 0, systems: 0, containers: 0, components: 0, relationships: 0, flows: 0, decisions: main.decisions.length };
   let linked = 0;
+  let pinned: NamedDiagram[] = [];
   try {
     const idx = buildIndex(ws);
     for (const id of idx.elements.keys()) {
@@ -250,6 +267,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
       if (getProps(idx.el(id))[CATALOG_KEY]) linked++;
     }
     counts = { ...counts, relationships: idx.relationships.size, flows: listFlows(ws).length };
+    pinned = pinnedDiagrams(ws, main.sidecar);
   } catch {
     /* duplicate IDs: reported as an error below */
   }
@@ -272,6 +290,8 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
     problems: { errors: check.modelErrors.length, warnings: open.length },
     lastCommit: null,
     thumb: thumbnail(main),
+    pins: pinned.slice(0, PINS_ON_CARD).map((d) => pictureOf(main, d)),
+    morePins: Math.max(0, pinned.length - PINS_ON_CARD),
     noticeScope: noticeScope(p.root),
     ...(seen ? { partial: true as const } : {}),
   };
@@ -301,9 +321,47 @@ function errorCard(p: HomeProject, error: string): ProjectCard {
     problems: { errors: 1, warnings: 0 },
     lastCommit: null,
     thumb: null,
+    pins: [],
+    morePins: 0,
     noticeScope: noticeScope(p.root),
     ...(p.inPart ? { partial: true as const } : {}),
   };
+}
+
+/**
+ * The diagrams and flows asked for, for those that a person opened last (CAN-14): in the order asked, each once, as the person sees them on
+ * main. One that is gone, one that is hidden and one of a project that is not among `projects` or cannot be read are left out alike.
+ */
+export function homeDiagrams(projects: readonly HomeProject[], asked: readonly { project: string; key: string }[]): HomeDiagrams["diagrams"] {
+  /** The main model of a project as they see it; null when it cannot be read. */
+  const mainOf = (p: HomeProject | undefined): { name: string; main: ModelSource; idx: Index } | null => {
+    if (!p) return null;
+    try {
+      const { project, seen } = p.load();
+      project.reloadIfChanged();
+      const view = seen && seen.sight.see(project);
+      if (view?.hidden.everything) return null;
+      const main = view ?? project;
+      return { name: p.name || main.workspace.name, main, idx: buildIndex(main.workspace) };
+    } catch {
+      return null; // its card says so
+    }
+  };
+  const read = new Map<string, ReturnType<typeof mainOf>>();
+  const done = new Set<string>();
+  return asked.flatMap(({ project, key }) => {
+    const id = JSON.stringify([project, key]);
+    if (done.has(id)) return [];
+    done.add(id);
+    let at = read.get(project);
+    if (at === undefined) read.set(project, (at = mainOf(projects.find((p) => p.id === project))));
+    try {
+      const d = at && diagramNamed(at.main.workspace, at.idx, key);
+      return at && d ? [{ project, projectName: at.name, ...pictureOf(at.main, d) }] : [];
+    } catch {
+      return []; // a file that is broken there takes no other diagram with it
+    }
+  });
 }
 
 const addDays = (day: string, n: number) => {

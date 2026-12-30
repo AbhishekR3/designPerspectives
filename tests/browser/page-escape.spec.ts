@@ -12,6 +12,8 @@ const composing = (page: Page, testId: string) =>
 
 test.describe("the pages over the diagram", () => {
   for (const [name, address, id] of [
+    ["Model", "model", "model-page"],
+    ["Dependencies", "dependencies/api-application", "dependencies-page"],
     ["Findings", "findings", "findings-page"],
     ["Coupling", "metrics", "metrics-page"],
     ["Rules", "rules", "rules-page"],
