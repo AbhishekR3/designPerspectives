@@ -314,7 +314,7 @@ test.describe("more small things", () => {
     await openDiagram(page, "flow-sign-in");
     const add = page.getByTestId("add-step");
     await expect(add).toBeDisabled();
-    await page.getByTestId("step-select").selectOption({ index: 0 });
+    await page.getByTestId("step-select").locator("option:not([hidden])").first().click();
     await expect(add).toBeEnabled();
     await add.click();
     await expect(add).toBeDisabled();

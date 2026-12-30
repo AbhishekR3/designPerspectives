@@ -55,11 +55,13 @@ test("a step is added in a gap and takes the focus; Escape closes the form and g
   await expect(panel(page)).toBeVisible();
 
   await page.keyboard.press("Enter");
-  // Two relationships match. Down and up again, so that the first one is picked by a key.
-  await page.keyboard.type("API Application →");
+  // One relationship matches, and it is not picked until a key or a click picks it.
+  await page.keyboard.type("usage events");
+  await expect(page.getByTestId("step-select").locator("option:not([hidden])")).toHaveCount(1);
+  await expect(page.getByTestId("step-select")).toHaveValue("");
+  await expect(page.getByTestId("add-step")).toBeDisabled();
   await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("add-step")).toBeFocused();
   await page.keyboard.press("Enter");

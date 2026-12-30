@@ -176,6 +176,8 @@ export function FlowSteps({
     <>
       <input placeholder="Filter relationships…" value={filter} onChange={(e) => setFilter(e.target.value)} autoFocus={!!gap} data-testid="step-filter" />
       <select value={chosen} onChange={(e) => setPick(e.target.value)} size={6} aria-label="Relationship of the new step" data-testid="step-select">
+        {/* Nothing is picked yet. Without it the browser shows the first relationship as picked, and a press on that one changes nothing. */}
+        <option value="" hidden />
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {o.label}
