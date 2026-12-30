@@ -48,6 +48,7 @@ export function TextField({
   value,
   onCommit,
   multiline = false,
+  enterSaves = !multiline,
   rows = 3,
   placeholder,
   testId,
@@ -71,6 +72,8 @@ export function TextField({
   /** May return the save's promise (as `mutate` does): when it resolves to false the save was refused and the field shows the model's value again. */
   onCommit(v: string): unknown;
   multiline?: boolean;
+  /** Enter saves a multiline field too, and Shift+Enter starts a new line (a cell of a table). */
+  enterSaves?: boolean;
   rows?: number;
   placeholder?: string;
   testId?: string;
@@ -167,7 +170,9 @@ export function TextField({
     },
     onPaste: onPasteFiles ? (e: React.ClipboardEvent) => onPasteFiles(e, insert) && e.preventDefault() : undefined,
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) {
+      // Enter and Escape are the input method's own while a character is being composed.
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Enter" && ((enterSaves && !(multiline && e.shiftKey)) || e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         commit();
         leave(e.target as HTMLElement);
@@ -356,6 +361,7 @@ const FieldHint = ({ id, text }: { id: string; text: string }) => (
 /** Technology as tags: pick from known technologies (type to filter) or add a new one. */
 export function TagInput({
   label,
+  hideLabel = false,
   value,
   suggestions,
   onChange,
@@ -364,6 +370,8 @@ export function TagInput({
   hint,
 }: {
   label: string;
+  /** As in `TextField`. */
+  hideLabel?: boolean;
   value: string[];
   suggestions: string[];
   onChange(v: string[]): void;
@@ -383,7 +391,7 @@ export function TagInput({
   return (
     // A half-typed name is no value yet, so no form counts it as a change: `data-typing` keeps a page's Escape from closing over it.
     <div className="field" data-typing={!!text.trim() || undefined} data-testid={testId}>
-      <span>{label}</span>
+      {!hideLabel && <span>{label}</span>}
       <div className="chips">
         {value.map((t) => (
           <span className="chip" key={t}>

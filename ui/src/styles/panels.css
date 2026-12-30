@@ -1533,6 +1533,9 @@ button.change-item:disabled {
 .panel-body .tabbar .count {
   margin-left: var(--space-1);
 }
+.neighbours-page {
+  margin-left: var(--space-2);
+}
 .neighbour-meta {
   display: flex;
   flex-wrap: wrap;

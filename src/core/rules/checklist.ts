@@ -30,6 +30,7 @@ import { readIntake } from "../../import/intake.js";
 import { lowConfidence, readReview } from "../../import/review.js";
 import { readEvidence } from "../../import/scan.js";
 import { unmappedCode, unmappedCodeWarnings } from "../../import/unmappedCode.js";
+import { needsCode } from "../../shared/emptyFields.js";
 import { HIDDEN_NOT_CHECKED } from "../../shared/hidingWords.js";
 import { storedProblemText, unansweredText } from "../../shared/intakeWords.js";
 import { ruleDef } from "../../shared/rules.js";
@@ -97,7 +98,7 @@ const ON_MODEL = {
   },
 
   "code-paths": (idx) => {
-    const missing = ofKind(idx, "container", "component").filter((id) => !idx.isExternal(id) && !getJson<string>(idx.el(id), CODE_KEY).length);
+    const missing = [...idx.elements.keys()].filter((id) => needsCode(idx.kindOf(id), idx.isExternal(id)) && !getJson<string>(idx.el(id), CODE_KEY).length);
     return missing.length
       ? fail(missing.length, `${plural(missing.length, "container or component", "containers and components")} not mapped to code: ${namesOf(idx, missing)}.`, missing)
       : pass("Every container and component of yours is mapped to code.");

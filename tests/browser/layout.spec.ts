@@ -928,7 +928,22 @@ test.describe("the app never scrolls as a page: each screen scrolls inside itsel
       await expectStill(page, hash);
       await expect(top, hash).toBeInViewport({ ratio: 1 });
     };
-    for (const p of ["decisions", "notes", "findings", "metrics", "rules", "review/new", "characteristics", "access", "reference", "import", "import/describe", "import/talk"])
+    for (const p of [
+      "model",
+      "dependencies/api-application",
+      "decisions",
+      "notes",
+      "findings",
+      "metrics",
+      "rules",
+      "review/new",
+      "characteristics",
+      "access",
+      "reference",
+      "import",
+      "import/describe",
+      "import/talk",
+    ])
       await go(`#/d/${KEY}?p=${p}`, page.locator(".page .page-head").first());
     for (const p of ["home", "catalog", "history", "settings/credentials"]) await go(`#/${p}`, byId(page, "rail-home"));
   });

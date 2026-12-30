@@ -21,6 +21,7 @@ const PAGES: Record<string, { file: string; testId: string }[] | null> = {
   "CharacteristicsPage.tsx": [{ file: "pages/CharacteristicsPage.tsx", testId: "characteristics-empty" }],
   "CredentialsPage.tsx": [{ file: "pages/CredentialsPage.tsx", testId: "credentials-empty" }],
   "DecisionsPage.tsx": [{ file: "pages/DecisionsPage.tsx", testId: "decisions-empty" }],
+  "DependenciesPage.tsx": [{ file: "pages/DependenciesPage.tsx", testId: "dependencies-empty" }],
   "FindingsPage.tsx": [{ file: "common/Findings.tsx", testId: "findings-none" }],
   "HistoryPage.tsx": [{ file: "pages/HistoryPage.tsx", testId: "history-no-git" }],
   "HomePage.tsx": [
@@ -32,6 +33,7 @@ const PAGES: Record<string, { file: string; testId: string }[] | null> = {
     { file: "pages/MetricsPage.tsx", testId: "metrics-empty" },
     { file: "pages/MetricsPage.tsx", testId: "metrics-no-scan" },
   ],
+  "ModelPage.tsx": [{ file: "pages/ModelPage.tsx", testId: "model-empty" }],
   "NotesPage.tsx": [{ file: "pages/NotesPage.tsx", testId: "notes-empty" }],
   // The roles are always there, and the people table has whoever looks at it.
   "PeoplePage.tsx": null,

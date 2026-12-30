@@ -94,6 +94,7 @@ export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Pr
                 state={state}
                 users={p.usedBy(element.id)}
                 onReveal={p.onReveal}
+                onOpenDependencies={() => p.onOpenDependencies(element.id)}
                 editable={editable}
                 showTechnology={has("technology")}
                 mutate={p.mutate}

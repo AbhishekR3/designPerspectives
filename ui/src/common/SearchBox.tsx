@@ -9,6 +9,12 @@ import { EmptyNote } from "./Empty";
 export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords: string[] }[] = [
   { page: "decisions", label: "Decisions", sub: "Page · architecture decision records (ADRs)", keywords: ["decisions", "decision", "adr", "adrs", "architecture decision record", "records"] },
   { page: "reference", label: "Reference notes", sub: "Page · patterns and anti-patterns", keywords: ["reference", "notes", "patterns", "anti-patterns", "library"] },
+  {
+    page: "model",
+    label: "Model",
+    sub: "Page · elements, lines, technologies and flows as tables",
+    keywords: ["model", "table", "tables", "list", "elements", "lines", "technologies", "flows", "no description", "no technology"],
+  },
   { page: "notes", label: "Notes", sub: "Page · every note and sticky note", keywords: ["notes", "stickies", "sticky"] },
   {
     page: "access",

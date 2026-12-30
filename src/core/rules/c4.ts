@@ -3,7 +3,8 @@
  * One finding per object, and in `dp check` one line per rule: a model of a hundred boxes would else print hundreds.
  *
  * What fails a rule is worked out in one place, for its findings and for the checklist item with the same rule
- * (checklist.ts): `withoutDescription`, `withoutTechnology` and `withoutLabel`. Any text counts as filled in, "TBD" too.
+ * (checklist.ts): `withoutDescription`, `withoutTechnology` and `withoutLabel`. What counts as empty, and what needs a technology, is in
+ * src/shared/emptyFields.ts, which the page Model asks too.
  */
 
 import { stepsDone } from "../connectors.js";
@@ -12,42 +13,27 @@ import { mixedFlows } from "../flows.js";
 import { CATALOG_KEY, getProps, isUnreadList, STAGES_KEY, type Index } from "../modelEdits.js";
 import type { Kind, Relationship, Workspace } from "../workspace.js";
 import { boxesWithoutLine, CATALOG_NO_LINES, NO_LINE_YET } from "../../shared/connected.js";
+import { isEmpty, lineNeedsTechnology, needsTechnology } from "../../shared/emptyFields.js";
 import { HIDDEN_NOT_CHECKED } from "../../shared/hidingWords.js";
 import type { RuleId } from "../../shared/rules.js";
 import { saysNothing } from "../../shared/text.js";
 import type { FindingEvidence } from "../../shared/types.js";
 import { oneLine, plural, type RuleContext } from "./context.js";
 
-/** A file edited by hand can hold something else than text, whatever the type says: that counts as filled in. */
-const isEmpty = (field: unknown): boolean => (typeof field === "string" ? !field.trim() : field === undefined || field === null);
-
 /** The elements of any kind with no description. */
 export const withoutDescription = (idx: Index): string[] => [...idx.elements].flatMap(([id, el]) => (isEmpty(el.description) ? [id] : []));
 
 /** The containers and components with no technology. */
-export const withoutTechnology = (idx: Index): string[] =>
-  [...idx.elements].flatMap(([id, el]) => ((idx.kindOf(id) === "container" || idx.kindOf(id) === "component") && isEmpty(el.technology) ? [id] : []));
+export const withoutTechnology = (idx: Index): string[] => [...idx.elements].flatMap(([id, el]) => (needsTechnology(idx.kindOf(id)) && isEmpty(el.technology) ? [id] : []));
 
 /** The lines with no label, or only the "Uses" dp fills in ("Uses 2" for the next one between the same two). */
 export const withoutLabel = (idx: Index): Relationship[] => [...idx.relationships.values()].filter((r) => saysNothing(r.description));
 
-/** The container an end of a line stands for: itself, or the one a component is in; null for a person, a software system and an end that is not in the model. */
-function containerAt(idx: Index, id: string): string | null {
-  if (!idx.elements.has(id)) return null;
-  const kind = idx.kindOf(id);
-  return kind === "container" ? id : kind === "component" ? idx.parentOf(id) : null;
+/** The lines between two containers, or parts of them, with no technology (`lineNeedsTechnology` in src/shared/emptyFields.ts says which need one). */
+function linesWithoutTechnology(idx: Index): Relationship[] {
+  const partAt = (id: string) => (idx.elements.has(id) ? { kind: idx.kindOf(id), parentId: idx.parentOf(id) } : undefined);
+  return [...idx.relationships.values()].filter((r) => isEmpty(r.technology) && lineNeedsTechnology(r, partAt));
 }
-
-/**
- * The lines from one container, or a part of it, to another with no technology. Not a line inside one container (mostly a plain
- * function call), nor one with a person or a whole software system at an end.
- */
-const linesWithoutTechnology = (idx: Index): Relationship[] =>
-  [...idx.relationships.values()].filter((r) => {
-    if (!isEmpty(r.technology)) return false;
-    const [from, to] = [containerAt(idx, r.sourceId), containerAt(idx, r.destinationId)];
-    return from !== null && to !== null && from !== to;
-  });
 
 /** The boxes with no line, by the rule that the page uses too (`boxesWithoutLine` in src/shared/connected.ts). */
 export const withoutLine = (idx: Index): string[] =>

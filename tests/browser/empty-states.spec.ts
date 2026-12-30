@@ -13,6 +13,11 @@ test.describe("in an empty project", () => {
   test("every page says what is not there and what to do next", async ({ page }) => {
     await page.getByTestId("breadcrumb").waitFor();
     for (const [at, testId, title, next] of [
+      ["model", "model-empty", "No elements in this model", "Add a person or a software system on the landscape."],
+      ["model/lines", "model-empty", "No lines in this model", "Draw a line from one box to another"],
+      ["model/technologies", "model-empty", "No technologies in this model", "Write what a container or a line is built with"],
+      ["model/flows", "model-empty", "No flows in this model", "Choose New flow under Flows"],
+      ["dependencies", "dependencies-empty", "No element is chosen", "Choose one on the page Model"],
       ["notes", "notes-empty", "No notes yet", "Click a box or a line on a diagram and write its note under Details"],
       ["access", "access-empty", "No data in this model", "List the data of a database, topic or bucket under Details"],
       ["metrics", "metrics-empty", "Nothing to measure yet", "Add software systems and the lines between them."],

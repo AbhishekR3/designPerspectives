@@ -46,6 +46,8 @@ export interface Common {
   catalog: CatalogEntry[] | null;
   /** Open the characteristics table of a system or a container; absent in a static export without it. */
   onOpenTable?(id: string): void;
+  /** Open the page with what uses an element and what it uses. */
+  onOpenDependencies(id: string): void;
   /** The figures of the Coupling section; absent in a static export without them. */
   coupling?: Coupling;
   /** What to write in an empty field, where the C4 basics found one. */

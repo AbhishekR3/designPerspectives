@@ -31,7 +31,7 @@ export function fromHash(): HashState {
   const h = window.location.hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(h);
   // A page with no diagram yet: `#/decisions...` (a link someone typed or shared).
-  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
+  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics|model|dependencies)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
   const model = q.get("m") || "main";
   const compare = q.get("c") || null;
@@ -199,7 +199,8 @@ export function usePageFocus(page: string | null): void {
       stop();
       noteSpot(undefined);
       there.scrollIntoView({ block: "start" });
-      there.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+      // A place made for the focus, or the first button there: the row's name in a table or a list.
+      (there.querySelector<HTMLElement>('[tabindex="-1"]') ?? there.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
     };
     const watch = new MutationObserver(take);
     watch.observe(document.body, { childList: true, subtree: true });

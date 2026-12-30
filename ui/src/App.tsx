@@ -55,6 +55,10 @@ import { diagramKey, drawnParts, localDay, pictureHeading } from "./common/diagr
 import type { ContractsPanel } from "./panels/ContractSection";
 import { ConsumersToTellList } from "./drafts/ConsumersToTell";
 import { MetricsPage } from "./pages/MetricsPage";
+import { ModelPage } from "./pages/ModelPage";
+import { DependenciesPage } from "./pages/DependenciesPage";
+import { dependenciesPage } from "./common/neighbours";
+import { FRESH_VIEWS } from "./common/modelTables";
 import { RulesPage } from "./pages/RulesPage";
 import { noteOfPage, notePage } from "./pages/referenceRoute";
 import { ruleOfPage, rulesPage } from "./common/rulesText";
@@ -288,10 +292,17 @@ export default function App({
   const reviewShown = !isExport();
   const reviewAt = reviewShown ? reviewOfPage(page) : undefined;
   const reviewOpen = reviewAt !== undefined;
+  /** The page Model (`p=model`, `p=model/<tab>`): from the state alone, so it is in every static export. */
+  const modelOpen = page === "model" || !!page?.startsWith("model/");
+  /** What one element depends on (`p=dependencies/<element>`): the same. */
+  const dependenciesOpen = page === "dependencies" || !!page?.startsWith("dependencies/");
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
   const importOpen = importAt !== null;
+  /** A page lies over the diagram. The one that opens from here takes its place in the history, so that Back leads to the diagram. */
+  const pageOpen =
+    decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen || modelOpen || dependenciesOpen;
   /** Set below, where the move to another version is: `useModel` offers it after an undo. */
   const openDraftRef = useRef<(id: string) => void>(() => undefined);
   /** The box "Describe the system" of the Import page: kept when the page is left (Wave 20b). */
@@ -670,7 +681,7 @@ export default function App({
     const next = id ? `decisions/${id}` : "decisions";
     const go = (clear: boolean) => {
       if (clear) setSelection(null);
-      setPage(next, { replace: /^(decisions|reference|findings|metrics|rules|review|characteristics)/.test(pageRef.current ?? "") });
+      setPage(next, { replace: /^(decisions|reference|findings|metrics|rules|review|characteristics|model|dependencies)/.test(pageRef.current ?? "") });
     };
     if (!opts.app) return move({ page: next, selection: null }, () => go(true));
     if (!mayMove({ page: next })) return Promise.resolve(false);
@@ -681,19 +692,19 @@ export default function App({
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("notes", { replace: pageOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("access", { replace: pageOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("reference", { replace: pageOpen && !referenceOpen });
     });
   /** Follow a link of a page to another one (a finding to its rule, a rule to its note): a step of its own, so Back returns to where the link is. */
   const followTo = (next: string) =>
@@ -708,14 +719,14 @@ export default function App({
   /** Open the findings page (the selection goes). */
   const showFindings = () => {
     setSelection(null);
-    setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+    setPage("findings", { replace: pageOpen });
   };
   const openFindings = () => move({ page: "findings", selection: null }, showFindings);
   /** Open the design reviews (the selection goes). */
   const openReviews = () =>
     void move({ page: reviewPage(), selection: null }, () => {
       setSelection(null);
-      setPage(reviewPage(), { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(reviewPage(), { replace: pageOpen });
     });
   /** Another address of the Review page. Another scope in its form is no step of its own. */
   const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : followTo(next));
@@ -732,25 +743,37 @@ export default function App({
   const openRules = () =>
     void move({ page: "rules", selection: null }, () => {
       setSelection(null);
-      setPage("rules", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("rules", { replace: pageOpen });
     });
   /** Open the metrics page, at a figure's explanation or a tab when named (the selection goes). */
   const openMetrics = (next = "metrics") =>
     void move({ page: next, selection: null }, () => {
       setSelection(null);
-      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(next, { replace: pageOpen });
     });
   /** Open the characteristics table, of a part when named (the selection goes). */
   const openCharacteristics = (id?: string) => {
     const next = id ? `characteristics/${id}` : "characteristics";
     void move({ page: next, selection: null }, () => {
       setSelection(null);
-      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage(next, { replace: pageOpen });
     });
   };
+  /** How the tables of the page Model were looked at: Back to the page finds them so, and its button opens it anew. */
+  const modelViews = useRef(FRESH_VIEWS);
+  /** Open the page Model (the selection goes). */
+  const openModel = () =>
+    void move({ page: "model", selection: null }, () => {
+      modelViews.current = FRESH_VIEWS;
+      setSelection(null);
+      setPage("model", { replace: pageOpen });
+    });
+  /** What uses an element and what it uses. A step of its own, also from one element to the next: Back walks back. */
+  const openDependencies = (id: string) => followTo(dependenciesPage(id));
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
+    else if (p === "model") openModel();
     else if (p === "notes") openNotes();
     else if (p === "access") openAccess();
     else if (p === "reference") openReference();
@@ -771,7 +794,7 @@ export default function App({
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen });
+      setPage("import", { replace: pageOpen && !importOpen });
     });
   /**
    * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
@@ -1011,6 +1034,7 @@ export default function App({
   useEffect(() => {
     if (!state) return;
     const at = importRoute(page);
+    const middle = state.elements.find((e) => dependenciesPage(e.id) === page)?.name;
     const name =
       at !== null
         ? at.view === "interview"
@@ -1020,25 +1044,31 @@ export default function App({
             : "Import code"
         : page?.startsWith("decisions")
           ? "Decisions"
-          : page === "access"
-            ? "Data access"
-            : page === "notes"
-              ? "Notes"
-              : referenceOpen
-                ? "Reference notes"
-                : page === "findings"
-                  ? "Findings"
-                  : metricsOpen
-                    ? "Metrics"
-                    : characteristicsOpen
-                      ? "Characteristics"
-                      : rulesOpen
-                        ? "Rules"
-                        : reviewOpen
-                          ? "Design reviews"
-                          : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+          : modelOpen
+            ? "Model"
+            : dependenciesOpen
+              ? middle
+                ? `Dependencies of ${middle}`
+                : "Dependencies"
+              : page === "access"
+                ? "Data access"
+                : page === "notes"
+                  ? "Notes"
+                  : referenceOpen
+                    ? "Reference notes"
+                    : page === "findings"
+                      ? "Findings"
+                      : metricsOpen
+                        ? "Metrics"
+                        : characteristicsOpen
+                          ? "Characteristics"
+                          : rulesOpen
+                            ? "Rules"
+                            : reviewOpen
+                              ? "Design reviews"
+                              : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
-  }, [state, key, page, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen]);
+  }, [state, key, page, modelOpen, dependenciesOpen, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen]);
   // The title can name what the next person may not see: it goes with the page (a sign-out, the home page, another project).
   useEffect(() => () => void (document.title = "designPerspectives"), []);
 
@@ -1212,8 +1242,7 @@ export default function App({
         })
       : null;
   /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
-  const startCovered =
-    importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen || characteristicsOpen || (chatOpen && cw !== "lg");
+  const startCovered = pageOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -1312,6 +1341,12 @@ export default function App({
     const rel = state.relationships.find((r) => r.id === id);
     if (!rel) return reveal(id);
     return revealLine(id, true) ?? revealLine(id) ?? reveal(rel.sourceId);
+  };
+
+  /** From a page about elements and lines: an element on the diagram it is drawn in, or a line, with what is said of it in the panel. */
+  const revealHome = (id: string) => {
+    void (state.elements.some((e) => e.id === id) ? reveal(id, { home: true }) : revealFromPage(id));
+    showRight();
   };
 
   /**
@@ -1414,6 +1449,7 @@ export default function App({
         // A review needs the right to change the checklist, and a version that is not from git.
         ...(checklist.can && reviewShown && !state.model.ref.startsWith("ref:") ? { reviewDesign: (id: string) => followTo(newReviewPage(id)) } : {}),
         ...(characteristicsShown ? { openCharacteristics } : {}),
+        openDependencies,
         ...(mayBmo && reviewShown ? { reviewWithBmo: openReviewForm } : {}),
         ...(mayBmo ? { talkAbout: (id: string) => void talkAbout(id) } : {}),
         placeNote: (at) => key && setNoteDraft({ key, at }),
@@ -1459,6 +1495,7 @@ export default function App({
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
     onOpenTable: characteristicsShown ? openCharacteristics : undefined,
+    onOpenDependencies: openDependencies,
     coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
     contracts: contractsPanel,
     hint,
@@ -2036,6 +2073,17 @@ export default function App({
                         <Icon name="panel" size={14} /> <span className="diagrams-label">Diagrams</span>
                       </button>
                       <button
+                        className={`ghost diagrams-btn decisions-btn${modelOpen || dependenciesOpen ? " on" : ""}`}
+                        onClick={() => (modelOpen || dependenciesOpen ? closePage() : openModel())}
+                        title="Model: every element, line, technology and flow as a table"
+                        aria-label="Model"
+                        aria-pressed={modelOpen || dependenciesOpen}
+                        data-page="model dependencies"
+                        data-testid="model-btn"
+                      >
+                        <Icon name="container" size={14} /> <span className="diagrams-label">Model</span>
+                      </button>
+                      <button
                         className={`ghost diagrams-btn decisions-btn${decisionsOpen ? " on" : ""}`}
                         onClick={() => (decisionsOpen ? closePage() : openDecision(null))}
                         title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
@@ -2410,6 +2458,35 @@ export default function App({
                   preset={reviewForm.preset}
                   formKey={reviewForm.n}
                   onAskReview={(review, title, request) => setBmoSheet({ title, request, review })}
+                />
+              )}
+              {modelOpen && (
+                <SettledContext.Provider value={settled}>
+                  <ModelPage
+                    state={panelState}
+                    changes={changes}
+                    page={page!}
+                    kept={modelViews}
+                    onPage={(next) => setPage(next, { replace: true })}
+                    onFollow={followTo}
+                    onClose={closePage}
+                    onReveal={revealHome}
+                    onOpenDiagram={(k) => void open(k)}
+                    onDependencies={openDependencies}
+                    onRename={renameElement}
+                    onElement={(id, patch) => mutate(() => api.updateElement(id, patch))}
+                    onLine={(id, patch) => mutate(() => api.updateRelationship(id, patch))}
+                  />
+                </SettledContext.Provider>
+              )}
+              {dependenciesOpen && (
+                <DependenciesPage
+                  state={panelState}
+                  elementId={page!.slice("dependencies/".length) || null}
+                  onElement={openDependencies}
+                  onModel={() => followTo("model")}
+                  onClose={closePage}
+                  onReveal={revealHome}
                 />
               )}
               {metricsOpen && (

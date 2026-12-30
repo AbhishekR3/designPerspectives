@@ -5,6 +5,7 @@ import { decisionNeedsLook } from "../../../src/shared/decisionAlerts";
 import { inTheNumber } from "../../../src/shared/rules";
 import type { CharacteristicDef, CharacteristicRow, CharacteristicsResponse, ElementSummary, FindingsResponse, NodeKind, ObjectTarget, Relationship } from "../types";
 import { openFindings } from "./findingsText";
+import { nextSort as nextOf, sortedBy, type Sort as TableSort } from "./tableSort";
 
 export interface PageRow extends TableRow {
   /** Tells the row apart from every other: its part and its characteristic. */
@@ -33,29 +34,14 @@ export function partRows(data: CharacteristicsResponse, el: ElementSummary, defs
 
 /** The columns that sort. With no sort the biggest gap is first (`byGap`). */
 export type SortColumn = "part" | "name" | "target" | "rating";
-export type Sort = { column: SortColumn; descending: boolean } | null;
+export type Sort = TableSort<SortColumn>;
 
-const textColumn = (c: SortColumn): boolean => c === "part" || c === "name";
-
-/** Pressing a header: its first direction (names from A, numbers from the highest), then the other one, then the order as opened. */
-export function nextSort(sort: Sort, column: SortColumn): Sort {
-  const first = !textColumn(column);
-  if (sort?.column !== column) return { column, descending: first };
-  return sort.descending === first ? { column, descending: !first } : null;
-}
+export const nextSort = (sort: Sort, column: SortColumn): Sort => nextOf(sort, column, (c) => c === "part" || c === "name");
 
 export function sortRows(rows: readonly PageRow[], sort: Sort): PageRow[] {
   if (!sort) return [...rows];
   const { column, descending } = sort;
-  const turn = descending ? -1 : 1;
-  return [...rows].sort((a, b) => {
-    if (column === "part") return turn * a.part.name.localeCompare(b.part.name);
-    if (column === "name") return turn * a.name.localeCompare(b.name);
-    const [x, y] = [a[column], b[column]];
-    // A row without the number is last, whichever way the column is sorted.
-    if (typeof x !== "number" || typeof y !== "number") return Number(typeof x !== "number") - Number(typeof y !== "number");
-    return turn * (x - y);
-  });
+  return sortedBy(rows, descending, (r) => (column === "part" ? r.part.name : r[column]));
 }
 
 /**
