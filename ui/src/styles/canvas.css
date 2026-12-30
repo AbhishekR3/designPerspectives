@@ -652,6 +652,14 @@ button.drill-mark:hover {
   width: max-content;
   max-width: calc(100vw - 16px);
 }
+.quick-bar-grip {
+  cursor: grab;
+  touch-action: none;
+  color: var(--muted);
+}
+.quick-bar-grip.held {
+  cursor: grabbing;
+}
 .quick-bar select {
   max-width: 150px;
   padding: 3px 6px;

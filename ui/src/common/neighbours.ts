@@ -60,8 +60,9 @@ export const DIRECTION: Record<Direction, { sign: string; word: string }> = {
   both: { sign: "↔", word: "both ways" },
 };
 
-/** "2 direct, 3 from parts inside"; what is 0 is left out. */
-export const linesSaid = ({ direct, inside }: Pick<Neighbour, "direct" | "inside">): string => [direct && `${direct} direct`, inside && `${inside} from parts inside`].filter(Boolean).join(", ");
+/** "2 direct, 3 from parts inside"; what is 0 is left out, and so is the count of a single line, which the row shows itself. */
+export const linesSaid = ({ direct, inside }: Pick<Neighbour, "direct" | "inside">): string =>
+  direct + inside < 2 ? "" : [direct && `${direct} direct`, inside && `${inside} from parts inside`].filter(Boolean).join(", ");
 
 export const neighboursSaid = (n: number): string => `${n} ${n === 1 ? "neighbour" : "neighbours"}`;
 

@@ -1,7 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { Colours } from "../colours";
 import type { C4EdgeData } from "./BoxesAndLines";
-import { CUSTOM_HEADS, edgeColor, lineLook } from "./looks";
+import { CUSTOM_HEADS, lineLook } from "./looks";
 import { cleanDeep, pictureHeadId, type PictureHead } from "./picture";
 
 // The boxes and lines of the canvas as a downloaded picture shows them. The canvas draws them like this for the moment of the capture: a line is
@@ -24,14 +24,11 @@ export function pictureLines(edges: readonly Edge[], colours: Colours): { edges:
   const lines = edges.map((drawn): Edge => {
     const e = (drawn.data as C4EdgeData).untested ?? drawn;
     // The geometry has no texts, and every line holds all the boxes of the diagram.
-    const { obstacles, route, ports, focus, glow: _glow, ...rest } = e.data as C4EdgeData;
+    const { obstacles, route, ports, focus: _focus, glow: _glow, ...rest } = e.data as C4EdgeData;
     const data: C4EdgeData = { ...cleanDeep(rest), obstacles, route, ports, comments: null, hasDetail: false, editable: false };
     const head = CUSTOM_HEADS.find((h) => h === data.style.arrowHead);
     const color = lineLook(data, colours).stroke;
-    // The focus gave the arrowheads of a line its own colour: back to the line's.
-    const own = focus && focus !== "faded" ? edgeColor(data, colours) : null;
     const marker = (m: Edge["markerEnd"]): Edge["markerEnd"] => {
-      if (own && typeof m === "object") return { ...m, color: own };
       if (!m || !head) return m;
       heads.push({ head, color });
       return pictureHeadId(head, color);

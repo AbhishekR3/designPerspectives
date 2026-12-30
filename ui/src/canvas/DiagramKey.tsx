@@ -87,24 +87,10 @@ export function DiagramKey({
               <input type="checkbox" checked={colourful} onChange={(e) => setColourful(e.target.checked)} data-testid="colour-switch" />
               Colour by kind
             </label>
-            {/* The samples stand beside the switch, not in its name. */}
-            <div className="diagram-key-focus">
-              <label className="diagram-key-switch">
-                <input type="checkbox" checked={focusOn} onChange={(e) => setFocusOn(e.target.checked)} aria-describedby={`${id}-ways`} data-testid="focus-switch" />
-                Focus on the selected box
-              </label>
-              <span className="diagram-key-ways muted small" id={`${id}-ways`}>
-                {(["in", "out"] as const).map((way) => (
-                  <span key={way}>
-                    <svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true">
-                      <path d="M1 4 H11" stroke={way === "in" ? colours.lineIn : colours.lineOut} strokeWidth="2.2" />
-                      <path d="M10 0 L17 4 L10 8 Z" fill={way === "in" ? colours.lineIn : colours.lineOut} />
-                    </svg>
-                    {way}
-                  </span>
-                ))}
-              </span>
-            </div>
+            <label className="diagram-key-switch">
+              <input type="checkbox" checked={focusOn} onChange={(e) => setFocusOn(e.target.checked)} data-testid="focus-switch" />
+              Focus on the selected box
+            </label>
           </div>
           {/* Nothing in the rows takes the focus, so the list does: it can be longer than the card. */}
           <div className="diagram-key-rows" role="group" aria-label="What is on this diagram" tabIndex={0} onKeyDown={keepArrows} data-testid="key-rows">

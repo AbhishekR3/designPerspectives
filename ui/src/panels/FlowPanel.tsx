@@ -5,13 +5,11 @@ import { FlowSteps } from "./FlowSteps";
 import type { AppState, Flow } from "../types";
 import { confirmDialog } from "../common/dialogs";
 import { KIND_LABEL, VARIANT_GROUP_MAX, VARIANT_LABEL_MAX, type NodeKind } from "../types";
+import { EmptyNote } from "../common/Empty";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
 import { stepInfo, type StepEnd, type StepInfo } from "./flowStepInfo";
 import { type FlowTesting } from "../testing/flowTesting";
-import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
-import { HiddenNote } from "../common/Visibility";
-import { EmptyNote } from "../common/Empty";
 
 export function FlowPanel({
   flow,
@@ -61,11 +59,6 @@ export function FlowPanel({
           </ul>
         </div>
       )}
-      <h4>
-        Steps <span className="count">{flow.steps.length}</span>
-      </h4>
-      {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
-      {flow.steps.length === 0 && <EmptyNote testId="flow-no-steps">No steps yet.{!state.readOnly && " Add the first one below."}</EmptyNote>}
       <FlowSteps key={`steps ${flow.key}`} flow={flow} state={state} mutate={mutate} flowStep={flowStep} setFlowStep={setFlowStep} onOpenDiagram={onOpenDiagram} testing={testing} />
       {!state.readOnly && (
         <div className="panel-actions">

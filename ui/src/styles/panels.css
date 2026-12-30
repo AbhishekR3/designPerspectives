@@ -226,18 +226,31 @@
 .step-tools {
   white-space: nowrap;
 }
-.step-gap {
-  display: block;
-  margin: 0 auto;
+.steps-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.steps-title > button {
   color: var(--muted);
 }
-.step-gap-form {
-  padding: var(--space-2) 0;
+.steps-title > button:hover,
+.steps-title > button[aria-expanded="true"] {
+  color: var(--text);
+}
+.step-what > .link {
+  text-align: left;
+}
+.step-text {
+  overflow-wrap: anywhere;
 }
 .add-step {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 .chips {
   display: flex;

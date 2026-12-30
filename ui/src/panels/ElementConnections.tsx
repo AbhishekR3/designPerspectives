@@ -92,7 +92,7 @@ function NeighbourRow({
     <div className="neighbour-meta muted small">
       {other && <span>{KIND_LABEL[other.kind]}</span>}
       {way(n.direction)}
-      <span>{linesSaid(n)}</span>
+      {linesSaid(n) && <span>{linesSaid(n)}</span>}
     </div>
   );
   const row = { state, editable, showTechnology, mutate };

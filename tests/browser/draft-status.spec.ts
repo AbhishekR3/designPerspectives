@@ -118,6 +118,13 @@ test.describe("the sample draft", () => {
     await expect(node(page, ADDED)).toHaveAttribute("data-change", "added");
     await expect(pill(page, "session-cache")).toHaveText("Deprecated");
     await expect(pills(page)).toHaveCount(1);
+    // An unchanged box is half faded there, but not one that is marked. The key counts only the faded ones.
+    const strength = (id: string) => node(page, id).evaluate((e) => getComputedStyle(e).opacity);
+    await expect.poll(() => strength("database")).toBe("0.5");
+    await expect.poll(() => strength("session-cache")).toBe("1");
+    await page.getByTestId("key-toggle").click();
+    await expect(page.getByTestId("key-row-change-none")).toContainText(`Unchanged (faded) ${await page.locator(".c4-node.no-value").count()}`);
+    await page.getByTestId("key-toggle").click();
 
     await page.getByTestId("overlay-@changes").click();
     await expect(pill(page, ADDED)).toHaveText("Future");

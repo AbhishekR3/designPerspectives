@@ -98,7 +98,7 @@ describe.each(THEMES)("in the %s theme", (theme) => {
   });
   test("a line, an icon and the colour of a value can be seen on the canvas and on a card", () => {
     const drawn: Record<string, readonly string[]> = {
-      lines: [c.line, c.selected, c.flowCurrent, c.lineIn, c.lineOut, ...Object.values(c.connection), ...c.pipelines],
+      lines: [c.line, c.selected, c.flowCurrent, ...Object.values(c.connection), ...c.pipelines],
       // A line that sums up others is quiet on purpose; it has a pattern of its own too.
       icons: [c.symbolStroke, ...Object.values(c.kindIcon), ...Object.values(c.kindHue)],
       values: [...Object.values(c.status), ...Object.values(c.change), ...Object.values(c.severity), ...Object.values(c.rating), ...Object.values(c.gap), ...c.technology, ...c.metric],

@@ -24,7 +24,8 @@ export interface BoxDecor {
   hidden: boolean;
   outOfFocus: boolean;
   costLabel: string | null;
-  overlay: { value: string | null; color: string | null } | null;
+  /** `lit`: no value, and the box does not fade. */
+  overlay: { value: string | null; color: string | null; lit?: boolean } | null;
   status?: PillStatus | null;
 }
 
@@ -400,7 +401,8 @@ function changeRows(p: Facts): KeyRow[] {
       n,
     });
   }
-  const same = coloured ? boxes.filter((b) => b.decor.overlay && !b.decor.overlay.color) : [];
+  // A box that is marked Deprecated is unchanged too, but does not fade: its mark has a row of its own.
+  const same = coloured ? boxes.filter(({ decor: { overlay: o } }) => o && !o.color && !o.lit) : [];
   if (same.length) {
     const sample = boxSample(cardOf(same[0]!, p), { opacity: FADED.noValue });
     rows.push({ id: "change-none", group: "changes", label: `${noValueLabel({ kind: "changes" })} (faded)`, sample, n: same.length });

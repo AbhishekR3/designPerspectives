@@ -312,6 +312,7 @@ test.describe("more small things", () => {
 
   test("a step added to a flow clears the pick, so a second click does not add it again", async ({ page }) => {
     await openDiagram(page, "flow-sign-in");
+    await page.getByTestId("step-add-open").click();
     const add = page.getByTestId("add-step");
     await expect(add).toBeDisabled();
     await page.getByTestId("step-select").locator("option:not([hidden])").first().click();

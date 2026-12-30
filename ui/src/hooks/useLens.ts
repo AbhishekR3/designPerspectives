@@ -85,6 +85,7 @@ export function useLens(p: {
       const isEl = n.kind !== "stage" && n.kind !== "file";
       if (!state || !isEl) return { overlay: null, hidden: hiddenFiles.has(n.id), focused: false, outOfFocus: false, costLabel: null };
       let ov: NodeDecor["overlay"] = null;
+      const status = pillOf(statusOf(n, state), activeOverlay?.kind);
       if (activeOverlay) {
         const o = overlayOf(activeOverlay, n, state, techs, colours, findingMarks, metricMarks);
         const off = activeOverlay.kind === "changes" && onlyOffDiagram(n, state);
@@ -94,6 +95,7 @@ export function useLens(p: {
           chip: off ? OFF_DIAGRAM : o.chip,
           color: o.color,
           spoken: o.spoken,
+          lit: activeOverlay.kind === "changes" && status === "deprecated",
           ...(off ? { title: OFF_DIAGRAM } : activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
         };
       }
@@ -105,7 +107,7 @@ export function useLens(p: {
         focused,
         outOfFocus: focusFs.length > 0 && !focused,
         costLabel: n.cost?.length || n.costRollup > 0 ? `${formatMoney(n.costRollup, state.costSettings.currency)}/mo` : null,
-        status: pillOf(statusOf(n, state), activeOverlay?.kind),
+        status,
       };
     },
     [state, activeOverlay, filters, techs, colours, hiddenFiles, findingMarks, metricMarks],

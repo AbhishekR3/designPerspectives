@@ -543,7 +543,7 @@ test.describe("unsaved-work guard", () => {
     const r = await fetch(`${server.url}api/flows`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Gone flow" }) });
     const { key } = (await r.json()) as { key: string };
     await openDiagram(page, key);
-    await expect(page.getByTestId("add-step")).toBeVisible();
+    await expect(page.getByTestId("step-add-open")).toBeVisible();
     // A note on the diagram being edited keeps it shown as gone (as in the test above).
     const canvas = (await page.getByTestId("canvas").boundingBox())!;
     await page.mouse.click(canvas.x + canvas.width - 30, canvas.y + canvas.height / 2, { button: "right" });
@@ -563,7 +563,7 @@ test.describe("unsaved-work guard", () => {
       window.dispatchEvent(new Event("focus"));
     });
     await expect(page.getByTestId("diagram-gone")).toBeVisible();
-    await expect(page.getByTestId("add-step")).toHaveCount(0);
+    await expect(page.locator("[data-testid=step-add-open], [data-testid=add-step]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Delete flow" })).toHaveCount(0);
     expect(sent.filter((u) => u.includes("/api/flows"))).toEqual([]);
   });

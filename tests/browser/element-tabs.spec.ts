@@ -36,7 +36,9 @@ test("Connections lists each neighbour once, its lines open and are edited there
   await expect(tab(page, "connections")).toHaveAccessibleName(new RegExp(`^Connections, ${NEIGHBOURS.length} neighbours$`));
   const rows = panel(page).locator("[data-testid^=neighbour-]:not([data-testid=neighbour-add]):not([data-testid=neighbours-empty])");
   expect((await rows.evaluateAll((all) => all.map((e) => e.getAttribute("data-testid")!.slice("neighbour-".length)))).filter((id) => id !== "add").sort()).toEqual([...NEIGHBOURS].sort());
-  await expect(page.getByTestId("neighbour-event-stream")).toContainText("1 direct");
+  // One line needs no count; three do.
+  await expect(page.getByTestId("neighbour-event-stream")).toContainText("Event Stream");
+  await expect(page.getByTestId("neighbour-event-stream")).not.toContainText("1 direct");
   const mobile = page.getByTestId("neighbour-mobile-app");
   await expect(mobile).toContainText("3 from parts inside");
   await expect(mobile).toContainText("in");

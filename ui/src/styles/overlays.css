@@ -355,20 +355,6 @@
 .diagram-key-switches {
   flex: none;
 }
-.diagram-key-focus {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.diagram-key-ways {
-  display: flex;
-  gap: var(--space-2);
-}
-.diagram-key-ways > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
 .diagram-key-rows {
   position: relative; /* the hidden words of a row scroll with it */
   overflow-y: auto;

@@ -1,4 +1,4 @@
-/** Selecting one box (Wave 38a): what it is joined to stays and the rest fades, its lines say in or out by colour and by word, the glow ends, and there is no focus where it would say two things at once; the switch in the Key, also in an export. */
+/** Selecting one box (Wave 38a): what it is joined to stays and the rest fades, its lines keep the colour of their kind and say in or out by word, the glow ends, and there is no focus where it would say two things at once; the switch in the Key, also in an export. */
 
 import { mergeTests, type Page } from "@playwright/test";
 import { clickEmptyCanvas, expect, node, openDiagram, test as served } from "./fixtures.js";
@@ -29,9 +29,11 @@ const focusMarks = (page: Page) => page.locator(".c4-node.faded, .c4-node.near, 
 const isOn = (page: Page) => expect(node(page, "web-application")).toHaveClass(/faded/);
 const isOff = (page: Page) => expect(focusMarks(page)).toHaveCount(0);
 
-test("a selected box keeps its neighbours and fades the rest, its lines say in or out by colour and by word, and Escape or a press on empty canvas ends it", async ({ page }) => {
+test("a selected box keeps its neighbours and fades the rest, its lines keep their colours and say in or out by word, and Escape or a press on empty canvas ends it", async ({ page }) => {
   await openDiagram(page, KEY);
-  const before = await strokeOf(page, OTHER);
+  const colours = () => Promise.all([...IN, ...OUT, OTHER].map((id) => strokeOf(page, id)));
+  const heads = () => Promise.all([...IN, ...OUT].map((id) => path(page, id).evaluate((e) => [e.getAttribute("marker-start"), e.getAttribute("marker-end")])));
+  const before = { colours: await colours(), heads: await heads() };
   await node(page, API).click();
   await isOn(page);
   expect(await boxes(page, "near")).toEqual([...NEAR].sort());
@@ -52,18 +54,18 @@ test("a selected box keeps its neighbours and fades the rest, its lines say in o
   await expect(label(page, OTHER)).toHaveAttribute("data-focus", "faded");
   await expect.poll(() => label(page, OTHER).evaluate((e) => getComputedStyle(e).opacity)).toBe("0.3");
   await expect.poll(() => path(page, OTHER).evaluate((e) => getComputedStyle(e).opacity)).toBe("0.3");
-  // One colour for each direction, and neither is the colour a line has by itself.
-  const ins = new Set(await Promise.all(IN.map((id) => strokeOf(page, id))));
-  const outs = new Set(await Promise.all(OUT.map((id) => strokeOf(page, id))));
-  expect([ins.size, outs.size]).toEqual([1, 1]);
-  expect(new Set([...ins, ...outs, before]).size).toBe(3);
+  // The colour of a line says what kind it is, and that stays: of the lines, of the faded one and of the arrowheads. Its lines are stronger.
+  expect(new Set(before.colours).size).toBeGreaterThan(2);
+  expect(await colours()).toEqual(before.colours);
+  expect(await heads()).toEqual(before.heads);
+  for (const id of [...IN, ...OUT]) expect(await path(page, id).evaluate((e) => parseFloat(getComputedStyle(e).strokeWidth))).toBeGreaterThanOrEqual(2);
   // A light runs along its lines and along no other.
   await expect(page.locator(".edge-glow")).toHaveCount(IN.length + OUT.length);
 
   await page.keyboard.press("Escape");
   await isOff(page);
   await expect.poll(() => opacityOf(page, "web-application")).toBe("1");
-  expect(await strokeOf(page, OTHER)).toBe(before);
+  expect(await colours()).toEqual(before.colours);
   await node(page, API).click();
   await isOn(page);
   await clickEmptyCanvas(page);
@@ -97,13 +99,12 @@ test("the glow is over within 5 seconds and does not start again while the box s
   await expect(glow).toHaveCount(0);
 });
 
-test("with reduced motion no light runs, and the fading and the colours are there all the same", async ({ page }) => {
+test("with reduced motion no light runs, and the fading is there all the same", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openDiagram(page, KEY);
   await node(page, API).click();
   await isOn(page);
   expect(await opacityOf(page, "web-application")).toBe("0.3");
-  expect(await strokeOf(page, IN[0]!)).not.toBe(await strokeOf(page, OUT[0]!));
   // Whatever is drawn for the glow cannot be seen and does not move.
   expect(await page.locator(".edge-glow").evaluateAll((all) => all.filter((e) => getComputedStyle(e).animationName !== "none" || getComputedStyle(e).opacity !== "0").length)).toBe(0);
 });

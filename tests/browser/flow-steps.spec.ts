@@ -1,4 +1,4 @@
-/** The steps of a flow as a list (Wave 38a): add one in a gap, move one by drag, by keys or by its buttons, keep typed text on its step, follow the shown step, undo one change; read-only. */
+/** The steps of a flow as a list (Wave 38a): one button adds a step at any place, a step is folded until it is pressed, move one by drag, by keys or by its buttons, keep typed text on its step, follow the shown step, undo one change; read-only. */
 
 import type { Page } from "@playwright/test";
 import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
@@ -15,10 +15,10 @@ const F = "Sends back an authentication token to";
 const panel = (page: Page) => page.getByTestId("flow-panel");
 const rows = (page: Page) => page.getByTestId("flow-steps").locator(":scope > li");
 const stepText = (page: Page, i: number) => rows(page).nth(i).getByRole("textbox", { name: "Step text" });
-const onScreen = (page: Page) =>
-  rows(page)
-    .getByRole("textbox", { name: "Step text" })
-    .evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+/** The title of a step: a press shows it on the diagram, and opens or folds it. */
+const title = (page: Page, i: number) => rows(page).nth(i).locator('[data-step-control="link"]');
+/** The text of each step: as its field holds it, also when the step is folded. */
+const onScreen = (page: Page) => rows(page).evaluateAll((all) => all.map((li) => li.querySelector<HTMLInputElement>('.step-body input[type="text"]')!.value));
 const saved = async (server: Server): Promise<string[]> => (await api(server, "/state")).flows.find((f: any) => f.key === FLOW).steps.map((s: any) => s.description);
 /** The list on screen and the model both hold this order. */
 async function order(page: Page, server: Server, want: string[]): Promise<void> {
@@ -33,28 +33,30 @@ async function open(page: Page): Promise<void> {
   await expect(rows(page)).toHaveCount(6);
 }
 
-test("a step is added in a gap and takes the focus; Escape closes the form and gives the focus back; a reply reads as one, in its own direction", async ({ page, server }) => {
+test("one button adds a step after the one that is shown, or at any place; Escape closes the form and gives the focus back", async ({ page, server }) => {
   await open(page);
-  await expect(page.getByTestId("step-reply-3")).toHaveText("Reply");
-  await expect(rows(page).nth(3).getByRole("button", { name: "Database → Security Component: Reads from and writes to" })).toBeVisible();
-  await expect(page.getByTestId("step-reply-0")).toHaveCount(0);
-  await expect(
-    rows(page)
-      .nth(0)
-      .getByRole("button", { name: /^Single-Page Application → Sign In Controller:/ }),
-  ).toBeVisible();
-
-  const gap = panel(page).getByRole("button", { name: "Add a step between 2 and 3" });
-  await gap.focus();
+  // Nothing about adding stands between the steps, and the form is not there until it is asked for.
+  const button = page.getByTestId("step-add-open");
+  await expect(panel(page).getByRole("button", { name: /add a step/i })).toHaveCount(1);
+  await expect(page.getByTestId("step-form")).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("step-filter")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(gap).toBeFocused();
-  await expect(panel(page).getByRole("group", { name: "Add a step between 2 and 3" })).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(page.getByTestId("step-form")).toHaveCount(0);
   // The Escape closed the form only: the flow is still shown.
   await expect(panel(page)).toBeVisible();
 
   await page.keyboard.press("Enter");
+  // No step is shown: the new one goes to the end. A press on a step says "after this one".
+  const place = page.getByTestId("step-place");
+  const chosen = () => place.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]!.textContent);
+  await expect.poll(chosen).toMatch(/^At the end, after step 6: Sign In Controller → Single-Page Application:/);
+  await title(page, 1).click();
+  await expect.poll(chosen).toMatch(/^After step 2: Sign In Controller → Security Component:/);
+  await page.getByTestId("step-filter").focus();
   // One relationship matches, and it is not picked until a key or a click picks it.
   await page.keyboard.type("usage events");
   await expect(page.getByTestId("step-select").locator("option:not([hidden])")).toHaveCount(1);
@@ -63,15 +65,58 @@ test("a step is added in a gap and takes the focus; Escape closes the form and g
   await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
   await expect(page.getByTestId("add-step")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(7);
-  await expect(
-    rows(page)
-      .nth(2)
-      .getByRole("button", { name: /Publishes usage events to/ }),
-  ).toBeFocused();
+  await expect(title(page, 2)).toContainText("Publishes usage events to");
+  await expect(page.getByTestId("step-moved")).toHaveText("Step added at place 3 of 7");
+  // The new step is open by itself, the form waits for the next one, and that one goes after it.
+  await expect(stepText(page, 2)).toBeVisible();
+  await expect(page.getByTestId("step-select")).toBeFocused();
+  await expect.poll(chosen).toMatch(/^After step 3:/);
   await order(page, server, [A, B, "", C, D, E, F]);
+
+  await place.selectOption({ label: "Before step 1" });
+  await page.getByTestId("step-select").selectOption({ index: 1 });
+  await page.getByTestId("add-step").click();
+  await expect(page.getByTestId("step-moved")).toHaveText("Step added at place 1 of 8");
+  await order(page, server, ["", A, B, "", C, D, E, F]);
+  // Only the newest is open by itself, and step 2, which was pressed.
+  await expect(stepText(page, 0)).toBeVisible();
+  await expect(stepText(page, 3)).toHaveCount(0);
+  await expect(stepText(page, 2)).toBeVisible();
+});
+
+test("a step is folded to its title and text; a press shows it and opens it, another folds it; a reply reads as one, in its own direction", async ({ page, server }) => {
+  await open(page);
+  await expect(page.getByTestId("step-reply-3")).toHaveText("Reply");
+  await expect(rows(page).nth(3).getByRole("button", { name: "Database → Security Component: Reads from and writes to" })).toBeVisible();
+  await expect(page.getByTestId("step-reply-0")).toHaveCount(0);
+  await expect(rows(page).getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByTestId("step-text-1")).toHaveText(B);
+
+  await expect(title(page, 1)).toHaveAttribute("aria-expanded", "false");
+  await title(page, 1).focus();
+  await page.keyboard.press("Enter");
+  await expect(title(page, 1)).toHaveAttribute("aria-expanded", "true");
+  await expect(rows(page).nth(1)).toHaveClass(/current/);
+  await expect(page.getByTestId("player")).toContainText(B);
+  await expect(page.getByTestId("step-text-1")).toHaveCount(0);
+  await expect(rows(page).getByRole("textbox")).toHaveCount(3);
+
+  // Folding leaves the field, so what was typed is saved and is the text that is shown.
+  await stepText(page, 1).fill("Checks the password");
+  await title(page, 1).click();
+  await expect(page.getByTestId("step-text-1")).toHaveText("Checks the password");
+  await order(page, server, [A, "Checks the password", C, D, E, F]);
+
+  // A text that is not taken keeps its step open, with the reason.
+  await title(page, 1).click();
+  await page.getByTestId("step-example-1").fill("x".repeat(1001));
+  await title(page, 1).click();
+  await expect(rows(page).nth(1).getByRole("alert")).toBeVisible();
+  await expect(title(page, 1)).toHaveAttribute("aria-expanded", "true");
 });
 
 test("Alt+Up and Alt+Down and the buttons move a step, the focus goes with it, the place is said, and undo takes back one move", async ({ page, server }) => {
@@ -114,6 +159,7 @@ test("Alt+Up and Alt+Down and the buttons move a step, the focus goes with it, t
 
 test("text typed in a field stays with its step when the step is moved without leaving the field", async ({ page, server }) => {
   await open(page);
+  await title(page, 1).click();
   await stepText(page, 1).fill("Checks the password");
   // A press by script: the field still has the focus when the list changes.
   await rows(page)
@@ -128,16 +174,16 @@ test("the step that is shown in the player stays shown when it is moved", async 
   await page.getByTestId("step-next").click();
   await page.getByTestId("step-next").click();
   const current = page.getByTestId("flow-steps").locator(":scope > li.current");
-  await expect(current.getByRole("textbox", { name: "Step text" })).toHaveValue(B);
+  await expect(current.locator("[data-testid^=step-text-]")).toHaveText(B);
   await rows(page).nth(1).getByRole("button", { name: "Move down" }).click();
   await order(page, server, [A, C, B, D, E, F]);
-  await expect(current.getByRole("textbox", { name: "Step text" })).toHaveValue(B);
+  await expect(current.locator("[data-testid^=step-text-]")).toHaveText(B);
   await expect(page.getByTestId("player")).toContainText(B);
   // Another step moved across it: the shown step is still the same one.
   await rows(page).nth(0).getByRole("button", { name: "Move down" }).click();
   await rows(page).nth(1).getByRole("button", { name: "Move down" }).click();
   await order(page, server, [C, B, A, D, E, F]);
-  await expect(current.getByRole("textbox", { name: "Step text" })).toHaveValue(B);
+  await expect(current.locator("[data-testid^=step-text-]")).toHaveText(B);
 });
 
 test.describe("by drag", () => {
@@ -176,10 +222,11 @@ test.describe("by drag", () => {
 test.describe("read-only", () => {
   test.use({ readOnly: true });
 
-  test("the list reads the same, with no grip, no gap and no form", async ({ page }) => {
+  test("the list reads and folds the same, with no grip and no button that adds", async ({ page }) => {
     await open(page);
     await expect(page.getByTestId("step-reply-3")).toHaveText("Reply");
-    await expect(panel(page).locator("[data-testid^=step-grip-], .step-gap, .step-tools, [data-testid=add-step], [data-testid=step-moved]")).toHaveCount(0);
+    await expect(panel(page).locator("[data-testid^=step-grip-], .step-tools, [data-testid=step-add-open], [data-testid=add-step], [data-testid=step-moved]")).toHaveCount(0);
+    await title(page, 0).click();
     await expect(stepText(page, 0)).toBeDisabled();
   });
 });

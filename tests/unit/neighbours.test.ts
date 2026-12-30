@@ -47,10 +47,11 @@ describe("neighboursOf", () => {
 });
 
 describe("the words", () => {
-  it("leaves out what is 0", () => {
+  it("leaves out what is 0, and says nothing of a single line", () => {
     expect(linesSaid({ direct: 2, inside: 3 })).toBe("2 direct, 3 from parts inside");
-    expect(linesSaid({ direct: 1, inside: 0 })).toBe("1 direct");
-    expect(linesSaid({ direct: 0, inside: 1 })).toBe("1 from parts inside");
+    expect(linesSaid({ direct: 1, inside: 1 })).toBe("1 direct, 1 from parts inside");
+    expect(linesSaid({ direct: 0, inside: 2 })).toBe("2 from parts inside");
+    expect([linesSaid({ direct: 1, inside: 0 }), linesSaid({ direct: 0, inside: 1 })]).toEqual(["", ""]);
   });
 
   it("counts one and several", () => {

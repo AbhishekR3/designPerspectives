@@ -967,14 +967,11 @@ export function Canvas({
           if (!of) return { ...e, selected };
           const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null };
           if (!lit) return { ...e, selected, data };
-          // The arrowhead takes the colour of the line; dp's own heads do that by themselves.
-          const color = of === "out" ? colours.lineOut : colours.lineIn;
-          const head = (m: Edge["markerEnd"]): Edge["markerEnd"] => (typeof m === "object" ? { ...m, color } : m);
           // The words in front of the canvas library's own name of a line.
-          return { ...e, selected, data, markerEnd: head(e.markerEnd), markerStart: head(e.markerStart), ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
+          return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
         });
       }),
-    [edges, selection, focus, glow, colours],
+    [edges, selection, focus, glow],
   );
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */

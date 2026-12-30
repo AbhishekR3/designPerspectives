@@ -1,6 +1,20 @@
 /** The step list of a flow as it is edited: moving, adding and removing, which step is shown afterwards, and the keys that stay with a step. */
 import { describe, expect, it } from "vitest";
-import { addHereName, carryRows, gapAt, inserted, moved, movedWords, placeAfterDrop, removed, shownAfterInsert, shownAfterMove, shownAfterRemove } from "../../ui/src/panels/flowStepsEdit.js";
+import {
+  addedWords,
+  carryRows,
+  gapAt,
+  inserted,
+  moved,
+  movedWords,
+  placeAfterDrop,
+  placeByShown,
+  placeName,
+  removed,
+  shownAfterInsert,
+  shownAfterMove,
+  shownAfterRemove,
+} from "../../ui/src/panels/flowStepsEdit.js";
 import type { FlowStep } from "../../src/shared/types.js";
 
 const step = (relationshipId: string, description = ""): FlowStep => ({ relationshipId, description, response: false }) as FlowStep;
@@ -55,10 +69,17 @@ describe("the step shown", () => {
 
 describe("words", () => {
   it("names a place and says where a step went", () => {
-    expect(addHereName(0, 3)).toBe("Add a step before step 1");
-    expect(addHereName(2, 3)).toBe("Add a step between 2 and 3");
-    expect(addHereName(3, 3)).toBe("Add a step after step 3");
+    expect(placeName(0, 3, "")).toBe("Before step 1");
+    expect(placeName(2, 3, "Shop → Bank: Pays")).toBe("After step 2: Shop → Bank: Pays");
+    expect(placeName(3, 3, "Bank → Shop: Confirms")).toBe("At the end, after step 3: Bank → Shop: Confirms");
     expect(movedWords(1, 6)).toBe("Step moved to place 2 of 6");
+    expect(addedWords(2, 7)).toBe("Step added at place 3 of 7");
+  });
+
+  it("puts a new step after the one that is shown, else at the end", () => {
+    expect([placeByShown(0, 3), placeByShown(2, 3)]).toEqual([1, 3]);
+    // The introduction, the conclusion, and a flow with no steps.
+    expect([placeByShown(null, 3), placeByShown(3, 3), placeByShown(null, 0)]).toEqual([3, 3, 0]);
   });
 });
 

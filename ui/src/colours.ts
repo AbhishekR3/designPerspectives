@@ -65,9 +65,6 @@ export interface Colours {
   selected: string;
   flowCurrent: string;
   flowPast: string;
-  /** The lines of the selected box, by direction (selectionFocus.ts): --line-in and --line-out. Far apart also with red-green colour blindness. */
-  lineIn: string;
-  lineOut: string;
   /** Lines by the kind of connection (`CONNECTION_LOOK` in lineColours.ts has the words and the patterns). */
   connection: Record<string, string>;
   /** One hue per pipeline (a connection with stages). Warm and cool hues alternate so neighbours differ. */
@@ -108,8 +105,6 @@ const dark: Colours = {
   selected: "#f59e0b",
   flowCurrent: "#5ee1f5",
   flowPast: "#2a7f8f",
-  lineIn: "#5eead4",
-  lineOut: "#d946ef",
   connection: {
     "sync-api": "#60a5fa",
     "async-message": "#c084fc",
@@ -169,8 +164,6 @@ const light: Colours = {
   selected: "#a84c08",
   flowCurrent: "#0e7490",
   flowPast: "#438c9e",
-  lineIn: "#047857",
-  lineOut: "#c026d3",
   connection: {
     "sync-api": "#2563eb",
     "async-message": "#9333ea",

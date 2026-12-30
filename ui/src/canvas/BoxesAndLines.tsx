@@ -42,7 +42,9 @@ import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, t
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
 import { STATUS_ICON, STATUS_SENTENCE, STATUS_WORD, type PillStatus } from "../common/draftStatus";
+import { useBarPlace } from "../hooks/useBarPlace";
 import { useColours } from "../hooks/useTheme";
+import { BAR_STEP, BAR_STEP_LARGE, gripCovered, keepInside, type BarPlace } from "./quickBarPlace";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
 import type { LineFocus } from "./selectionFocus";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
@@ -94,6 +96,8 @@ export interface OverlayInfo {
   title?: string;
   /** What a screen reader says instead of the chip. */
   spoken?: string;
+  /** The box has no value and still does not fade: something else on it is worth seeing (a mark of the draft, among the unchanged boxes). */
+  lit?: boolean;
 }
 
 export type Rect4 = { x: number; y: number; width: number; height: number };
@@ -222,7 +226,8 @@ const BAR_MARGIN = 8;
 /**
  * The bar of quick edits next to the selected box. It sits above the box; when that would put it under the
  * top bars (or off the canvas) it goes below the box, and it is moved sideways when the box is near the left or
- * right edge, so it is always whole and inside the canvas.
+ * right edge, so it is always whole and inside the canvas. A person can move it by its grip: then it stays at that
+ * place of the canvas, for every box, until it is put back (quickBarPlace.ts).
  */
 function QuickBar({ visible, children }: { visible: boolean; children: React.ReactNode }) {
   const id = useNodeId();
@@ -230,7 +235,12 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   const dom = useStore((s) => s.domNode);
   const [vx, vy, zoom] = useStore((s) => s.transform);
   const bar = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ pos: Position; dx: number }>({ pos: Position.Top, dx: 0 });
+  const grip = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<{ pos: Position; dx: number; dy: number }>({ pos: Position.Top, dx: 0, dy: 0 });
+  const [kept, setKept] = useBarPlace();
+  const [dragged, setDragged] = useState<BarPlace | null>(null);
+  const held = useRef<{ pointer: number; dx: number; dy: number; from: Pt; active: boolean } | null>(null);
+  const own = dragged ?? kept;
   const nx = node?.internals.positionAbsolute.x;
   const ny = node?.internals.positionAbsolute.y;
   const nw = node?.measured.width ?? node?.width ?? 0;
@@ -245,22 +255,99 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     const left = nx * zoom + vx;
     const top = ny * zoom + vy;
     const cx = left + (nw * zoom) / 2;
-    const fitsAbove = top - BAR_OFFSET - H >= ins.top - BAR_MARGIN * 2;
-    const fitsBelow = top + nh * zoom + BAR_OFFSET + H <= canvas.height - BAR_MARGIN;
-    const pos = fitsAbove || !fitsBelow ? Position.Top : Position.Bottom;
+    const highest = ins.top - BAR_MARGIN * 2;
     const lo = BAR_MARGIN;
     const hi = Math.max(lo, canvas.width - BAR_MARGIN - W);
-    const dx = Math.round(Math.min(hi, Math.max(lo, cx - W / 2)) - (cx - W / 2));
-    setPlace((p) => (p.pos === pos && p.dx === dx ? p : { pos, dx }));
-  }, [visible, dom, nx, ny, nw, nh, vx, vy, zoom, children]);
+    const put = (pos: Position, dx: number, dy: number) => setPlace((p) => (p.pos === pos && p.dx === dx && p.dy === dy ? p : { pos, dx, dy }));
+    if (own) {
+      const at = keepInside(own, { width: W, height: H }, { left: lo, top: Math.max(lo, highest), right: canvas.width - BAR_MARGIN, bottom: canvas.height - BAR_MARGIN });
+      // Under the open Add list, say, it could not be reached: then it stands beside the box until its place is free again.
+      if (dragged || !gripCovered(at, { width: grip.current?.offsetWidth ?? 0, height: H }, coversOf(area, canvas))) {
+        return put(Position.Top, Math.round(at.x - (cx - W / 2)), Math.round(at.y - (top - BAR_OFFSET - H)));
+      }
+    }
+    const fitsAbove = top - BAR_OFFSET - H >= highest;
+    const fitsBelow = top + nh * zoom + BAR_OFFSET + H <= canvas.height - BAR_MARGIN;
+    put(fitsAbove || !fitsBelow ? Position.Top : Position.Bottom, Math.round(Math.min(hi, Math.max(lo, cx - W / 2)) - (cx - W / 2)), 0);
+  }, [visible, dom, nx, ny, nw, nh, vx, vy, zoom, children, own, dragged]);
+
+  /** Where the bar stands on the canvas now. */
+  const standing = (): BarPlace | null => {
+    const [b, c] = [bar.current?.getBoundingClientRect(), dom?.getBoundingClientRect()];
+    return b && c ? { x: b.left - c.left, y: b.top - c.top } : null;
+  };
+  const drop = (e?: React.PointerEvent) => {
+    const at = held.current?.active && e?.type === "pointerup" ? standing() : null;
+    held.current = null;
+    setDragged(null);
+    if (at) setKept(at);
+  };
+  const gripKeys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" && held.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      return drop();
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? BAR_STEP_LARGE : BAR_STEP;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    const at = d && standing();
+    if (!d || !at) return;
+    // The keys move the bar, not the box.
+    e.preventDefault();
+    e.stopPropagation();
+    setKept({ x: at.x + d[0]!, y: at.y + d[1]! });
+  };
+  const back = () => {
+    setKept(null);
+    grip.current?.focus();
+  };
   return (
     <NodeToolbar isVisible={visible} position={place.pos} offset={BAR_OFFSET} className="quick-bar-wrap nodrag nopan" align="center">
-      <div className="quick-bar nodrag nopan" ref={bar} style={place.dx ? { transform: `translateX(${place.dx}px)` } : undefined}>
+      <div className="quick-bar nodrag nopan" ref={bar} style={place.dx || place.dy ? { transform: `translate(${place.dx}px, ${place.dy}px)` } : undefined}>
+        <button
+          className={`ghost icon quick-bar-grip${dragged ? " held" : ""}`}
+          ref={grip}
+          aria-label="Move these buttons"
+          title="Drag to move these buttons, or use the arrow keys. They stay where you put them"
+          data-testid="qb-grip"
+          onKeyDown={gripKeys}
+          onPointerDown={(e) => {
+            const at = standing();
+            if (e.button !== 0 || !at) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            held.current = { pointer: e.pointerId, dx: at.x - e.clientX, dy: at.y - e.clientY, from: { x: e.clientX, y: e.clientY }, active: false };
+          }}
+          onPointerMove={(e) => {
+            const h = held.current;
+            if (!h || h.pointer !== e.pointerId) return;
+            if (!h.active && Math.hypot(e.clientX - h.from.x, e.clientY - h.from.y) < 4) return;
+            h.active = true;
+            setDragged({ x: e.clientX + h.dx, y: e.clientY + h.dy });
+          }}
+          onPointerUp={drop}
+          onPointerCancel={drop}
+          onLostPointerCapture={drop}
+        >
+          <Icon name="grip" size={14} />
+        </button>
+        {kept && (
+          <button className="ghost icon" onClick={back} title="Put these buttons back beside the box" aria-label="Put these buttons back beside the box" data-testid="qb-back">
+            <Icon name="pin" size={13} />
+          </button>
+        )}
         {children}
       </div>
     </NodeToolbar>
   );
 }
+
+/** What lies over the canvas at its sides, in pixels from the canvas's corner. */
+const coversOf = (area: HTMLElement, canvas: DOMRect) =>
+  [...area.querySelectorAll<HTMLElement>('[data-occludes]:not([data-occludes="top"]), .react-flow__controls')].map((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left - canvas.left, top: r.top - canvas.top, right: r.right - canvas.left, bottom: r.bottom - canvas.top };
+  });
 
 /**
  * The badge in the corner of a box. A button that opens what the box leads to, without a Tab stop of its own: the keyboard has the quick bar
@@ -375,7 +462,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     data.dimmed ? "dimmed" : "",
     data.focus ?? "",
     data.focused ? "focused" : "",
-    overlay && !overlay.color ? "no-value" : "",
+    overlay && !overlay.color && !overlay.lit ? "no-value" : "",
     el.external ? "external" : "",
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",

@@ -268,6 +268,11 @@ test("changes: their colours with the overlay, and what was removed also without
   const d = diagram([box("a", { change: "added" }), box("b"), box("g", { ghost: true, change: "removed" })], [edge("1", { change: "changed" })]);
   const changes = (n: DiagramNode) => ({ overlay: { value: n.change ?? null, color: n.change ? "#22c55e" : null } });
   expect(ids(key(d, { overlay: { kind: "changes" }, decorate: changes })).filter((id) => id.startsWith("change-"))).toEqual(["change-added", "change-changed", "change-removed", "change-none"]);
+  // An unchanged box that a person marked in the draft does not fade, so it is not among the faded ones; with no other left there is no such row.
+  const marked = (lit: string[]) => (n: DiagramNode) => ({ overlay: { ...changes(n).overlay, lit: lit.includes(n.id) }, status: lit.includes(n.id) ? ("deprecated" as const) : null });
+  const two = diagram([box("a"), box("b")], []);
+  expect(row(key(two, { overlay: { kind: "changes" }, decorate: marked(["a"]) }), "change-none")).toMatchObject({ label: "Unchanged (faded)", n: 1 });
+  expect(ids(key(two, { overlay: { kind: "changes" }, decorate: marked(["a", "b"]) }))).not.toContain("change-none");
   const off = key(d).filter((r) => r.group === "changes");
   expect(off.map((r) => [r.id, r.label])).toEqual([["change-removed", "Removed"]]);
   expect(off[0]!.sample).toMatchObject({ struck: true, dash: "6 4" });

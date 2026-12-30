@@ -1,17 +1,35 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, madeIn } from "../api";
 import { Fields, TextField } from "./formParts";
 import type { AppState, Flow, FlowStep } from "../types";
 import { trimNewlines } from "../../../src/shared/text";
 import { sampleProblem } from "../../../src/shared/samples";
+import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
+import { HiddenNote } from "../common/Visibility";
+import { EmptyNote } from "../common/Empty";
 import { stepEnds, stepInfo, stepSummaryLine } from "./flowStepInfo";
-import { addHereName, carryRows, gapAt, inserted, moved, movedWords, placeAfterDrop, removed, shownAfterInsert, shownAfterMove, shownAfterRemove, type StepRow } from "./flowStepsEdit";
+import {
+  addedWords,
+  carryRows,
+  gapAt,
+  inserted,
+  moved,
+  movedWords,
+  placeAfterDrop,
+  placeByShown,
+  placeName,
+  removed,
+  shownAfterInsert,
+  shownAfterMove,
+  shownAfterRemove,
+  type StepRow,
+} from "./flowStepsEdit";
 import { pendingSteps, saveSteps, watchSteps } from "../common/flowSaves";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 import { Icon } from "../common/icons";
 
 /** The controls of a step that take the focus back after the list changed. */
-type Control = "grip" | "up" | "down" | "link" | "gap" | "gap-after" | "filter";
+type Control = "grip" | "up" | "down" | "link";
 
 let made = 0;
 const newKey = () => `step-${++made}`;
@@ -26,7 +44,7 @@ function scrollerOf(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** The steps of a flow as an ordered list: add one anywhere, move one by drag or keys, edit its texts, and the form that adds one. */
+/** The steps of a flow as an ordered list: one button adds a step anywhere, and each step is folded to its title and text until it is pressed. */
 export function FlowSteps({
   flow,
   state,
@@ -64,17 +82,22 @@ export function FlowSteps({
 
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const focusAsk = useRef<{ key: string; control: Control } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  /** What gets the focus after the next drawing: a control of a step, or a part of the form that adds one. */
+  const focusAsk = useRef<{ key: string; control: Control } | "add" | "filter" | null>(null);
   /** After a refused save: the shown step is followed to where it is in the list of the model. */
   const follow = useRef<string | null>(null);
   useLayoutEffect(() => {
     const ask = focusAsk.current;
     if (ask) {
       focusAsk.current = null;
-      if (ask.control === "filter") root.current?.querySelector<HTMLElement>('[data-testid="step-filter"]')?.focus();
-      const row = root.current?.querySelector(`[data-step-key="${ask.key}"]`);
-      const at = row?.querySelector<HTMLButtonElement>(`[data-step-control="${ask.control}"]`);
-      (at?.disabled ? row?.querySelector<HTMLButtonElement>('[data-step-control="grip"]') : at)?.focus();
+      if (ask === "add") addButton.current?.focus();
+      else if (ask === "filter") root.current?.querySelector<HTMLElement>('[data-testid="step-filter"]')?.focus();
+      else {
+        const row = root.current?.querySelector(`[data-step-key="${ask.key}"]`);
+        const at = row?.querySelector<HTMLButtonElement>(`[data-step-control="${ask.control}"]`);
+        (at?.disabled ? row?.querySelector<HTMLButtonElement>('[data-step-control="grip"]') : at)?.focus();
+      }
     }
     if (follow.current && !pendingSteps(id)) {
       const i = rows.findIndex((r) => r.key === follow.current);
@@ -121,18 +144,43 @@ export function FlowSteps({
     if (at < 0) return;
     const next = removed(now, at);
     const near = next[Math.min(at, next.length - 1)];
-    // With no step left, the form at the end takes the keyboard; a form in a gap has no place any more.
-    focusAsk.current = near ? { key: near.key, control: "link" } : { key: "", control: "filter" };
-    if (!near) setAdding(null);
+    focusAsk.current = near ? { key: near.key, control: "link" } : "add";
     show(shownAfterRemove(shown.current, at, now.length));
     void save(next);
   };
 
-  // The form that adds a step is at the end, unless it was opened in a gap: before the step `before`, or after the last (null).
-  const [adding, setAdding] = useState<{ before: string | null } | null>(null);
+  // A step is folded until it is pressed. The one that was added last is open by itself, until the next one is added.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [fresh, setFresh] = useState<string | null>(null);
+  const isOpen = (key: string) => opened.has(key) || fresh === key;
+  const setOpen = (key: string, on: boolean) => {
+    setOpened((s) => {
+      if (s.has(key) === on) return s;
+      const next = new Set(s);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    if (!on) setFresh((f) => (f === key ? null : f));
+  };
+  /** A press on a step shows it on the diagram, and opens or folds it. One with a text that was not taken stays open: the reason is in it. */
+  const press = (key: string, at: number, row: Element | null) => {
+    setOpen(key, !isOpen(key) || !!row?.querySelector('[aria-invalid="true"]'));
+    setPlace(undefined);
+    setFlowStep(at);
+  };
+
+  // The form that adds a step, below the one button for it. A flow with no steps starts with it.
+  const [adding, setAdding] = useState(flow.steps.length === 0);
   const [filter, setFilter] = useState("");
   const [pick, setPick] = useState("");
-  const gap = adding && (adding.before === null || rows.some((r) => r.key === adding.before)) ? adding : null;
+  /** Where the new step goes: after the step with this key, before the first (null), or where `placeByShown` says (undefined: nobody chose). */
+  const [place, setPlace] = useState<string | null | undefined>(undefined);
+  const placeIn = (list: StepRow[]): number => {
+    if (place === null) return 0;
+    const after = place === undefined ? -1 : list.findIndex((r) => r.key === place);
+    return after < 0 ? placeByShown(shown.current, list.length) : after + 1;
+  };
   const names = useMemo(() => new Map(state.elements.map((e) => [e.id, e.name])), [state.elements]);
   /** The relationship in words; a reply names its ends in the direction it travels. */
   const relLabel = (relId: string, response = false) => {
@@ -148,39 +196,49 @@ export function FlowSteps({
   // The picked relationship, only while the filter still shows it: what is added is what is seen.
   const chosen = options.some((o) => o.id === pick) ? pick : "";
 
-  const openAt = (before: string | null) => {
-    setFilter("");
-    setPick("");
-    setAdding({ before });
+  const openForm = () => {
+    focusAsk.current = "filter";
+    setPlace(undefined);
+    setAdding(true);
   };
-  const closeGap = () => {
-    const last = latest().at(-1);
-    if (gap && last) focusAsk.current = gap.before === null ? { key: last.key, control: "gap-after" } : { key: gap.before, control: "gap" };
+  const closeForm = () => {
+    focusAsk.current = "add";
     setFilter("");
     setPick("");
-    setAdding(null);
+    setAdding(false);
   };
   const add = () => {
+    if (!chosen) return;
     leaveField();
     const now = latest();
-    const at = gap && gap.before !== null ? now.findIndex((r) => r.key === gap.before) : now.length;
-    if (!chosen || at < 0) return;
+    const at = placeIn(now);
     const row = { key: newKey(), step: { relationshipId: chosen, description: "", response: false } as FlowStep };
-    if (gap) {
-      focusAsk.current = { key: row.key, control: "link" };
-      setFilter("");
-      setAdding(null);
-    } else {
-      // "Add step" is disabled until the next pick, and would drop the keyboard: it goes to the list, for the next one.
-      root.current?.querySelector<HTMLElement>('[data-testid="step-select"]')?.focus();
-    }
+    // "Add step" is disabled until the next pick, and would drop the keyboard: it goes to the list, for the next one.
+    root.current?.querySelector<HTMLElement>('[data-testid="step-select"]')?.focus();
     setPick("");
+    setFresh(row.key);
+    setPlace(row.key); // the next one goes after this one
+    setSaid(addedWords(at, now.length + 1));
     show(shownAfterInsert(shown.current, at, now.length));
     void save(inserted(now, at, row));
   };
+  const formId = useId();
   const addForm = (
-    <>
-      <input placeholder="Filter relationships…" value={filter} onChange={(e) => setFilter(e.target.value)} autoFocus={!!gap} data-testid="step-filter" />
+    <div
+      className="add-step"
+      id={formId}
+      role="group"
+      aria-label="Add a step"
+      data-testid="step-form"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        // The key closes the form and does nothing else.
+        e.preventDefault();
+        e.stopPropagation();
+        closeForm();
+      }}
+    >
+      <input placeholder="Filter relationships…" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter relationships" data-testid="step-filter" />
       <select value={chosen} onChange={(e) => setPick(e.target.value)} size={6} aria-label="Relationship of the new step" data-testid="step-select">
         {/* Nothing is picked yet. Without it the browser shows the first relationship as picked, and a press on that one changes nothing. */}
         <option value="" hidden />
@@ -190,41 +248,28 @@ export function FlowSteps({
           </option>
         ))}
       </select>
-      <button disabled={!chosen} data-testid="add-step" onClick={add}>
-        Add step
-      </button>
-    </>
-  );
-  const gapSlot = (before: string | null, at: number) =>
-    gap && gap.before === before ? (
-      <div
-        className="add-step step-gap-form"
-        role="group"
-        aria-label={addHereName(at, rows.length)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          // The key closes the form and does nothing else.
-          e.preventDefault();
-          e.stopPropagation();
-          closeGap();
-        }}
-      >
-        {addForm}
-        <button className="ghost" onClick={closeGap}>
-          Cancel
+      {rows.length > 0 && (
+        <label className="field">
+          <span>Place</span>
+          <select value={placeIn(rows) === 0 ? "" : rows[placeIn(rows) - 1]!.key} onChange={(e) => setPlace(e.target.value || null)} data-testid="step-place">
+            {[null, ...rows].map((r, at) => (
+              <option key={r?.key ?? ""} value={r?.key ?? ""}>
+                {placeName(at, rows.length, r ? relLabel(r.step.relationshipId, r.step.response) : "")}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="row">
+        <button disabled={!chosen} data-testid="add-step" onClick={add}>
+          Add step
+        </button>
+        <button className="ghost" onClick={closeForm}>
+          Close
         </button>
       </div>
-    ) : (
-      <button
-        className="ghost small step-gap"
-        onClick={() => openAt(before)}
-        aria-label={addHereName(at, rows.length)}
-        title={addHereName(at, rows.length)}
-        data-step-control={before === null ? "gap-after" : "gap"}
-      >
-        + Add a step here
-      </button>
-    );
+    </div>
+  );
 
   // Dragging a step by its grip: pointer events, so that it also works by touch and the panel can scroll under it.
   const [drag, setDrag] = useState<{ key: string; gap: number } | null>(null);
@@ -311,6 +356,27 @@ export function FlowSteps({
 
   return (
     <div className="flow-steps-box" ref={root}>
+      <div className="steps-title">
+        <h4>
+          Steps <span className="count">{rows.length}</span>
+        </h4>
+        {editable && (
+          <button
+            className="ghost small"
+            ref={addButton}
+            onClick={adding ? closeForm : openForm}
+            aria-expanded={adding}
+            aria-controls={adding ? formId : undefined}
+            title="Add a step after the one that is shown, or anywhere else"
+            data-testid="step-add-open"
+          >
+            <Icon name="plus" size={12} /> Add a step
+          </button>
+        )}
+      </div>
+      {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
+      {rows.length === 0 && <EmptyNote testId="flow-no-steps">No steps yet.{editable && adding && " Add the first one below."}</EmptyNote>}
+      {editable && adding && addForm}
       {editable && (
         <div className="visually-hidden" aria-live="polite" data-testid="step-moved">
           {said}
@@ -325,7 +391,6 @@ export function FlowSteps({
               .filter(Boolean)
               .join(" ")}
           >
-            {editable && gapSlot(key, i)}
             <div
               className="step-head"
               onKeyDown={(e) => {
@@ -358,9 +423,20 @@ export function FlowSteps({
                     <Icon name="back" size={13} /> Reply
                   </span>
                 )}
-                <button className="link" onClick={() => setFlowStep(i)} title="Show this step" data-step-control="link">
-                  {relLabel(s.relationshipId, s.response)}
+                <button
+                  className="link"
+                  onClick={(e) => press(key, i, e.currentTarget.closest("li"))}
+                  aria-expanded={isOpen(key)}
+                  title={isOpen(key) ? "Show this step and fold it" : "Show this step and open it"}
+                  data-step-control="link"
+                >
+                  <span aria-hidden="true">{isOpen(key) ? "▾" : "▸"}</span> {relLabel(s.relationshipId, s.response)}
                 </button>
+                {!isOpen(key) && s.description && (
+                  <div className="step-text small" data-testid={`step-text-${i}`}>
+                    {s.description}
+                  </div>
+                )}
               </div>
               {testing && (
                 <span className="step-testing">
@@ -400,38 +476,34 @@ export function FlowSteps({
                 </span>
               )}
             </div>
-            {summaries[i] && (
-              <div className="step-summary muted small" data-testid={`step-summary-${i}`}>
-                {summaries[i]}
-              </div>
-            )}
-            <Fields loose>
-              <TextField label="Step text" value={s.description} placeholder="(uses the relationship's description)" onCommit={(v) => setStep(key, { description: v })} />
-              <TextField label="Data format" value={s.format ?? ""} placeholder="e.g. JSON, SQL, event" onCommit={(v) => setStep(key, { format: v })} />
-              <TextField
-                label="Example data sent / returned"
-                value={s.example ?? ""}
-                multiline
-                rows={4}
-                placeholder='e.g. {"username": "alice"}'
-                onCommit={(v) => setStep(key, { example: v })}
-                check={(v) => sampleProblem(v, s.example ?? "", `step ${i + 1}`, trimNewlines)}
-                testId={`step-example-${i}`}
-              />
-              <label className="check small">
-                <input type="checkbox" checked={s.response} onChange={(e) => void setStep(key, { response: e.target.checked })} /> Reply (travels back)
-              </label>
-            </Fields>
-            {editable && i === rows.length - 1 && gapSlot(null, rows.length)}
+            {/* What is folded stays here, so that a text being typed is kept. */}
+            <div className="step-body" hidden={!isOpen(key)} onFocus={() => setOpen(key, true)}>
+              {summaries[i] && (
+                <div className="step-summary muted small" data-testid={`step-summary-${i}`}>
+                  {summaries[i]}
+                </div>
+              )}
+              <Fields loose>
+                <TextField label="Step text" value={s.description} placeholder="(uses the relationship's description)" onCommit={(v) => setStep(key, { description: v })} />
+                <TextField label="Data format" value={s.format ?? ""} placeholder="e.g. JSON, SQL, event" onCommit={(v) => setStep(key, { format: v })} />
+                <TextField
+                  label="Example data sent / returned"
+                  value={s.example ?? ""}
+                  multiline
+                  rows={4}
+                  placeholder='e.g. {"username": "alice"}'
+                  onCommit={(v) => setStep(key, { example: v })}
+                  check={(v) => sampleProblem(v, s.example ?? "", `step ${i + 1}`, trimNewlines)}
+                  testId={`step-example-${i}`}
+                />
+                <label className="check small">
+                  <input type="checkbox" checked={s.response} onChange={(e) => void setStep(key, { response: e.target.checked })} /> Reply (travels back)
+                </label>
+              </Fields>
+            </div>
           </li>
         ))}
       </ol>
-      {editable && !gap && (
-        <div className="add-step">
-          <h4>Add a step</h4>
-          {addForm}
-        </div>
-      )}
     </div>
   );
 }

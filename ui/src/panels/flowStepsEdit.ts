@@ -50,11 +50,16 @@ export function shownAfterRemove(shown: number | null, at: number, total: number
 
 export const movedWords = (to: number, total: number): string => `Step moved to place ${to + 1} of ${total}`;
 
-/** The name of the button that adds a step in gap `gap` of a list of `total` steps. */
-export function addHereName(gap: number, total: number): string {
-  if (gap === 0) return "Add a step before step 1";
-  if (gap >= total) return `Add a step after step ${total}`;
-  return `Add a step between ${gap} and ${gap + 1}`;
+/** `total`: with the new step. */
+export const addedWords = (at: number, total: number): string => `Step added at place ${at + 1} of ${total}`;
+
+/** Where a new step goes when nobody chose a place: after the step that is shown, else at the end. */
+export const placeByShown = (shown: number | null, total: number): number => (shown !== null && shown < total ? shown + 1 : total);
+
+/** The place `at` of a new step in a list of `total` steps, in words; `label` says what the step before it is. */
+export function placeName(at: number, total: number, label: string): string {
+  if (at === 0) return "Before step 1";
+  return `${at >= total ? "At the end, after" : "After"} step ${at}: ${label}`;
 }
 
 const content = (s: FlowStep) => JSON.stringify([s.relationshipId, s.description, s.response, s.example ?? "", s.format ?? ""]);

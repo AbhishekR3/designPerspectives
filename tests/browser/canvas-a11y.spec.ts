@@ -75,10 +75,13 @@ test("a faded box is shown in full while the keyboard is on it", async ({ page }
   await expect.poll(opacity).toBe("1");
 });
 
-test("a step that is added at the end or removed as the last one leaves the keyboard in the form", async ({ page }) => {
+test("a step that is added leaves the keyboard in the form, and one that is removed as the last one on the button that opens it", async ({ page }) => {
   await openDiagram(page, "flow-publish-usage-event");
   const steps = page.getByTestId("flow-steps").locator(":scope > li");
   await expect(steps).toHaveCount(2);
+  await page.getByTestId("step-add-open").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("step-filter")).toBeFocused();
   await page.getByTestId("step-select").selectOption({ index: 1 });
   await page.getByTestId("add-step").focus();
   await page.keyboard.press("Enter");
@@ -89,7 +92,7 @@ test("a step that is added at the end or removed as the last one leaves the keyb
     await page.keyboard.press("Enter");
     await expect(steps).toHaveCount(left);
   }
-  await expect(page.getByTestId("step-filter")).toBeFocused();
+  await expect(page.getByTestId("step-add-open")).toBeFocused();
 });
 
 test("the row Deprecated of the right-click menu is a checkbox that says whether it is on", async ({ page }) => {
