@@ -502,7 +502,8 @@ button.link.tree-link .tree-mark {
   gap: 2px;
   padding: 0 var(--space-2);
   min-width: 0;
-  flex: 1 1 140px;
+  /* Beside the buttons only where all of it fits. Else it has a row of its own, so that the diagram on screen keeps its name. */
+  flex: 1 1 auto;
   min-height: var(--control-h);
   white-space: nowrap;
 }

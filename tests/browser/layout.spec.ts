@@ -130,6 +130,19 @@ for (const size of SIZES) {
   });
 }
 
+test("the path at the top says the name of the diagram on screen at every width, however many buttons stand before it", async ({ page }) => {
+  await openDiagram(page, "components-api-application");
+  const last = byId(page, "breadcrumb").locator(".crumb.last .crumb-label");
+  await expect(last).toHaveText("API Application");
+  const cut: string[] = [];
+  for (const width of [1100, 1160, 1240, 1320, 1440, 1600, 1760, 1920, 2200]) {
+    await sizeTo(page, width, 800);
+    const part = await last.evaluate((e) => e.clientWidth / e.scrollWidth);
+    if (part < 0.5) cut.push(`${width}: ${Math.round(part * 100)}%`);
+  }
+  expect(cut).toEqual([]);
+});
+
 test("the tools stay in one place through the steps of a flow, beside its card", async ({ page }) => {
   for (const width of [1280, 1440, 1700]) {
     await sizeTo(page, width, 900);
