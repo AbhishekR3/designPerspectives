@@ -183,6 +183,8 @@ button.rail-link:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: var(--space-4);
+  /* Each as tall as what it holds. */
+  align-items: start;
 }
 .p-card {
   display: flex;
@@ -559,7 +561,7 @@ a.home-link:hover {
   display: none;
 }
 :where(:root[data-narrow]) .home-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* History (DRF-06). */
@@ -667,8 +669,9 @@ a.home-link:hover {
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
+/* One row: a card has three of them at most. */
 .p-pins .d-pics {
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
 }
 .p-pins .d-pic .thumb {

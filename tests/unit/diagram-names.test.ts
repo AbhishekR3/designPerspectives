@@ -52,7 +52,7 @@ describe("the title of a diagram", () => {
     for (const d of diagrams) expect(named(d.key), d.key).toMatchObject({ title: d.title, level: d.level });
     for (const key of keys) await ok(c.put(`/api/diagrams/${key}/pin`, { pinned: true }));
     const [card] = ((await ok(c.get("/api/home"))) as HomeSummary).projects;
-    expect([card!.pins.length, card!.morePins]).toEqual([6, 1]);
+    expect([card!.pins.length, card!.morePins]).toEqual([3, 4]);
     for (const d of card!.pins as DiagramPicture[]) expect(named(d.key), d.key).toMatchObject({ title: d.title, level: d.level });
   });
 

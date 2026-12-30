@@ -284,34 +284,37 @@ describe("the pins on a project's card", () => {
   const SIX = ["landscape", "context-shop", "containers-shop", "components-web", "components-api", "connector-page--orders"];
 
   it("are in the order of the state, with their pictures", async () => {
-    const p = shop();
-    pins("flow-buy", "code-web", "components-api", "landscape", "containers-shop")(p);
-    const c = client(p.root);
-    const card = await cardOf(c);
-    const { pinned } = await ok(c.get("/api/state"));
-    expect(card.pins.map((d) => d.key)).toEqual(pinned);
-    expect(card.morePins).toBe(0);
-    expect(card.pins.map(({ key, title, level, thumb }) => [key, title, level, thumb !== null])).toEqual([
+    const drawn = [
       ["landscape", "System landscape", "landscape", true],
       ["containers-shop", "The shop — containers", "container", true],
       ["components-api", expect.stringMatching(/ — components$/), "component", true],
       ["code-web", "The web — code", "code", false],
       ["flow-buy", "Buy", "flow", true],
-    ]);
-    card.pins.filter((d) => d.thumb).forEach(drawable);
-    // The card's own picture is still the landscape, and that of its pin is the same.
-    expect(card.pins[0]!.thumb).toEqual(card.thumb);
+    ];
+    for (const some of [drawn.slice(0, 3), drawn.slice(3)]) {
+      const p = shop();
+      pins(...some.map(([key]) => key as string).reverse())(p);
+      const c = client(p.root);
+      const card = await cardOf(c);
+      const { pinned } = await ok(c.get("/api/state"));
+      expect(card.pins.map((d) => d.key)).toEqual(pinned);
+      expect(card.morePins).toBe(0);
+      expect(card.pins.map(({ key, title, level, thumb }) => [key, title, level, thumb !== null])).toEqual(some);
+      card.pins.filter((d) => d.thumb).forEach(drawable);
+      // The card's own picture is still the landscape, and that of its pin is the same.
+      if (card.pins[0]!.key === "landscape") expect(card.pins[0]!.thumb).toEqual(card.thumb);
+    }
   });
 
-  it("the first 6 are drawn, and the card says how many more there are", async () => {
+  it("the first 3 are drawn, and the card says how many more there are", async () => {
     const p = shop();
     const c = client(p.root);
     expect(await cardOf(c)).toMatchObject({ pins: [], morePins: 0 });
     for (const [i, key] of [...SIX, "flow-buy", "flow-unlock"].entries()) {
       await ok(c.put(`/api/diagrams/${key}/pin`, { pinned: true }));
       const card = await cardOf(c);
-      expect([card.pins.length, card.morePins], `${i + 1} pinned`).toEqual([Math.min(6, i + 1), Math.max(0, i + 1 - 6)]);
-      expect(card.pins.map((d) => d.key)).toEqual((await ok(c.get("/api/state"))).pinned.slice(0, 6));
+      expect([card.pins.length, card.morePins], `${i + 1} pinned`).toEqual([Math.min(3, i + 1), Math.max(0, i + 1 - 3)]);
+      expect(card.pins.map((d) => d.key)).toEqual((await ok(c.get("/api/state"))).pinned.slice(0, 3));
     }
   });
 

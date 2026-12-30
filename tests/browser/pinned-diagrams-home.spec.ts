@@ -42,7 +42,7 @@ async function look(page: Page, project: string, key: string): Promise<void> {
 
 test.describe("the home page of a hub", () => {
   test.describe("pictures of the pinned diagrams", () => {
-    const PINS = ["landscape", "context-payments", "containers-payments", "context-customer-data-platform", "containers-customer-data-platform"];
+    const PINS = ["landscape", "context-payments", "containers-payments"];
     test.use({ pins: { payments: PINS } });
 
     test("each opens its diagram; a card with no pin has no such part", async ({ page, hub }) => {
@@ -69,14 +69,14 @@ test.describe("the home page of a hub", () => {
       await expect(page).toHaveURL(/#\/d\/landscape\?pr=payments$/);
     });
 
-    test("six show, and how many more are pinned", async ({ page, hub }) => {
+    test("three show, and how many more are pinned", async ({ page, hub }) => {
       const flow = await call(hub.url, "POST", "/flows", { title: "Pay" }, { "X-DP-Project": "payments" });
       const code = await call(hub.url, "PATCH", "/elements/payments-api", { codePaths: ["src"] }, { "X-DP-Project": "payments" });
       expect(code).toBeTruthy();
       for (const key of [flow.key as string, "components-payments-api", "code-payments-api"]) await call(hub.url, "PUT", `/diagrams/${key}/pin`, { pinned: true }, { "X-DP-Project": "payments" });
       await page.goto(`${hub.url}#/home`);
-      await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(6);
-      await expect(page.getByText("2 more", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(3);
+      await expect(page.getByText("3 more", { exact: true })).toBeVisible();
     });
   });
 

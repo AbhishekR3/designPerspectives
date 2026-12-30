@@ -79,8 +79,9 @@ describe("what the person is told", () => {
       expect(plain(a.text, one.dir), url).toBe(plain(b.text, two.dir));
     }
     const card = await cardOf(one.gina);
-    expect([card.pins.map((d) => d.key).sort(), card.morePins]).toEqual([SEEN, 0]);
-    expect((await cardOf(one.ada)).morePins).toBe(HIDDEN.length + SEEN.length - 6);
+    expect(card.pins.map((d) => d.key).filter((key) => SEEN.includes(key))).toHaveLength(3);
+    expect([card.pins.length, card.morePins]).toEqual([3, SEEN.length - 3]);
+    expect((await cardOf(one.ada)).morePins).toBe(HIDDEN.length + SEEN.length - 3);
   });
 
   it("a card and a list of opened diagrams draw and name only what they see, whoever asked first", async () => {

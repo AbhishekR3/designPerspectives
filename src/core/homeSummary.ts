@@ -72,8 +72,8 @@ export interface SeenAtHome {
 
 const THUMB_W = 240;
 const THUMB_H = 140;
-/** Pinned diagrams on a project's card. */
-const PINS_ON_CARD = 6;
+/** Pinned diagrams on a project's card: one row (home.css). */
+const PINS_ON_CARD = 3;
 /** Upcoming dates within this many days are listed under "Watching". */
 const WATCH_DAYS = 120;
 
