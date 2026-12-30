@@ -17,6 +17,7 @@ import {
 import type { DiagramContractMarks } from "../common/contractsText";
 import { canvasInsets, fitInsets } from "./coveredEdges";
 import { viewToShow } from "./viewToShow";
+import { selectionFocus } from "./selectionFocus";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
@@ -26,7 +27,7 @@ import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
 import { useColours } from "../hooks/useTheme";
 import { CUSTOM_HEADS, edgeColor } from "./looks";
-import { MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
+import { FOCUS_WORDS, MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
@@ -89,6 +90,8 @@ interface Props {
   diagram: Diagram;
   /** The diagram's own colours are on (lines by connection kind, pipeline hues, a tint per kind of box). */
   colourful: boolean;
+  /** "Focus on the selected box" is on: see selectionFocus.ts. */
+  focusOn: boolean;
   /** The kind of each relationship (see `relationshipKinds`), so a summary line can take the colour of the lines behind it. */
   relKinds: ReadonlyMap<string, string>;
   lens: Lens;
@@ -179,6 +182,47 @@ const painted = () =>
     window.setTimeout(resolve, 500);
   });
 
+/** `f` as a function that stays the same from one render to the next and calls the newest `f`, so that what holds it is not made again. */
+function useSteady<A extends unknown[], R>(f: (...args: A) => R): (...args: A) => R {
+  const newest = useRef(f);
+  newest.current = f;
+  return useCallback((...args: A) => newest.current(...args), []);
+}
+
+/** The same for the edits offered on a box. Null stays null. */
+function useSteadyActions(actions: NodeActions | null): NodeActions | null {
+  const newest = useRef(actions);
+  newest.current = actions;
+  const there = !!actions;
+  return useMemo(
+    () =>
+      there
+        ? {
+            rename: (id, name) => newest.current?.rename(id, name),
+            keepId: (id) => newest.current?.keepId(id),
+            setArchType: (id, type) => newest.current?.setArchType(id, type),
+            duplicate: (id) => newest.current?.duplicate(id),
+            remove: (id) => newest.current?.remove(id),
+            removeMany: (ids) => newest.current?.removeMany(ids),
+            open: (key) => newest.current?.open(key),
+          }
+        : null,
+    [there],
+  );
+}
+
+/** The copy of a box or a line that is drawn another way (selected, faded, coloured): the same object again for as long as neither changes. */
+function variant<T extends object>(made: WeakMap<T, { key: string; value: T }>, base: T, key: string, make: () => T): T {
+  const had = made.get(base);
+  if (had?.key === key) return had.value;
+  const value = make();
+  made.set(base, { key, value });
+  return value;
+}
+
+/** How long the glow of a focus runs (canvas.css draws it in this time). */
+const GLOW_MS = 5000;
+
 /** Kinds of box that can be part of a selection of several. */
 const MULTI_KINDS = new Set(["person", "softwareSystem", "container", "component"]);
 
@@ -202,11 +246,12 @@ const addsToSelection = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: bool
 export function Canvas({
   diagram,
   colourful,
+  focusOn,
   relKinds,
   lens,
   usedBy,
   decorate,
-  actions,
+  actions: givenActions,
   archTypes,
   renameId,
   onRenameStarted,
@@ -215,20 +260,20 @@ export function Canvas({
   flowStep,
   showChanges,
   selection,
-  onSelect,
-  onDrill,
+  onSelect: givenSelect,
+  onDrill: givenDrill,
   onConnect,
   onPositions,
-  onLayout,
-  onResized,
+  onLayout: givenLayout,
+  onResized: givenResized,
   onOpenFile,
-  onContextMenu,
+  onContextMenu: givenContextMenu,
   handleRef,
   commentCounts,
   testing,
-  onComments,
+  onComments: givenComments,
   contracts,
-  onContract,
+  onContract: givenContract,
   readOnly,
   version,
   lineFilter,
@@ -241,6 +286,15 @@ export function Canvas({
   pictureFrame,
   children,
 }: Props) {
+  // The boxes and lines hold these: the page passes new functions on each of its renders, and a selection is one of them.
+  const onSelect = useSteady(givenSelect);
+  const onDrill = useSteady(givenDrill);
+  const onLayout = useSteady(givenLayout);
+  const onResized = useSteady(givenResized);
+  const onContextMenu = useSteady(givenContextMenu);
+  const onComments = useSteady(givenComments);
+  const onContract = useSteady(givenContract);
+  const actions = useSteadyActions(givenActions);
   const rf = useReactFlow();
   const store = useStoreApi();
   const [positions, setPositions] = useState<P>({});
@@ -448,6 +502,12 @@ export function Canvas({
     [onResized],
   );
 
+  /** A box whose name is being typed on the canvas: the focus of the selection waits. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const onNaming = useCallback((id: string, on: boolean) => setNaming((cur) => (on ? id : cur === id ? null : cur)), []);
+  /** A box is being dragged: the focus waits for this too. */
+  const [boxDragged, setBoxDragged] = useState(false);
+
   const nodes: Node[] = useMemo(() => {
     const out: Node[] = [];
     const inScope = diagram.nodes.filter((n) => n.inScope && positions[n.id]);
@@ -506,6 +566,7 @@ export function Canvas({
         archTypes,
         renameNow: renameId === n.id,
         onRenameStarted,
+        onNaming,
         editable: editable && !n.ghost,
         onResize,
         onResizeEnd,
@@ -517,7 +578,7 @@ export function Canvas({
         data,
         width: sz.w,
         height: sz.h,
-        selected: (selection?.type === "node" && selection.id === n.id) || !!multiIds?.has(n.id),
+        selected: false, // set below, with the focus: selecting does not make the boxes again
         connectable: canConnect && !n.ghost,
         draggable: editable && !n.ghost,
         measured: { width: sz.w, height: sz.h },
@@ -534,11 +595,11 @@ export function Canvas({
     archTypes,
     renameId,
     onRenameStarted,
+    onNaming,
     lens,
     usedBy,
     activeNodes,
     step,
-    selection,
     multiIds,
     sizeOf,
     editable,
@@ -686,7 +747,6 @@ export function Canvas({
       flowStep,
       step,
       stepRel,
-      selection,
       editable,
       onLayout,
       onSelect,
@@ -802,7 +862,7 @@ export function Canvas({
         data,
         markerEnd: reverse ? undefined : mode === "end" || mode === "both" ? arrow : undefined,
         markerStart: reverse || mode === "start" || mode === "both" ? arrow : undefined,
-        selected: selection?.type === "edge" && selection.id === e.id,
+        selected: false, // set below, as for a box
       };
     };
     const built = visible.map((e): Edge => {
@@ -829,7 +889,6 @@ export function Canvas({
     flowStep,
     step,
     stepRel,
-    selection,
     editable,
     onLayout,
     onSelect,
@@ -847,9 +906,63 @@ export function Canvas({
     onContract,
   ]);
 
+  // What the selection changes is put on the finished boxes and lines, in one last step: no line is planned again, and a box or a line that
+  // looks as before stays the same object, so it is not drawn again.
+  /** An overlay's Focus filter fades boxes already: two kinds of fading at once would say nothing. */
+  const filtering = useMemo(() => diagram.nodes.some((n) => decorate(n).outOfFocus), [diagram, decorate]);
+  const noFocus = !focusOn || flowStep !== null || !!testing || filtering || boxDragged || naming !== null || renameId !== null;
+  const focus = useMemo(() => {
+    if (noFocus || selection?.type !== "node") return null;
+    const drawn = edges.map((e) => ({ id: e.id, source: e.source, target: e.target, backwards: (e.data as C4EdgeData).style.arrow === "start" }));
+    return selectionFocus(drawn, new Set(nodes.filter((n) => n.type === "c4").map((n) => n.id)), selection);
+  }, [noFocus, selection, nodes, edges]);
+  // The glow runs once for a selection: what is drawn again later (after a drag, or a picture) does not start it again.
+  const selectedBox = selection?.type === "node" ? selection.id : null;
+  const [glowOver, setGlowOver] = useState<string | null>(null);
+  useEffect(() => {
+    setGlowOver(null);
+    if (!selectedBox) return;
+    const over = window.setTimeout(() => setGlowOver(selectedBox), GLOW_MS);
+    return () => window.clearTimeout(over);
+  }, [selectedBox]);
+  const glow = selectedBox === glowOver ? null : selectedBox;
+  const madeNodes = useRef(new WeakMap<Node, { key: string; value: Node }>());
+  const madeEdges = useRef(new WeakMap<Edge, { key: string; value: Edge }>());
+  const shownNodes = useMemo(
+    () =>
+      nodes.map((n) => {
+        if (n.type !== "c4") return n;
+        const selected = selectedBox === n.id || !!multiIds?.has(n.id);
+        const of = focus && (focus.near.has(n.id) ? "near" : "faded");
+        if (!selected && !of) return n;
+        return variant(madeNodes.current, n, `${selected} ${of}`, () => ({ ...n, selected, data: of ? { ...n.data, focus: of } : n.data }));
+      }),
+    [nodes, selectedBox, multiIds, focus],
+  );
+  const shownEdges = useMemo(
+    () =>
+      edges.map((e) => {
+        const selected = selection?.type === "edge" && selection.id === e.id;
+        const of = focus?.lines.get(e.id) ?? null;
+        if (!selected && !of) return e;
+        const lit = of !== null && of !== "faded";
+        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""}`, () => {
+          if (!of) return { ...e, selected };
+          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null };
+          if (!lit) return { ...e, selected, data };
+          // The arrowhead takes the colour of the line; dp's own heads do that by themselves.
+          const color = of === "out" ? colours.lineOut : colours.lineIn;
+          const head = (m: Edge["markerEnd"]): Edge["markerEnd"] => (typeof m === "object" ? { ...m, color } : m);
+          // The words in front of the canvas library's own name of a line.
+          return { ...e, selected, data, markerEnd: head(e.markerEnd), markerStart: head(e.markerStart), ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
+        });
+      }),
+    [edges, selection, focus, glow, colours],
+  );
+
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
   const [capturing, setCapturing] = useState(false);
-  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(nodes), ...pictureLines(edges, colours) } : null), [capturing, nodes, edges, colours]);
+  const pictured = useMemo(() => (capturing ? { nodes: pictureNodes(shownNodes), ...pictureLines(shownEdges, colours) } : null), [capturing, shownNodes, shownEdges, colours]);
   /** What is drawn now, for a picture that waited until it was. */
   const drawnNow = useRef({ diagram, version, nodes, pictured, pictureFrame, colours });
   drawnNow.current = { diagram, version, nodes, pictured, pictureFrame, colours };
@@ -1082,17 +1195,19 @@ export function Canvas({
       }}
     >
       <ReactFlow
-        nodes={pictured?.nodes ?? nodes}
-        edges={pictured?.edges ?? edges}
+        nodes={pictured?.nodes ?? shownNodes}
+        edges={pictured?.edges ?? shownEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStart={(_, __, dragged) => {
           dragging.current = new Set(dragged.filter((n) => !n.id.startsWith("boundary:")).map((n) => n.id));
           dragFrom.current = Object.fromEntries(dragged.map((n) => [n.id, { ...n.position }]));
+          setBoxDragged(true);
         }}
         onNodeDragStop={(_, node, dragged) => {
           dragging.current = null;
+          setBoxDragged(false);
           setDragEpoch((n) => n + 1);
           const moved: P = {};
           for (const n of dragged) if (!n.id.startsWith("boundary:") && !ghosts.has(n.id)) moved[n.id] = n.position;

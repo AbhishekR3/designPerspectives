@@ -1,6 +1,6 @@
 import { saveByLeaving } from "./leaveField";
 import { notify } from "./notify";
-import { unsavedFix, unsavedMessages } from "./unsavedRegistry";
+import { revealUnsaved, unsavedFix, unsavedMessages } from "./unsavedRegistry";
 import { isExport } from "../exportMode";
 
 /**
@@ -58,6 +58,8 @@ export function installSaveShortcut(): void {
       });
       if (entry) saveByLeaving(entry);
       if (action.kind === "save-field") return;
+      // What the message is about may be on a tab that is not shown.
+      if (action.kind === "info" && !stars) revealUnsaved();
       if (action.kind === "info") notify.info(action.message);
       else notify.success(action.message);
     },

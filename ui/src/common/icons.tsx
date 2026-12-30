@@ -59,6 +59,7 @@ const P: Record<string, string> = {
   check: "m5 12 5 5 9-10",
   checklist: "M4 6l2 2 3-3.5M4 13l2 2 3-3.5M4 20l2 2 3-3.5M12 6h8M12 13h8M12 20h8",
   dots: "M5 12h.01M12 12h.01M19 12h.01",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   chevron: "m6 9 6 6 6-6",
   pin: "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11Zm0-9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
   fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",

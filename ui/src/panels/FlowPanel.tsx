@@ -1,15 +1,14 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api } from "../api";
 import { Fields, Modal, Section, TextField } from "./formParts";
-import type { AppState, Flow, FlowStep } from "../types";
+import { FlowSteps } from "./FlowSteps";
+import type { AppState, Flow } from "../types";
 import { confirmDialog } from "../common/dialogs";
 import { KIND_LABEL, VARIANT_GROUP_MAX, VARIANT_LABEL_MAX, type NodeKind } from "../types";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
-import { trimNewlines } from "../../../src/shared/text";
-import { sampleProblem } from "../../../src/shared/samples";
-import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
-import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
+import { stepInfo, type StepEnd, type StepInfo } from "./flowStepInfo";
+import { type FlowTesting } from "../testing/flowTesting";
 import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
 import { HiddenNote } from "../common/Visibility";
 import { EmptyNote } from "../common/Empty";
@@ -37,43 +36,6 @@ export function FlowPanel({
   /** System testing mode: each step's liveness, its breakpoint, and a way into its pipeline. */
   testing?: FlowTesting;
 }) {
-  const [filter, setFilter] = useState("");
-  const [pick, setPick] = useState("");
-  const names = useMemo(() => new Map(state.elements.map((e) => [e.id, e.name])), [state.elements]);
-  const relLabel = (id: string) => {
-    const r = state.relationships.find((x) => x.id === id);
-    if (!r) return id;
-    return `${names.get(r.sourceId)} → ${names.get(r.destinationId)}: ${r.description}`;
-  };
-  const options = state.relationships
-    .map((r) => ({ id: r.id, label: relLabel(r.id) }))
-    .filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  // The picked relationship, only while the filter still shows it: what is added is what is seen.
-  const chosen = options.some((o) => o.id === pick) ? pick : "";
-
-  const saveSteps = (steps: FlowStep[]) =>
-    mutate(() =>
-      api.updateFlow(flow.key, {
-        steps: steps.map((s) => ({ relationshipId: s.relationshipId, description: s.description, response: s.response, example: s.example ?? "", format: s.format ?? "" })),
-      }),
-    );
-  const setStep = (i: number, patch: Partial<FlowStep>) => saveSteps(flow.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const move = (i: number, d: number) => {
-    const s = [...flow.steps];
-    const [x] = s.splice(i, 1);
-    s.splice(i + d, 0, x);
-    return saveSteps(s);
-  };
-
-  const summaries = useMemo(
-    () =>
-      flow.steps.map((_, i) => {
-        const si = stepInfo(state, flow, i);
-        return si ? stepSummaryLine(si) : "";
-      }),
-    [state, flow],
-  );
   const info = flowStep !== null ? stepInfo(state, flow, flowStep) : null;
   return (
     <div className="panel-body" data-testid="flow-panel" tabIndex={-1}>
@@ -104,99 +66,7 @@ export function FlowPanel({
       </h4>
       {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
       {flow.steps.length === 0 && <EmptyNote testId="flow-no-steps">No steps yet.{!state.readOnly && " Add the first one below."}</EmptyNote>}
-      <ol className="steps" data-testid="flow-steps">
-        {flow.steps.map((s, i) => (
-          <li key={`${i}-${s.relationshipId}`} className={flowStep === i ? "current" : ""}>
-            <div className="step-head">
-              <button className="link" onClick={() => setFlowStep(i)} title="Show this step">
-                {relLabel(s.relationshipId)}
-              </button>
-              {testing && (
-                <span className="step-testing">
-                  <span className={`live-word ${testing.liveness(s)}`} data-testid={`step-live-${i}`}>
-                    {LIVENESS_LABEL[testing.liveness(s)]}
-                  </span>
-                  {s.order && (
-                    <button
-                      className={`step-bp${testing.hasBreakpoint(s) ? " on" : ""}`}
-                      onClick={() => testing.toggleBreakpoint(s)}
-                      aria-pressed={testing.hasBreakpoint(s)}
-                      aria-label={`Breakpoint on step ${i + 1}`}
-                      title="Pause the call of this step"
-                      data-testid={`step-bp-${i}`}
-                    >
-                      <span className="bp-dot" />
-                    </button>
-                  )}
-                  {onOpenDiagram && (state.relationships.find((r) => r.id === s.relationshipId)?.stages.length ?? 0) > 0 && (
-                    <button className="link small" onClick={() => onOpenDiagram(`connector-${s.relationshipId}`)} data-testid={`step-into-${i}`}>
-                      Step into pipeline
-                    </button>
-                  )}
-                </span>
-              )}
-              {!state.readOnly && (
-                <span className="step-tools">
-                  <button className="icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up" title="Move up">
-                    ↑
-                  </button>
-                  <button className="icon" disabled={i === flow.steps.length - 1} onClick={() => move(i, 1)} aria-label="Move down" title="Move down">
-                    ↓
-                  </button>
-                  <button className="icon" onClick={() => saveSteps(flow.steps.filter((_, j) => j !== i))} aria-label="Remove step" title="Remove step">
-                    ×
-                  </button>
-                </span>
-              )}
-            </div>
-            {summaries[i] && (
-              <div className="step-summary muted small" data-testid={`step-summary-${i}`}>
-                {summaries[i]}
-              </div>
-            )}
-            <Fields loose>
-              <TextField label="Step text" value={s.description} placeholder="(uses the relationship's description)" onCommit={(v) => setStep(i, { description: v })} />
-              <TextField label="Data format" value={s.format ?? ""} placeholder="e.g. JSON, SQL, event" onCommit={(v) => setStep(i, { format: v })} />
-              <TextField
-                label="Example data sent / returned"
-                value={s.example ?? ""}
-                multiline
-                rows={4}
-                placeholder='e.g. {"username": "alice"}'
-                onCommit={(v) => setStep(i, { example: v })}
-                check={(v) => sampleProblem(v, s.example ?? "", `step ${i + 1}`, trimNewlines)}
-                testId={`step-example-${i}`}
-              />
-              <label className="check small">
-                <input type="checkbox" checked={s.response} onChange={(e) => setStep(i, { response: e.target.checked })} /> Response (travels back)
-              </label>
-            </Fields>
-          </li>
-        ))}
-      </ol>
-      {!state.readOnly && (
-        <div className="add-step">
-          <h4>Add a step</h4>
-          <input placeholder="Filter relationships…" value={filter} onChange={(e) => setFilter(e.target.value)} data-testid="step-filter" />
-          <select value={chosen} onChange={(e) => setPick(e.target.value)} size={6} aria-label="Relationship of the new step" data-testid="step-select">
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <button
-            disabled={!chosen}
-            data-testid="add-step"
-            onClick={() => {
-              saveSteps([...flow.steps, { relationshipId: chosen, description: "", response: false }]);
-              setPick("");
-            }}
-          >
-            Add step
-          </button>
-        </div>
-      )}
+      <FlowSteps key={`steps ${flow.key}`} flow={flow} state={state} mutate={mutate} flowStep={flowStep} setFlowStep={setFlowStep} onOpenDiagram={onOpenDiagram} testing={testing} />
       {!state.readOnly && (
         <div className="panel-actions">
           <button
@@ -275,7 +145,7 @@ function StepView({
   return (
     <div className="step-data" data-testid="step-data">
       <div className="panel-kind">
-        Step {info.number} of {info.total} · {info.response ? "response" : "request"}
+        Step {info.number} of {info.total} · {info.response ? "reply" : "request"}
       </div>
       <div>
         <strong>{sender.name}</strong> → <strong>{receiver.name}</strong>
@@ -321,7 +191,7 @@ function StepView({
           {fileLine("Leaves", sender)}
           {fileLine("Arrives at", receiver)}
         </ul>
-        {info.response && <div className="muted small">A response travels back, so it leaves where the request arrived.</div>}
+        {info.response && <div className="muted small">A reply travels back, so it leaves where the request arrived.</div>}
         {(!sender.file || !receiver.file) && <div className="muted small">Set the files on the relationship, under Files at the ends.</div>}
       </div>
       {details.length > 0 && (

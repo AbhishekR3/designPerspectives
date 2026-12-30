@@ -37,6 +37,8 @@ export interface GuardEntry {
   message(): string;
   /** What to do about it, said by Ctrl/Cmd+S, for a field that has no Save button of its own. */
   fix?(): string | undefined;
+  /** Bring the form into sight, where it can be hidden (a tab that is not shown). */
+  reveal?(): void;
   /** The person chose Discard: stop counting as unsaved (until the form changes again), and close or reset the form. */
   discard(): void;
 }
@@ -64,6 +66,9 @@ export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDi
 
 /** What to do about the first of them, when that is not its Save button. */
 export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
+
+/** Bring the first form with unsaved changes into sight. */
+export const revealUnsaved = (): void => [...entries].find((e) => e.isDirty())?.reveal?.();
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 
@@ -147,7 +152,11 @@ export function askDiscard(message: string): Promise<boolean> {
 async function confirmLeaving(left: Leaves, also?: string): Promise<boolean> {
   const first = dirtyIn(left)[0];
   if (!first) return true;
-  if (!(await askDiscard(also ? `${first.message()} ${also}` : first.message()))) return false;
+  if (!(await askDiscard(also ? `${first.message()} ${also}` : first.message()))) {
+    // The person stays: with the form that was asked about in front of them.
+    first.reveal?.();
+    return false;
+  }
   for (const e of dirtyIn(left)) e.discard();
   return true;
 }
