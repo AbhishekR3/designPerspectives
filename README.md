@@ -6,7 +6,7 @@ For everyone who works with the software, whether or not they write code.
 
 **[Look without installing](#look-without-installing)** · **[Install it](#install-it-and-try-the-demo)** · **[User guide](docs/user-guide.md)**
 
-![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
+![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen: it and the parts it has a line to stand out, and the rest is faded. A panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
 _The demo that comes with the app: a made-up bank. The app can be dark or light (**Settings**)._
 
@@ -35,7 +35,7 @@ Most pictures show one problem of the bank: a payment that looks like fraud wait
 
 ### See what a part touches
 
-Click a box: what it has nothing to do with fades, and colours show which lines go in and which go out.
+Click a box: what it has nothing to do with fades, and a short glow runs along its lines.
 
 ### Show each person what they need
 

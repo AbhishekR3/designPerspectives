@@ -1164,9 +1164,9 @@ what is inside, duplicate, move, delete) at the bottom, and three tabs between t
 
 - **Details**: what the thing is: name, description, technology, owner, tags, links, notes, code and the other
   fields, and its comments and sticky notes. In a draft it also has the box **Deprecated**.
-- **Connections**: each neighbour once, with the direction (in, out or both ways) and how many lines go to
-  the element itself and how many to parts inside it, for example "2 direct, 3 from parts inside". One line is
-  shown in the row; **Show N lines** opens more. **Add incoming** and **Add outgoing** are below.
+- **Connections**: each neighbour once, with the direction (in, out or both ways). A neighbour with several lines
+  says how many go to the element itself and how many to parts inside it, for example "2 direct, 3 from parts
+  inside", and **Show N lines** opens them. A single line stands in the row. **Add incoming** and **Add outgoing** are below.
 - **Appears in**: the diagrams that show it, the flows through it, the decisions about it, the sticky notes
   about it on this diagram and the checklist items about it. Press **Record a decision** here.
 
@@ -1197,9 +1197,14 @@ server and a [static export](#static-export) have the badge. System Testing has 
   comes with its line. Dragging a line onto empty canvas offers the kinds the diagram can add.
 - Rename: select a box, then click its name (or press F2). The bar above a selected box changes its
   symbol, opens what is inside, duplicates or deletes it.
-- **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Lines into
-  it and lines out of it get colours of their own, and a short glow runs along them (not when your computer asks
-  for less motion). The label of a line and its name for a screen reader also say "In", "Out" or "In and out".
+- Move that bar when it is in the way: drag it by the grip at its left end, or press Tab to the grip and use the
+  arrow keys (Shift for larger steps). It stays at that place for every box, also after a reload. The button beside
+  the grip puts it back beside the box. While something else, such as the Add list, covers its grip, the bar stands
+  beside the box.
+- **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
+  keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
+  for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
+  screen reader.
   Press Escape or the empty canvas to end it. The switch **Focus on the selected box** in the
   [Key](#the-key-and-downloaded-pictures) turns it off; this browser remembers that. There is no focus with
   several boxes selected, on a box with no line, at a step of a flow, while an overlay's **Focus** is on, or in
@@ -1240,9 +1245,11 @@ server and a [static export](#static-export) have the badge. System Testing has 
   it and the sample leaving each stage, with the fields each stage adds, removes or changes marked.
 - **Flows**: ordered steps over relationships, with a step-through player (Introduction, Step n of N,
   Conclusion; Restart, Back, Next). Each step can carry example data.
-- **Edit the steps as a list**: the flow panel lists the steps, numbered. **+ Add a step here** stands before,
-  between and after them. Drag a step by its grip to move it, or press Alt+Up or Alt+Down on the step, or use
-  **Move up** and **Move down**. **Remove step** takes it out. A step that travels back to where the request
+- **Edit the steps as a list**: the flow panel lists the steps, numbered, each folded to its title and text. Press a
+  step to show it on the diagram and to open its fields; press it again to fold it. **Add a step**, above the list,
+  opens a small form: choose the line, and under **Place** where the step goes. It suggests the place after the step
+  that is shown, else the end, and stays open for the next step. Drag a step by its grip to move it, or press Alt+Up
+  or Alt+Down on the grip, or use **Move up** and **Move down**. **Remove step** takes it out. A step that travels back to where the request
   came from is a **Reply**: tick **Reply (travels back)**. The list and the player mark it.
 - **Conditions on lines**: a line can carry a condition: a flag and a value (such as `checkout-v2` = `on`),
   or a text (such as "10% of users"). It shows as a chip under the line's label. The diagram panel's

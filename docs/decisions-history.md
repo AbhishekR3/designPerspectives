@@ -1481,6 +1481,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | ---------- | ------ |
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of this day (word for word in the wave file): the fading happens on every selection, with a switch in the Key. |
 | 2026-12-29 | Built (Wave 38a): the focus on the selected box, the menu of what a box leads to, and the three tabs of the element panel. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks on the pictures (word for word in the wave file): the lines of a selected box keep the colour of their kind, so the colours for in and out are gone; the bar of quick edits can be moved and keeps its place; a neighbour says how many lines it has only from two on. Trade-off: the direction of a line is told by its arrowhead, the glow and the words, and no longer by a colour. |
 
 ## DRF-08 - In a draft, each object says what becomes of it; main never holds a status
 
@@ -1488,6 +1489,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | ---------- | ------ |
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of 2026-12-19 (a status in a draft only) and of this day (at apply, a follow-up is offered for each object marked Deprecated, and the mark ends with the draft). |
 | 2026-12-29 | Built (Wave 38a): the four statuses of a draft, the mark Deprecated on elements and the follow-ups at apply. The row under "Decided, not built" is gone. |
+| 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks: with the Changes overlay on, a box marked Deprecated stays at full strength. |
 
 ## Old DEC numbers
 

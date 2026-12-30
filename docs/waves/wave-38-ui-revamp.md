@@ -104,6 +104,19 @@ All five items of "38a. The canvas": the focus on a selected box with a switch i
 - A mark is allowed only on an element that both the draft and that copy of main have.
 - The decision that apply offers is filed as proposed.
 
+Changed after the owner's marks on the pictures ("Questions, options and answers", 5):
+
+- The lines of a selected box keep the colour of their kind. The colours for in and out are gone; the arrowhead, the glow and the words "In" and "Out" still tell the direction.
+- The bar of quick edits above a selected box can be moved, and keeps its place for every box and after a reload.
+- A step of a flow is added with one button above the list, with a field for the place, and not between every two steps.
+- A step is folded to its title and text and opens when it is pressed; the one just added is open.
+- A neighbour on the Connections tab says how many lines it has only from two on.
+- With the colours for changes on, a box marked Deprecated stays at full strength.
+
+### Time budgets
+
+Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting a box in 400 ms and opening its menu in 250 ms. `tests/unit/scale.test.ts` has one for what the page works out for them.
+
 ### Limits
 
 - Only elements can be marked Deprecated, not lines, and `dp plan` and `dp diff` do not list the marks ([planned feature A48](../planned_features.md)).
@@ -184,6 +197,22 @@ Asked on 2026-12-29, before any code of 38a. The words are the ones that were sh
 - **Answer: "Build first, then you mark (Recommended)".**
 
 **The plan of 38a** was approved by the owner on 2026-12-29 with these choices of the assistant in it: the glow stops after at most 5 seconds; nothing fades with several boxes selected, for a box without lines, in a flow step, with an overlay's Focus or in System Testing; what a box leads to is also in the quick bar and in the right-click menu, and adds no Tab stop to each box; the tab stays while a person goes from box to box; a box that is Live has no pill, and a changed box counts as Live.
+
+**5. The marks.** On 2026-12-29 the owner got a private page with pictures before and after, in both themes, with nine marks. Each had a suggestion.
+
+| Mark | What was shown | Suggestion | **Answer** |
+| --- | --- | --- | --- |
+| 1 | What is not joined to a selected box keeps 30% of its strength | Keep | **"yes"** |
+| 2 | While a box is selected, green (in) and magenta (out) replace the colours that say what kind a line is | Keep | **"While a box is selected, retain the same color of what kind of line it is."** |
+| 3 | The small toolbar stands above the selected box and covers part of the neighbours there | Leave it, and look at it in 38b | **"That's okay, just ensure the selected box is movable to a different location in the screen and retains the same location if closing then reopening the box"** |
+| 4 | The number on the badge counts only the parts inside, not everything the menu holds | Keep | **"yes"** |
+| 5 | Each neighbour says "1 direct", also when there is only one line | Say the number only from two lines on | **"yes"** |
+| 6 | "Add a step here" is always visible between two steps | Keep | **"No, don't include the add a step here like this always visible. I want it more subtle and easier to add or maybe a button on top to add a step so only one spot to do that."** |
+| 7 | All fields of each step are always open | Fold a step to its title and text; the one just added opens by itself | **"yes"** |
+| 8 | With the colours for changes on, a box marked Deprecated fades with its mark | Keep a marked box at full strength | **"yes"** |
+| 9 | With those colours on, an added box says "Added" and not "Future" as well | Keep | **"yes"** |
+
+Mark 3 was read as the toolbar above the box, which the mark was about. A box on the diagram could be moved before, and its place is saved.
 
 ## Start prompt
 
