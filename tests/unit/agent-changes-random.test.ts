@@ -37,7 +37,7 @@ const PEOPLE = [
     "note on something",
     "change a note",
   ],
-  ...["delete a note", "new decision", "change a decision", "decide again", "tag group", "tag group renamed", "acknowledge", "cost", "mark as checked", "rules"],
+  ...["delete a note", "new decision", "change a decision", "decide again", "tag group", "tag group renamed", "acknowledge", "cost", "mark as checked", "rules", "pin", "pin", "take a pin out"],
 ];
 
 /** The model after an edit, as a save leaves it. Refused, as the page would be: as it was. */
