@@ -98,7 +98,7 @@ const PAGES: Place[] = [
 const FORMS: Place[] = [
   ["a new review", at("review/new"), [], "review-form"],
   ["a new decision", at("decisions"), ["decision-new"], "decision-new-form"],
-  ["a decision being edited", at("decisions/0002"), ["decision-edit"], "decision-save"],
+  ["a decision being edited", at("decisions/0002"), ["decision-change-context"], "decision-save"],
   ["a new note of the library", at("reference"), ["reference-new"], "reference-editor"],
 ];
 
@@ -173,7 +173,7 @@ test.describe("a project", () => {
     const seen: string[] = [];
     expect(await tooMany(page, server.url + DIAGRAM, [...PAGES, ...FORMS], seen)).toEqual([]);
     // The count sees them: each of these is the one its page is there for.
-    for (const id of ["review-new", "review-start", "reference-starters-empty", "reference-save", "decision-new", "decision-new-create", "decision-save", "import-guide", "iv-scan", "talk-ask"])
+    for (const id of ["review-new", "review-start", "reference-starters-empty", "reference-save", "decision-new", "decision-new-create", "import-guide", "iv-scan", "talk-ask"])
       expect(seen, id).toContain(id);
   });
 

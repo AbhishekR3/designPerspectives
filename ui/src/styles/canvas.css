@@ -239,7 +239,7 @@ button.drill-mark:hover {
    who does not see the colours. The lines are never under 2 screen pixels, however far the diagram is zoomed out. */
 .react-flow__node-c4 {
   --select-gap: max(3px, calc(1.5px / var(--zoom, 1)));
-  --select-line: max(2px, calc(2px / var(--zoom, 1)));
+  --select-line: max(2px, calc(2px / var(--zoom, 1) + 0.9px)); /* The browser rounds a width down to whole pixels of the diagram. */
 }
 .c4-node.selected .card-bg,
 .c4-node.selected .shape-svg {
@@ -389,7 +389,7 @@ button.drill-mark:hover {
 /* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. The ring and the outline
    have one colour, so between them is a gap as wide as the outline. */
 .react-flow__node-c4:focus-visible::after {
-  --ring: max(3px, calc(2px / var(--zoom, 1))); /* never under 2 screen pixels, however far the diagram is zoomed out */
+  --ring: max(3px, calc(2px / var(--zoom, 1) + 0.9px)); /* never under 2 screen pixels, however far the diagram is zoomed out */
   --ring-out: calc(var(--select-gap) + 2 * var(--select-line) + var(--ring));
   content: "";
   position: absolute;
@@ -485,8 +485,8 @@ button.drill-mark:hover {
 /* A selected line: its label has the outline of a selected box, and that of the current step a glow. */
 .edge-label.selected {
   border-color: var(--select);
-  outline: 2px solid var(--select);
-  outline-offset: 2px;
+  outline: max(2px, calc(2px / var(--zoom, 1) + 0.9px)) solid var(--select);
+  outline-offset: max(2px, calc(1.5px / var(--zoom, 1)));
 }
 .edge-label.variant-only {
   border-style: dashed;

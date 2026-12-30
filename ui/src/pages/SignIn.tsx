@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Root } from "../Router";
 import { api, onSessionEnded, SESSION_ENDED } from "../api";
 import { errorMessage, notify } from "../common/notify";
+import { forgetTold } from "../common/serverVersion";
 
 /** The full-page sign-in card. `note` says why it is shown again (an ended session). */
 export function SignIn({ note, onSignedIn }: { note?: string; onSignedIn(): void }) {
@@ -87,7 +88,9 @@ export function AuthGate() {
   }, []);
   const signedOut = phase.kind === "signin";
   useEffect(() => {
-    if (signedOut) notify.forget();
+    if (!signedOut) return;
+    notify.forget();
+    forgetTold();
   }, [signedOut]);
 
   if (phase.kind === "loading") return <div className="loading">Loading…</div>;
@@ -108,6 +111,7 @@ export function AuthGate() {
         onSignedIn={() => {
           // Also what came in since: the answer to a push or a save of the person before.
           notify.forget();
+          forgetTold();
           notify.suspend(false);
           setRound((r) => r + 1);
           setPhase({ kind: "app" });

@@ -38,10 +38,9 @@ async function zoomTo(page: Page, end: "in" | "out", at?: (zoom: number) => Prom
  * begins and how wide it is, in pixels of the screen.
  */
 async function linesBeside(page: Page, id: string, reach: number): Promise<{ from: number; wide: number }[]> {
-  // Nothing else in the way: the lines, the dots, and what floats over the diagram.
+  // Nothing else in the way: the other boxes, the lines, the dots, and what floats over the diagram.
   const style = await page.addStyleTag({
-    content:
-      ".canvas{filter:grayscale(1)} .react-flow__edges,.react-flow__edgelabel-renderer,.react-flow__background,.react-flow__handle,.react-flow__resize-control,.float{visibility:hidden!important}",
+    content: `.canvas{filter:grayscale(1)} .react-flow__node:not([data-id="${id}"]),.react-flow__edges,.react-flow__edgelabel-renderer,.react-flow__background,.react-flow__handle,.react-flow__resize-control,.float{visibility:hidden!important}`,
   });
   await page.mouse.move(0, 0);
   const box = (await node(page, id).locator(".card-bg").boundingBox())!;
@@ -148,10 +147,7 @@ for (const theme of ["dark", "light"] as const)
       await node(page, BOX).click();
       const end = await zoomTo(page, "out", async (zoom) => {
         await focusByKey(page, BOX); // the button of the zoom had it
-        expect(
-          (await linesBeside(page, BOX, 40)).filter((l) => l.from > 0),
-          `at zoom ${zoom.toFixed(2)}`,
-        ).toHaveLength(2);
+        expect(await linesBeside(page, BOX, 40), `at zoom ${zoom.toFixed(2)}`).toHaveLength(2);
       });
       expect(end).toBeCloseTo(0.1, 5);
       const { outline, ring, gap } = await widths(page, BOX);

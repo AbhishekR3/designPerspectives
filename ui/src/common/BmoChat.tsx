@@ -1025,6 +1025,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onKeyUp={syncCaret}
               onClick={syncCaret}
               onSelect={syncCaret}
+              data-typed={text.trim() ? "true" : undefined}
               data-testid="bmo-chat-input"
             />
           </div>

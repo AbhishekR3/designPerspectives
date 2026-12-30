@@ -23,6 +23,10 @@
   overscroll-behavior: contain;
   padding: var(--space-4);
 }
+/* A page over the diagram would cover it. */
+.canvas-wrap:has(.page) .help-card {
+  z-index: calc(var(--z-page) + 1);
+}
 .help-search {
   margin: 0 0 var(--space-3);
 }

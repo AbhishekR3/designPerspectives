@@ -468,8 +468,11 @@ async function drawAt(img: HTMLImageElement, w: number, h: number): Promise<Blob
  */
 export async function drawPng(svg: string, width: number, height: number): Promise<{ blob: Blob; ratio: number } | null> {
   const img = new Image();
+  // Both are needed: `decode` can be done before the fonts inside the picture are, and its first drawing would then have no text.
+  const loaded = new Promise((done, failed) => ([img.onload, img.onerror] = [done, failed]));
   img.src = `data:image/svg+xml;charset=utf-8,${encodePart(svg)}`;
   try {
+    await loaded;
     await img.decode();
   } catch {
     return null;

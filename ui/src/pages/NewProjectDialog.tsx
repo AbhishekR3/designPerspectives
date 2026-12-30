@@ -192,7 +192,14 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
           <div className="start-names">
             <label className="field">
               <span>Name</span>
-              <input data-autofocus value={nameOf(form)} onChange={(e) => setName(e.target.value)} placeholder="e.g. Cards" data-testid="project-new-name" />
+              <input
+                data-autofocus
+                value={nameOf(form)}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Cards"
+                data-typed={nameOf(form).trim() ? "true" : undefined}
+                data-testid="project-new-name"
+              />
             </label>
             <label className="field">
               <span>{kind ? "ID" : "Folder and ID"}</span>

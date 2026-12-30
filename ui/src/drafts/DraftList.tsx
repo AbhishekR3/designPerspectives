@@ -348,9 +348,12 @@ export function VersionStrip({
   onUpdate,
   onAgent,
   agentOpen = false,
+  pageOpen,
 }: {
   state: AppState;
   isDraft: boolean;
+  /** A page lies over the diagram: the one filled button is the page's own then. */
+  pageOpen: boolean;
   showChanges: boolean;
   setShowChanges(v: boolean): void;
   /** For a draft: what the changes are measured against, where it started ("base") or the main model as it is now ("main"). */
@@ -398,7 +401,7 @@ export function VersionStrip({
           </span>
         )}
         {isDraft && !inPart && state.can.applyDraft && (
-          <button className="primary small" onClick={onApply} data-testid="draft-apply">
+          <button className={pageOpen ? "small" : "primary small"} onClick={onApply} data-testid="draft-apply">
             Apply…
           </button>
         )}
