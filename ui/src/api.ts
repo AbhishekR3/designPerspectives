@@ -721,8 +721,8 @@ export const api = {
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
-  /** The search of the page (CAN-14): everything but files, the best `FIND_LIMIT` of all kinds together. */
-  find: (q: string, signal?: AbortSignal) => request<FindResponseNoFiles>("GET", `/find?q=${enc(q)}&files=0&limit=${FIND_LIMIT}`, undefined, { signal }),
+  /** The search of the page (CAN-14): everything but files, the best `FIND_LIMIT` of all kinds together, and of dp's own docs those for who uses it. */
+  find: (q: string, signal?: AbortSignal) => request<FindResponseNoFiles>("GET", `/find?q=${enc(q)}&files=0&docs=use&limit=${FIND_LIMIT}`, undefined, { signal }),
   /** The files, which take longer. The hits come with them and are kept to one. */
   findFiles: (q: string, signal?: AbortSignal) => request<FindResponse>("GET", `/find?q=${enc(q)}&limit=1`, undefined, { signal }).then((r) => r.files),
   context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>

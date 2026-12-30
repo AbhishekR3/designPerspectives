@@ -400,7 +400,7 @@ test.describe("what comes later", () => {
     await page.clock.runFor(150);
     await expect.poll(() => asked.length).toBe(2);
     await answered(page);
-    expect(asked).toEqual(["?q=payments&files=0&limit=50", "?q=payments&limit=1"]);
+    expect(asked).toEqual(["?q=payments&files=0&docs=use&limit=50", "?q=payments&limit=1"]);
     // The same text again, with a space behind it, is not asked for again.
     await page.keyboard.press("Space");
     await page.clock.runFor(1000);

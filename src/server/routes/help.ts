@@ -4,11 +4,12 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
- *   GET /api/find?q=[&kinds=][&limit=][&files=0]
+ *   GET /api/find?q=[&kinds=][&limit=][&files=0][&docs=use]
  *                                          ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
  *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/);
  *                                          with `files=0` they are not searched, and `files` is null (Wave 38b).
+ *                                          `docs=use`: of the docs only what a person who uses dp reads (`helpForUse`: no decisions, changelog or contributing).
  *                                          `kinds`: only these, FIND_KINDS with a comma between; `limit`: at most this many hits, 1 to 50 (default 20)
  *   GET /api/context?target=[&for=explain|review|code|agent][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
@@ -31,7 +32,7 @@ import { findAll, findQueryOf, isFindKind, resolveTarget, runLine, type CommandC
 import { contextOverview } from "../../assistant/contextFile.js";
 import { contextOf, CONTEXT_FOR, digestsForContext, isContextFor } from "../../assistant/contextText.js";
 import { searchGate } from "../../assistant/fileGate.js";
-import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
+import { helpForUse, loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { attachedFilesOf, findInFiles, type FileSearch } from "../../assistant/retrieval/inFiles.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
@@ -114,6 +115,13 @@ export function registerHelpSearch(app: Hono): void {
   });
 }
 
+/** The docs that `GET /api/find` looks in. */
+function docsOf(c: Context): HelpSection[] {
+  const docs = c.req.query("docs");
+  if (docs !== undefined && docs !== "use") throw new HttpError(422, '"docs" must be "use" when it is there.');
+  return docs === "use" ? helpForUse(helpCorpus()) : helpCorpus();
+}
+
 export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}): void {
   const { project, drafts, disk, sel } = ctx;
   if (!opts.hub) registerHelpSearch(app);
@@ -191,9 +199,10 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
   app.get("/api/find", async (c) => {
     const q = queryOf(c);
     const { limit, kinds } = hitsOf(c);
+    const corpus = docsOf(c);
     // `files=0`: the search of the page asks for the files by themselves, because searching them takes longer (CAN-14).
     const files = c.req.query("files") === "0" ? null : await inFiles(c, q);
-    const context = { ...commandContext(), forAgent: ctx.who(c).agent !== undefined };
+    const context = { ...commandContext(), corpus, forAgent: ctx.who(c).agent !== undefined };
     return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse | FindResponseNoFiles);
   });
 
