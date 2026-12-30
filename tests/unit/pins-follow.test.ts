@@ -263,6 +263,8 @@ describe("an import that is applied in part", () => {
     const dir = demoDir();
     typeIntake(dir, ...SAMPLE_NOTES);
     const main = new Project(dir);
+    // The demo has pins of its own: this test starts from one of its own.
+    main.edit((_ws, sc) => void delete sc.pinned);
     main.edit(pin("landscape"));
     const drafts = new Drafts(main);
     const { draftId } = importToDraft(drafts, sampleImport(), { title: "Import C2", author: "Importer", date: "2026-11-16", evidence: null });

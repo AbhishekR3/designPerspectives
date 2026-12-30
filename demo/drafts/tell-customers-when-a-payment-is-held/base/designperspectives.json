@@ -251,5 +251,9 @@
         "off": true
       }
     }
-  }
+  },
+  "pinned": [
+    "containers-internet-banking-system",
+    "flow-make-a-payment"
+  ]
 }
