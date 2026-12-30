@@ -74,7 +74,9 @@ function DraftRow({
     if (open) wrap.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     else setComparing(false);
   }, [open]);
+  // The button of the menu has the focus before its row goes: a dialog gives it back there.
   const pick = (fn: () => void) => () => {
+    toggle.current?.focus();
     setOpen(false);
     fn();
   };
@@ -88,9 +90,11 @@ function DraftRow({
         {d.title}
       </button>
       {hasMenu && (
+        // Safari gives a pressed button no focus: a press in the menu would take the focus out of it, and the menu would be gone before the click.
         <span
           className="draft-menu-wrap"
           ref={wrap}
+          onMouseDown={(e) => e.preventDefault()}
           onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape" && open) {
@@ -103,7 +107,10 @@ function DraftRow({
           <button
             ref={toggle}
             className="ghost icon"
-            onClick={() => setOpen(!open)}
+            onClick={() => {
+              toggle.current?.focus();
+              setOpen(!open);
+            }}
             aria-haspopup="menu"
             aria-expanded={open}
             aria-label={`Actions for ${d.title}`}
@@ -122,7 +129,7 @@ function DraftRow({
                   {comparing && (
                     <div className="draft-compare-list" role="group" aria-label={`Compare ${d.title} with`}>
                       {others.map((o) => (
-                        <button key={o.id} role="menuitem" onClick={pick(() => (toggle.current?.focus(), onCompare(o.id)))} data-testid={`draft-compare-${o.id}`}>
+                        <button key={o.id} role="menuitem" onClick={pick(() => onCompare(o.id))} data-testid={`draft-compare-${o.id}`}>
                           {o.title}
                         </button>
                       ))}
@@ -132,13 +139,7 @@ function DraftRow({
               )}
               {canEditDraft && onUpdate && (
                 // Disabled by `aria-disabled`, so that the keyboard reaches it and its reason.
-                <button
-                  role="menuitem"
-                  className="menu-with-note"
-                  aria-disabled={d.behind <= 0 || undefined}
-                  onClick={d.behind > 0 ? pick(() => (toggle.current?.focus(), onUpdate())) : undefined}
-                  data-testid="draft-update"
-                >
+                <button role="menuitem" className="menu-with-note" aria-disabled={d.behind <= 0 || undefined} onClick={d.behind > 0 ? pick(onUpdate) : undefined} data-testid="draft-update">
                   Update from main…
                   {d.behind <= 0 && <span className="muted small">No object changed in main</span>}
                 </button>

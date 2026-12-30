@@ -9,7 +9,7 @@ export default defineConfig({
   build: {
     outDir: "../static",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 2200,
+    chunkSizeWarningLimit: 2300,
     // Readable, fixed file names (no content hash): the server makes the browser revalidate them (ETag).
     rollupOptions: {
       output: {

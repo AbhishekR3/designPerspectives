@@ -907,7 +907,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-note:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-note-head {
@@ -1001,7 +1001,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-sticky:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-sticky-head {
@@ -1267,6 +1267,7 @@ button.badge.contract-badge::after {
 .canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) {
   background: transparent;
   border-color: transparent;
+  forced-color-adjust: none; /* the system would draw the border of a label that is not there */
   cursor: pointer;
 }
 .canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) > :is(.edge-text, .edge-tech, .edge-cond) {

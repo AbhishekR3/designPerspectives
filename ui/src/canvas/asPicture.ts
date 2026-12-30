@@ -15,7 +15,8 @@ export const inPicture = (el: HTMLElement): boolean => !LEFT_OUT.some((c) => el.
 export const pictureNodes = (nodes: readonly Node[]): Node[] =>
   nodes.map((n) => {
     const data = cleanDeep(n.data.focus ? { ...n.data, focus: null } : n.data);
-    return data === n.data && !n.selected ? n : { ...n, data, selected: false };
+    const ariaLabel = cleanDeep(n.ariaLabel);
+    return data === n.data && ariaLabel === n.ariaLabel && !n.selected ? n : { ...n, data, ariaLabel, selected: false };
   });
 
 /** The same for the lines, without the focus of a selection, the count of comments and the marks of the testing mode; and the arrowheads of dp's own that they need. */

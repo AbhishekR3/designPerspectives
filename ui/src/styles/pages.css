@@ -61,6 +61,9 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
+.dec-chips button.tiny {
+  min-height: 24px;
+}
 .dec-items {
   position: relative;
   list-style: none;
@@ -570,6 +573,9 @@
   padding: 0;
   display: grid;
   gap: var(--space-2);
+}
+.dec-history .add {
+  scroll-margin: var(--space-4); /* as .hist-rest in home.css */
 }
 .dec-history li {
   line-height: 1.45;

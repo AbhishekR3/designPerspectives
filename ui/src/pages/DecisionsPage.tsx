@@ -115,6 +115,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   // New decision form or an open menu. The help card lies over the page, so it is closed first.
   const root = useRef<HTMLDivElement>(null);
   const partEscape = useRef<(() => void) | null>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen() || document.querySelector(".help-card")) return;
@@ -219,7 +220,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
           </button>
         )}
         {(canEdit || canPropose) && (
-          <button className={creating ? undefined : "primary"} onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
+          <button ref={newButton} className={creating ? undefined : "primary"} onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
             <Icon name="plus" size={14} /> {canEdit ? "New decision" : "Propose a decision"}
           </button>
         )}
@@ -230,11 +231,12 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
           <div className="dec-filters">
             <input type="search" placeholder="Search titles and text…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search decisions" data-testid="decisions-search" />
             <div className="dec-chips" role="group" aria-label="Status">
-              <button className={`tiny${status === "all" ? " on" : ""}`} onClick={() => setStatus("all")}>
+              <button className={`tiny${status === "all" ? " on" : ""}`} aria-pressed={status === "all"} onClick={() => setStatus("all")}>
                 All {summaries.length}
               </button>
               <button
                 className={`tiny${status === "open" ? " on" : ""}`}
+                aria-pressed={status === "open"}
                 onClick={() => setStatus("open")}
                 title="Proposed, or asking for a look: a review date, deadline or trigger"
                 data-testid="filter-attention"
@@ -242,7 +244,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                 Needs a look {needsLookCount}
               </button>
               {DECISION_STATUSES.filter((s) => counts[s]).map((s) => (
-                <button key={s} className={`tiny${status === s ? " on" : ""}`} onClick={() => setStatus(s)} data-testid={`filter-${s}`}>
+                <button key={s} className={`tiny${status === s ? " on" : ""}`} aria-pressed={status === s} onClick={() => setStatus(s)} data-testid={`filter-${s}`}>
                   {DECISION_STATUS_LABEL[s]} {counts[s]}
                 </button>
               ))}
@@ -281,10 +283,15 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
               {summaries.length ? "No decision matches." : "No decisions recorded yet."}
             </EmptyNote>
           ) : (
-            <ul className="dec-items">
+            <ul className="dec-items" role="list">
               {shown.map((d) => (
                 <li key={d.file}>
-                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => void pick(d.id)} data-testid={`decision-${d.id}`}>
+                  <button
+                    className={`dec-item${d.id === selected ? " on" : ""}`}
+                    aria-current={d.id === selected ? "true" : undefined}
+                    onClick={() => void pick(d.id)}
+                    data-testid={`decision-${d.id}`}
+                  >
                     <span className="dec-item-top">
                       <span className="dec-num">{d.id}</span>
                       <StatusBadge status={d.status} />
@@ -321,7 +328,11 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
           {creating && (
             <NewDecision
               proposing={!canEdit}
-              onCancel={() => setCreating(false)}
+              onDiscard={() => setCreating(false)}
+              onCancel={() => {
+                newButton.current?.focus();
+                setCreating(false);
+              }}
               onCreate={async (title, k) => {
                 let id: string | null = null;
                 const ok = await mutate(async () => {
@@ -389,7 +400,8 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   );
 }
 
-function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; onCancel(): void; onCreate(title: string, kind: DecisionKind): Promise<void> }) {
+/** `onDiscard`: the form is left for something else. `onCancel`: its own button, and the page is as it was before. */
+function NewDecision({ proposing, onDiscard, onCancel, onCreate }: { proposing: boolean; onDiscard(): void; onCancel(): void; onCreate(title: string, kind: DecisionKind): Promise<void> }) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<DecisionKind>("choice");
   const [busy, setBusy] = useState(false);
@@ -397,7 +409,7 @@ function NewDecision({ proposing, onCancel, onCreate }: { proposing: boolean; on
     scope: "page:decisions",
     message: "The new decision is not made yet.",
     fix: `Press “${proposing ? "Propose" : "Create"}”.`,
-    onDiscard: onCancel,
+    onDiscard,
   });
   return (
     <form

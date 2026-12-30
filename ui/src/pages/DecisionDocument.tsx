@@ -391,7 +391,7 @@ export function DecisionDocument(p: DocumentProps) {
             <AttachmentStrip items={d.attachments} />
           </Part>
           <Part doc={doc} part="triggers" title="Revisit when" empty={empty.triggers}>
-            <ul className="dec-triggers">
+            <ul className="dec-triggers" role="list">
               {d.triggers.map((t, i) => (
                 <li key={i} className={t.met ? "met" : ""}>
                   <label>
@@ -724,8 +724,20 @@ function StatusMenu({ d, replaces, onStatus }: { d: Decision; replaces: string[]
   }, [open, wrap]);
   const note = (s: DecisionStatus) => (s === "accepted" && replaces.length ? `Marks ${replaces.join(", ")} as superseded` : STATUS_NOTE[s]);
   return (
-    <span className="dec-status-wrap" ref={wrap} onKeyDown={menuArrows} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-      <button ref={button} type="button" className={`dec-status s-${d.status}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} data-testid="decision-status">
+    // Safari gives a pressed button no focus: a press in the menu would take the focus out of it, and the menu would be gone before the click.
+    <span className="dec-status-wrap" ref={wrap} onKeyDown={menuArrows} onMouseDown={(e) => e.preventDefault()} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
+      <button
+        ref={button}
+        type="button"
+        className={`dec-status s-${d.status}`}
+        onClick={() => {
+          button.current?.focus();
+          setOpen(!open);
+        }}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="decision-status"
+      >
         <span className="visually-hidden">Change the status: </span>
         <span className="dec-status-word">{DECISION_STATUS_LABEL[d.status]}</span>
         <Icon name="chevron" size={11} />

@@ -623,6 +623,7 @@ export function Canvas({
         type: "c4",
         position: p,
         data,
+        ariaLabel: n.name,
         width: sz.w,
         height: sz.h,
         selected: false, // set below, with the focus: selecting does not make the boxes again
@@ -849,6 +850,8 @@ export function Canvas({
       lineGeometry.current = { routes: routes2, labels };
     }
     /** A line as it is drawn. A call paused on it looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played. */
+    const names = new Map(diagram.nodes.map((n) => [n.id, n.name]));
+    const ends = (e: (typeof visible)[number]) => [e.source, e.target].map((id) => names.get(id) ?? id).join(" to ");
     const lineAs = (e: (typeof visible)[number], mark: EdgeMark | null): Edge => {
       const offset = offsetOf(e);
       const current = stepRel === e.id || !!mark?.paused;
@@ -874,7 +877,7 @@ export function Canvas({
         highlight: current ? "current" : pastSteps.has(e.id) || mark?.watched ? "past" : null,
         testing: mark,
         contract: e.ghost ? null : (contracts?.edges.get(e.id)?.kind ?? null),
-        contractEnds: contracts?.edges.has(e.id) ? [e.source, e.target].map((id) => diagram.nodes.find((n) => n.id === id)?.name ?? id).join(" to ") : "",
+        contractEnds: contracts?.edges.has(e.id) ? ends(e) : "",
         onContract,
         response: !!reverse,
         dimmed: (!!step && !current && !pastSteps.has(e.id)) || unfocused.has(e.source) || unfocused.has(e.target),
@@ -910,6 +913,7 @@ export function Canvas({
         target: e.target,
         type: "c4",
         data,
+        ariaLabel: `Line from ${ends(e)}${label ? `: ${label}` : ""}`,
         markerEnd: reverse ? undefined : mode === "end" || mode === "both" ? arrow : undefined,
         markerStart: reverse || mode === "start" || mode === "both" ? arrow : undefined,
         selected: false, // set below, as for a box
@@ -1003,8 +1007,7 @@ export function Canvas({
           if (!of) return { ...e, selected, data: keyed ? { ...e.data, keyed } : e.data };
           const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null, keyed };
           if (!lit) return { ...e, selected, data };
-          // The words in front of the canvas library's own name of a line.
-          return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
+          return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}${e.ariaLabel}` };
         });
       }),
     [edges, selection, focus, glow, keyedLine],

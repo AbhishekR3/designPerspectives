@@ -49,7 +49,7 @@ test("a selected box keeps its neighbours and fades the rest, its lines keep the
     for (const id of ids) {
       await expect(label(page, id)).toHaveAttribute("data-focus", way);
       await expect(label(page, id)).toHaveAttribute("title", new RegExp(`^${word}`));
-      await expect(page.locator(`.react-flow__edge[data-id="${id}"]`)).toHaveAttribute("aria-label", new RegExp(`^${word}Edge from `));
+      await expect(page.locator(`.react-flow__edge[data-id="${id}"]`)).toHaveAttribute("aria-label", new RegExp(`^${word}Line from .+ to .+: .+`));
     }
   await expect(label(page, OTHER)).toHaveAttribute("data-focus", "faded");
   await expect.poll(() => label(page, OTHER).evaluate((e) => getComputedStyle(e).opacity)).toBe("0.3");

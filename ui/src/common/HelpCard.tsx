@@ -11,7 +11,9 @@ import { isExport } from "../exportMode";
 import type { AppState, HelpSearchHit, HelpSearchResponse } from "../types";
 import { Icon } from "./icons";
 import { Markdown, MarkdownInline } from "./Markdown";
+import { keepArrows } from "./menuArrows";
 import { errorMessage } from "./notify";
+import { plural } from "./plural";
 import { helpBlocks } from "../../../src/shared/helpText";
 import { helpEntries, type HelpEntry, type HelpEntryId, type HelpPlace } from "./helpCardText";
 import { Hints, Keys, Licences, LicenceText, News, Report, Tour } from "./HelpEntries";
@@ -132,6 +134,10 @@ function HelpSearch({ q, setQ, children }: { q: string; setQ(q: string): void; c
             Nothing in the help matches.
           </p>
         )}
+        {/* Always there, so that a screen reader hears it change. */}
+        <p className="visually-hidden" role="status" data-testid="help-search-found">
+          {found && found.hits.length > 0 && plural(found.hits.length, "result")}
+        </p>
         {found && found.hits.length > 0 && <HelpResults key={found.query} hits={found.hits} />}
       </div>
       {!q.trim() && children}
@@ -141,7 +147,7 @@ function HelpSearch({ q, setQ, children }: { q: string; setQ(q: string): void; c
 
 function Entries({ entries, onOpen }: { entries: readonly HelpEntry[]; onOpen(id: HelpEntryId): void }) {
   return (
-    <ul className="help-entries" data-testid="help-entries">
+    <ul className="help-entries" role="list" data-testid="help-entries">
       {entries.map(({ id, icon, label, line }) => (
         <li key={id}>
           <button type="button" className="ghost" onClick={() => onOpen(id)} data-back={id} data-testid={`help-entry-${id}`}>
@@ -244,7 +250,7 @@ export function HelpCard({
   const licence = view?.licence === undefined ? undefined : licences[view.licence];
   const first = <Entries entries={entries} onOpen={(id) => go({ id })} />;
   return (
-    <div ref={card} className="float help-card small" data-testid="help-card" role="region" aria-label="Help">
+    <div ref={card} className="float help-card small" data-testid="help-card" role="region" aria-label="Help" onKeyDown={keepArrows}>
       {!view &&
         (place === "export" ? (
           first
