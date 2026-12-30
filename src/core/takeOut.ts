@@ -72,8 +72,8 @@ const viewScope = (diagram: string): string[] => {
   return scope ? [`el:${scope}`] : [];
 };
 
-/** The units that a unit cannot be without. */
-function needs(u: Unit): string[] {
+/** The units that a unit cannot be without. `before`: the version before the run, which says whether a pinned code diagram is of an element or of a line. */
+function needs(u: Unit, before: Units): string[] {
   switch (u.t) {
     case "el":
       return u.parent === null ? [] : [`el:${u.parent}`];
@@ -91,10 +91,8 @@ function needs(u: Unit): string[] {
       return u.holder === PROJECT_HOLDER ? [] : [u.holder];
     case "seen":
       return [`rel:${u.rel}`];
-    case "pin": {
-      const on = pinnedOn(u.diagram);
-      return on.length === 1 ? on : []; // a code diagram can be of an element or of a line
-    }
+    case "pin":
+      return pinnedOn(u.diagram).filter((k) => before.has(k));
     default:
       return []; // settings, and looks: those of what is gone are dropped by every edit
   }
@@ -158,7 +156,7 @@ export function undoOf(run: RunUnits, keys: readonly string[]): Undo {
     const still = naming.filter((key) => {
       const gone = namedAndGone(run, key);
       const u = work.units.get(key);
-      const has = new Set(u ? relatesTo(u) : []);
+      const has = new Set(u ? relatesTo(u, run.before) : []);
       return !gone.length || gone.some((k) => has.has(k));
     });
     if (still.length === naming.length) return undoWith(work, added, [...new Set(keys)], none);
@@ -195,7 +193,7 @@ function workedOut(run: RunUnits, { added, removed, changed, naming }: { added: 
     if (!cur || !a || !b) continue; // each of them is in all three
     const r = fieldsBack(cur, a, b);
     // What it only names is left out of `b` where it cannot come back, so nothing may be left to undo.
-    const undone = needs(r.unit).every((k) => units.has(k)) && !sameUnit(r.unit, now.get(key));
+    const undone = needs(r.unit, before).every((k) => units.has(k)) && !sameUnit(r.unit, now.get(key));
     if (r.stays) stays.add(key);
     else if (!undone) left.push({ key, why: WHY.alone });
     if (!undone) continue;
@@ -243,7 +241,7 @@ interface Back {
   is: Units;
 }
 
-const relatesTo = (u: Unit): string[] => [...needs(u), ...names(u)];
+const relatesTo = (u: Unit, before: Units): string[] => [...needs(u, before), ...names(u)];
 
 /** Whether the agent took it out, and it is still out. */
 const isAway = ({ before, after, now }: RunUnits, key: string): boolean => before.has(key) && !after.has(key) && !now.has(key);
@@ -251,7 +249,7 @@ const isAway = ({ before, after, now }: RunUnits, key: string): boolean => befor
 /** What the unit `key` needed or named before the run, and the agent took out. */
 function namedAndGone(run: RunUnits, key: string): string[] {
   const u = run.before.get(key);
-  return u ? relatesTo(u).filter((k) => isAway(run, k)) : [];
+  return u ? relatesTo(u, run.before).filter((k) => isAway(run, k)) : [];
 }
 
 /** What comes back with the removals `removed`, and with the changes that a removal of the agent's made (`naming`, of the `changed` ones: a flow that lost a step). */
@@ -279,7 +277,7 @@ function unitsBack(run: RunUnits, removed: readonly string[], named: readonly st
   for (;;) {
     const wanted = new Set(roots);
     // (A set is walked to its end, with what is added meanwhile.)
-    for (const k of wanted) for (const n of needs(before.get(k)!)) if (isAway(run, n)) wanted.add(n); // each of them is a unit of `before`
+    for (const k of wanted) for (const n of needs(before.get(k)!, before)) if (isAway(run, n)) wanted.add(n); // each of them is a unit of `before`
     if (!wanted.size) return new Map();
     const inside = revertClosure(
       stayed,
@@ -291,7 +289,7 @@ function unitsBack(run: RunUnits, removed: readonly string[], named: readonly st
     const there = (k: string): boolean => units.has(k) || now.has(k);
     for (let more = true; more;) {
       more = false;
-      for (const [k, u] of units) if (!needs(u).every(there)) more = units.delete(k);
+      for (const [k, u] of units) if (!needs(u, before).every(there)) more = units.delete(k);
     }
     // What a line stands on does not come back when the line itself cannot, because a person removed its other end.
     const stuck = [...roots].filter((k) => !units.has(k));

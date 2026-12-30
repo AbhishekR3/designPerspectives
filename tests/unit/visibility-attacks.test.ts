@@ -212,7 +212,17 @@ describe("guesses", () => {
 
 describe("what a server keeps between two requests", () => {
   it("nobody gets what was worked out for another person, whoever asks first", async () => {
-    const beside = ["GET /api/find", "GET /api/history", "GET /api/home", "GET /api/home/notices", "GET /api/bmo/command", "GET /api/attachments", "GET /api/bmo/not-secret", "GET /api/commit"];
+    const beside = [
+      "GET /api/find",
+      "GET /api/history",
+      "GET /api/home",
+      "GET /api/home/diagrams",
+      "GET /api/home/notices",
+      "GET /api/bmo/command",
+      "GET /api/attachments",
+      "GET /api/bmo/not-secret",
+      "GET /api/commit",
+    ];
     const keys = [...quick, ...beside, ...Object.keys(READS).filter((k) => k.includes("/api/drafts/"))];
     const versions = [["main"], ["ref:v1", "main"], [`draft:${ids.drafts.hers}`, "main"]] as const;
     // What dp keeps is kept by the folder, also for two servers of one: so each order is asked of a folder of its own.
