@@ -631,9 +631,13 @@ test.describe("details", () => {
     );
     expect(bad).toEqual([]);
     await byId(page, "help").click();
+    await byId(page, "help-entry-keys").click();
     const rows = await byId(page, "help-shortcuts").locator(".key-row").allTextContents();
     const text = rows.join(" | ");
     for (const key of ["?", "K", "F2", "Delete", "Arrow", "Shift+click", "C", "V", "D", "Z", "Shift+F10", "Escape"]) expect(text, key).toContain(key);
+    // One Escape goes back to the entries, the next one closes the card.
+    await page.keyboard.press("Escape");
+    await expect(byId(page, "help-entry-keys")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(byId(page, "help-card")).toHaveCount(0);
   });

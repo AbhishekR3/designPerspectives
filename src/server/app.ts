@@ -144,7 +144,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerExport(app, ctx); // the snapshot as one file, for a person at this computer (Wave 38b)
   registerImport(app, ctx); // before the model routes: its paths are under /api/import
   registerBmo(app, ctx); // before the model routes: its paths are under /api/bmo
-  registerHelp(app, ctx, { hub: !!opts.hub }); // GET only: /api/help/search (a hub answers it itself), /api/find, /api/context, /api/bmo/command
+  registerHelp(app, ctx, { hub: !!opts.hub }); // GET only: /api/help/search and /news (a hub answers them itself), /api/find, /api/context, /api/bmo/command
   registerCatalog(app, ctx); // before the model routes: "/api/elements/from-catalog" is not an element ID
   registerModel(app, ctx);
   registerSidecar(app, ctx);

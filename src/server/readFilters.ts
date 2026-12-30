@@ -245,6 +245,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/bmo/conversations/:id/cards": "whole",
   "POST /api/bmo/conversations/:id/draft": "whole",
   "GET /api/help/search": "none",
+  "GET /api/help/news": "none",
   "GET /api/find": {
     own: "routes/help.ts: the version as the person sees it; comments without what they do not see; docs and reference notes are words; files as code search, attached ones by seenFiles.ts",
   },

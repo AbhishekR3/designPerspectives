@@ -16,6 +16,7 @@ import { program } from "../cli.js";
 import { buildIndex, search, type WordIndex } from "../core/wordIndex.js";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS } from "../shared/helpHints.js";
 import { isLineEndCode, isSpaceCode } from "../shared/text.js";
+import type { HelpNewsResponse } from "../shared/types.js";
 
 export interface HelpSection {
   id: string;
@@ -176,6 +177,40 @@ export function loadCorpus(): HelpSection[] {
     return (JSON.parse(fs.readFileSync(file, "utf8")) as { sections: HelpSection[] }).sections;
   }
   return buildRepoCorpus();
+}
+
+const CHANGELOG = "docs/CHANGELOG.md";
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** The heading of a version in the changelog, "[1.2.3] - January - 05 - 2027": the version, and the day when it is written like that. Or null. */
+function versionHeading(heading: string): { version: string; date: string | null } | null {
+  const [, version, rest = ""] = /^\[(\d+\.\d+\.\d+[^\]]*)\](.*)$/.exec(heading) ?? [];
+  if (!version) return null;
+  const [, month = "", day = "", year = ""] = /^ - ([A-Za-z]+) - (\d{1,2}) - (\d{4})$/.exec(rest) ?? [];
+  const m = MONTHS.indexOf(month) + 1;
+  return { version, date: m > 0 ? `${year}-${String(m).padStart(2, "0")}-${day.padStart(2, "0")}` : null };
+}
+
+/**
+ * What the changelog says of `version`, or of its newest version when it says nothing of that one (a build between two releases); null when
+ * the corpus has no version at all. The corpus cuts the changelog at every heading, so a version is an empty section and its "Added",
+ * "Fixed" and so on are the ones behind it, up to the next version: they are put together again here. Pure.
+ */
+export function newsOf(corpus: readonly HelpSection[], version: string): HelpNewsResponse | null {
+  const sections = corpus.filter((s) => s.file === CHANGELOG);
+  const versions = sections.flatMap((s, i) => {
+    const v = versionHeading(s.heading);
+    return v ? [{ ...v, at: i }] : [];
+  });
+  const found = Math.max(
+    versions.findIndex((v) => v.version === version),
+    0,
+  );
+  const shown = versions[found];
+  if (!shown) return null;
+  const below = sections.slice(shown.at + 1, versions[found + 1]?.at);
+  const text = [sections[shown.at]!.text, ...below.map((s) => `### ${s.heading}\n${s.text}`)].filter(Boolean).join("\n\n");
+  return { version: shown.version, date: shown.date, text };
 }
 
 /** Ranks sections for a query (the heading counts three times as much as the body). */

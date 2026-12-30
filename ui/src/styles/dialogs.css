@@ -21,10 +21,10 @@
   max-height: calc(100% - var(--inset-top, 100px) - var(--gutter));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-2);
+  padding: var(--space-4);
 }
 .help-search {
-  margin: 0 0 var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-3);
 }
 .help-search input {
   width: 100%;
@@ -101,15 +101,102 @@
   color: var(--muted);
   font-weight: 500;
 }
-.help-card h4 {
-  margin: var(--space-4) 0 var(--space-2) var(--space-4);
+/* The entries of the card, and the list of licences: buttons over its width. */
+.help-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.help-entries button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  text-align: left;
+}
+.help-entries .icon-svg {
+  flex: none;
+}
+.help-entries .grow > .muted {
+  display: block;
+}
+.help-entries .help-chevron {
+  margin: 0;
+}
+.help-foot {
+  margin: var(--space-3) var(--space-2) 0;
+}
+/* An entry that is open: what it is and the way back stay in sight while its text scrolls. */
+.help-head {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: var(--z-panel-sticky);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--float);
+  border-bottom: 1px solid var(--line);
+}
+.help-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.help-body > p,
+.help-body > ul:not(.hints, .help-entries),
+.help-body > ol {
+  margin: 0 0 var(--space-3);
+}
+.help-body > :last-child {
+  margin-bottom: 0;
+}
+.help-body > .help-note {
+  margin-top: var(--space-3);
+}
+.help-stops {
+  padding-left: var(--list-indent);
+}
+.help-stops li {
+  margin-bottom: var(--space-2);
+}
+.help-stops .muted {
+  display: block;
+}
+.help-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+.help-command code {
+  flex: 1;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raise);
+}
+.help-lines {
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raise);
+}
+.help-licence {
+  white-space: pre-wrap;
+}
+.help-body h3 {
+  margin: var(--space-4) 0 var(--space-2);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
 .keys {
-  margin: 0 0 0 var(--space-4);
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

@@ -589,6 +589,7 @@ test.describe("with sign-in off", () => {
   test("the help says what each built-in lens is for", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.keyboard.press("?");
+    await page.getByTestId("help-entry-work").click();
     const names = await page.getByTestId("help-lenses").getByRole("rowheader").allTextContents();
     expect(names).toEqual(["Engineer", "Architect", "DevOps", "Security", "Business"]);
   });

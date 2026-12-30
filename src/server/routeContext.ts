@@ -25,7 +25,7 @@ import { pinnedDiagrams } from "../core/pins.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
 import { lensData, lensesOf, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { readRules } from "../core/rules/settings.js";
-import { NotFound, Project, type ModelSource, type StepWay } from "../core/project.js";
+import { NotFound, Project, version, type ModelSource, type StepWay } from "../core/project.js";
 import { NOTHING_HIDDEN, type HiddenSet, type HideRule } from "../core/visibility.js";
 import { needSeenStep } from "../core/seenDrafts.js";
 import { editSeen, HiddenPart } from "../core/visibleEdit.js";
@@ -261,6 +261,7 @@ export function state(
     permissions: access?.permissions ?? PERMISSION_INFO.map((i) => i.name).filter((p) => !readOnly || p === "open" || p === "bmo.run"),
     model: { ref: sel?.shownRef ?? "main", title: sel?.title ?? "Main model" },
     version: `${src.revision}/${sel?.cmp?.revision ?? ""}`,
+    dp: version(),
     drafts: access ? draftList.map((d) => ({ ...d, canDiscard: access.canDiscard(d) && !d.partial, canEdit: access.canEdit(d) })) : draftList,
     git: (() => {
       const repo = gitModels?.get();

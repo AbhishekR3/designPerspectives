@@ -582,6 +582,8 @@ export function exportAssetsDir(): string | null {
   return fs.existsSync(path.join(p, "app.js")) ? p : null;
 }
 
-export function version(): string {
-  return JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf-8")).version as string;
-}
+// Read once, when dp starts: after an update on disk the program that still runs is the old one, and says so.
+const VERSION = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf-8")).version as string;
+
+/** The version of the dp that runs. */
+export const version = (): string => VERSION;

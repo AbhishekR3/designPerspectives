@@ -484,12 +484,12 @@ test.describe("an exported page", () => {
     // The help card: the hint is there, the link to People and permissions is not.
     await page.getByTestId("access-close").click();
     await page.keyboard.press("?");
+    // What needs a server is not offered: the search of dp's help, what is new, a report and the tour.
+    await expect(page.locator('[data-testid^="help-entry-"]')).toHaveCount(3);
+    await expect(page.getByTestId("help-search")).toHaveCount(0);
+    await page.getByTestId("help-entry-work").click();
     await expect(page.locator(".hints")).toContainText("Data access: the Data access button");
     await expect(page.getByTestId("help-link-hint-data-access-page")).toHaveCount(0);
-    // The snapshot has no search of dp's help, and says so.
-    await page.getByTestId("help-search").fill("apply a draft");
-    await expect(page.getByTestId("help-search-problem")).toHaveText("Search is not available in this snapshot.");
-    await expect(page.getByTestId("help-result-0")).toHaveCount(0);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
   });
@@ -501,10 +501,13 @@ test.describe("an exported page", () => {
     await expect(page.getByTestId("findings-reload")).toHaveCount(0);
     await page.getByTestId("findings-close").click();
     await page.keyboard.press("?");
+    await page.getByTestId("help-entry-work").click();
     const hints = page.locator(".hints");
     await expect(hints).toContainText("Findings: the Findings button");
     await expect(hints).toContainText("characteristic, cost or findings;");
     for (const gone of ["Metrics:", "Rules:", "Checklist:", "Comments:", "Your own agent", "Add: drag"]) await expect(hints).not.toContainText(gone);
+    await page.getByTestId("help-back").click();
+    await page.getByTestId("help-entry-keys").click();
     const keys = page.getByTestId("help-shortcuts");
     await expect(keys).toContainText("Search this project for anything");
     for (const gone of ["Undo", "Rename", "Delete the selected", "Copy, paste", "checklist"]) await expect(keys).not.toContainText(gone);

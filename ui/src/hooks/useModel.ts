@@ -9,6 +9,7 @@ import { isExport } from "../exportMode";
 import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { historyReport, lostApplyText } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
+import { serverSays } from "../common/serverVersion";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import { notShown, versionLabel } from "../common/versions";
 import type { Filter, OverlaySpec } from "../colourOverlays";
@@ -220,6 +221,7 @@ export function useModel(p: {
       committed.current = versionKeyOf(v);
       if (!started.current) start(s, v);
       tellLost(s);
+      serverSays(s.dp);
       if (keyRef.current) await fetchDiagram(keyRef.current, ep);
       return s;
     } catch (e) {

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { licencesPlugin } from "../scripts/licences";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -12,6 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [
     react(),
+    licencesPlugin({ copied: ["elkjs"] }),
     {
       name: "copy-elk",
       closeBundle() {

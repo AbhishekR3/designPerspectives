@@ -92,6 +92,7 @@ import type {
   ContextResponse,
   FindResponse,
   FindResponseNoFiles,
+  HelpNewsResponse,
   HelpSearchResponse,
   HandoffOffer,
   ImportCardsResult,
@@ -272,6 +273,10 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   }
 }
 
+let changes = 0;
+/** Whether a change was sent that the server has not answered yet: the page is not loaded again meanwhile. */
+export const changesOnTheirWay = (): boolean => changes > 0;
+
 async function request<T>(
   method: string,
   path: string,
@@ -292,12 +297,14 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
+  const isChange = method !== "GET";
+  if (isChange) changes++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: opts.signal,
-  });
+  }).finally(() => isChange && changes--);
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     let conflicts: Conflict[] = [];
@@ -720,6 +727,7 @@ export const api = {
   bmoAcceptCommand: (hash: string) => request<BmoStatus>("POST", "/bmo/command/accept", { hash }, { project: null, hubLevel: true }),
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
+  helpNews: () => request<HelpNewsResponse>("GET", "/help/news", undefined, { project: null, hubLevel: true }),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
   /** The search of the page (CAN-14): everything but files, the best `FIND_LIMIT` of all kinds together. */
   find: (q: string, signal?: AbortSignal) => request<FindResponseNoFiles>("GET", `/find?q=${enc(q)}&files=0&limit=${FIND_LIMIT}`, undefined, { signal }),

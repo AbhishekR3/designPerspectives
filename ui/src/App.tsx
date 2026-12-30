@@ -365,9 +365,11 @@ export default function App({
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState("");
+  const [helpAsked, setHelpAsked] = useState(0);
   /** From a BMO doc chip: open the help card searching for the section's heading. */
   const openHelpOn = (_id: string, heading: string) => {
     setHelpQuery(heading);
+    setHelpAsked((n) => n + 1);
     setHelpOpen(true);
   };
   /** Opened or closed any other way, the help card starts with an empty search (a chip's heading is for that one opening). */
@@ -2365,6 +2367,7 @@ export default function App({
                         aria-expanded={helpOpen}
                         title="Help and keyboard shortcuts (?)"
                         data-testid="help"
+                        data-help-button
                       >
                         <Icon name="help" />
                       </button>
@@ -2399,7 +2402,7 @@ export default function App({
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} partial={!!state.partial} />}
+              {helpOpen && <HelpCard onClose={closeHelp} at="project" dp={state.dp} query={helpQuery} asked={helpAsked} project={project} state={state} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}

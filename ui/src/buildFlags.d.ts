@@ -8,3 +8,9 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** The text of a file, put into the script by the build. */
+declare module "*.txt?raw" {
+  const text: string;
+  export default text;
+}
