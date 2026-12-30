@@ -93,7 +93,7 @@ describe("applying with follow-ups", () => {
     await ok(ada.at(`draft:${id}`).patch("/api/elements/vault", { description: "Goes away with it" }));
     await ok(ada.patch(`/api/drafts/${id}`, { deprecated: { id: "payments", on: true } }));
     const guest = await as("guest");
-    expect(JSON.stringify(await ok(guest.get("/api/drafts")))).not.toContain("Cellar");
+    expect(JSON.stringify((await ok(guest.get("/api/state"))).drafts)).not.toContain("Cellar");
     await apply(ada, id, [{ id: "payments", as: "decision" }]);
     const text = await guest.get("/api/decisions/0006/markdown");
     expect(text.status).toBe(200);

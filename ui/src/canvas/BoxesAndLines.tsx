@@ -243,6 +243,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   /** The place nearest to `p` where the bar is whole inside the canvas, as the bar was measured last. */
   const inside = useRef((p: BarPlace) => p);
   const own = dragged ?? kept;
+  // What a key or the button back did, for a screen reader. Counted, so that the same words twice are read out twice.
+  const [said, setWords] = useState({ words: "", n: 0 });
+  const say = (words: string) => setWords((s) => ({ words, n: s.n + 1 }));
   const nx = node?.internals.positionAbsolute.x;
   const ny = node?.internals.positionAbsolute.y;
   const nw = node?.measured.width ?? node?.width ?? 0;
@@ -301,10 +304,20 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     e.preventDefault();
     e.stopPropagation();
     setKept({ x: at.x + d[0]!, y: at.y + d[1]! });
+    // Said once the bar stands: at the edge of the canvas a key does not move it.
+    requestAnimationFrame(() => {
+      const now = standing();
+      if (!now) return;
+      const [x, y] = [now.x - at.x, now.y - at.y];
+      // Under the Add list, say, the bar stands beside the box instead: it then went another way than the key.
+      const along = x * d[0]! + y * d[1]! > 0 && Math.abs(x * d[1]!) + Math.abs(y * d[0]!) < step;
+      say(Math.hypot(x, y) < 1 ? "The buttons cannot go further" : along ? `Buttons moved ${e.key.slice(5).toLowerCase()}` : "That place is covered. The buttons are beside the box");
+    });
   };
   const back = () => {
     setKept(null);
     grip.current?.focus();
+    say("Buttons are beside the box again");
   };
   return (
     <NodeToolbar isVisible={visible} position={place.pos} offset={BAR_OFFSET} className="quick-bar-wrap nodrag nopan" align="center">
@@ -342,6 +355,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
           </button>
         )}
         {children}
+        <span className="visually-hidden" aria-live="polite" data-testid="qb-said">
+          <span key={said.n}>{said.words}</span>
+        </span>
       </div>
     </NodeToolbar>
   );
