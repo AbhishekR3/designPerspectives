@@ -242,8 +242,9 @@ describe("layout limits: the CSS", () => {
   });
 
   test("window attributes appear only as :where(:root[data-X]) <selector> or exactly :root:where([data-short]), and data-theme only on the two blocks of tokens", () => {
-    const attrs = windowRules(L).map((r) => r[0]);
-    const attrRe = "data-(?:compact|narrow|tiny|short)";
+    // Beside the sizes one that is none: nothing on this screen can hover (`NO_HOVER` in common/windowClasses.ts).
+    const attrs = [...windowRules(L).map((r) => r[0]), "data-no-hover"];
+    const attrRe = "data-(?:compact|narrow|tiny|short|no-hover)";
     let used = "";
     for (const [file, css] of Object.entries(source)) {
       const rest = css

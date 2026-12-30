@@ -8,13 +8,16 @@ import { windowRules } from "../layoutLimits";
  */
 let installed = false;
 
+/** No size, and set the same way: nothing here can hover (a touch screen), so what the CSS shows under a pointer has to show without one. */
+const NO_HOVER = ["data-no-hover", "(hover: none)"] as const;
+
 export function installWindowClasses(): void {
   if (installed) return;
   installed = true;
   let stop: Array<() => void> = [];
   const build = () => {
     stop.forEach((s) => s());
-    stop = windowRules(getLayoutLimits()).map(([attr, query]) => {
+    stop = [...windowRules(getLayoutLimits()), NO_HOVER].map(([attr, query]) => {
       const mql = window.matchMedia(query);
       const apply = () => document.documentElement.toggleAttribute(attr, mql.matches);
       apply();

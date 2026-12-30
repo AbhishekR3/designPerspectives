@@ -7,6 +7,7 @@ import { encodePart } from "./encodePart";
 import { Icon, iconFor } from "./icons";
 import { EmptyNote } from "./Empty";
 import { plural } from "./plural";
+import { SaidLater } from "./SaidLater";
 import { idleGroups, instantGroups, laterGroups, noRows, searchIndex, type SearchRow, type SearchTarget } from "./searchRows";
 import { VisibleOnly } from "./Visibility";
 
@@ -84,6 +85,8 @@ export function SearchBox({
   };
 
   const said = searching ? "Still searching…" : error ? `Not everything could be searched. ${error}` : null;
+  const count = text && rows.length ? plural(rows.length, "result") : "";
+  const nothing = rows.length === 0 && !searching && !composing && !error ? noRows(typed, !!state.partial, isExport()) : null;
   return (
     <div className="modal-backdrop top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="search-box" role="dialog" aria-modal="true" aria-label="Search" tabIndex={-1} ref={box}>
@@ -155,16 +158,17 @@ export function SearchBox({
             ))}
           </div>
         )}
-        {rows.length === 0 && !searching && !composing && !error && (
+        {nothing && (
           <EmptyNote pad testId="search-empty">
-            {noRows(typed, !!state.partial, isExport())}
+            {nothing}
           </EmptyNote>
         )}
         {answer.note && <p className="search-foot muted small">{answer.note}</p>}
-        {/* Always here, so that a screen reader hears what becomes of the search. */}
-        <p role="status" className={said ? `search-foot small ${error ? "error-text" : "muted"}` : "visually-hidden"} data-testid="search-status">
-          {said ?? (text && rows.length ? plural(rows.length, "result") : "")}
+        {/* It changes with every pause between two letters, so it is not read out by itself: the line after it says what the search came to. */}
+        <p role="status" aria-live="off" className={said ? `search-foot small ${error ? "error-text" : "muted"}` : "visually-hidden"} data-testid="search-status">
+          {said ?? count}
         </p>
+        <SaidLater of={text} text={said ?? nothing ?? count} testId="search-said" />
         {state.partial && (
           <p className="search-foot">
             <VisibleOnly on testId="search-visible-only" />

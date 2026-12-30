@@ -386,6 +386,7 @@ export function TagInput({
   const [text, setText] = useState("");
   const hintId = useId();
   const listId = useRef(`tags-${Math.random().toString(36).slice(2)}`).current;
+  const input = useRef<HTMLInputElement>(null);
   const add = (t: string) => {
     const v = t.trim();
     if (v && !value.includes(v)) onChange([...value, v]);
@@ -399,12 +400,23 @@ export function TagInput({
         {value.map((t) => (
           <span className="chip" key={t}>
             {t}
-            <button type="button" className="icon edit-only" aria-label={`Remove ${t}`} title={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>
+            <button
+              type="button"
+              className="icon edit-only"
+              aria-label={`Remove ${t}`}
+              title={`Remove ${t}`}
+              onClick={(e) => {
+                onChange(value.filter((x) => x !== t));
+                // Pressed with a key: the button goes with its tag, and the focus stays in the field.
+                if (e.detail === 0) input.current?.focus();
+              }}
+            >
               ×
             </button>
           </span>
         ))}
         <input
+          ref={input}
           className="chip-input edit-only"
           list={listId}
           value={text}
