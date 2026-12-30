@@ -179,7 +179,8 @@
 }
 .steps {
   margin: 0;
-  padding-left: var(--list-indent);
+  padding: 0;
+  list-style: none;
 }
 .steps li {
   padding: var(--space-2) 0;
@@ -188,13 +189,50 @@
 .steps li.current {
   background: var(--current-bg);
 }
+/* Where a dragged step lands: a line inside the step's edge, so that nothing moves while dragging. */
+.steps li.drop-before {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.steps li.drop-after {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.steps li.dragged {
+  opacity: 0.6;
+}
 .step-head {
   display: flex;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--space-1);
+}
+.step-grip {
+  cursor: grab;
+  touch-action: none;
+  color: var(--muted);
+}
+.steps li.dragged .step-grip {
+  cursor: grabbing;
+}
+.step-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-reply {
+  display: inline-block;
+  margin-right: var(--space-1);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .step-tools {
   white-space: nowrap;
+}
+.step-gap {
+  display: block;
+  margin: 0 auto;
+  color: var(--muted);
+}
+.step-gap-form {
+  padding: var(--space-2) 0;
 }
 .add-step {
   display: flex;

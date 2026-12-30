@@ -276,7 +276,7 @@ export function FlowCard({
                   {flowStep! + 1}. {step.description || edge?.description || "Step"}
                 </div>
                 <div className="row between">
-                  <span className="pill msg">{step.response ? "← Response" : "→ Message"}</span>
+                  <span className="pill msg">{step.response ? "← Reply" : "→ Message"}</span>
                   {testing && (
                     <span className={`live-word ${testing.liveness(step)}`} data-testid="player-live">
                       {LIVENESS_LABEL[testing.liveness(step)]}
