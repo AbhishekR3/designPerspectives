@@ -366,7 +366,9 @@ async function acceptRoute(c: Context, root: string, readOnly: boolean, status: 
   if (typeof b.hash !== "string" || !b.hash) throw new HttpError(422, '"hash" is required: the command\'s hash the status shows (commandAcceptance.hash).');
   const { s, problem } = settingsOf(root);
   if (problem) throw new HttpError(422, problem);
-  if (claudeAcceptance(root, s)?.hash === b.hash) {
+  const claude = claudeAcceptance(root, s);
+  if (claude) {
+    if (claude.hash !== b.hash) throw new HttpError(409, "The claude program on this computer changed since it was shown: look at it again before you use it.");
     acceptClaude(root);
     return c.json(status());
   }

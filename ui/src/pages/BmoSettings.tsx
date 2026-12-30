@@ -10,19 +10,22 @@ import { api, ApiError } from "../api";
 import { routeSaved } from "../common/bmoConnect";
 import { keptKey } from "../common/credentialText";
 import { errorMessage, notify } from "../common/notify";
+import { BmoClaudeFields } from "./BmoClaudeFields";
 import { BmoRoute } from "./BmoRoute";
 import { chosenWindow, ContextWindowField, HandoffWindowField, OllamaStatus } from "./BmoRuntimeFields";
 import { settingsNeed } from "../common/visibilityText";
 import type { BmoProvider, BmoRuntime, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
 
-const PROVIDER_LABEL: Record<BmoProvider, string> = {
+/** The providers dP calls itself; Claude Code is a way of its own on this page. */
+type Called = Exclude<BmoProvider, "claude-code">;
+const PROVIDER_LABEL: Record<Called, string> = {
   anthropic: "Claude API",
   openai: "OpenAI API",
   ollama: "Ollama (on a machine you run)",
   "openai-compatible": "Another server that speaks the OpenAI API",
 };
 /** The host each provider goes to on its own; another server has none, the person gives its address. */
-const PINNED_HOST: Record<BmoProvider, string | null> = { anthropic: "api.anthropic.com", openai: "api.openai.com", ollama: "127.0.0.1:11434", "openai-compatible": null };
+const PINNED_HOST: Record<Called, string | null> = { anthropic: "api.anthropic.com", openai: "api.openai.com", ollama: "127.0.0.1:11434", "openai-compatible": null };
 
 /** The address is empty, not readable, or this computer: no custom-endpoint box, and no key needed. */
 function thisComputer(address: string | undefined): boolean {
@@ -40,7 +43,7 @@ const stable = (v: unknown): string =>
 
 /** The host a prompt would go to with these settings (the endpoint's, else the provider's own). */
 function hostOf(s: BmoSettingsData): string | null {
-  if (!s.provider) return null;
+  if (!s.provider || s.provider === "claude-code") return null;
   if (s.endpoint && (s.provider === "ollama" || s.provider === "openai-compatible" || s.allowCustomEndpoint)) {
     try {
       return new URL(s.endpoint).host;
@@ -134,7 +137,8 @@ export function BmoSettings({
     ) : null;
   };
   const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens", "pricePerMTok"];
-  const direct = form.backend === "direct";
+  const claude = form.backend === "direct" && form.provider === "claude-code";
+  const direct = form.backend === "direct" && !claude;
   const command = form.backend === "command";
   const argv = form.command?.argv ?? [];
   /** Change the command's arguments or timeout (the server checks every one when the settings are saved). */
@@ -145,7 +149,8 @@ export function BmoSettings({
       const out = { ...f, command: { argv: c.argv, ...(c.timeoutSeconds !== undefined ? { timeoutSeconds: c.timeoutSeconds } : {}) } };
       return out;
     });
-  const provider = form.provider;
+  // Another way may still have it: "Direct" then starts with no provider.
+  const provider = form.provider === "claude-code" ? undefined : form.provider;
   const defaultModel = provider ? status.defaultModels[provider] : null;
   const host = hostOf(form);
   const keys = credentials?.filter((c) => c.provider === provider) ?? [];
@@ -197,17 +202,34 @@ export function BmoSettings({
     }
     return out;
   };
+  /** Another way to reach an LLM. What belongs to one provider alone goes with it, and what was saved for the way chosen now comes back. */
+  const go = (way: "claude" | "direct") =>
+    setForm((f) => {
+      if (!f) return f;
+      const { provider: _p, model, endpoint: _e, allowCustomEndpoint: _a, credential: _c, ...rest } = f;
+      const s = savedSettings;
+      if (way === "claude") {
+        const kept = s?.provider === "claude-code" ? s.model : model?.startsWith("claude-") ? model : undefined;
+        return { ...rest, backend: "direct", provider: "claude-code", ...(kept ? { model: kept } : {}) };
+      }
+      if (f.provider !== "claude-code") return { ...f, backend: "direct" };
+      if (!s?.provider || s.provider === "claude-code") return { ...rest, backend: "direct" };
+      const back = Object.fromEntries((["provider", "model", "endpoint", "allowCustomEndpoint", "credential"] as const).flatMap((k) => (k in s ? [[k, s[k]]] : [])));
+      return { ...rest, ...back, backend: "direct" };
+    });
   const dirty = !savedSettings || stable(body()) !== stable(savedSettings);
   /** The saved command was not accepted on this machine (a cloned or copied folder brought it): shown as it is, never
    *  edited in place, until the person accepts it or replaces it. */
   const savedCommand = savedSettings?.command;
   const unaccepted = command && !!status.commandAcceptance && !status.commandAcceptance.accepted && JSON.stringify(form.command) === JSON.stringify(savedCommand);
-  const accept = async () => {
-    if (!status.commandAcceptance) return;
+  const accept = async (a: BmoStatus["commandAcceptance"], done: string) => {
+    if (!a) return;
     setBusy(true);
     try {
-      adopt(await api.bmoAcceptCommand(status.commandAcceptance.hash));
-      notify.success("Accepted the command on this machine.");
+      const next = await api.bmoAcceptCommand(a.hash);
+      routeSaved(next);
+      adopt(next);
+      notify.success(done);
     } catch (e) {
       notify.error(errorMessage(e));
       // The command changed since it was shown (409): show the one there is now.
@@ -278,13 +300,19 @@ export function BmoSettings({
         <fieldset className="field bmo-choice">
           <legend>How BMO works</legend>
           <label className="check">
+            <input type="radio" name="bmo-backend" checked={claude} onChange={() => go("claude")} data-testid="bmo-backend-claude" />
+            <span>
+              <strong>Claude Code.</strong> BMO answers with your own Claude plan, through the claude program on the computer that runs dP. There is no key to store.
+            </span>
+          </label>
+          <label className="check">
             <input type="radio" name="bmo-backend" checked={form.backend === "handoff"} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
             <span>
               <strong>Handoff.</strong> BMO writes the prompt and files; you run them in your own coding agent and bring the result back. dp sends nothing anywhere.
             </span>
           </label>
           <label className="check">
-            <input type="radio" name="bmo-backend" checked={direct} onChange={() => set("backend", "direct")} data-testid="bmo-backend-direct" />
+            <input type="radio" name="bmo-backend" checked={direct} onChange={() => go("direct")} data-testid="bmo-backend-direct" />
             <span>
               <strong>Direct.</strong> dp calls a model for you, with a key stored on the Credentials page.
             </span>
@@ -304,6 +332,21 @@ export function BmoSettings({
           {fieldError("backend")}
         </fieldset>
 
+        {claude && (
+          <BmoClaudeFields
+            model={form.model}
+            fallback={status.defaultModels["claude-code"]}
+            onModel={(m) =>
+              setForm((f) => {
+                if (!f) return f;
+                const { model: _m, ...rest } = f;
+                return m ? { ...rest, model: m } : rest;
+              })
+            }
+            error={fieldError("model")}
+            accept={status.claudeAcceptance?.accepted === false && !dirty ? { run: () => void accept(status.claudeAcceptance, "BMO uses Claude Code on this computer now."), busy } : null}
+          />
+        )}
         {direct && (
           <>
             <div className="bmo-grid">
@@ -312,7 +355,7 @@ export function BmoSettings({
                 <select
                   value={provider ?? ""}
                   onChange={(e) => {
-                    const v = e.target.value as BmoProvider | "";
+                    const v = e.target.value as Called | "";
                     setForm((f) => {
                       if (!f) return f;
                       const next = { ...f };
@@ -331,7 +374,7 @@ export function BmoSettings({
                   data-testid="bmo-provider"
                 >
                   <option value="">Choose a provider…</option>
-                  {(Object.keys(PROVIDER_LABEL) as BmoProvider[]).map((p) => (
+                  {(Object.keys(PROVIDER_LABEL) as Called[]).map((p) => (
                     <option key={p} value={p}>
                       {PROVIDER_LABEL[p]}
                     </option>
@@ -517,7 +560,13 @@ export function BmoSettings({
                 </ol>
                 <p className="muted small">Most seconds one run may take: {form.command?.timeoutSeconds ?? `${form.timeoutSeconds} (the run timeout)`}</p>
                 <div className="row">
-                  <button type="button" onClick={() => void accept()} disabled={busy || dirty} aria-busy={busy} data-testid="bmo-command-accept">
+                  <button
+                    type="button"
+                    onClick={() => void accept(status.commandAcceptance, "Accepted the command on this machine.")}
+                    disabled={busy || dirty}
+                    aria-busy={busy}
+                    data-testid="bmo-command-accept"
+                  >
                     Accept this command
                   </button>
                   <button type="button" onClick={() => setCommand({ argv: [""], timeoutSeconds: undefined })} disabled={busy} data-testid="bmo-command-replace">
@@ -576,20 +625,23 @@ export function BmoSettings({
           </fieldset>
         )}
 
-        <ContextWindowField
-          windowKey={chosen.key}
-          why={chosen.why}
-          typed={typed}
-          status={status}
-          reported={ollama && !unsavedModel ? (runtime?.window ?? null) : null}
-          checked={!unsavedModel && runtime !== null}
-          ollama={ollama}
-          error={errors
-            .filter((e) => windowPointers.includes(e.pointer))
-            .map((e) => e.message)
-            .join(" ")}
-          onChange={(tokens) => chosen.key && setWindow(chosen.key, tokens)}
-        />
+        {/* dP knows the windows of Claude Code's models. */}
+        {!claude && (
+          <ContextWindowField
+            windowKey={chosen.key}
+            why={chosen.why}
+            typed={typed}
+            status={status}
+            reported={ollama && !unsavedModel ? (runtime?.window ?? null) : null}
+            checked={!unsavedModel && runtime !== null}
+            ollama={ollama}
+            error={errors
+              .filter((e) => windowPointers.includes(e.pointer))
+              .map((e) => e.message)
+              .join(" ")}
+            onChange={(tokens) => chosen.key && setWindow(chosen.key, tokens)}
+          />
+        )}
         {ollama && (
           <OllamaStatus blocked={unsavedModel ? "Save the provider, model and address first." : null} about={JSON.stringify([form.provider, form.model, form.endpoint])} onResult={setRuntime} />
         )}
@@ -636,33 +688,36 @@ export function BmoSettings({
             </span>
             <span id="bmo-budget-error">{fieldError("passBudgetTokens")}</span>
           </div>
-          <div className="field">
-            <span>Price per million tokens (optional)</span>
-            <div className="row">
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={price.input}
-                onChange={(e) => setPrice((p) => ({ ...p, input: e.target.value }))}
-                placeholder="Input"
-                aria-label="Price per million input tokens"
-                data-testid="bmo-price-in"
-              />
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={price.output}
-                onChange={(e) => setPrice((p) => ({ ...p, output: e.target.value }))}
-                placeholder="Output"
-                aria-label="Price per million output tokens"
-                data-testid="bmo-price-out"
-              />
+          {/* A run of Claude Code counts toward a plan: nothing to work out from prices. */}
+          {!claude && (
+            <div className="field">
+              <span>Price per million tokens (optional)</span>
+              <div className="row">
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={price.input}
+                  onChange={(e) => setPrice((p) => ({ ...p, input: e.target.value }))}
+                  placeholder="Input"
+                  aria-label="Price per million input tokens"
+                  data-testid="bmo-price-in"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={price.output}
+                  onChange={(e) => setPrice((p) => ({ ...p, output: e.target.value }))}
+                  placeholder="Output"
+                  aria-label="Price per million output tokens"
+                  data-testid="bmo-price-out"
+                />
+              </div>
+              <span className="muted small">In your own currency. Only used to estimate a cost; no prices are built in.</span>
+              {fieldError("pricePerMTok")}
             </div>
-            <span className="muted small">In your own currency. Only used to estimate a cost; no prices are built in.</span>
-            {fieldError("pricePerMTok")}
-          </div>
+          )}
         </div>
 
         {other.length > 0 && (

@@ -13,7 +13,7 @@ const NODE = process.execPath;
 const DIAGRAM = "containers-internet-banking-system";
 const EXPLAIN = { task: "explain", diagram: DIAGRAM, lens: "architect" };
 const GOOD = citedAnswer([{ text: "The API Application serves the banking data.", cites: [{ kind: "model", ref: "api-application" }] }]);
-const ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "__CF_USER_TEXT_ENCODING"];
+const ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "__CF_USER_TEXT_ENCODING", "CLAUDE_CODE_DISABLE_ATTACHMENTS"];
 const SECRETS = {
   DP_SECRET_KEY: "dpk-PLANTED-1",
   ANTHROPIC_API_KEY: "sk-ant-api03-PLANTEDCOMMANDKEY0123456789abcdef",
@@ -79,6 +79,8 @@ describe("the command backend: what reaches the program", () => {
     for (const k of Object.keys(SECRETS)) expect(seen.env[k], k).toBeUndefined();
     expect(JSON.stringify(seen.env)).not.toMatch(/PLANTED|hunter2/);
     expect(seen.env.LD_PRELOAD).toBeUndefined();
+    // Always there, for a command that is Claude Code: a file that the prompt names with "@" stays out of what it sends.
+    expect(seen.env.CLAUDE_CODE_DISABLE_ATTACHMENTS).toBe("1");
     // The text is in the prompt on stdin, and only there.
     expect(seen.stdin).toContain("FOO=bar PATH=/evil");
     expect(fs.existsSync("/tmp/dp-x")).toBe(false);

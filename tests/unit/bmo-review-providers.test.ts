@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { providerSchema, restoreAnswer, toProviderValue } from "../../src/assistant/providerBackend.js";
 import { handoffPrompt, writeHandoffAt } from "../../src/assistant/handoffBackend.js";
 import { reviewAnswer, ratingsAnswer } from "../../src/assistant/fakeBackend.js";
-import type { Provider } from "../../src/assistant/settings.js";
+import type { ApiProvider } from "../../src/assistant/settings.js";
 import { preview } from "../../src/assistant/tasks.js";
 import { API, CONTAINERS, SYSTEM, because, demo, env, shown } from "./bmoReviewFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -50,7 +50,7 @@ describe.each(BODIES)("$task", (body) => {
     expect(list.items.properties.entry.enum).toEqual(body.task === "check-decisions" ? ["0002"] : ["list:loop", "note-1"]);
   });
 
-  it.each<Provider>(["anthropic", "openai", "ollama", "openai-compatible"])("is one that %s takes, and its answer comes back in dp's shape", (provider) => {
+  it.each<ApiProvider>(["anthropic", "openai", "ollama", "openai-compatible"])("is one that %s takes, and its answer comes back in dp's shape", (provider) => {
     const s = schema();
     const sent = providerSchema(provider, s);
     for (const n of nodes(sent)) {

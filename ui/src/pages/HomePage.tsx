@@ -19,7 +19,7 @@ import { NewProjectDialog } from "./NewProjectDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ConnectLlm } from "../common/ConnectLlm";
-import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConnect";
+import { connectChoice, onBmoStatusChanged, routeChosen, setConnectChoice } from "../common/bmoConnect";
 import { isExport } from "../exportMode";
 import { VisibleOnly } from "../common/Visibility";
 import type { BmoStatus } from "../types";
@@ -75,10 +75,25 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   // Wave 25a: the quiet "BMO has no LLM yet" line, until a route is chosen on this machine. A static export asks nothing.
   const [bmo, setBmo] = useState<BmoStatus | null>(null);
   const [connecting, setConnecting] = useState(false);
+  // The line whose button opened "Connect an LLM" is gone once one is connected or put off: the focus goes to the page's heading.
+  const title = useRef<HTMLHeadingElement>(null);
+  const settled = useRef(false);
+  useEffect(() => {
+    if (connecting || !settled.current) return;
+    settled.current = false;
+    title.current?.focus();
+  }, [connecting]);
   const [, chose] = useState(0);
+  const settle = () => {
+    settled.current = true;
+    setConnecting(false);
+    chose((n) => n + 1);
+  };
   useEffect(() => {
     if (isExport()) return;
-    api.bmoHub().then(setBmo, () => setBmo(null));
+    const ask = () => void api.bmoHub().then(setBmo, () => setBmo(null));
+    ask();
+    return onBmoStatusChanged(ask);
   }, []);
   const showConnectLine = !isExport() && !!bmo && bmo.enabled && !routeChosen(bmo) && connectChoice() !== "later";
 
@@ -143,7 +158,9 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
     <div className="home" data-testid="home-page">
       <header className="home-head">
         <div>
-          <h1>{home.name}</h1>
+          <h1 ref={title} tabIndex={-1}>
+            {home.name}
+          </h1>
           <p className="muted" data-testid="home-summary">
             {home.mode === "hub"
               ? `${plural(home.projects.filter((p) => !p.catalog).length, "project")}${home.projects.some((p) => p.catalog) ? " and a shared catalog" : ""}`
@@ -376,7 +393,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       )}
       {connecting && bmo && (
         <Modal title="Connect an LLM" onClose={() => setConnecting(false)} testId="home-bmo-connect-dialog">
-          <ConnectLlm status={bmo} onHandoff={() => (setConnecting(false), chose((n) => n + 1))} onNotNow={() => (setConnecting(false), chose((n) => n + 1))} />
+          <ConnectLlm status={bmo} onReady={settle} onNotNow={settle} />
         </Modal>
       )}
       {creating && (

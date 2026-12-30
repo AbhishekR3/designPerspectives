@@ -45,16 +45,26 @@ export function switchTo(way: "llm" | "own"): void {
   setConnectChoice(way === "llm" ? null : "handoff");
 }
 
+const listeners = new Set<() => void>();
+/** The BMO settings were changed from a place that is not the settings page: whatever shows BMO's status asks for it again. */
+export const bmoStatusChanged = (): void => listeners.forEach((l) => l());
+/** Calls `again` at each such change, until what it returns is called. */
+export function onBmoStatusChanged(again: () => void): () => void {
+  listeners.add(again);
+  return () => void listeners.delete(again);
+}
+
 /** The person saved the BMO settings in this browser. With a ready route they have just chosen that one, not their own agent. */
 export function routeSaved(status: Pick<BmoStatus, "route" | "routeReady">): void {
   if (llmConnected(status) && connectChoice() === "handoff") setConnectChoice(null);
 }
 
 /** The sentence for the status line of the BMO settings. */
-export function routeLine(status: Pick<BmoStatus, "route" | "routeReady" | "enabled">): string {
+export function routeLine(status: Pick<BmoStatus, "route" | "routeReady" | "enabled" | "provider">): string {
   if (!status.enabled) return "Use an LLM is off: BMO answers with its commands only.";
   const ready = status.routeReady.ok ? "ready" : `not ready: ${status.routeReady.reason ?? "see the settings"}`;
-  const name = { direct: "an API key or a local runtime, called by dp", handoff: "your own agent or chat app", command: "a command dp runs", none: "none yet" }[status.route];
+  const direct = status.provider === "claude-code" ? "Claude Code on this computer, with your Claude plan" : "an API key or a local runtime, called by dp";
+  const name = { direct, handoff: "your own agent or chat app", command: "a command dp runs", none: "none yet" }[status.route];
   return `Route: ${name}${status.route === "none" && !status.routeReady.reason ? "" : ` — ${ready}`}`;
 }
 

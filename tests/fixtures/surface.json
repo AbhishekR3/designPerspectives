@@ -265,7 +265,7 @@
           "value": "required"
         },
         {
-          "choices": ["anthropic", "openai", "ollama", "openai-compatible"],
+          "choices": ["claude-code", "anthropic", "openai", "ollama", "openai-compatible"],
           "flags": "--provider <provider>",
           "value": "required"
         }
@@ -1881,6 +1881,11 @@
       "method": "GET",
       "path": "/api/bmo",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/claude",
+      "permission": "bmo.settings"
     },
     {
       "method": "GET",

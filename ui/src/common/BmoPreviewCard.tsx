@@ -9,7 +9,7 @@ import { useAttachmentOpener } from "./Attachments";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
-import { BuiltFor, CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
+import { BuiltFor, ClaudeNote, CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
 import { noRepeat } from "./bmoTurnsText";
 import { STORED_ONE_BY_ONE } from "./maskedText";
@@ -187,6 +187,7 @@ export function PreviewCard({
         </div>
       )}
       <CommandShown preview={preview} />
+      <ClaudeNote preview={preview} />
       <PreviewMeta preview={preview} askAgain={askAgain} />
       {ask && ask.objects.length > 0 && (
         <div className="bmo-chat-chips" data-testid="bmo-chat-preview-objects">

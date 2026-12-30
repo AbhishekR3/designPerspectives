@@ -354,7 +354,7 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
         <Modal title="Connect an LLM" onClose={() => setConnecting(false)} testId="project-new-connect-dialog">
           <ConnectLlm
             status={bmo}
-            onHandoff={() => {
+            onReady={() => {
               // An LLM is reachable now, so the Connect button that opened this is gone.
               goTo(start);
               setConnecting(false);

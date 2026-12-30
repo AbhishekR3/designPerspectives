@@ -172,7 +172,7 @@ describe("on by default (no LLM connected), and the settings", () => {
 
   it("the status names the default model of each provider, so the settings page can say it", async () => {
     const st = await ok(client(demoDir()).get("/api/bmo"));
-    expect(st.defaultModels).toEqual({ anthropic: "claude-sonnet-5-6", openai: "gpt-6-astra", ollama: null, "openai-compatible": null });
+    expect(st.defaultModels).toEqual({ "claude-code": "claude-sonnet-5-6", anthropic: "claude-sonnet-5-6", openai: "gpt-6-astra", ollama: null, "openai-compatible": null });
   });
 
   it("a settings file that cannot be read is reported, not thrown, and BMO shows as off", async () => {

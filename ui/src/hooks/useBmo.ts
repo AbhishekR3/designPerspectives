@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
+import { onBmoStatusChanged } from "../common/bmoConnect";
 import { errorMessage } from "../common/notify";
 import type {
   BmoCallPart,
@@ -193,7 +194,9 @@ export function useBmoStatus(): { status: BmoStatus | null; error: string | null
       live = false;
     };
   }, [n]);
-  return { status, error, reload: useCallback(() => setN((x) => x + 1), []) };
+  const reload = useCallback(() => setN((x) => x + 1), []);
+  useEffect(() => onBmoStatusChanged(reload), [reload]);
+  return { status, error, reload };
 }
 
 export type BmoPhase =
