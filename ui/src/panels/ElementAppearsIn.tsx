@@ -8,6 +8,7 @@ import { inLens } from "../hooks/useLens";
 import type { AppState, ChecklistItem, Diagram, ElementSummary, Lens, Sticky } from "../types";
 import { AppearsInSection } from "./AppearsInSection";
 import { DecisionSection, RecordDecision } from "./DecisionSection";
+import { Section } from "./formParts";
 import type { Common } from "./panelProps";
 import { firstLine } from "./stickyText";
 
@@ -48,37 +49,45 @@ export function ElementAppearsIn({ element, pointing, onOpenTask, ...p }: Common
       {drawn > 0 && <AppearsInSection id={element.id} element appearsIn={p.appearsIn} lens={p.lens} diagram={diagram} onOpen={p.onOpen} />}
       {decisions > 0 ? <DecisionSection {...about} /> : !state.readOnly && <RecordDecision {...about} />}
       {stickies.length > 0 && (
-        <div className="pointing" data-testid="appears-stickies">
-          <h4>
-            Sticky notes on this diagram <span className="count">{stickies.length}</span>
-          </h4>
-          <ul className="rel-list">
-            {stickies.map((s) => (
-              <li key={s.id}>
-                <button className="link" onClick={() => stickyUi.requestFocus(s.id)} title="Show this sticky note on the diagram" data-testid={`appears-sticky-${s.id}`}>
-                  {firstLine(s.text) || "(empty)"}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Section
+          title="Sticky notes on this diagram"
+          count={stickies.length}
+          testId="appears-stickies"
+          footer={
+            <ul className="rel-list">
+              {stickies.map((s) => (
+                <li key={s.id}>
+                  <button className="link" onClick={() => stickyUi.requestFocus(s.id)} title="Show this sticky note on the diagram" data-testid={`appears-sticky-${s.id}`}>
+                    {firstLine(s.text) || "(empty)"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          }
+        >
+          {null}
+        </Section>
       )}
       {tasks.length > 0 && (
-        <div className="pointing" data-testid="appears-tasks">
-          <h4>
-            Checklist <span className="count">{tasks.length}</span>
-          </h4>
-          <ul className="rel-list">
-            {tasks.map((t) => (
-              <li key={t.id}>
-                <button className="link" onClick={() => onOpenTask(t.id)} title="Show this item on the checklist" data-testid={`appears-task-${t.id}`}>
-                  {t.text}
-                </button>{" "}
-                <span className="muted small">{TASK_STATE[t.status]}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Section
+          title="Checklist"
+          count={tasks.length}
+          testId="appears-tasks"
+          footer={
+            <ul className="rel-list">
+              {tasks.map((t) => (
+                <li key={t.id}>
+                  <button className="link" onClick={() => onOpenTask(t.id)} title="Show this item on the checklist" data-testid={`appears-task-${t.id}`}>
+                    {t.text}
+                  </button>{" "}
+                  <span className="muted small">{TASK_STATE[t.status]}</span>
+                </li>
+              ))}
+            </ul>
+          }
+        >
+          {null}
+        </Section>
       )}
     </>
   );

@@ -1531,6 +1531,8 @@ button.change-item:disabled {
   display: flex;
   flex-direction: column;
 }
-.pointing h4 {
-  margin-top: 0;
+.appears-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }

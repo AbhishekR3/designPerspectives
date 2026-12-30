@@ -59,8 +59,8 @@ export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Pr
         </span>
       </div>
       {state.partial?.elements.includes(element.id) && <HiddenNote words={HIDDEN_LINKS} testId="element-hidden-links" />}
-      {/* The name field is on Details: elsewhere the head says which element the tab is about. */}
-      {tab !== "details" && <h2 className="panel-title">{element.name}</h2>}
+      {/* Above every tab, also above the name field of Details: the tabs stay where they are when another one is picked. */}
+      <h2 className="panel-title">{element.name}</h2>
       <Tabs
         label={`About ${element.name}`}
         current={tab}

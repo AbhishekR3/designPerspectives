@@ -36,7 +36,7 @@ export function useAppearsInFocus(diagramKey: string | undefined, selection: Sel
 /**
  * "Appears in" (MOD-08): the diagrams an element is drawn on, or a relationship is drawn on as a line. Each entry opens that
  * diagram with the object selected (a connector entry selects nothing, so its panel shows). Levels the current lens hides
- * are left out and counted. For an element the flows stand under a heading of their own. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
+ * are left out and counted. For an element, in its "Appears in" tab, the flows have a section of their own. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
  */
 export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen }: { id: string; element: boolean } & Pick<Common, "appearsIn" | "lens" | "diagram" | "onOpen">) {
   const [all, setAll] = useState(() => !!pressed?.all);
@@ -45,8 +45,6 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
   const hidden = entries.length - shown.length;
   const list = all ? shown : shown.slice(0, SHOWN);
   const select = (e: AppearsIn) => (element ? ({ type: "node", id } as const) : e.line ? ({ type: "edge", id: e.line.edgeId } as const) : undefined);
-  // The panel of an element has this under its "Appears in" tab: flows stand apart from the diagrams there.
-  const flows = element ? shown.filter((e) => e.level === "flow").length : 0;
   const entry = (e: AppearsIn) => (
     <li key={e.key}>
       <button
@@ -67,31 +65,25 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
       <span className="muted small">{LEVEL_LABEL[e.level]}</span>
     </li>
   );
-  const apart = element ? list.filter((e) => e.level === "flow") : [];
-  const others = element ? list.filter((e) => e.level !== "flow") : list;
-  return (
+  const isFlow = (e: AppearsIn) => element && e.level === "flow";
+  const others = list.filter((e) => !isFlow(e));
+  const flows = shown.filter(isFlow).length;
+  const more = !all && shown.length > SHOWN && (
+    <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">
+      Show all {shown.length}
+    </button>
+  );
+  const section = (
     <Section
       title={element ? "Diagrams" : "Appears in"}
       count={shown.length - flows}
       defaultOpen={element}
-      testId="appears-in"
+      testId={element ? undefined : "appears-in"}
       footer={
         <>
           {entries.length === 0 && <EmptyNote>No diagram shows it.</EmptyNote>}
           {others.length > 0 && <ul className="rel-list">{others.map(entry)}</ul>}
-          {apart.length > 0 && (
-            <>
-              <h4>
-                Flows <span className="count">{flows}</span>
-              </h4>
-              <ul className="rel-list">{apart.map(entry)}</ul>
-            </>
-          )}
-          {!all && shown.length > SHOWN && (
-            <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">
-              Show all {shown.length}
-            </button>
-          )}
+          {!element && more}
           {hidden > 0 && (
             <div className="muted small" data-testid="appears-in-hidden">
               {hidden} more on {hidden === 1 ? "a level" : "levels"} this lens hides.
@@ -102,5 +94,17 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
     >
       {null}
     </Section>
+  );
+  if (!element) return section;
+  return (
+    <div className="appears-groups" data-testid="appears-in">
+      {section}
+      {flows > 0 && (
+        <Section title="Flows" count={flows} footer={<ul className="rel-list">{list.filter(isFlow).map(entry)}</ul>}>
+          {null}
+        </Section>
+      )}
+      {more}
+    </div>
   );
 }

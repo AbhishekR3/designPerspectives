@@ -66,7 +66,7 @@ export function FlowPanel({
       </h4>
       {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
       {flow.steps.length === 0 && <EmptyNote testId="flow-no-steps">No steps yet.{!state.readOnly && " Add the first one below."}</EmptyNote>}
-      <FlowSteps key={flow.key} flow={flow} state={state} mutate={mutate} flowStep={flowStep} setFlowStep={setFlowStep} onOpenDiagram={onOpenDiagram} testing={testing} />
+      <FlowSteps key={`steps ${flow.key}`} flow={flow} state={state} mutate={mutate} flowStep={flowStep} setFlowStep={setFlowStep} onOpenDiagram={onOpenDiagram} testing={testing} />
       {!state.readOnly && (
         <div className="panel-actions">
           <button
