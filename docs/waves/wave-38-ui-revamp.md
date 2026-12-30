@@ -124,6 +124,47 @@ Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting 
 - Moved with the arrow keys to a place that something covers, the bar stands beside the box, and the next key moves it from there. A screen reader is told why.
 - The badge of a box is about 19 px high. The same menu is in the quick bar and the right-click menu.
 
+## Part 38b as built
+
+Built on `feat/w38b-pages` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE. 38c is not built.
+
+### What was built
+
+All six items of "38b. The pages", in their order: the page **Model** with its four tables, the page **Dependencies**, one search over everything, pinned diagrams and "Last opened", **Settings** as the one way in, and the export of a project from the app. The rules are in [decisions.md](../decisions.md): the new entries MOD-22 and CAN-14, and HUB-03, PRO-18, MOD-14, STK-04, DRF-01 and SEC-04.
+
+After the first pictures these were changed too, each before the owner's marks: in the search, what is called exactly what was typed stands above all other rows, a small × closes it, and its help is from the user guide, the how-to for drafts, the README, the commands and the help card only; a card of the home page shows one row of three pinned diagrams at most and is as tall as what it holds, and "Last opened" stands above the projects; a pin stands at the end of the path above the diagram; the export starts with today as its day, and its report is headed "Check before you share it".
+
+Added to the routes, with no new permission: `PUT /api/diagrams/:key/pin` (`edit`), `GET /api/home/diagrams`, `POST /api/export` and `POST /api/export/file` (`open`, one project, from this computer). Added to a file: `pinned` in `designperspectives.json`, written only when there is one. The surface snapshot holds the four routes for that reason.
+
+### Differences from the plan
+
+- There is no filter "in no diagram": it could never find anything, because every element is on a diagram. "No line" and "In no flow" take its place.
+- The lines have a filter "No label", and their label and technology can be edited in the table too.
+- The search finds the page Dependencies as well: of the selected element, or with none selected the page that says how to choose one.
+- A pinned flow or code diagram counts like any other diagram. A code diagram has an icon in place of a picture.
+- A person with `bmo.settings` and without `credentials` now reaches BMO's settings, which no page led them to before.
+- In the report of an export a second flagged text with the same name is named `NAME#2`, and a text whose own ID looks like a secret `element:hidden-<12 characters>.name`. The command `dp export html` has the same names.
+- The hash that `dp export html` prints for the same model is another one than before: the state holds more fields and the page is a new one.
+- The page Model needs a button in the bar above the diagram, and with it the path was cut to a few letters. The path now has a row of its own wherever it does not fit beside the buttons, and the names before the last one are cut first.
+- In the search a page that matches only because the typed text holds a word of it stands last.
+- A code diagram whose element has no code paths cannot be pinned, because dp makes no such diagram.
+
+### Limits known
+
+- A hub's own pages (home, catalog) have no search, as before.
+- A search over every project of a hub is written down as a planned feature (`docs/planned_features.md`).
+- When something called exactly what was typed comes in from the server and the list is shorter than its box, the row that a person went to moves down by one row. Enter opens the row that is chosen, not one that came later.
+- With both side panels open and a window of about 1024 to 1180 px, the pin takes up to 14 px of the name of the diagram.
+- The search does not look at owners, tags and characteristics. Notes, decisions and help match whole words; names match parts of words.
+- An export as a folder, or from a hub, stays with the command. dp makes one export at a time. One that was made and not downloaded is kept for at most 10 minutes; the same export made in two tabs is one file, so the first download takes it.
+- The dialog does not show the file's SHA-256; the command does. One tick covers a whole text. An element whose name looks like a key keeps its ID when it is renamed, so its texts stay flagged.
+- Every exported page is about 30 KB larger than before.
+- A pin of a code diagram whose code paths were removed stays in the file, unseen. A pin set on main after a draft gave the element another ID does not come along. A flow made by another tool with a key like `code-review` loses its pin when its removal in a draft is taken back.
+- The diagrams opened last are not remembered while `GET /api/notices` fails.
+- The browser's Back button loses a technology that is half typed in a table.
+- Two flows with the same key count twice in the column "Flows".
+- For the keyboard: what a page covers can still be reached with Tab, the trash button of a hub card shows only under the pointer or with the focus, and the dark border of a field has a contrast of about 1.8:1. All three are older than this part.
+
 ## Stop and ask if
 
 - An item needs a permission, a route or a file format that is not named above.
