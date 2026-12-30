@@ -69,8 +69,12 @@ const NAMED_SETTING = /^(Rule|Preset|Tag group|Lens|Diagram) "(.*)"$/s;
 const PINNED = /^Pinned diagram: (.*)$/s;
 /** The names among the settings that are more than one thing. */
 const PLURAL: ReadonlySet<string> = new Set(["Cost settings", "Rules and presets", "Pinned diagrams"]);
-/** A line: "Web app → Ledger: Reads accounts". */
-const LINE = /^(.+? → .+?): (.+)$/s;
+/** A line, "Web app → Ledger: Reads accounts", as its ends and its words. */
+function lineParts(name: string): { ends: string; words: string } {
+  const arrow = name.indexOf(" → ", 1);
+  const colon = arrow < 0 ? -1 : name.indexOf(": ", arrow + 4);
+  return colon < 0 ? { ends: name, words: "" } : { ends: name.slice(0, colon), words: name.slice(colon + 2) };
+}
 
 function linkOf(it: HistoryItem): SentenceLink | null {
   const version = it.change === "removed" ? ("before" as const) : ("this" as const);
@@ -95,8 +99,8 @@ export function sentenceOf(it: HistoryItem): Sentence {
   }
   if (it.type === "flow") return say("The flow ", it.name, verb);
   if (it.type === "relationship") {
-    const [, ends, words] = LINE.exec(it.name) ?? [];
-    return say("", ends ?? it.name, `${words ? ` (${words})` : ""}${verb}`);
+    const { ends, words } = lineParts(it.name);
+    return say("", ends, `${words ? ` (${words})` : ""}${verb}`);
   }
   // A role's change is a sentence already ("Role Engineer gains draft.apply").
   if (it.kind === "role") return say(`${it.name}.`, "", "");

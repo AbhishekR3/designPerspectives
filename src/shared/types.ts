@@ -3126,7 +3126,7 @@ export interface DecisionCommit {
   author: string;
   /** What the decision was after it; not there when the file cannot be read in that commit. */
   status?: DecisionStatus;
-  /** Its status before, when that was another one. */
+  /** Its status before, when that was another one. Never on the oldest one for a person with a rule. */
   was?: DecisionStatus;
   /** The commit that brought the file. Never said to a person with a rule: it would tell whether something older is kept from them. */
   added?: true;

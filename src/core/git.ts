@@ -506,7 +506,7 @@ export function fileCommits(repo: Repo, rel: string, limit: number, from: string
     });
 }
 
-/** The text of one file of the model folder in each of these commits, read at once: null where it is not there, undefined where it is and cannot be read (a link, or a content that is not in this clone). Throws when git fails. */
+/** The text of one file of the model folder in each of these commits, read at once: null where it is not there, undefined where it is and its content is not in this clone. A link is read as the path that it holds, never followed. Throws when git fails. */
 export function fileTexts(repo: Repo, rel: string, shas: readonly string[]): (string | null | undefined)[] {
   const found = blobsNamed(
     repo.cwd,

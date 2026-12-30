@@ -131,5 +131,8 @@ function seenHistory(models: GitModels, file: string, from: string, now: ModelSo
     if (commit) commits.push(commit);
     if (last) break;
   }
+  // What it was before the oldest one would say that there is an older one.
+  const oldest = commits.pop();
+  if (oldest) commits.push({ ...oldest, was: undefined });
   return { ...uncommitted, commits };
 }
