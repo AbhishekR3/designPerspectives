@@ -132,6 +132,7 @@ const NO_PERMISSIONS: Permissions = {
   propose: false,
   // A static export opens no file on the reader's computer: its page offers Copy path only (Wave 16b).
   openLocal: false,
+  exportHere: false,
 };
 
 /**

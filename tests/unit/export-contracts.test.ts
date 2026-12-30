@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseChoices } from "../../src/export/exportHtml.js";
 import { materialise } from "../../src/export/materialise.js";
-import { readAnswers } from "../../src/export/exportReport.js";
+import { leftOutLines, readAnswers } from "../../src/export/exportReport.js";
 import type { FindingsResponse } from "../../src/shared/types.js";
 import { API, checkedShop, DAY, mark, POST, put } from "./contractFixture.js";
 import { filesWith, runExport, stateOf } from "./exportFixture.js";
@@ -32,7 +32,7 @@ describe("contracts in a static export", () => {
     expect(stateOf(files).relationships.find((r) => r.id === "web--payments")!.contracts).toEqual([API]);
     for (const needle of ["dp.contract.seen", "Zelda Marker", '"Ann"']) expect(data(files, needle), needle).toEqual([]);
     expect(readAnswers(files).answers.has("/contracts")).toBe(false);
-    expect(report.leftOut.byDefault).toContain("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
+    expect(leftOutLines(report.leftOut).byDefault).toContain("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
   });
 
   it("takes the marks out of the copy it is made from, so that no answer can show one", () => {
@@ -57,7 +57,7 @@ describe("contracts in a static export", () => {
   it("leaves neither file name nor pointer with --without contracts, and says nothing of states", async () => {
     const { files, report } = await runExport(shop(), { without: ["contracts"] });
     for (const needle of ["api/payments.json", "schemas/order.json", POST, "paths/~1api", "dp.contract"]) expect(data(files, needle), needle).toEqual([]);
-    expect(report.leftOut.byDefault.join("\n")).not.toContain("what was checked of contracts");
+    expect(leftOutLines(report.leftOut).byDefault.join("\n")).not.toContain("what was checked of contracts");
     const answer = readAnswers(files).answers.get("/findings") as FindingsResponse;
     expect(answer.notChecked.filter((n) => n.rules.some((r) => r.startsWith("contract/")))).toEqual([]);
   });

@@ -643,6 +643,11 @@ export interface Permissions {
    * from it. When false the page offers Copy path only. Also on a --read-only server: opening changes nothing here.
    */
   openLocal: boolean;
+  /**
+   * Make the export of this project as one file and download it (`POST /api/export`, PRO-18): dp serves this one project to the reader's own
+   * computer alone, this request came from it, and the person sees the whole project. Also on a --read-only server: nothing here changes.
+   */
+  exportHere: boolean;
 }
 
 // ------------------------------------------------------------------ decision records (REC-04)
@@ -5747,6 +5752,127 @@ export interface ExportedFile {
   /** The Content-Type the server serves it with (ATTACHMENT_TYPE_INFO `mime`). */
   mime: string;
   base64: string;
+}
+
+/** What is in an export unless it is left out by one of these names (`--without`, `ExportAsk.without`). What each does: src/export/options.ts. */
+export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
+export type ExportWithoutName = (typeof EXPORT_WITHOUT)[number];
+
+/** What is in an export only when it is added by one of these names (`--with`, `ExportAsk.with`). */
+export const EXPORT_WITH = ["attachments", "code", "checklist", "import-review", "bmo-runs", "metrics"] as const;
+export type ExportWithName = (typeof EXPORT_WITH)[number];
+
+/** The names of EXPORT_WITH that no export can hold yet: they are refused. */
+export const EXPORT_NOT_YET: readonly ExportWithName[] = ["code", "import-review", "bmo-runs"];
+
+/** POST /api/export (PRO-18, Wave 38b): make the export as one file. The server keeps it for the person who asked until it is downloaded, at most 10 minutes. */
+export interface ExportAsk {
+  /** "main" (default) or "ref:<git ref>"; never a draft. */
+  version?: string;
+  /** The role the export is for: its ID or its name. Needed as soon as a role of the project has a "Cannot see" list. */
+  role?: string;
+  with?: ExportWithName[];
+  without?: ExportWithoutName[];
+  /** The date the page shows, YYYY-MM-DD. Without it: the commit's for a git version, none for main. */
+  date?: string;
+}
+
+/** The answer of POST /api/export. */
+export interface ExportMade {
+  /** Names the file for POST /api/export/file: the SHA-256 of its bytes. */
+  hash: string;
+  /** What the file is called when it is downloaded. */
+  name: string;
+  report: ExportFacts;
+}
+
+/** POST /api/export/file: the file that was reported, given once. */
+export interface ExportFileAsk {
+  hash: string;
+  /** The field of every `ExportFacts.refused`: what the person ticked. No other name. */
+  allow: string[];
+}
+
+/** What an export holds, by numbers. */
+export interface ExportCounts {
+  elements: { label: string; count: number }[];
+  relationships: number;
+  diagrams: number;
+  flows: number;
+  decisions: { status: string; count: number }[];
+  notes: number;
+  commentThreads: number;
+  commentReplies: number;
+  /** The reference notes (the library); 0 with `without: ["library"]`. */
+  referenceNotes: number;
+  /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path), and with
+   *  `with: ["attachments"]` also the stored files that are only shown or linked in a text (listed by the start of their hash). */
+  attachments: number;
+  /** With `attachments`: how many of these are in the export, with their size, and why the others are not. Null without it: none is. */
+  attachedFiles: { held: number; bytes: number; missing: number; changed: number; local: number } | null;
+  /** Null when the checklist is not in the export (`with: ["checklist"]` adds it). */
+  checklistItems: number | null;
+  /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
+  designReviews: { reviews: number; rows: number } | null;
+  /** The elements with figures on the Metrics page; null when it is not in the export (`with: ["metrics"]` adds it). */
+  measuredElements: number | null;
+}
+
+/** One kind of thing in an export that commonly should not leave a team. */
+export interface ExportConcern {
+  heading: string;
+  /** How many there are. */
+  count: number;
+  /** The first of them, as "object: value" with the value shortened, and never one that looks like a secret. */
+  examples: string[];
+  /** What there is to know about them, in whole sentences, or null. */
+  about: string | null;
+  /** The name of `without` that leaves them out ("local-paths" leaves the file names). Null: there is none, only a change of the model leaves them out. */
+  leaveOut: ExportWithoutName | null;
+  /** What leaving them out does not change, as a whole sentence, or null. */
+  stays: string | null;
+}
+
+/** What is not in an export, and what stays in it although something else was left out. */
+export interface ExportLeftOut {
+  /** By the person's choice. */
+  byChoice: { name: ExportWithoutName; what: string }[];
+  /** Without a choice. `add`: the name of `with` that adds it, or null when nothing does; `notYet`: that name is in EXPORT_NOT_YET. */
+  byDefault: { what: string; add: ExportWithName | null; notYet: boolean }[];
+  /** In the export, though it can repeat what is left out. `leaveOut`: the name of `without` that leaves it out, or null. */
+  stillIn: { what: string; leaveOut: ExportWithoutName | null }[];
+  /** Never in any export. */
+  never: string[];
+}
+
+/** A text of an export that looks like it holds a secret. */
+export interface ExportSecret {
+  /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. One that starts with `attachment:` is the text of an attached file. */
+  field: string;
+  /** Why it was flagged, in words; never the value. */
+  reason: string;
+}
+
+/** The report of an export as the page shows it before the file is downloaded: no path of this computer but those that stand in the model, and no option of a command. */
+export interface ExportFacts {
+  /** The project's name; null: it looks like a secret, so it is not repeated here. */
+  project: string | null;
+  /** "main" or "ref:<git ref>". */
+  version: string;
+  commit: string | null;
+  date: string | null;
+  counts: ExportCounts;
+  mayNotLeave: ExportConcern[];
+  /** Who it is for. */
+  audience: { role: string | null; lines: string[] };
+  leftOut: ExportLeftOut;
+  /** The texts that look like a secret: the file is given only when every one of them was ticked. */
+  refused: ExportSecret[];
+  bytes: number;
+  /** Many mail servers refuse a file this large. */
+  largeForMail: boolean;
+  /** The SHA-256 of the file. */
+  hash: string;
 }
 
 // ---------------------------------------------------------------- notes page (Wave 2a): GET /api/notes

@@ -18,6 +18,9 @@
  * against a person who makes two files with the same start.) A text file that holds a folder of
  * this computer is listed under "Local paths" and does not refuse the export. dp cannot look inside images, PDF files and Office files,
  * and the report says so.
+ *
+ * The report is data, with no word of a command in it: `formatReport` adds the options for the terminal, and `factsOf` is the report as the
+ * page gets it (Wave 38b), without where the export is written.
  */
 
 import crypto from "node:crypto";
@@ -40,8 +43,13 @@ import {
   type ChecklistResponse,
   type CommentList,
   type Decision,
+  type ExportConcern,
+  type ExportCounts,
   type ExportData,
+  type ExportFacts,
+  type ExportLeftOut,
   type ExportMeta,
+  type ExportSecret,
   type FindingsResponse,
   type LocalAttachment,
   type MetricsResponse,
@@ -52,65 +60,20 @@ import type { AsRole } from "./asRole.js";
 import { MAIL_BYTES, sizeWords } from "./limits.js";
 import { folderFinder, isStoredFilePath, localPathsInExtra, readLazy, type AttachedFiles, type LocalFolder } from "./snapshot.js";
 import type { LeftOutRows, SeenVersion } from "./materialise.js";
-import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
+import { EXISTS_NOW, EXPORT_WITH, NOT_AVAILABLE_YET, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
 
-export interface SecretHit {
-  /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. */
-  field: string;
-  /** Why it was flagged, in words; never the value. */
-  reason: string;
-}
+export type SecretHit = ExportSecret;
 
-export interface MayNotLeave {
-  heading: string;
-  /** How many there are. */
-  count: number;
-  /** The first five (of the attached files, when they are in the export: the first ATTACHED_SHOWN), as "object: value" with the value shortened. */
-  examples: string[];
-  /** A sentence after the list: how to leave them out, or that there is no switch. */
-  note: string;
-}
-
-export interface ExportReport {
+/** The report as the command has it: what the page gets (`factsOf`), and where the export is written, in which form, and what the person allowed. */
+export interface ExportReport extends Omit<ExportFacts, "project" | "refused" | "largeForMail"> {
   project: string;
-  /** "main" or "ref:<git ref>". */
-  version: string;
-  commit: string | null;
-  date: string | null;
   out: string;
-  counts: {
-    elements: { label: string; count: number }[];
-    relationships: number;
-    diagrams: number;
-    flows: number;
-    decisions: { status: string; count: number }[];
-    notes: number;
-    commentThreads: number;
-    commentReplies: number;
-    /** The reference notes (the library); 0 with `--without library`. */
-    referenceNotes: number;
-    /** The attached files the export lists (each once: a stored file by its sha256, one on someone's computer by its path), and with
-     *  `--with attachments` also the stored files that are only shown or linked in a text (listed by the start of their hash). */
-    attachments: number;
-    /** With `--with attachments`: how many of these are in the export, with their size, and why the others are not. Null without it: none is. */
-    attachedFiles: { held: number; bytes: number; missing: number; changed: number; local: number } | null;
-    /** Null when the checklist is not in the export (no `--with checklist`). */
-    checklistItems: number | null;
-    /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
-    designReviews: { reviews: number; rows: number } | null;
-    /** The elements with figures on the Metrics page; null when it is not in the export (no `--with metrics`). */
-    measuredElements: number | null;
-  };
-  mayNotLeave: MayNotLeave[];
-  audience: { role: string | null; lines: string[] };
-  leftOut: { byChoice: string[]; byDefault: string[]; never: string[] };
   secrets: { refused: SecretHit[]; allowed: SecretHit[]; allowNotFound: string[] };
   /** A folder, or one file (`--single-file`). */
   form: "folder" | "file";
   files: number;
-  bytes: number;
   /** For a folder: SHA-256 over the sorted lines `<relPath>\0<sha256 hex of the bytes>\n` of every file the export writes. For one file: the SHA-256 of its bytes. */
   hash: string;
 }
@@ -368,9 +331,17 @@ function shown(value: string): string {
 
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
-function list(heading: string, items: string[], note: string, most = 5): MayNotLeave {
-  return { heading, count: items.length, examples: items.slice(0, most), note };
+/** One part of `mayNotLeave`: its first five rows, or the first `most`. */
+function list(
+  heading: string,
+  items: string[],
+  leaveOut: WithoutName | null,
+  { about = null, stays = null, most = 5 }: Partial<Pick<ExportConcern, "about" | "stays">> & { most?: number } = {},
+): ExportConcern {
+  return { heading, count: items.length, examples: items.slice(0, most), about, leaveOut, stays };
 }
+
+const ATTACHED_FILES = "Attached files";
 
 /** How many attached files are listed when they are in the export: whoever passes it on should see which files go with it. */
 const ATTACHED_SHOWN = 50;
@@ -394,10 +365,9 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     const bytes = file?.size ?? ref?.size;
     return `${called(hash)} (${bytes === undefined ? "shown or linked in a text" : what + sizeWords(bytes)})`;
   };
-  const keepNames = "Keep only the file names of paths on someone's computer with --without local-paths";
   if (!attached) {
     const rows = listed.map((a) => (isStored(a) ? withSize(a.hash) : onSomeonesComputer(a)));
-    return { called, count: rows.length, figures: null, list: list("Attached files", rows, `Listed by name and size: the files themselves are not in the export. ${keepNames}.`) };
+    return { called, count: rows.length, figures: null, list: list(ATTACHED_FILES, rows, "local-paths", { about: "Listed by name and size: the files themselves are not in the export." }) };
   }
   // In the order of the answers, then those that are only shown or linked in a text.
   const all = [...new Set([...refs.keys(), ...held.keys(), ...attached.missing, ...attached.changed])];
@@ -418,14 +388,18 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     ),
     ...local,
   ];
-  const note = held.size
-    ? `The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken. ${keepNames}; it does not change what is inside a file.`
-    : `None of the files is in the export. ${keepNames}.`;
+  const says = held.size
+    ? {
+        about:
+          "The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken.",
+        stays: "It does not change what is inside a file.",
+      }
+    : { about: "None of the files is in the export." };
   return {
     called,
     count: rows.length,
     figures: { held: held.size, bytes: attached.held.reduce((n, f) => n + f.size, 0), missing: missing.length, changed: changed.size, local: local.length },
-    list: list("Attached files", rows, note, ATTACHED_SHOWN),
+    list: list(ATTACHED_FILES, rows, "local-paths", { ...says, most: ATTACHED_SHOWN }),
   };
 }
 
@@ -445,28 +419,30 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
 };
 
 const WITH_WORDS: Record<WithName, string> = {
-  attachments: "the attached files themselves: the page lists them by name only (add with --with attachments)",
-  code: "code files from the code folder (add with --with code: not available yet)",
-  checklist: "the checklist (add with --with checklist)",
-  "import-review": "the import review data (add with --with import-review: not available yet)",
-  "bmo-runs": "the assistant's runs (add with --with bmo-runs: not available yet)",
-  metrics: "the Metrics page: the figures of the model (add with --with metrics)",
+  attachments: "the attached files themselves: the page lists them by name only",
+  code: "code files from the code folder",
+  checklist: "the checklist",
+  "import-review": "the import review data",
+  "bmo-runs": "the assistant's runs",
+  metrics: "the Metrics page: the figures of the model",
 };
 
 export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing state, the assistant's settings)", "credentials", "users and role assignments", "drafts", "sign-in data"];
 
-/** What of the design reviews is not in the export, and what was made from it. */
-function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }: LeftOutRows): string[] {
+/** What of the design reviews is not in the export, and what was made from it and is. */
+function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }: LeftOutRows): { out: string[]; stillIn: ExportLeftOut["stillIn"] } {
   const out: string[] = [];
+  const stillIn: ExportLeftOut["stillIn"] = [];
   if (draftReviews) out.push(`${plural(draftReviews, "design review")} of drafts: drafts are never exported`);
   if (rows) out.push(`${plural(rows, "row")} of design reviews with the title of a finding, a reference note or a decision that is left out`);
   if (followUps) out.push(`${plural(followUps, "follow-up")} made from these rows of design reviews`);
   if (comments)
-    out.push(
-      `NOT left out: ${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding, a reference note or a decision): they can repeat it. Leave all comments out with --without comments`,
-    );
-  if (bmoWords) out.push(`NOT left out: ${plural(bmoWords, "task or comment", "tasks and comments")} made from BMO's answers: they can repeat what you leave out`);
-  return out;
+    stillIn.push({
+      what: `${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding, a reference note or a decision): they can repeat it`,
+      leaveOut: "comments",
+    });
+  if (bmoWords) stillIn.push({ what: `${plural(bmoWords, "task or comment", "tasks and comments")} made from BMO's answers: they can repeat what you leave out`, leaveOut: null });
+  return { out, stillIn };
 }
 
 /** Who the export is for, and what it leaves out for them. The report is read by the person who exports, who has every file: it is not in the export. */
@@ -590,35 +566,36 @@ export function buildReport(input: ReportInput): ExportReport {
   const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? "(hidden: it looks like a secret)" : shown(title));
   const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shownTitle(f.title));
   const mayNotLeave = [
-    list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),
-    list("Findings about security and sensitive data", aboutSecurity, "Leave them out with --without findings."),
+    list("Acknowledgements", acknowledgements, "findings"),
+    list("Findings about security and sensitive data", aboutSecurity, "findings"),
     list(
       "Comment authors",
       [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),
-      "Leave the comments out with --without comments.",
+      "comments",
     ),
-    list("Names of people who set stars", raters.map(shown), "There is no switch: change the model to leave them out."),
-    list("Cost lines", costs, "Leave them out with --without costs."),
-    list("Sensitive-data markers", sensitive, "There is no switch: change the model to leave them out."),
-    list("Data and its owners", data, "There is no switch: change the model to leave them out."),
-    list("Run addresses", addresses, "Leave them out with --without addresses."),
-    list("Links", links, "Leave them out with --without links."),
-    list("Owners", owners, `${emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address. ` : ""}Leave them out with --without owners.`),
-    list(
-      "Local paths",
-      localPaths,
-      `A path can hold a user name. Keep only the file names with --without local-paths${pathsInFiles.length ? "; it does not change the text of an attached file" : ""}.`,
-    ),
+    list("Names of people who set stars", raters.map(shown), null),
+    list("Cost lines", costs, "costs"),
+    list("Sensitive-data markers", sensitive, null),
+    list("Data and its owners", data, null),
+    list("Run addresses", addresses, "addresses"),
+    list("Links", links, "links"),
+    list("Owners", owners, "owners", { about: emails ? `${emails} look${emails === 1 ? "s" : ""} like an e-mail address.` : null }),
+    list("Local paths", localPaths, "local-paths", {
+      about: "A path can hold a user name.",
+      stays: pathsInFiles.length ? "It does not change the text of an attached file." : null,
+    }),
     files.list,
   ];
 
   const audience = { role: input.role?.name ?? null, lines: audienceLines(input) };
 
-  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
-  const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
-  byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
-  if (state.relationships.some((r) => r.contracts.length)) byDefault.push("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
-  byDefault.push(...leftOutOfReviews(input.leftOutRows));
+  const byChoice = [...input.choices.without].sort(byText).map((name) => ({ name, what: WITHOUT_WORDS[name] }));
+  const byDefault: ExportLeftOut["byDefault"] = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => ({ what: WITH_WORDS[n], add: n, notYet: NOT_AVAILABLE_YET.includes(n) }));
+  const always = (what: string): void => void byDefault.push({ what, add: null, notYet: false });
+  always("the import review and the assistant's handoff files (architecture/import/)");
+  if (state.relationships.some((r) => r.contracts.length)) always("what was checked of contracts, by whom, and whether they changed since: the export shows the reference of a contract only");
+  const { out: ofReviews, stillIn } = leftOutOfReviews(input.leftOutRows);
+  ofReviews.forEach(always);
 
   // The secret check: named fields, then every string of the data files, then the text files by themselves.
   const hits = [...findSecrets(namedTexts(input.project, answers), answers, meta), ...secretFiles(input.attached?.held ?? [], files.called)];
@@ -653,7 +630,7 @@ export function buildReport(input: ReportInput): ExportReport {
     },
     mayNotLeave,
     audience,
-    leftOut: { byChoice, byDefault, never: [...NEVER_EXPORTED] },
+    leftOut: { byChoice, byDefault, stillIn, never: [...NEVER_EXPORTED] },
     secrets: { refused, allowed, allowNotFound },
     form: "folder",
     files: input.files.size,
@@ -665,16 +642,51 @@ export function buildReport(input: ReportInput): ExportReport {
 /** The report of an export as one file, made from the report of the files that `page` holds. */
 export const forOneFile = (report: ExportReport, page: Buffer): ExportReport => ({ ...report, form: "file", files: 1, bytes: page.length, hash: sha256(page) });
 
+/** The report of an export as one file as the page gets it. */
+export const factsOf = ({ project, version, commit, date, counts, mayNotLeave, audience, leftOut, secrets, bytes, hash }: ExportReport): ExportFacts => ({
+  project: secretIn(project) ? null : project,
+  version,
+  commit,
+  date,
+  counts,
+  mayNotLeave,
+  audience,
+  leftOut,
+  refused: secrets.refused,
+  bytes,
+  largeForMail: bytes >= MAIL_BYTES,
+  hash,
+});
+
 // ---------------------------------------------------------------- as text
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The line of the attached files under "In the export". */
-function attachedLine({ attachments, attachedFiles: f }: ExportReport["counts"]): string {
+function attachedLine({ attachments, attachedFiles: f }: ExportCounts): string {
   if (!attachments) return "0";
   if (!f) return `${attachments} (listed by name; the files themselves are not in the export)`;
   const others = [f.missing && `${f.missing} missing`, f.changed && `${f.changed} changed`, f.local && `${f.local} on someone's computer`].filter(Boolean);
   return `${attachments} (${plural(f.held, "file")} in the export, ${sizeWords(f.bytes)}${others.length ? `; not in it: ${others.join(", ")}` : ""})`;
+}
+
+/** How a kind of thing is left out with the command, and what there is to know about it. */
+export function noteOf({ heading, about, leaveOut, stays }: ExportConcern): string {
+  const them = leaveOut === "comments" ? "the comments" : "them";
+  const names = heading === ATTACHED_FILES ? "the file names of paths on someone's computer" : "the file names";
+  const how = leaveOut === null ? "There is no switch: change the model to leave them out" : `${leaveOut === "local-paths" ? `Keep only ${names}` : `Leave ${them} out`} with --without ${leaveOut}`;
+  return `${about ? `${about} ` : ""}${how}${stays ? `; ${stays[0]!.toLowerCase()}${stays.slice(1)}` : "."}`;
+}
+
+/** What is left out, with the options of the command: by choice, and by default. */
+export function leftOutLines({ byChoice, byDefault, stillIn }: ExportLeftOut): { byChoice: string[]; byDefault: string[] } {
+  return {
+    byChoice: byChoice.map(({ name, what }) => `--without ${name}: ${what}${EXISTS_NOW.includes(name) ? " left out" : ": nothing of this kind exists yet"}`),
+    byDefault: [
+      ...byDefault.map(({ what, add, notYet }) => (add === null ? what : `${what} (add with --with ${add}${notYet ? ": not available yet" : ""})`)),
+      ...stillIn.map(({ what, leaveOut }) => `NOT left out: ${what}${leaveOut === null ? "" : `. Leave all ${leaveOut} out with --without ${leaveOut}`}`),
+    ],
+  };
 }
 
 /** The report as plain text for the terminal. */
@@ -706,19 +718,20 @@ export function formatReport(r: ExportReport): string {
     if (!m.count) continue;
     for (const e of m.examples) line(`    - ${e}`);
     if (m.count > m.examples.length) line(`    ... and ${m.count - m.examples.length} more`);
-    line(`    ${m.note}`);
+    line(`    ${noteOf(m)}`);
   }
   line();
   line("Who it is for");
   for (const l of r.audience.lines) line(`  ${l}`);
   line();
   line("Left out");
-  if (r.leftOut.byChoice.length) {
+  const { byChoice, byDefault } = leftOutLines(r.leftOut);
+  if (byChoice.length) {
     line("  By your choice:");
-    for (const l of r.leftOut.byChoice) line(`    - ${l}`);
+    for (const l of byChoice) line(`    - ${l}`);
   }
   line("  By default:");
-  for (const l of r.leftOut.byDefault) line(`    - ${l}`);
+  for (const l of byDefault) line(`    - ${l}`);
   line("  Never exported:");
   for (const l of r.leftOut.never) line(`    - ${l}`);
   line();

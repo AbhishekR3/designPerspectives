@@ -11,7 +11,7 @@ import { Drafts } from "../../src/core/drafts.js";
 import { buildIndex, getProps } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { EXPORT_WITH, EXPORT_WITHOUT, NOT_AVAILABLE_YET } from "../../src/export/options.js";
-import { formatReport, readAnswers } from "../../src/export/exportReport.js";
+import { formatReport, noteOf, readAnswers } from "../../src/export/exportReport.js";
 import type { BmoPreview, CharacteristicsResponse, Rating } from "../../src/shared/types.js";
 import { filesWith, runExport, snapshotOfFolder, writeOut } from "./exportFixture.js";
 import { client, demoDir, ok, type Client } from "./helpers.js";
@@ -236,7 +236,7 @@ describe("the static export", () => {
     const names = report.mayNotLeave.find((m) => m.heading === HEADING)!;
     expect(names.count).toBe(3);
     for (const name of [DEMO_RATER, MAIN_RATER, DRAFT_RATER]) expect(names.examples.join("\n")).toContain(name);
-    expect(names.note).toMatch(/no switch/i);
+    expect(noteOf(names)).toMatch(/no switch/i);
     expect(formatReport(report)).toContain(HEADING);
   });
 

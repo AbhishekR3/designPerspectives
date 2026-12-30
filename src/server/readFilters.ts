@@ -248,7 +248,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   },
   "GET /api/context": { own: "assistant/sight.ts, as a preview" },
 
-  // ---- the whole project, for good: the code import, System Testing, traces, git
+  // ---- the whole project, for good: the code import, System Testing, traces, git, the export
   "GET /api/import": "whole",
   "POST /api/import/check": "whole",
   "GET /api/import/example": "whole",
@@ -298,6 +298,8 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/push/look": "whole",
   "PUT /api/push/remote": "whole",
   "POST /api/push/accept": "whole",
+  "POST /api/export": "whole",
+  "POST /api/export/file": "whole",
 };
 
 /** Whether a route (its key) is refused to a person with a rule: it is `whole`, or nothing says how it is filtered. */
