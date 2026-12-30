@@ -1,6 +1,6 @@
 import { isExport } from "../exportMode";
 import { codePanelNote, notFoundPaths } from "../common/codeOff";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
 import { Fields, Section } from "./formParts";
@@ -374,7 +374,7 @@ function AmbiguousImports({ list, more, onOpenFile, onAsk }: { list: AmbiguousIm
   );
 }
 
-export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onResolveImports?(id: string, name: string): void }) {
+export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; pin?: ReactNode; onResolveImports?(id: string, name: string): void }) {
   const { state, diagram, mutate } = p;
   const ownerId = diagram.scope!;
   const isRel = state.relationships.some((r) => r.id === ownerId);
@@ -387,6 +387,7 @@ export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onR
     <div className="panel-body" data-testid="code-panel">
       <div className="panel-kind">Code</div>
       <h2 className="panel-title">{diagram.code.ownerName}</h2>
+      {p.pin}
       {!noCode && <p className="muted small">Files appear as boxes; lines between them are imports found by scanning the code. Double-click a file to open it.</p>}
       {!isRel && (
         <p className="muted small" data-testid="code-outside-help">

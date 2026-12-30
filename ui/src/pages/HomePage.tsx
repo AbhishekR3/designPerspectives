@@ -12,7 +12,7 @@ import { Modal } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { AUTHOR_KEY, HOME_VIEW_KEY, countNewNotices, loadNoticeSeen, noticeSeenKey, storage } from "../preferences";
-import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard, type Thumb } from "../types";
+import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo, type ProjectCard } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
@@ -23,6 +23,7 @@ import { isExport } from "../exportMode";
 import { VisibleOnly } from "../common/Visibility";
 import type { BmoStatus } from "../types";
 import { EmptyNote, EmptyPage } from "../common/Empty";
+import { DiagramPictures, LastOpened, ThumbView } from "./DiagramPictures";
 
 /** "3 days ago" for an ISO date. */
 export function ago(iso: string): string {
@@ -35,28 +36,6 @@ export function ago(iso: string): string {
   if (s < 86400 * 45) return unit(Math.round(s / 86400), "day");
   if (s < 86400 * 400) return unit(Math.round(s / (86400 * 30)), "month");
   return unit(Math.round(s / (86400 * 365)), "year");
-}
-
-export function ThumbView({ thumb }: { thumb: Thumb | null }) {
-  if (!thumb) return <div className="thumb empty">No diagram yet</div>;
-  return (
-    <svg className="thumb" viewBox={`0 0 ${thumb.w} ${thumb.h}`} role="img" aria-label="The project's landscape">
-      {thumb.lines.map(([x1, y1, x2, y2], i) => (
-        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} className="thumb-line" />
-      ))}
-      {thumb.boxes.map((b, i) => (
-        <rect
-          key={i}
-          x={b.x}
-          y={b.y}
-          width={Math.max(2, b.w)}
-          height={Math.max(2, b.h)}
-          rx={b.kind === "person" ? Math.min(b.w, b.h) / 2 : 2}
-          className={`thumb-box k-${b.kind}${b.external ? " ext" : ""}`}
-        />
-      ))}
-    </svg>
-  );
 }
 
 /** Where an attention item leads. */
@@ -229,6 +208,8 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
           ) : (
             <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
           )}
+
+          <LastOpened hub={hub} home={home} />
 
           {home.decisions.length > 0 && (
             <>
@@ -469,7 +450,7 @@ interface Manage {
 function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: ProjectCard; hub: HubInfo; role: string | null; newCount: number } & Manage) {
   const href = projectLink(hub.mode === "hub" ? p.id : null);
   return (
-    <div className="p-card-wrap">
+    <div className={`p-card-wrap${p.pins.length ? " with-pins" : ""}`}>
       <a className={`p-card${p.catalog ? " catalog" : ""}`} href={href} data-testid={`project-${p.id}`}>
         <ThumbView thumb={p.thumb} />
         <div className="p-card-body">
@@ -497,6 +478,15 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           </p>
         </div>
       </a>
+      {p.pins.length > 0 && (
+        <div className="p-pins">
+          <div className="p-pins-head muted small">
+            <span>Pinned</span>
+            {p.morePins > 0 && <span>{p.morePins} more</span>}
+          </div>
+          <DiagramPictures list={p.pins.map((d) => ({ ...d, project: hub.mode === "hub" ? p.id : null }))} label={`Pinned diagrams of ${p.name}`} testId={`pins-${p.id}`} />
+        </div>
+      )}
       {canManage(hub, p) && (
         <div className="p-card-tools">
           <button

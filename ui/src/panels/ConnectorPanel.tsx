@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { api } from "../api";
 import { CodePaths } from "./CodePickers";
 import { Fields, Section, TagInput } from "./formParts";
@@ -6,7 +7,7 @@ import { ExampleFields } from "./listEditors";
 import { promptDialog } from "../common/dialogs";
 import { PipelineData } from "../inspect/SamplePayload";
 
-export function ConnectorPanel(p: Common) {
+export function ConnectorPanel(p: Common & { pin?: ReactNode }) {
   const { state, diagram, mutate } = p;
   const c = diagram.connector;
   const rel = state.relationships.find((r) => r.id === diagram.scope);
@@ -17,6 +18,7 @@ export function ConnectorPanel(p: Common) {
       <div className="panel-kind">Connector detail</div>
       <h2 className="panel-title">{c.name}</h2>
       <p className="muted">{rel.description}</p>
+      {p.pin}
       <Fields loose>
         <label className="field">
           <span>Kind</span>

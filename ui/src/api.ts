@@ -34,6 +34,7 @@ import type {
   PushAnswer,
   PushLook,
   PushState,
+  HomeDiagrams,
   HomeNotices,
   HomeSummary,
   HubFoldersAnswer,
@@ -86,6 +87,7 @@ import type {
   BmoTaskId,
   ContextResponse,
   FindResponse,
+  FindResponseNoFiles,
   HelpSearchResponse,
   HandoffOffer,
   ImportCardsResult,
@@ -318,6 +320,9 @@ async function request<T>(
 
 const enc = encodeURIComponent;
 
+/** How many hits the search of the page asks for: the most that the server gives. With fewer in the answer, that is all there is. */
+export const FIND_LIMIT = 50;
+
 /** The headers of a call for a stored file: the model version and the hub project. A file is never compared (see `request`). */
 function fileHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "X-DP-Model": context.model };
@@ -405,6 +410,8 @@ export const api = {
     /** A detail of the edit just made (not a separate undo step). */
     auto = false,
   ) => request("PUT", `/diagrams/${enc(key)}/layout${auto ? "?auto=true" : ""}`, patch),
+  /** Pin a diagram or a flow for everybody in the version shown, or take the pin out (HUB-03). */
+  pin: (key: string, pinned: boolean) => request("PUT", `/diagrams/${enc(key)}/pin`, { pinned }),
   styles: (updates: { target: string; patch: Record<string, unknown> | null }[]) => request("POST", "/styles", { updates }),
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
@@ -565,6 +572,9 @@ export const api = {
   // Wave 34: the person's notices. `main: true`: a draft on screen never makes it a 404. Only the set parameters are sent.
   notices: (since: string | null, me: string | null) => request<NoticeList>("GET", `/notices${noticeQuery(since, me)}`, undefined, { main: true }),
   homeNotices: (since: string | null, me: string | null) => request<HomeNotices>("GET", `/home/notices${noticeQuery(since, me)}`, undefined, { project: null, hubLevel: true }),
+  /** Titles and pictures of the diagrams that this browser opened last (CAN-14). One that the answer does not name is gone, or not for this person. */
+  homeDiagrams: (recent: readonly { project: string; key: string }[]) =>
+    request<HomeDiagrams>("GET", `/home/diagrams?${recent.map((r) => `recent=${enc(`${r.project}/${r.key}`)}`).join("&")}`, undefined, { project: null, hubLevel: true }),
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
@@ -691,7 +701,10 @@ export const api = {
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
-  find: (q: string) => request<FindResponse>("GET", `/find?q=${enc(q)}`),
+  /** The search of the page (CAN-14): everything but files, the best `FIND_LIMIT` of all kinds together. */
+  find: (q: string, signal?: AbortSignal) => request<FindResponseNoFiles>("GET", `/find?q=${enc(q)}&files=0&limit=${FIND_LIMIT}`, undefined, { signal }),
+  /** The files, which take longer. The hits come with them and are kept to one. */
+  findFiles: (q: string, signal?: AbortSignal) => request<FindResponse>("GET", `/find?q=${enc(q)}&limit=1`, undefined, { signal }).then((r) => r.files),
   context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>
     request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
   // `into`: for the cards of the guided import, which is about the main model whatever version is shown.

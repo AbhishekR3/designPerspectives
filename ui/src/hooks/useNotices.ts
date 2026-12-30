@@ -10,6 +10,8 @@ import { AUTHOR_KEY, clearNotices, dismissNotice, isNoticeListed, isNoticeNew, l
 import type { AppState, Notice, NoticeList } from "../types";
 
 export interface NoticesApi {
+  /** What the browser keeps a project's records under (`NoticeList.scope`); null until the first answer. */
+  scope: string | null;
   /** The listed notices (not cleared, not dismissed), in the server's order. */
   items: Notice[];
   /** How many of them are new. */
@@ -93,6 +95,7 @@ export function useNotices(state: AppState | null): NoticesApi {
   const items = useMemo(() => (list ? list.notices.filter((n) => isNoticeListed(n, rec)) : []), [list, rec]);
   const newCount = items.filter((n) => isNoticeNew(n, rec)).length;
   return {
+    scope: list?.scope ?? null,
     items,
     newCount,
     isNew: (subject) => {

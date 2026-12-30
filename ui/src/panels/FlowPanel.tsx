@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Fields, Modal, Section, TextField } from "./formParts";
 import { FlowSteps } from "./FlowSteps";
@@ -21,6 +21,7 @@ export function FlowPanel({
   onBacktrack,
   onOpenDiagram,
   testing,
+  pin,
 }: {
   flow: Flow;
   state: AppState;
@@ -33,6 +34,8 @@ export function FlowPanel({
   onOpenDiagram?(key: string): void;
   /** System testing mode: each step's liveness, its breakpoint, and a way into its pipeline. */
   testing?: FlowTesting;
+  /** The switch "Pinned", for who may set it. */
+  pin?: ReactNode;
 }) {
   const info = flowStep !== null ? stepInfo(state, flow, flowStep) : null;
   return (
@@ -43,6 +46,7 @@ export function FlowPanel({
         <TextField label="Name" value={flow.title} onCommit={(v) => mutate(() => api.updateFlow(flow.key, { title: v }))} />
         <TextField label="Description" value={flow.description} multiline onCommit={(v) => mutate(() => api.updateFlow(flow.key, { description: v }))} />
       </Fields>
+      {pin}
       {!state.readOnly && !testing && <VariantSection key={flow.key} flow={flow} mutate={mutate} onOpenDiagram={onOpenDiagram} />}
       {(state.readOnly || testing) && flow.variant && flow.variantOf && (
         <p className="small" data-testid="flow-variant-readonly">

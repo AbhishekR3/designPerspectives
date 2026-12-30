@@ -11,7 +11,7 @@ import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, FOCUS_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
+import { addRecentDiagram, changeRecentDiagrams, COLOUR_KEY, FOCUS_KEY, loadRecentDiagrams, PALETTE_KEY, PICTURE_KEY, recentDiagramsKey, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
 import { exportMeta, inSnapshot, isExport } from "./exportMode";
@@ -39,7 +39,7 @@ import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
 import { CanvasStickies } from "./canvas/CanvasStickies";
 import { canHoldStickies, commentToSticky } from "./canvas/anchors";
-import { AttachmentsSection, ProjectFiles } from "./common/Attachments";
+import { AttachmentsSection, ProjectFiles, useAttachmentOpener } from "./common/Attachments";
 import { StickyContext, type StickyDraft, type StickyFocus, type StickyUi } from "./canvas/stickyState";
 import { StickyList } from "./panels/StickyList";
 import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from "./common/comments";
@@ -104,6 +104,9 @@ import { SettledContext } from "./common/chosen";
 import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
+import { diagramNames } from "./common/diagramNames";
+import type { SearchTarget } from "./common/searchRows";
+import { PinSwitch } from "./panels/PinSwitch";
 import { Sidebar } from "./common/Sidebar";
 import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
@@ -948,6 +951,17 @@ export default function App({
   const { pasteFrom } = clip;
   const comments = useComments(state);
   const noticeList = useNotices(state);
+  // The diagrams opened last (CAN-14): kept in this browser, of main only, once a diagram is on screen with no page over it.
+  const recentKey = noticeList.scope === null || isExport() ? null : recentDiagramsKey(noticeList.scope, state?.me?.name);
+  const diagramShown = state?.model.ref === "main" && version.model === "main" && page === null && !diagramGone && diagram?.key === key && !diagram?.compare?.removed ? key : null;
+  useEffect(() => {
+    if (!state || !recentKey || !diagramShown) return;
+    const named = diagramNames(state);
+    if (named(diagramShown)) changeRecentDiagrams(recentKey, (list) => addRecentDiagram(list, diagramShown, Date.now(), (k) => named(k) !== null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when another diagram is shown, not at each change of the model
+  }, [recentKey, diagramShown]);
+  /** Opens a stored file that the search found. */
+  const attached = useAttachmentOpener();
   // The checklist card and the BMO chat take the same place: opening one closes the other.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
@@ -1228,6 +1242,13 @@ export default function App({
           : `Your role cannot change code files here.${needsText(state, "code")}`;
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
+  /** The switch "Pinned" in the panel of each kind of diagram. */
+  const pin =
+    canEditHere && diagram ? (
+      <SettledContext.Provider value={settled}>
+        <PinSwitch key={diagram.key} state={state} diagram={diagram.key} mutate={mutate} />
+      </SettledContext.Provider>
+    ) : null;
   /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
   const startCard =
     diagram?.level === "landscape" && !testingOn && !diagram.compare?.removed && !exportView && !state.readOnlyServer
@@ -1372,6 +1393,51 @@ export default function App({
     showRight();
     setElementTab("details");
     comments.show(id, inList, focus);
+  };
+
+  /** Open what the search found. It closes first: its focus goes back, so that a window that opens now gives the focus on from there. */
+  const goToFound = (to: SearchTarget): void => {
+    flushSync(() => setSearchOpen(false));
+    switch (to.to) {
+      case "page":
+        return openPageByName(to.page);
+      case "element":
+        return void reveal(to.id);
+      case "line":
+        return revealRef(to.id);
+      case "note":
+        return void revealDetails(to.id);
+      case "diagram":
+        return void open(to.key);
+      case "sticky":
+        return openSticky(to.diagram, to.id);
+      case "decision":
+        return void openDecision(to.id);
+      case "comment":
+        if (comments.threads.some((t) => t.id === to.id)) return void openThread(to.id, true);
+        // Written since the page asked for them.
+        void comments.reload();
+        return notify.info("The comments on this page were out of date and are read again now. Search once more to open this one.");
+      case "reference":
+        return openReferenceNote(to.slug);
+      case "role":
+        return void (window.location.hash = peopleLink("roles", project));
+      case "help":
+        // A page would cover the help card.
+        return void move({ page: null }, () => {
+          setPage(null);
+          openHelpOn(to.id, to.heading);
+          window.requestAnimationFrame(() => document.querySelector<HTMLElement>(".help-card input")?.focus());
+        });
+      case "file":
+        return openFileViewOnly(to.path, to.lines);
+      case "attachment":
+        return void attached.open(to);
+      default: {
+        const unknown: never = to;
+        return unknown;
+      }
+    }
   };
 
   /** From the bell (Wave 34): show what a notice is about. */
@@ -2213,7 +2279,7 @@ export default function App({
                   </div>
                   <div className="topbar-right">
                     <div className="float bar" data-testid="bar-actions">
-                      <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Find an object (Ctrl/Cmd+K)" aria-label="Find an object" data-testid="search">
+                      <button className="ghost search-btn" onClick={() => setSearchOpen(true)} title="Search this project (Ctrl/Cmd+K)" aria-label="Search this project" data-testid="search">
                         <Icon name="search" /> <span className="kbd">⌘K</span>
                       </button>
                       <span className="divider" />
@@ -2731,14 +2797,16 @@ export default function App({
                     onBacktrack={exportView ? undefined : setBacktrackQ}
                     onOpenDiagram={open}
                     testing={flowTesting}
+                    pin={pin}
                   />
                 )}
-                {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} />}
+                {!selection && diagram?.level === "connector" && <ConnectorPanel {...panelProps} state={diagramPanelState} pin={pin} />}
                 {!selection && diagram?.level === "code" && (
                   <CodeDiagramPanel
                     {...panelProps}
                     state={diagramPanelState}
                     linkedOnly={linkedOnly}
+                    pin={pin}
                     onResolveImports={exportView ? undefined : (id, name) => setBmoSheet({ title: `Which file is meant: ${name}`, request: { task: "resolve-imports", element: id } })}
                   />
                 )}
@@ -2768,6 +2836,7 @@ export default function App({
                       )}
                     </dl>
                     <VisibleOnly on={!!state.partial} testId="diagram-visible-only" />
+                    {pin}
                     {hasConditions && (
                       <label className="field inline">
                         <span>Show lines</span>
@@ -2895,19 +2964,11 @@ export default function App({
           {searchOpen && (
             <SearchBox
               state={state}
+              recent={recentKey ? loadRecentDiagrams(recentKey).map((d) => d.key) : []}
+              here={key}
+              roles={!!hub?.canManagePeople && !exportView}
               onClose={() => setSearchOpen(false)}
-              onPick={(id) => {
-                setSearchOpen(false);
-                reveal(id);
-              }}
-              onOpen={(k) => {
-                setSearchOpen(false);
-                open(k);
-              }}
-              onPickPage={(p) => {
-                setSearchOpen(false);
-                openPageByName(p);
-              }}
+              onGo={goToFound}
               hidePages={[
                 ...(referenceShown ? [] : ["reference"]),
                 ...(findings.shown ? [] : ["findings"]),
@@ -2918,6 +2979,7 @@ export default function App({
               ]}
             />
           )}
+          {attached.dialog}
           {modal?.type === "apply" && (
             <ApplyDialog
               beforeApply={() => confirmMove({ version: versionKey("main", null), selection: null })}

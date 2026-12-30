@@ -396,6 +396,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const clip = clipboard.current ? state.elements.find((x) => x.id === clipboard.current) : undefined;
     // A copy lands where the original's parent is drawn, so only place it here when the original is on this diagram.
     const clipHere = clip && diagram.nodes.some((n) => n.id === clip.id);
+    const pinned = state.pinned.includes(diagram.key);
     const up = diagram.breadcrumb.length > 1 ? diagram.breadcrumb[diagram.breadcrumb.length - 2] : null;
     return tidy([
       c.canSticky && { label: "Add sticky note here", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ x: Math.round(at.x), y: Math.round(at.y) }) },
@@ -403,6 +404,12 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
       c.canComment && { label: "Comment on this diagram…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "diagram", id: diagram.key }, null) },
       c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!({ type: "diagram", id: diagram.key }, null) },
       !frozen && c.reviewWithBmo && { label: "Review this diagram with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ pick: "diagram" }) },
+      canEdit && {
+        label: pinned ? "Unpin this diagram" : "Pin this diagram",
+        icon: "pin",
+        testId: "ctx-pin",
+        onSelect: () => void mutate(() => api.pin(diagram.key, !pinned)),
+      },
       addable.length > 0 && {
         label: "Add here",
         icon: "plus",

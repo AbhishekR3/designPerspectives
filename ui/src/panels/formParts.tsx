@@ -261,7 +261,8 @@ export function useModalBehavior(onClose: () => void) {
     const token = {};
     modalStack.push(token);
     const root = box.current!;
-    const controls = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+    // Only what the Tab key reaches: the rows of a list box, say, are for the arrow keys.
+    const controls = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
     if (!root.contains(document.activeElement)) {
       const all = controls();
       const target = root.querySelector<HTMLElement>("[data-autofocus]") ?? all.find((el) => !el.closest(".modal-head")) ?? all[0] ?? root;
@@ -270,6 +271,8 @@ export function useModalBehavior(onClose: () => void) {
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== token) return;
       if (e.key === "Escape") {
+        // It takes back a character that is being composed.
+        if (e.isComposing) return;
         // A small form inside the dialog takes its own Escape (it cancels the form, and the dialog stays).
         if (e.target instanceof Element && root.contains(e.target.closest("[data-own-escape]"))) return;
         e.preventDefault();

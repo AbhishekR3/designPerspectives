@@ -97,6 +97,12 @@ export function Sidebar({
                   {d.level === "landscape" ? "System landscape" : d.level === "context" ? `${d.label} (context)` : d.label}
                 </span>
                 {empty && <span className="muted tree-mark">(empty)</span>}
+                {state.pinned.includes(d.key) && (
+                  <span className="muted tree-mark" title="Pinned" data-testid={`pinned-${d.key}`}>
+                    <Icon name="pin" size={11} />
+                    <span className="sr-only"> pinned</span>
+                  </span>
+                )}
               </button>
             </li>
           ))}

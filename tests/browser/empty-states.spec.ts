@@ -50,8 +50,9 @@ test.describe("in an empty project", () => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("search-empty")).toHaveText("This model is empty.");
-    await page.keyboard.type("payments api");
-    await expect(page.getByTestId("search-empty")).toHaveText("Nothing matches “payments api”.");
+    // A word that dp's own help does not have either: the search looks there too.
+    await page.keyboard.type("zzqqzz");
+    await expect(page.getByTestId("search-empty")).toHaveText("Nothing matches “zzqqzz”.");
   });
 });
 

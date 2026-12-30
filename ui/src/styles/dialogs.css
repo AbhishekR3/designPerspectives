@@ -526,32 +526,64 @@ kbd {
   font-size: 15px;
   outline: none;
 }
+/* The ring of the other fields is cut off by the box here: the field has the focus as long as the box is open, and the line under it says so. */
+.search-box > .search-input:focus-within {
+  outline: none;
+  border-bottom-color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
 .search-results {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-2);
-  max-height: min(50vh, 420px);
+  padding: 0 var(--space-2) var(--space-2);
+  max-height: min(60vh, 520px);
   overflow-y: auto;
 }
+/* It stays in sight above the rows of its group. */
+.search-group-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  background: var(--float);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.search-more {
+  margin-left: auto;
+  font-weight: 400;
+}
+/* One row: the icon, the name with what it is at the right, and where it is below them. */
 .search-results button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 0;
   width: 100%;
   min-width: 0;
   border: none;
   background: transparent;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   text-align: left;
   border-radius: 6px;
+  /* Below the heading when the arrow keys bring it into sight. */
+  scroll-margin-top: 36px;
 }
 .search-results button.on {
   background: var(--raise);
 }
-.search-results button > .truncate {
-  flex: 0 1 auto;
+.search-results .search-kind {
+  max-width: 220px;
 }
-.search-results button .muted {
-  margin-left: auto;
-  flex: 0 100 auto;
-  max-width: 50%;
+.search-results .search-where {
+  grid-column: 2 / -1;
+}
+.search-foot {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  border-top: 1px solid var(--line);
 }
 .modal:focus {
   outline: none;

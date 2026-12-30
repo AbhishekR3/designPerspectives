@@ -72,6 +72,55 @@ export function recentLabel(r: RecentVersion, draftName: (id: string) => string 
   return r.c === "main" ? `Git: ${ref} compared with main` : compared ? `Git: ${ref} compared with ${compared}` : `Git: ${ref} (read-only)`;
 }
 
+// ---------------------------------------------------------------- the diagrams opened last (CAN-14)
+
+/**
+ * The key of the diagrams opened last in the project with `scope` (`NoticeList.scope`, `ProjectCard.noticeScope`: the home page knows a
+ * project by nothing else that stays the same); per signed-in name like `lensKey`.
+ */
+export const recentDiagramsKey = (scope: string, user?: string | null): string => `dp.recentDiagrams:${scope}${user ? `:user:${user.toLowerCase()}` : ""}`;
+
+/** A diagram or a flow of the main model that was shown: its key, never its title, and when (milliseconds), to put the projects of a hub in one order. */
+export interface RecentDiagram {
+  key: string;
+  at: number;
+}
+export const RECENT_DIAGRAMS_MAX = 8;
+
+/** The diagrams from the stored text, newest first: bad entries and second ones of a key are dropped, at most 8 kept. Never throws. */
+export function readRecentDiagrams(raw: string | null): RecentDiagram[] {
+  let data: unknown;
+  try {
+    data = raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  const out: RecentDiagram[] = [];
+  for (const x of data as unknown[]) {
+    if (!x || typeof x !== "object") continue;
+    const { key, at } = x as { key?: unknown; at?: unknown };
+    if (typeof key !== "string" || !key || key.length > 300 || typeof at !== "number" || !Number.isFinite(at) || out.some((d) => d.key === key)) continue;
+    out.push({ key, at });
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, RECENT_DIAGRAMS_MAX);
+}
+
+/** `key` was shown at `at`: it comes first. One that is not there any more (`there`) goes, so that it takes no place. */
+export function addRecentDiagram(list: readonly RecentDiagram[], key: string, at: number, there: (key: string) => boolean): RecentDiagram[] {
+  // A clock that was set back does not put it behind the others.
+  const newest = list.reduce((max, d) => Math.max(max, d.at), 0);
+  return [{ key, at: Math.max(at, newest + 1) }, ...list.filter((d) => d.key !== key && there(d.key))].slice(0, RECENT_DIAGRAMS_MAX);
+}
+
+export const loadRecentDiagrams = (key: string): RecentDiagram[] => readRecentDiagrams(storage.get(key));
+/** Read again before each change, so that two tabs keep what the other one wrote. Nothing happens where the browser stores nothing. */
+export function changeRecentDiagrams(key: string, change: (list: RecentDiagram[]) => RecentDiagram[]): void {
+  const next = change(loadRecentDiagrams(key));
+  if (next.length) storage.set(key, JSON.stringify(next));
+  else storage.remove(key);
+}
+
 // ---------------------------------------------------------------- notices: what this browser has seen (Wave 34)
 
 /** The key of the "seen" record of the project with `scope` (the server's hash of its folder); per signed-in name like `lensKey`. */
