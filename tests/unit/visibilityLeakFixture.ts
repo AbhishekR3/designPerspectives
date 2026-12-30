@@ -580,6 +580,7 @@ export const READS: Record<string, (n: Names) => Ask[]> = {
   "GET /api/help/search": (n) => n.words.slice(0, 2).map((w) => get(`/api/help/search?q=${q(w)}`)),
   "GET /api/history": plain("/api/history", "/api/history?limit=2", "/api/history?project=shop"),
   "GET /api/home": plain("/api/home"),
+  "GET /api/home/diagrams": (n) => n.diagram.map((key) => get(`/api/home/diagrams?${["main", "shop"].map((project) => `recent=${project}/${q(key)}`).join("&")}`)),
   "GET /api/home/notices": plain("/api/home/notices", "/api/home/notices?since=2020-01-01T00:00:00.000Z"),
   "GET /api/hub": plain("/api/hub"),
   "GET /api/import": plain("/api/import"),

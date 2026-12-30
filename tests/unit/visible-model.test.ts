@@ -39,7 +39,7 @@ describe("the table of what may name something hidden", () => {
   });
 
   it("has every part of designperspectives.json", () => {
-    expect(Object.keys(CLEANED.sidecar).sort()).toEqual([...new Set([...Object.keys(emptySidecar()), "rules"])].sort());
+    expect(Object.keys(CLEANED.sidecar).sort()).toEqual([...new Set([...Object.keys(emptySidecar()), "pinned", "rules"])].sort());
   });
 
   // Every field of a decision and every kind of unit is there, or the table does not compile; here, that those in use are.

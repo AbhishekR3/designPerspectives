@@ -4,9 +4,11 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
- *   GET /api/find?q=[&kinds=][&limit=]     ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
+ *   GET /api/find?q=[&kinds=][&limit=][&files=0]
+ *                                          ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
- *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/).
+ *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/);
+ *                                          with `files=0` they are not searched, and `files` is null (Wave 38b).
  *                                          `kinds`: only these, FIND_KINDS with a comma between; `limit`: at most this many hits, 1 to 50 (default 20)
  *   GET /api/context?target=[&for=explain|review|code|agent][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
@@ -51,6 +53,7 @@ import {
   type FindFiles,
   type FindKind,
   type FindResponse,
+  type FindResponseNoFiles,
   type HelpSearchResponse,
 } from "../../shared/types.js";
 import { actingAs } from "../auth.js";
@@ -188,9 +191,10 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
   app.get("/api/find", async (c) => {
     const q = queryOf(c);
     const { limit, kinds } = hitsOf(c);
-    const files = await inFiles(c, q);
+    // `files=0`: the search of the page asks for the files by themselves, because searching them takes longer (CAN-14).
+    const files = c.req.query("files") === "0" ? null : await inFiles(c, q);
     const context = { ...commandContext(), forAgent: ctx.who(c).agent !== undefined };
-    return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse);
+    return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse | FindResponseNoFiles);
   });
 
   /** What the person sees, asked again after something waited: 409 when it is something else by now. */

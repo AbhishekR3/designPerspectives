@@ -10,7 +10,20 @@ import { diagramNamed } from "../../core/pins.js";
 import { hidingRoleNames } from "../../core/roles.js";
 import { HiddenPart } from "../../core/visibleEdit.js";
 import type { Workspace } from "../../core/workspace.js";
-import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, lensesOf, lensNameTaken, LINE_SHAPES, makeLens, readPins, SECTIONS, type Sidecar } from "../../core/designPerspectivesFile.js";
+import {
+  BUILTIN_LENSES,
+  edgeLayoutData,
+  emptyLayout,
+  isLineShape,
+  knownSections,
+  lensesOf,
+  lensNameTaken,
+  LINE_SHAPES,
+  makeLens,
+  readPins,
+  SECTIONS,
+  type Sidecar,
+} from "../../core/designPerspectivesFile.js";
 import type { CostBand, CostSettings, EdgeLayout, Lens, Level, TagGroup } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 

@@ -13,7 +13,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import type { Fetch } from "../../core/util.js";
 import { catalogEntries, sharedUsage, type UsageProject } from "../../core/catalog.js";
 import { indexOrNull } from "../../core/designReview.js";
-import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
+import { homeDiagrams, homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { allHiddenOf, hiddenOf, history, noCommitYet, uncommitted, type HiddenOf } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
@@ -29,6 +29,7 @@ import type {
   CredentialTestAnswer,
   CatalogUpdate,
   HistoryList,
+  HomeDiagrams,
   HomeNotices,
   HomeSummary,
   HubFoldersAnswer,
@@ -270,6 +271,30 @@ export function needCredentials(hub: HubCtx, c: Context, action: "credentials" |
   if (why) throw new HttpError(403, why);
 }
 
+/**
+ * Whether the caller may change BMO's settings, which a hub has once for all its projects: the hub permission `bmo.settings`, held by the
+ * person. Not with a rule in any project: the settings say where the prompts of people who see everything go.
+ */
+export const maySetBmo = (hub: HubCtx, c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null && !ruleAnywhere(hub, c);
+
+/** A project as the home page reads it for the caller. */
+function homeProject(hub: HubCtx, c: Context, e: HubEntry): HomeProject {
+  const who = whoIn(hub, c, placeOf(hub, e));
+  return {
+    id: e.id,
+    name: e.name,
+    catalog: e.catalog,
+    root: e.root,
+    inPart: ruleOf(who) !== null,
+    load: () => {
+      const x = e.ctx();
+      const sight = x.sightFor(who);
+      const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
+      return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project), noLinesExpected: x.noLinesExpected };
+    },
+  };
+}
+
 export function hubInfo(hub: HubCtx, c: Context): HubInfo {
   const who = whoOf(hub, c);
   const canAdmin = decide("hub.admin", who, "main") === null;
@@ -287,6 +312,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
       heldHub(who).includes("hub.admin") ||
       (!!who.user && hub.entries().some((e) => !!hub.auth.access(who.user!.name, hub.mode === "single" ? null : e.id, e.root)?.permissions.includes("people.manage"))),
     credentials: decide("credentials", who, "main") === null ? "manage" : decide("credentials.check", who, "main") === null ? "check" : null,
+    canSetBmo: maySetBmo(hub, c),
     loginRequired: who.loginRequired,
     me: who.user,
     readOnly: !!who.readOnlyServer,
@@ -304,6 +330,9 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
     }),
   };
 }
+
+/** The most `recent` values that `GET /api/home/diagrams` looks at. */
+const RECENT_MAX = 12;
 
 export function registerHub(app: Hono, hub: HubCtx): void {
   app.get("/api/hub", (c) => {
@@ -324,22 +353,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
 
   app.get("/api/home", (c) => {
     const visible = visibleEntries(hub, c);
-    const projects: HomeProject[] = visible.map((e) => {
-      const who = whoIn(hub, c, placeOf(hub, e));
-      return {
-        id: e.id,
-        name: e.name,
-        catalog: e.catalog,
-        root: e.root,
-        inPart: ruleOf(who) !== null,
-        load: () => {
-          const x = e.ctx();
-          const sight = x.sightFor(who);
-          const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
-          return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project), noLinesExpected: x.noLinesExpected };
-        },
-      };
-    });
+    const projects = visible.map((e) => homeProject(hub, c, e));
     // In a hub, the catalog's own card comes last and its problems show like any project's.
     syncVisible(hub, visible);
     const models = usageModels(hub, c, visible);
@@ -376,6 +390,21 @@ export function registerHub(app: Hono, hub: HubCtx): void {
       }
     }
     return c.json({ now: new Date(now).toISOString(), projects } satisfies HomeNotices);
+  });
+
+  /**
+   * The diagrams and flows that a person opened last (CAN-14), which their browser keeps as keys: `?recent=<project ID>/<diagram key>`, of which it
+   * looks at `RECENT_MAX`. Titles and pictures of main as they see it. One that is gone, one that is hidden from them and one of a project that they may not
+   * open are left out alike, and nothing says so. Reads only: no catalog sync.
+   */
+  app.get("/api/home/diagrams", (c) => {
+    const asked = (c.req.queries("recent") ?? []).slice(0, RECENT_MAX).flatMap((recent) => {
+      const cut = recent.indexOf("/"); // no project ID has one
+      return cut < 0 ? [] : [{ project: recent.slice(0, cut), key: recent.slice(cut + 1) }];
+    });
+    const wanted = new Set(asked.map((a) => a.project));
+    const projects = visibleEntries(hub, c).flatMap((e) => (wanted.has(e.id) ? [homeProject(hub, c, e)] : []));
+    return c.json({ diagrams: homeDiagrams(projects, asked) } satisfies HomeDiagrams);
   });
 
   /** The shared catalog's elements (empty without a catalog), for "add from the catalog" and "link". */

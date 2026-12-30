@@ -217,7 +217,7 @@ import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked, type Planning } from "./bmoConversations.js";
 import { registerBmoTalk } from "./bmoTalk.js";
-import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
+import { knownRuleAnywhere, maySetBmo, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
 import { TestingError } from "../testSession.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
@@ -350,12 +350,11 @@ function legacyRefusal(s: BmoSettings, w: Who, project: string | null): string |
  */
 export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialStore, fake: boolean, fetchFn?: Fetch, command: CommandOptions = {}): void {
   const root = hub.dir;
-  const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null && !ruleAnywhere(hub, c);
   const status = (c: Context): BmoStatus => {
     const { s, problem } = settingsOf(root);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
     const g = !s.enabled ? { ok: false as const, reason: problem ?? LLM_OFF } : fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
-    return statusFor(root, s, problem, credentials, g, admin(c), knownRuleAnywhere(hub, c), fake);
+    return statusFor(root, s, problem, credentials, g, maySetBmo(hub, c), knownRuleAnywhere(hub, c), fake);
   };
   // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
   const forProject = (c: Context): boolean => !!c.req.header("x-dp-project")?.trim();

@@ -2656,6 +2656,8 @@ export interface HubInfo {
   /** What the signed-in user may do with credentials (the hub permission `credentials`): manage them (save,
    *  remove, test, back up, restore), only check them (a read-only server: list and test), or nothing (null). */
   credentials: "manage" | "check" | null;
+  /** They may change BMO's settings, which a hub has once for all its projects: the hub permission `bmo.settings`, and no role with a "Cannot see" list. */
+  canSetBmo: boolean;
   loginRequired: boolean;
   me: SessionUser | null;
   /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
@@ -2817,12 +2819,27 @@ export interface HubProject {
   role: Role | null;
 }
 
-/** A small picture of a project's landscape: boxes and lines in a 0..w × 0..h space. */
+/** A small picture of a diagram: boxes and lines in a 0..w × 0..h space. */
 export interface Thumb {
   w: number;
   h: number;
   boxes: { x: number; y: number; w: number; h: number; kind: string; external: boolean }[];
   lines: [number, number, number, number][];
+}
+
+/** A diagram or a flow as the home page lists it. */
+export interface DiagramPicture {
+  key: string;
+  title: string;
+  level: DiagramLevel;
+  /** Null when there is nothing to draw: a diagram with no box, or one of code files, which the home page does not read. */
+  thumb: Thumb | null;
+}
+
+/** `GET /api/home/diagrams`: of the diagrams asked for (`recent=<project ID>/<diagram key>`, at most 12), those that are there and that the person sees, in the order asked. Nothing is said of the others. */
+export interface HomeDiagrams {
+  /** `project`: its ID, as in `HubInfo.projects`. */
+  diagrams: (DiagramPicture & { project: string; projectName: string })[];
 }
 
 export interface ProjectCard {
@@ -2839,6 +2856,10 @@ export interface ProjectCard {
   problems: { errors: number; warnings: number };
   lastCommit: { sha: string; date: string; author: string; subject: string } | null;
   thumb: Thumb | null;
+  /** The pinned diagrams (HUB-03) in the order of `AppState.pinned`, the first 6 at most. */
+  pins: DiagramPicture[];
+  /** How many more are pinned. */
+  morePins: number;
   /** The key the browser keeps "seen" notices under for this project: the same as NoticeList.scope (Wave 34). */
   noticeScope: string;
   /** For a person with a rule there: every number and the picture are of what they see. */
@@ -5896,6 +5917,11 @@ export interface FindResponse {
   hits: BmoFindHit[];
   /** Wave 14b: pieces of the code and the docs in the code folder, and attached files. */
   files: FindFiles;
+}
+
+/** The same with `files=0`: the files were not searched. */
+export interface FindResponseNoFiles extends Omit<FindResponse, "files"> {
+  files: null;
 }
 
 /** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */

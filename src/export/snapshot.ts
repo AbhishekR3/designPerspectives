@@ -195,6 +195,7 @@ const HUB: Clean<HubInfo> = {
   catalog: () => null,
   canAdmin: () => false,
   canManagePeople: () => false,
+  canSetBmo: () => false,
   credentials: () => null,
   loginRequired: () => false,
   me: () => null,
