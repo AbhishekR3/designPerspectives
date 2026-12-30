@@ -12,6 +12,7 @@ import { addBlockedReason } from "./canvas/connectRequired";
 import { automaticLabel } from "./canvas/lineShapes";
 import { paletteItems, type PaletteItem } from "./canvas/Palette";
 import { edgeCommentTarget } from "./common/comments";
+import { inDraft, markOf, mayOfferMark } from "./common/draftStatus";
 import { selectedNodeIds, type AppState, type CommentTarget, type Diagram, type DiagramEdge, type DiagramNode, type EdgeLayout, type Pt, type Selection, type Style } from "./types";
 import type { Clipboard } from "./hooks/useClipboard";
 import { stepRefusal } from "./drafts/undoText";
@@ -259,6 +260,14 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
           checked: n.external,
           testId: "ctx-external",
           onSelect: () => void mutate(() => api.updateElement(n.id, { external: !n.external })),
+        },
+      canEditEl &&
+        inDraft(state) &&
+        (markOf(state, n.id) || mayOfferMark(n, state)) && {
+          label: "Deprecated",
+          checked: !!markOf(state, n.id),
+          testId: "ctx-deprecated",
+          onSelect: () => void mutate(() => api.updateDraft(state.model.ref.slice("draft:".length), { deprecated: { id: n.id, on: !markOf(state, n.id) } })),
         },
       { sep: true },
       el && { label: "Copy", icon: "copy", shortcut: keys("Mod+C"), testId: "ctx-copy", onSelect: () => (clipboard.current = n.id) },

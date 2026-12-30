@@ -14,7 +14,8 @@ import { CHECKLIST_DIR } from "./checklist.js";
 import { codeFolderNow } from "./codeFiles.js";
 import { COMMENTS_DIR } from "./comments.js";
 import { DRAFTS_DIR } from "./drafts.js";
-import { BASE_DIR } from "./draftFiles.js";
+import { BASE_DIR, DRAFT_FILE } from "./draftFiles.js";
+import { readMarks } from "./draftStatus.js";
 import { REFERENCE_DIR } from "./reference.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { type GitSnapshot, isModelFile, logFor, modelFilesAt, modelFrom, parentOf, resolveRef, textsAt, type GitModels, type Repo } from "./git.js";
@@ -24,7 +25,7 @@ import { emptySidecar } from "./designPerspectivesFile.js";
 import { rolesOnDisk } from "./roles.js";
 import { NotFound, type ModelSource, type Project } from "./project.js";
 import { touchesHidden } from "./seenDrafts.js";
-import { closesPath, hidesKey, type HiddenSet } from "./visibility.js";
+import { closesPath, hidesKey, hidesObject, type HiddenSet } from "./visibility.js";
 import type { Sight } from "./visibleModel.js";
 import { isObj } from "./util.js";
 import { emptyWorkspace } from "./workspace.js";
@@ -214,6 +215,13 @@ function draftTouched(repo: Repo, id: string, sha: string, sight: Sight, hidden:
   if (!draft.present) return false; // not there at this side of the commit
   const base = at(`${DRAFTS_DIR}/${id}/${BASE_DIR}`);
   if (!base.present || touchesHidden(sight, base, draft)) return true;
+  // A Deprecated mark on a hidden part is in the draft's own file only, and the commit's words may be about it.
+  const meta = `${DRAFTS_DIR}/${id}/${DRAFT_FILE}`;
+  const about = textsAt(repo.cwd, sha, [meta]);
+  if (!about.has(meta)) return true;
+  const marks = readMarks(JSON.parse(about.get(meta) || "null"));
+  const seenBase = sight.hiddenIn(base);
+  if (marks.some((m) => [...hidden, seenBase].some((h) => hidesObject(h, m.id)))) return true;
   const file = `${DRAFTS_DIR}/${id}/code.json`;
   const plan = textsAt(repo.cwd, sha, [file]);
   if (!plan.has(file)) return true;

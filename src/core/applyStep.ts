@@ -3,10 +3,12 @@
  * back. `Drafts.apply` makes it and passes it to `Project.edit`, which calls it for the apply, each undo and each redo (`StepEffect`).
  *
  * The apply, in this order: a copy of what it takes away (recovery.ts), the code files (applyCode.ts), the model, the held items of an
- * import that is applied in part (the draft stays), the import's records, the comment threads a person chose to delete, and last the
- * draft, moved whole into the copy. When any of it fails, all of it is put back, and there is no step.
+ * import that is applied in part (the draft stays), the import's records, the comment threads a person chose to delete, the checklist
+ * items asked for elements marked Deprecated, and last the draft, moved whole into the copy. When any of it fails, all of it is put
+ * back, and there is no step. An item that cannot be written is no such failure: it is reported, and the apply stands.
  *
- * Undo: the draft and the import's records, the model, the code files, the threads. Redo: the same way again, but the threads stay.
+ * Undo: the draft and the import's records, the model, the code files, the threads, and the items that nobody changed since. Redo: the
+ * same way again, with those items again, but the threads stay: nothing is lost by that, while without its items a redo would lose them.
  * Both are all or nothing, except for what was changed since: a file that no longer holds what the step before left in it stays as it
  * is and is named in the report.
  * - The draft comes back byte for byte under its ID, which no new draft gets meanwhile (`Drafts.create`). Redo is refused once a person
@@ -31,6 +33,7 @@ import { foldApplied, dropPending, dropReview, ledgerPath, linkedOut, pendingPat
 import { AppliedCode } from "./applyCode.js";
 import { hashesIn } from "./attachmentRefs.js";
 import { CodePlan } from "./codeFiles.js";
+import type { ChecklistStore } from "./checklist.js";
 import type { CommentStore } from "./comments.js";
 import type { Snapshot } from "./diff.js";
 import type { DraftCopies } from "./draftCopies.js";
@@ -51,6 +54,13 @@ export interface ThreadRemoval {
   store: CommentStore;
   wanted: readonly string[];
   whyNot(before: Workspace, after: Workspace): (id: string) => string | null;
+}
+
+/** Checklist items to make with an apply, one for each element that is to be retired. `author`: whose items they are. */
+export interface RetireItems {
+  store: ChecklistStore;
+  author: string;
+  wanted: readonly { id: string; name: string }[];
 }
 
 export interface ApplyJob {
@@ -77,6 +87,9 @@ export interface ApplyJob {
   /** Refuse (ModelError) when a folder or a file of the draft is a link that this step would write, or move something, through. */
   refuseLinks(): void;
   threads: ThreadRemoval | null;
+  /** The IDs of the elements that the draft marked Deprecated; none for an apply that keeps the draft. */
+  marked: readonly string[];
+  items: RetireItems | null;
   /** What an agent changed in the draft: it goes with a draft that is applied whole. */
   copies: DraftCopies;
   /** Forget what this process holds of the draft. */
@@ -114,6 +127,8 @@ interface State {
   files: { now: DraftFiles; other: DraftFiles } | null;
   /** The deleted threads that an undo brings back. */
   threads: RecordCopy[];
+  /** The checklist items the apply made, as they were written; `removed`: the last undo took it away, so a redo brings it back. */
+  items: { copy: RecordCopy; removed: boolean }[];
 }
 
 /** A draft's folder at one moment. */
@@ -130,6 +145,10 @@ export class AppliedDraft implements StepEffect {
   /** What the apply did with the threads it was asked to delete. */
   readonly threadsDeleted: string[] = [];
   readonly threadsKept: { id: string; reason: string }[] = [];
+  /** By element ID: the checklist item the apply made for it, or why there is none. */
+  readonly items = new Map<string, { made: string } | { error: string }>();
+  /** The elements the draft marked Deprecated: undoing or redoing this is not for a person from whom one of them is hidden (seenDrafts.ts). */
+  readonly marked: readonly string[];
   /** The commit dp made that holds what the apply wrote (gitCommit.ts), by its short hash; null: none that dp knows of. */
   committed: string | null = null;
 
@@ -170,7 +189,8 @@ export class AppliedDraft implements StepEffect {
     this.store = new Recovery(main.root);
     this.mainBefore = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     this.code = new AppliedCode(main, job.plan);
-    this.next = this.state = { copy: null, noCopy: "", draft: job.partial ? "kept" : "back", left: null, records: null, files: null, threads: [] };
+    this.marked = job.marked;
+    this.next = this.state = { copy: null, noCopy: "", draft: job.partial ? "kept" : "back", left: null, records: null, files: null, threads: [], items: [] };
     this.outcome = this.nothingYet();
   }
 
@@ -265,6 +285,7 @@ export class AppliedDraft implements StepEffect {
     if (way === "undo") {
       this.codeBack();
       this.threadsBack();
+      this.itemsBack();
       this.next.left = this.outcome.draft === "missing" ? null : lookAt(this.job.folder);
       // Nothing is left that only the copy holds: it goes.
       const { copy } = this.next;
@@ -308,6 +329,7 @@ export class AppliedDraft implements StepEffect {
     // Only the first apply needs these, and they hold a model, and a request.
     if (job.partial) job.partial.held = null;
     if (job.threads) job.threads = { store: job.threads.store, wanted: [], whyNot: () => () => null };
+    if (job.items) job.items = { ...job.items, wanted: [] };
     for (const clear of this.onceDone) clear();
     if (way === "redo") {
       this.store.keepLast(APPLIES_KEPT, this.state.copy);
@@ -475,6 +497,7 @@ export class AppliedDraft implements StepEffect {
       dropReview(main.dir, id, { keepFile: true }); // the import file stays, as the record of what was proposed
     }
     this.removeThreads();
+    this.addItems();
     this.noteWritten();
   }
 
@@ -506,7 +529,7 @@ export class AppliedDraft implements StepEffect {
     const { store, wanted } = job.threads;
     const whyNot = job.threads.whyNot(this.mainBefore.workspace, job.main.workspace);
     const threads: RecordCopy[] = [];
-    const files = commentFiles(store.dir);
+    const files = recordStamps(store.dir);
     for (const id of wanted) {
       const reason = whyNot(id);
       if (reason) {
@@ -527,9 +550,36 @@ export class AppliedDraft implements StepEffect {
       }
     }
     next.threads = threads;
-    // An old single comments.json is split into a file for each thread by the first change, so the files are compared.
-    const now = commentFiles(store.dir);
-    for (const f of new Set([...files.keys(), ...now.keys()])) if (files.get(f) !== now.get(f)) this.wrote.push(f);
+    this.noteRecords(store.dir, files);
+  }
+
+  /** What changed in a folder of records since `before`. An old single file is split into a file for each record by the first change, so the files are compared. */
+  private noteRecords(dir: string, before: ReadonlyMap<string, string>): void {
+    const now = recordStamps(dir);
+    for (const f of new Set([...before.keys(), ...now.keys()])) if (before.get(f) !== now.get(f)) this.wrote.push(f);
+  }
+
+  /** The checklist items for the elements that are to be retired. One that cannot be written is reported, and never stops the apply. */
+  private addItems(): void {
+    const { job, next } = this;
+    if (!job.items?.wanted.length) return;
+    const { store, author, wanted } = job.items;
+    const items: State["items"] = [];
+    let before: ReadonlyMap<string, string> | null = null;
+    for (const { id, name } of wanted) {
+      try {
+        before ??= recordStamps(store.dir);
+        const made = store.retire(id, name, author);
+        this.back.push(() => store.remove(made));
+        const copy = store.copyOf(made);
+        if (copy) items.push({ copy, removed: false });
+        this.items.set(id, { made });
+      } catch (e) {
+        this.items.set(id, { error: e instanceof ModelError ? e.message : `It could not be added${codeOf(e)}.` });
+      }
+    }
+    next.items = items;
+    if (before) this.noteRecords(store.dir, before);
   }
 
   /** For a person who recovers by hand; undo has the thread in memory. */
@@ -588,6 +638,7 @@ export class AppliedDraft implements StepEffect {
     const { job, state, next } = this;
     this.swapRecord("ledger");
     next.threads = []; // they stay, so there is none for the next undo to bring back
+    this.itemsAgain();
     if (state.left === null) return;
     if (job.partial && state.files) {
       this.swapFiles(new DraftFiles(job.folder), (found) => state.files!.other.put(found, "redo"));
@@ -708,6 +759,53 @@ export class AppliedDraft implements StepEffect {
     next.threads = [];
   }
 
+  /** Take away the items that the apply made, each only while its file holds what dp wrote. One that somebody deleted stays deleted. */
+  private itemsBack(): void {
+    const { job, state, next, outcome } = this;
+    if (!job.items || !state.items.length) return;
+    const { store } = job.items;
+    let [removed, left] = [0, 0];
+    next.items = state.items.map((item) => {
+      const { copy } = item;
+      try {
+        const now = store.compare(copy);
+        if (now === "changed") left++;
+        if (now !== "same") return { copy, removed: false };
+        store.remove(copy.id);
+        this.back.push(() => void store.putBack(copy));
+        removed++;
+        return { copy, removed: true };
+      } catch (e) {
+        logError(`Could not remove checklist item ${copy.id}:`, e);
+        left++;
+        return { copy, removed: false };
+      }
+    });
+    if (removed) outcome.itemsRemoved = removed;
+    if (left) outcome.itemsLeft = left;
+  }
+
+  /** A redo makes again what the undo took away, with the same IDs and words. */
+  private itemsAgain(): void {
+    const { job, state, next, notes } = this;
+    if (!job.items || !state.items.length) return;
+    const { store } = job.items;
+    let failed = 0;
+    next.items = state.items.map((item) => {
+      const { copy, removed } = item;
+      if (!removed) return item;
+      try {
+        if (store.putBack(copy)) this.back.push(() => store.remove(copy.id));
+        return { copy, removed: false };
+      } catch (e) {
+        logError(`Could not make checklist item ${copy.id} again:`, e);
+        failed++;
+        return item;
+      }
+    });
+    if (failed) notes.push(`${failed} checklist item${failed === 1 ? "" : "s"} of this apply could not be made again. Add ${failed === 1 ? "it" : "them"} on the checklist.`);
+  }
+
   // ---------------------------------------------------------------- the import's records
 
   private recordPath(name: keyof Records): string {
@@ -754,8 +852,8 @@ interface ReadMeFile {
   apply: "written" | "removed" | "not touched, because it was changed since";
 }
 
-/** A key for each file of the comments: those in the folder, and the single file of an earlier dp beside it, under each name it gets (recordFiles.ts). */
-function commentFiles(dir: string): Map<string, string> {
+/** A key for each file of a folder of records (comments, checklist): those in it, and the single file of an earlier dp beside it, under each name it gets (recordFiles.ts). */
+function recordStamps(dir: string): Map<string, string> {
   const out = new Map<string, string>();
   const add = (folder: string, name: (n: string) => boolean): void => {
     for (const n of fs.existsSync(folder) ? fs.readdirSync(folder).filter(name) : []) {

@@ -101,7 +101,7 @@ describe.each(THEMES)("in the %s theme", (theme) => {
       lines: [c.line, c.selected, c.flowCurrent, c.lineIn, c.lineOut, ...Object.values(c.connection), ...c.pipelines],
       // A line that sums up others is quiet on purpose; it has a pattern of its own too.
       icons: [c.symbolStroke, ...Object.values(c.kindIcon), ...Object.values(c.kindHue)],
-      values: [...Object.values(c.change), ...Object.values(c.severity), ...Object.values(c.rating), ...Object.values(c.gap), ...c.technology, ...c.metric],
+      values: [...Object.values(c.status), ...Object.values(c.change), ...Object.values(c.severity), ...Object.values(c.rating), ...Object.values(c.gap), ...c.technology, ...c.metric],
     };
     for (const [what, list] of Object.entries(drawn))
       for (const colour of list) for (const on of [c.ground, c.card, c.externalCard]) expect(contrast(colour, on)!, `${what}: ${colour} on ${on}`).toBeGreaterThanOrEqual(3);
@@ -113,7 +113,17 @@ describe.each(THEMES)("in the %s theme", (theme) => {
     for (const on of [...SURFACES, "test-bg"]) expect(contrast(t.get("--field-line")!, t.get(`--${on}`)!)!, on).toBeGreaterThanOrEqual(3);
   });
   test("the values of one overlay do not look the same", () => {
-    for (const list of [Object.values(c.change), Object.values(c.severity), Object.values(c.rating), Object.values(c.gap), c.technology, c.metric, c.pipelines, Object.values(c.connection)])
+    for (const list of [
+      Object.values(c.status),
+      Object.values(c.change),
+      Object.values(c.severity),
+      Object.values(c.rating),
+      Object.values(c.gap),
+      c.technology,
+      c.metric,
+      c.pipelines,
+      Object.values(c.connection),
+    ])
       expect(new Set(list).size).toBe(list.length);
   });
 });

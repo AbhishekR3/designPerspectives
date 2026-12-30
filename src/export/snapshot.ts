@@ -145,6 +145,7 @@ const STATE: Clean<AppState> = {
   root: () => "",
   codeRoot: () => "",
   codeOff: () => undefined,
+  deprecated: () => undefined, // an export is never of a draft
   elements: "keep",
   relationships: "keep",
   diagrams: "keep",

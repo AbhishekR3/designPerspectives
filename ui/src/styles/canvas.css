@@ -191,6 +191,42 @@ button.drill-mark:hover {
 .c4-node.no-value {
   opacity: 0.5;
 }
+/* Status in a draft: under the bottom edge at the left, below the last row of badges, which can reach the edge. */
+.status-pill {
+  position: absolute;
+  bottom: -14px;
+  left: 8px;
+  z-index: var(--z-ov-chip);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--tag-text);
+  background: var(--tag-bg);
+  border: 1px solid;
+  border-radius: 999px;
+  padding: 1px 7px 1px 5px;
+  white-space: nowrap;
+}
+.status-pill.future {
+  border-color: var(--status-future);
+}
+.status-pill.future svg {
+  color: var(--status-future);
+}
+.status-pill.deprecated {
+  border-color: var(--status-deprecated);
+}
+.status-pill.deprecated svg {
+  color: var(--status-deprecated);
+}
+.status-pill.removed {
+  border-color: var(--status-removed);
+}
+.status-pill.removed svg {
+  color: var(--status-removed);
+}
 .c4-node.selected .card-bg,
 .c4-node.selected .shape-svg {
   outline: 2px solid var(--amber);

@@ -148,9 +148,9 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
 
   // ---- drafts. The one in a path is looked up by what the person's lists call it (core/drafts.ts named).
   "POST /api/drafts": { own: "core/drafts.ts create: a copy of main as it is; its answer is an ID, and with a list of changes what core/batchEdit.ts says of them, made on what the person sees" },
-  "PATCH /api/drafts/:id": { own: "core/drafts.ts update: refused for a draft that touches a hidden part" },
+  "PATCH /api/drafts/:id": { own: "core/drafts.ts update: refused for a draft that touches a hidden part, a Deprecated mark on one included; a mark is set only on an element the person sees" },
   "DELETE /api/drafts/:id": { own: "core/drafts.ts remove: refused for a draft that touches a hidden part" },
-  "POST /api/drafts/:id/apply": { own: "core/drafts.ts applyAndReport: the merge of what they see, carried into main; routes/commit.ts commitApplied" },
+  "POST /api/drafts/:id/apply": { own: "core/drafts.ts applyAndReport: the merge of what they see, carried into main, with follow-ups only for marked elements of it; routes/commit.ts commitApplied" },
   "GET /api/drafts/:id/apply-preview": { own: "core/drafts.ts previewWithResult: the merge of what they see, and showsOnApply, which names nothing to them; routes/commit.ts commitAhead" },
   "GET /api/drafts/:id/plan": { own: "core/drafts.ts plan: the base and the draft as they see them; the code without closed files" },
   "POST /api/drafts/:id/rebase": { own: "core/drafts.ts rebase: the update of what they see, carried into main" },

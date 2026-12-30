@@ -263,8 +263,10 @@ export function useModel(p: {
       const nextKey = opts.key ?? keyRef.current;
       applyVersion({ model, compare });
       setSelection(null);
-      setFilters((fs) => fs.filter((f) => f.spec !== "@changes"));
-      setOverlay((o) => (compare ? { kind: "changes" } : o?.kind === "changes" ? null : o));
+      // The status is of a draft: outside one its overlay and filters end.
+      const draft = model.startsWith("draft:");
+      setFilters((fs) => fs.filter((f) => f.spec !== "@changes" && (draft || f.spec !== "@status")));
+      setOverlay((o) => (compare ? { kind: "changes" } : o?.kind === "changes" || (!draft && o?.kind === "status") ? null : o));
       if (nextKey !== keyRef.current) {
         keyRef.current = nextKey;
         setKey(nextKey);

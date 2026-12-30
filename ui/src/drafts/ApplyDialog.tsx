@@ -17,6 +17,8 @@ import { ConsumersToTellList } from "./ConsumersToTell";
 import { SummaryChips } from "./DraftList";
 import { aboutCodeFile, updateHelps } from "./mergeEditorText";
 import { undoBefore, undoModelOnly } from "./undoText";
+import { followUpLines, followUpsToSend, type FollowUpChoice } from "../common/draftStatus";
+import { GoingAway } from "./GoingAway";
 import { EmptyNote } from "../common/Empty";
 
 /** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
@@ -82,6 +84,8 @@ export function ApplyDialog({
 }) {
   const [preview, setPreview] = useState<ApplyPreviewResponse | null>(null);
   const [deleteThreads, setDeleteThreads] = useState(true);
+  // Held by element, so that a choice survives a preview that is asked for anew.
+  const [retire, setRetire] = useState<ReadonlyMap<string, FollowUpChoice>>(new Map());
   // The answer of an apply that has something to say (threads, new numbers, what Undo will not bring back, a note), or after which the guided import goes on: shown until the person closes it (then the app is told).
   const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string>; next: InterviewSection | null } | null>(null);
   const part = useRef<Promise<string | null> | null>(null);
@@ -185,10 +189,10 @@ export function ApplyDialog({
       if (!calm.current) await new Promise<void>((done) => waiting.current.push(done));
       if (shown.current?.of !== preview.of) return void (shown.current && sayChanged("pressed"));
       const mine = preview.threads.filter((t) => t.mayDelete);
-      const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : [], preview.of);
+      const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : [], preview.of, followUps);
       const from = r.kept ? null : ((await part.current) ?? null);
       const next = from ? await partAfter(from) : null;
-      if (next || (r.commit && commitSays(r.commit)) || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
+      if (next || r.followUps?.length || (r.commit && commitSays(r.commit)) || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
         setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])), next });
         return;
       }
@@ -211,7 +215,12 @@ export function ApplyDialog({
   const cs = preview?.changes;
   const empty = cs && cs.summary.added + cs.summary.changed + cs.summary.removed + cs.summary.layout + cs.summary.code === 0;
   const writesCode = withCode && !!preview && preview.code.length > 0;
-  const before = undoBefore(!!held, writesCode);
+  const followUps = conflicts.length === 0 ? followUpsToSend(preview?.deprecated, preview?.mayFollowUp, retire) : [];
+  const before = undoBefore(
+    !!held,
+    writesCode,
+    followUps.some((f) => f.as === "checklist"),
+  );
   const threads = preview?.threads ?? [];
   const others = threads.filter((t) => !t.mayDelete).length;
   // The update is offered for what it can help with; a changed code file is left to the person either way.
@@ -260,6 +269,13 @@ export function ApplyDialog({
                 .map((line) => (
                   <p key={line}>{codeSpans(line)}</p>
                 ))}
+            </div>
+          )}
+          {result.r.followUps && (
+            <div data-testid="apply-follow-ups">
+              {followUpLines(result.r.followUps).map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
             </div>
           )}
           {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason, result.r.kept)}</p>}
@@ -446,6 +462,7 @@ export function ApplyDialog({
               </details>
             </div>
             <SummaryChips s={cs.summary} />
+            {preview.deprecated && <GoingAway marked={preview.deprecated} may={preview.mayFollowUp} chosen={retire} onChoose={setRetire} partial={partial} disabled={busy} />}
             <ConsumersToTellList who={preview} partial={partial} onShowLine={onShowLine} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>

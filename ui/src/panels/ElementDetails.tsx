@@ -17,6 +17,7 @@ import { CouplingSection } from "./CouplingSection";
 import type { ElementSummary } from "../types";
 import type { Common } from "./panelProps";
 import { rateOne } from "../common/rateOne";
+import { DeprecatedField } from "./DeprecatedField";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, CharacteristicsEditor, CostEditor } from "./listEditors";
 
 /** `editable`: the version can be changed and the box is not a removed one. */
@@ -86,6 +87,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
           </button>
         </p>
       )}
+      <DeprecatedField element={element} editable={editable} state={state} diagram={diagram} mutate={mutate} />
       <Fields loose>
         {(element.kind === "person" || element.kind === "softwareSystem") && (
           <label className="check">

@@ -156,6 +156,8 @@ export interface Access {
   canEdit: (d: DraftInfo) => boolean;
   /** Whether the user may see where on this computer a code folder of its own is (in a hub: `hub.admin`). */
   codePath: boolean;
+  /** The request is a coding agent's: it is not told of a draft's Deprecated marks. */
+  agent: boolean;
 }
 
 /** The code folder as the person may see it: in a hub, one apart from the project can be anywhere on this computer, so only people who run the hub get its whole path, and everyone else its name. */
@@ -209,6 +211,7 @@ export function state(
   const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
   // Never for a person with a list: it would tell them that there is something, and who sees it.
   const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx) : undefined;
+  const deprecated = drafts && sel?.ref.startsWith("draft:") && !access?.agent ? drafts.marksIn(sel.ref.slice("draft:".length), ws) : [];
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,
@@ -260,6 +263,7 @@ export function state(
     compare: sel?.cmp && sel.cmpRef ? { against: sel.cmpRef, title: sel.cmpTitle ?? sel.cmpRef, summary: diffModels(sel.cmp, src, sel.cmpRef, codePair(sel)).summary } : null,
     ...(sight && isVisibleModel(src) ? { partial: { role: sight.rule.name, ...(sel?.marks ?? src.marks) } } : {}),
     ...(audience ? { audience } : {}),
+    ...(deprecated.length ? { deprecated } : {}),
   };
 }
 
@@ -746,6 +750,7 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
     };
     return {
       me: w.user,
+      agent: !!w.agent,
       loginRequired: w.loginRequired,
       can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, canOpenHere(opener, c)),
       permissions: heldPermissions(w),

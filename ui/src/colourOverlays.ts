@@ -1,6 +1,6 @@
 /**
  * Overlays colour objects by one attribute: a tag group, an architecture characteristic (rating
- * 1-5), monthly cost (by band), technology, the findings dp has about them, a coupling figure, or changes against another version of the model. Filters focus on (dim everything else) or hide the
+ * 1-5), monthly cost (by band), technology, the findings dp has about them, a coupling figure, changes against another version of the model, or the status in a draft. Filters focus on (dim everything else) or hide the
  * objects that have one value of an overlay.
  */
 import { CHAR_OVERLAY, GAP_BANDS, GAP_OVERLAY, gapBand, gapOf, gapText, neededFor, noGapText, overlayCharacteristic } from "../../src/shared/characteristics.js";
@@ -8,8 +8,9 @@ import { colourOf } from "./canvas/looks.js";
 import { COLOURS, shownColour, type Colours } from "./colours.js";
 import { SEVERITIES, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
 import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
+import { DRAFT_STATUSES, inDraft, STATUS_WORD, statusOf } from "./common/draftStatus.js";
 import { bandOf, chipSpoken, chipText, metricBands, metricLabel, noneLabel, type MetricMarks } from "./common/metricsText.js";
-import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
+import type { AppState, CostSettings, Diagram, DiagramNode, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
 export type OverlaySpec =
   | { kind: "tag"; name: string }
@@ -19,7 +20,8 @@ export type OverlaySpec =
   | { kind: "tech" }
   | { kind: "findings" }
   | { kind: "metric"; name: MetricFigureId }
-  | { kind: "changes" }; // added / changed / removed, when a compared version is shown
+  | { kind: "changes" } // added / changed / removed, when a compared version is shown
+  | { kind: "status" }; // Live / Future / Deprecated / Removed, while a draft is shown
 
 /** A value of an overlay as shown in the legend: `key` identifies it in filters. */
 export interface OverlayItem {
@@ -44,7 +46,7 @@ export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r
 /** A stored rating that counts as rated: a finite number of at least 1 (anything else shows as not rated). */
 export const isRated = (r: unknown): r is number => typeof r === "number" && Number.isFinite(r) && r >= 1;
 
-/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings", "@metric:<figure>", "@char:<name>" or "@gap:<name>". */
+/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings", "@status", "@metric:<figure>", "@char:<name>" or "@gap:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
   if (s.kind === "char") return `${CHAR_OVERLAY}${s.name}`;
@@ -58,6 +60,7 @@ export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
   if (v === "@tech") return { kind: "tech" };
   if (v === "@changes") return { kind: "changes" };
   if (v === "@findings") return { kind: "findings" };
+  if (v === "@status") return { kind: "status" };
   if (v.startsWith(METRIC_OVERLAY)) {
     const name = v.slice(METRIC_OVERLAY.length);
     return isMetricFigure(name) ? { kind: "metric", name } : null;
@@ -76,6 +79,7 @@ export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGr
   if (s.kind === "tag") return visibleGroups.some((g) => g.name === s.name);
   if (s.kind === "char" || s.kind === "gap") return state.characteristics.some((c) => c.name === s.name);
   if (s.kind === "changes") return state.compare !== null;
+  if (s.kind === "status") return inDraft(state);
   return true;
 }
 
@@ -95,6 +99,7 @@ export function specLabel(s: OverlaySpec): string {
   if (s.kind === "cost") return "Cost";
   if (s.kind === "changes") return "Changes";
   if (s.kind === "tech") return "Technology";
+  if (s.kind === "status") return "Status";
   if (s.kind === "findings") return "Findings";
   if (s.kind === "metric") return metricLabel(s.name);
   if (s.kind === "gap") return `${s.name} gap`;
@@ -108,6 +113,7 @@ export function noValueLabel(s: OverlaySpec): string {
   if (s.kind === "cost") return "No cost";
   if (s.kind === "changes") return "Unchanged";
   if (s.kind === "findings") return "No finding";
+  if (s.kind === "status") return "Not in this draft";
   if (s.kind === "metric") return noneLabel(s.name);
   return "No value";
 }
@@ -157,6 +163,7 @@ export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram, c
   if (s.kind === "gap") return GAP_BANDS.map((b) => ({ key: b.key, label: b.label, color: c.gap[b.key] }));
   if (s.kind === "findings") return SEVERITIES.map((v) => ({ key: v, label: SEVERITY_WORD[v], color: c.severity[v] }));
   if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: valueColour(b.color, c) ?? "" }));
+  if (s.kind === "status") return DRAFT_STATUSES.map((k) => ({ key: k, label: STATUS_WORD[k], color: c.status[k] }));
   if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k]!, color: c.change[k] }));
   return [...techColors(diagram, c).entries()].map(([t, color]) => ({ key: t, label: t, color }));
 }
@@ -184,7 +191,7 @@ export type FindingMarks = ReadonlyMap<string, FindingMark> | null;
 
 export function overlayOf(
   s: OverlaySpec,
-  el: ElementSummary & { change?: string },
+  el: ElementSummary & { change?: DiagramNode["change"]; ghost?: boolean },
   state: AppState,
   techs: Map<string, string>,
   c: Colours,
@@ -203,6 +210,10 @@ export function overlayOf(
   }
   if (s.kind === "changes") {
     return el.change ? { key: el.change, chip: CHANGE_LABEL[el.change]!, color: changeColour(el.change, c) } : { key: null, chip: "Unchanged", color: null };
+  }
+  if (s.kind === "status") {
+    const status = statusOf(el, state);
+    return status ? { key: status, chip: STATUS_WORD[status], color: c.status[status] } : { key: null, chip: "Not in this draft", color: null };
   }
   if (s.kind === "tag") {
     const v = el.tags[s.name] ?? null;
@@ -249,7 +260,14 @@ export function filterKnown(f: Filter, marks: FindingMarks = null, metrics: Metr
   return !!s && (s.kind !== "findings" || !!marks) && (s.kind !== "metric" || !!metrics);
 }
 
-export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>, marks: FindingMarks = null, metrics: MetricMarks = null): boolean {
+export function matchesFilter(
+  f: Filter,
+  el: ElementSummary & { change?: DiagramNode["change"]; ghost?: boolean },
+  state: AppState,
+  techs: Map<string, string>,
+  marks: FindingMarks = null,
+  metrics: MetricMarks = null,
+): boolean {
   const s = decodeSpec(f.spec);
   // Not known is not "No finding": nothing is focused or hidden by it until the findings are there.
   if (!s || !filterKnown(f, marks, metrics)) return false;

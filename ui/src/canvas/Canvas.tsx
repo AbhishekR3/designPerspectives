@@ -23,6 +23,7 @@ import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
+import type { PillStatus } from "../common/draftStatus";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
@@ -77,6 +78,8 @@ export interface NodeDecor {
   focused: boolean;
   outOfFocus: boolean;
   costLabel: string | null;
+  /** The status pill of a box in a draft; absent or null: none. */
+  status?: PillStatus | null;
 }
 
 export interface LayoutPatch {
@@ -564,6 +567,7 @@ export function Canvas({
         dimmed: (!!step && !activeNodes.has(n.id)) || dec.outOfFocus,
         focused: dec.focused,
         costLabel: dec.costLabel,
+        status: dec.status ?? null,
         comments: n.ghost ? null : (commentCounts.element[n.id] ?? null),
         testing: testing?.nodes[n.id] ?? null,
         contract: n.ghost ? null : (contracts?.nodes.get(n.id) ?? null),

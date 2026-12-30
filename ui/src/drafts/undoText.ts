@@ -42,6 +42,7 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
       if (!a.note) lines.push("The draft is not back.");
     }
   }
+  if (way === "undo") lines.push(...itemLines(a));
   if (a.codeLeft.length) {
     lines.push(a.codeLeft.length === 1 ? "1 code file was left as it is:" : `${a.codeLeft.length} code files were left as they are:`);
     for (const f of a.codeLeft.slice(0, LEFT_NAMED)) lines.push(`${f.path}: ${f.reason}`);
@@ -51,7 +52,15 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
   if (committed) lines.push(afterUndoCommit(committed));
   if (a.note) lines.push(a.note);
   const offersDraft = way === "undo" && a.draft === "restored";
-  return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed, offersDraft };
+  return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed || (way === "undo" && !!a.itemsLeft), offersDraft };
+}
+
+/** What an undo did to the checklist items that the apply had made. */
+function itemLines({ itemsRemoved: gone, itemsLeft: left }: Pick<UndoneApply, "itemsRemoved" | "itemsLeft">): string[] {
+  return [
+    ...(gone ? [gone === 1 ? "The checklist item it made is gone too." : `The ${gone} checklist items it made are gone too.`] : []),
+    ...(left ? [left === 1 ? "1 checklist item stays, because somebody changed it." : `${left} checklist items stay, because somebody changed them.`] : []),
+  ];
 }
 
 /** Why this person cannot take the next step back (or again): it is the apply of a draft. Null: they can, or there is none. */
@@ -68,9 +77,14 @@ const WHILE = `as long as dp keeps running, no file of the model is changed outs
 
 /**
  * Said before an apply: what becomes of the draft, in a sentence, and behind "What Undo brings back" the rest.
- * `held`: the draft stays, with what is not accepted.
+ * `held`: the draft stays, with what is not accepted. `items`: the apply makes checklist items.
  */
-export function undoBefore(held: boolean, writesCode: boolean): { draft: string; back: string } {
+export function undoBefore(held: boolean, writesCode: boolean, items = false): { draft: string; back: string } {
+  const said = undoWords(held, writesCode);
+  return items ? { ...said, back: `${said.back} It also takes away the checklist items this apply makes, unless somebody changed them.` } : said;
+}
+
+function undoWords(held: boolean, writesCode: boolean): { draft: string; back: string } {
   if (held)
     return {
       draft: `${writesCode ? "The code edits are written to the code folder. " : ""}The draft is not deleted.`,
