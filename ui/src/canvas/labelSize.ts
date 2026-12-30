@@ -39,7 +39,7 @@ const WIDTH = new Map(LETTERS.flatMap(([letters, w]) => [...letters].map((c) => 
 const widthOf = (c: string): number => WIDTH.get(c) ?? (c < "\u0500" ? 0.78 : 1.02);
 
 /** The width of a text in a size of the font, on one line. */
-function textWidth(text: string, size: number): number {
+export function textWidth(text: string, size: number): number {
   let w = 0;
   for (const c of text) w += widthOf(c);
   return w * size;
@@ -56,10 +56,11 @@ export interface LabelContent {
   fontSize?: number;
 }
 
-/** Lines needed to wrap `text` into `width` pixels, by words, breaking words that are too long. */
-function wrapLines(text: string, size: number, width: number): number {
+/** The lines needed to wrap `text` into `width` pixels, by words, breaking words that are too long, and how wide the widest of them is. */
+export function wrapLines(text: string, size: number, width: number): { lines: number; widest: number } {
   const space = textWidth(" ", size);
   let lines = 0;
+  let widest = 0;
   for (const para of text.split("\n")) {
     let used = 0;
     let n = 1;
@@ -70,14 +71,16 @@ function wrapLines(text: string, size: number, width: number): number {
         if (used > 0) n++;
         while (w > width) {
           n++;
+          widest = width;
           w -= width - size / 2; // a line of a broken word ends where the next letter has no room
         }
         used = w;
       }
+      widest = Math.max(widest, used);
     }
     lines += n;
   }
-  return Math.max(1, lines);
+  return { lines: Math.max(1, lines), widest };
 }
 
 export function estimateLabelSize(c: LabelContent): { w: number; h: number } {
@@ -91,9 +94,9 @@ export function estimateLabelSize(c: LabelContent): { w: number; h: number } {
   const chipW = c.chip ? Math.min(inner, badge(c.chip)) : 0;
   const w = Math.min(MAX_W, Math.ceil(Math.max(textWidth(c.text, font), techW, badgesW, chipW)) + FRAME_X);
 
-  const lines = Math.min(TEXT_LINES, wrapLines(c.text, font, inner));
+  const lines = Math.min(TEXT_LINES, wrapLines(c.text, font, inner).lines);
   let h = FRAME_Y + lines * LINE * (font / FONT);
-  if (tech) h += TECH_H * wrapLines(tech, TECH_FONT, inner - TECH_ICON);
+  if (tech) h += TECH_H * wrapLines(tech, TECH_FONT, inner - TECH_ICON).lines;
   if (chipW) h += 2 + BADGE_ROW;
   if (badgeW.length) {
     let rows = 1;

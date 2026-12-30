@@ -21,13 +21,15 @@ import { viewToShow } from "./viewToShow";
 import { selectionFocus } from "./selectionFocus";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import type { PillStatus } from "../common/draftStatus";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
 import { PictureHeads, pictureFile, pictureFont, takePicture } from "./PictureFrame";
+import { useLayoutLimits } from "../hooks/useLayoutLimits";
 import { useColours } from "../hooks/useTheme";
+import { detailAt, type Detail } from "./detail";
 import { CUSTOM_HEADS, edgeColor } from "./looks";
 import { FOCUS_WORDS, MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
@@ -242,6 +244,24 @@ function ZoomVar() {
     const settled = window.setTimeout(() => dom?.style.setProperty("--zoom", String(zoom)), 100);
     return () => window.clearTimeout(settled);
   }, [dom, zoom]);
+  return null;
+}
+
+/**
+ * How much the boxes and lines say at this zoom (detail.ts), as `data-detail` on the canvas: the stylesheet shows and hides, and nothing is drawn again.
+ * `whole`: everything, however far out: in a picture, and in System Testing.
+ */
+function DetailLevel({ whole }: { whole: boolean }) {
+  const limits = useLayoutLimits();
+  const dom = useStore((s) => s.domNode);
+  const last = useRef<Detail>("near");
+  const level = useStore((s) => detailAt(s.transform[2], last.current, limits));
+  const shown = whole ? "near" : level;
+  // Before the browser paints, and before a picture is measured.
+  useLayoutEffect(() => {
+    last.current = level;
+    dom?.closest(".canvas")?.setAttribute("data-detail", shown);
+  }, [dom, level, shown]);
   return null;
 }
 
@@ -866,6 +886,7 @@ export function Canvas({
         hasNotes: e.hasNotes,
         stageCount: e.stageCount,
         variantOnly: !!onlyHereSteps && !!e.steps?.some((n) => onlyHereSteps.includes(n)),
+        steps: e.steps?.length ? e.steps.join(", ") : undefined,
         chip: conditionChipText(e.conditions),
         chipTitle: e.conditions.chips.length ? [...new Set(e.relationshipIds.map((id) => conditionTexts[id]).filter(Boolean))].join("; ") : undefined,
         comments: commentsOf(e),
@@ -1347,6 +1368,7 @@ export function Canvas({
           </svg>
         )}
         <ZoomVar />
+        <DetailLevel whole={capturing || !!testing} />
         <DotGrid />
         <Controls
           showInteractive={false}
