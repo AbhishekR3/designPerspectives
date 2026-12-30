@@ -88,7 +88,7 @@ test.describe("the three levels", () => {
     await isAt(page, "near");
     const near = await size();
     expect((await inBox(page, "single-page-application")).join(" ")).toMatch(/^Single-Page Application Provides .* Container · JavaScript, Angular \$40\/mo ★ Scalability$/);
-    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* Sensitive: confidential Used hourly/);
+    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* \$1,210\/mo .* Sensitive: confidential \+3$/);
     expect(await seenLabels(page)).toHaveLength(await page.locator(".edge-label").count());
 
     await zoomTo(page, MIDDLE);

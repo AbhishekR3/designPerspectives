@@ -16,9 +16,10 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { boxFit, descSize, footOf, kindSize, roomIn, techWidth, type MarkId } from "./boxFit";
 import { canvasInsets } from "./coveredEdges";
 import { detailSizes } from "./detail";
-import { estimateLabelSize } from "./labelSize";
+import { estimateLabelSize, textWidth } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
 import { Icon, iconFor } from "../common/icons";
 import { plural } from "../common/plural";
@@ -38,7 +39,7 @@ import {
   type PortPair,
   type RouteEnd,
 } from "./routing";
-import { Shape, shapeInset } from "./typeSymbols";
+import { Shape } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
@@ -427,8 +428,83 @@ function Mark({ data, plain, className, title, testId, children }: { data: C4Nod
   );
 }
 
-/** Kept free above the name of a person, where the badge stands in the edge of the box, and as much below it: the name stays in the middle. */
-const PERSON_TOP = 16;
+/** A mark of a box: how it is drawn, and what "+2" says of it where the box has no room for it. */
+interface BoxMark {
+  id: MarkId;
+  text: string;
+  said: string;
+  cls: string;
+  /** `always`: beside its words too, not only where it stands for them. */
+  icon?: { name: string; size: number; always: boolean };
+  attrs: Record<string, string>;
+}
+
+/** The marks that a lens shows on a box, in the order in which they are drawn. */
+function marksOf(data: C4NodeData): BoxMark[] {
+  const { el } = data;
+  const has = (s: Section) => data.sections.includes(s);
+  const out: BoxMark[] = [];
+  if (has("cost") && data.costLabel && !data.overlay) {
+    const inside = `with everything inside it${data.partial ? ` (${VISIBLE_ONLY})` : ""}`;
+    out.push({ id: "cost", text: data.costLabel, said: `${data.costLabel} ${inside}`, cls: "cost", attrs: { "data-tip": `Monthly cost, ${inside}` } });
+  }
+  const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
+  if (has("characteristics") && driving.length > 0) {
+    const said = `Driving characteristics: ${driving.join(", ")}`;
+    const short = driving.length > 2 ? `${driving.slice(0, 2).join(", ")} +${driving.length - 2}` : driving.join(", ");
+    out.push({ id: "characteristics", text: `★ ${short}`, said, cls: "subtle", attrs: { title: said } });
+  }
+  if (has("sensitive") && el.sensitivityLevel) {
+    const text = `Sensitive: ${el.sensitivityLevel}`;
+    const attrs = { "data-tip": `Data sensitivity: ${el.sensitivityLevel}`, "data-testid": `sensitive-${el.id}` };
+    out.push({ id: "sensitive", text, said: text, cls: `sens-${el.sensitivityLevel}`, icon: { name: "lock", size: 11, always: false }, attrs });
+  }
+  const freq = el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0];
+  if (has("usage") && freq) out.push({ id: "usage", text: `Used ${freq}`, said: `Used ${freq}`, cls: "subtle", attrs: { "data-tip": `How often it is used: ${freq}` } });
+  if (has("usage") && data.usedBy > 0) {
+    const tip = `Used by ${data.usedBy} elements: a shared resource (a library or a service)`;
+    const attrs = { "data-tip": tip, "aria-label": tip, "data-testid": `used-by-${el.id}` };
+    out.push({ id: "usedBy", text: `Used by ${data.usedBy}`, said: `Used by ${data.usedBy} elements`, cls: "subtle", attrs });
+  }
+  if (has("notes") && el.notes) {
+    const attrs = { "data-tip": "Has notes: select the box and open Details to read them", "data-testid": `notes-${el.id}` };
+    out.push({ id: "notes", text: "Notes", said: "Notes", cls: "subtle", attrs });
+  }
+  if (has("tradeoffs") && el.tradeoffs.length > 0) {
+    const attrs = { "data-tip": el.tradeoffs.map((t) => `${t.kind}: ${t.text}`).join("\n") };
+    out.push({ id: "tradeoffs", text: `Tradeoffs ${el.tradeoffs.length}`, said: plural(el.tradeoffs.length, "tradeoff"), cls: "subtle", attrs });
+  }
+  if (data.contract) {
+    const said = badgeWords(data.contract);
+    const tip = `${said}: select the box, open Details, then the relationship`;
+    const attrs = { "data-tip": tip, "aria-label": said, role: "img", "data-testid": `contract-node-${el.id}`, "data-state": data.contract };
+    out.push({ id: "contract", text: "Contract", said, cls: `contract-badge ${data.contract}`, icon: { name: STATE_ICON[data.contract], size: 10, always: true }, attrs });
+  }
+  if (has("code") && el.codePaths.length > 0 && el.kind !== "file")
+    out.push({ id: "code", text: "Code", said: "Linked to code", cls: "subtle", attrs: { "data-tip": `Linked to code: ${el.codePaths.join(", ")}` } });
+  return out;
+}
+
+/** The marks that a box shows, and "+2" for those it has no room for (boxFit.ts). `edge`: they stand on its lower edge, a mark that warns as its icon. */
+function BoxMarks({ id, marks, left, rows, edge }: { id: string; marks: BoxMark[]; left: BoxMark[]; rows: number; edge: boolean }) {
+  if (!marks.length && !left.length) return null;
+  const more = `${left.length} more: ${left.map((m) => m.said).join(", ")}`;
+  return (
+    <div className={edge ? "c4-badges on-edge" : "c4-badges"} style={edge ? undefined : ({ "--rows": rows } as CSSProperties)}>
+      {marks.map((m) => (
+        <span key={m.id} className={`badge ${m.cls}`} {...m.attrs}>
+          {m.icon && <Icon name={m.icon.name} size={m.icon.size} className={m.icon.always || edge ? undefined : "mark-icon"} />}
+          {m.icon?.always ? ` ${m.text}` : m.text}
+        </span>
+      ))}
+      {left.length > 0 && (
+        <span className="badge subtle" role="img" aria-label={more} data-tip={more} data-testid={`more-marks-${id}`}>
+          {`+${left.length}`}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const OPEN_HINT = "Double-click to open the connector detail";
 /**
@@ -474,18 +550,27 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   }, [data.renameNow]);
   const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color }, colours);
   const { type, outline, stroke } = look;
-  const inset = outline ? shapeInset(type, w, h) : { top: 10, bottom: 10, left: 12, right: 12 };
   const fs = el.style?.fontSize ?? 14;
-  const has = (s: Section) => data.sections.includes(s);
-  const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
-  const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
-  // The sizes of its texts where the diagram is zoomed out: worked out with the box, and only used by the stylesheet (`data-detail`).
   const isPerson = el.kind === "person";
-  const second = techs || typeLabel(el);
-  const [roomW, roomH] = [w - inset.left - inset.right, h - Math.max(inset.top, isPerson ? PERSON_TOP : 0) - Math.max(inset.bottom, isPerson ? PERSON_TOP : 0)];
-  const sizes = useMemo(() => detailSizes({ name: el.name, second, size: fs, symbol: !isPerson, w: roomW, h: roomH }), [el.name, second, fs, isPerson, roomW, roomH]);
+  const techs = data.showTechnology && el.technologies?.length ? el.technologies : [];
+  const kind = typeLabel(el);
+  const more = el.kind === "stage" && el.linkedElementName ? `→ ${el.linkedElementName}` : el.kind === "file" && el.lineCount != null ? plural(el.lineCount, "line") : "";
+  const description = data.showDescriptions ? el.description : "";
+  const marks = marksOf(data);
+  // What fits into the box close up, and the sizes of its texts where the diagram is zoomed out (`data-detail`). Worked out again only when one of its texts changes.
+  const said = JSON.stringify([techs, marks.map((m) => [m.id, m.text])]);
+  const { fit, sizes } = useMemo(() => {
+    const room = roomIn(outline ? type : isPerson ? "person" : "box", w, h);
+    // Large letters keep a little more air.
+    const air = isPerson ? 0 : 4;
+    const texts = { name: el.name, size: fs, symbol: !isPerson };
+    return {
+      fit: boxFit({ ...texts, description, more: !!more, kind, technologies: techs, marks: marks.map((m) => ({ id: m.id, text: m.text, icon: m.icon?.always })) }, room),
+      sizes: detailSizes({ ...texts, second: techs.length ? techWidth(techs) : textWidth(kind, 1), w: room.w, h: room.h - air, spare: room.spare * 2 + air }),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [el.name, fs, isPerson, description, !more, kind, said, outline, type, w, h]);
   const ofVisible = data.partial ? ` (${VISIBLE_ONLY})` : "";
-  const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
   const symbol = el.kind !== "person" && el.archType ? data.archTypes.find((a) => a.id === el.archType)?.label : undefined;
   const symbolName = symbol ?? (type === "person" ? "Person" : KIND_LABEL[el.kind]);
@@ -537,8 +622,12 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     "--second-middle": `${sizes.second ?? 0}px`,
     "--name-far": `${sizes.far.size}px`,
     "--lines-far": sizes.far.lines,
+    "--lines-near": fit.nameLines,
+    "--width-near": fit.nameWidth ? `${fit.nameWidth}px` : "100%",
+    ...(outline && footOf(type, h) && { "--foot": `${footOf(type, h)}px` }),
     ...(look.quiet && { "--on-fill": look.quiet }),
   } as CSSProperties;
+  const boxMarks = <BoxMarks id={el.id} marks={marks.filter((m) => fit.marks.includes(m.id))} left={marks.filter((m) => fit.left.includes(m.id))} rows={fit.rows} edge={fit.onEdge} />;
   return (
     <div className={cls} style={style} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
@@ -609,7 +698,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           <Icon name={STATUS_ICON[data.status]} size={10} /> {STATUS_WORD[data.status]}
         </span>
       )}
-      <div className="c4-content" style={{ paddingTop: inset.top, paddingBottom: inset.bottom, paddingLeft: inset.left, paddingRight: inset.right }}>
+      <div className="c4-content" style={{ paddingTop: fit.top, paddingBottom: fit.bottom, paddingLeft: fit.sideLeft, paddingRight: fit.sideRight }}>
         <div className="c4-title">
           {el.kind !== "person" && (
             <span className="c4-icon" style={{ color: look.icon }} data-tip={symbolName}>
@@ -660,86 +749,27 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
             </span>
           )}
         </div>
-        {data.showDescriptions && el.description && (
-          <div className="c4-desc" style={{ fontSize: Math.max(10, fs - 4) }}>
-            {el.description}
+        {description && (
+          <div className={`c4-desc${fit.descLines ? "" : " no-room"}`} style={{ fontSize: descSize(fs), WebkitLineClamp: fit.descLines || 1 }}>
+            {description}
           </div>
         )}
-        {el.kind === "stage" && el.linkedElementName && <div className="c4-type c4-more">→ {el.linkedElementName}</div>}
-        {el.kind === "file" && el.lineCount != null && <div className="c4-type c4-more">{plural(el.lineCount, "line")}</div>}
-        <div className="c4-type" style={{ fontSize: Math.max(9, fs - 5) }}>
-          <span className={techs ? "c4-kind" : undefined}>
-            {typeLabel(el)}
-            {techs && " "}
+        {more && <div className={`c4-type c4-more${fit.more ? "" : " no-room"}`}>{more}</div>}
+        <div className={`c4-type${fit.kind ? "" : " no-room"}`} style={{ fontSize: kindSize(fs) }}>
+          <span className={techs.length ? `c4-kind${fit.kindWord ? "" : " no-room"}` : undefined}>
+            {kind}
+            {techs.length > 0 && " "}
           </span>
-          {techs && (
+          {techs.length > 0 && (
             <span className="c4-tech">
-              <span className="c4-kind">· </span>
-              {techs}
+              <span className={`c4-kind${fit.kindWord ? "" : " no-room"}`}>· </span>
+              {techs.join(", ")}
             </span>
           )}
         </div>
-        <div className="c4-badges">
-          {has("cost") && data.costLabel && !overlay && (
-            <span className="badge cost" data-tip={`Monthly cost, with everything inside it${ofVisible}`}>
-              {data.costLabel}
-            </span>
-          )}
-          {has("characteristics") && driving.length > 0 && (
-            <span className="badge subtle" title={`Driving characteristics: ${driving.join(", ")}`}>
-              ★ {driving.length > 2 ? `${driving.slice(0, 2).join(", ")} +${driving.length - 2}` : driving.join(", ")}
-            </span>
-          )}
-          {has("sensitive") && el.sensitivityLevel && (
-            <span className={`badge sens-${el.sensitivityLevel}`} data-tip={`Data sensitivity: ${el.sensitivityLevel}`} data-testid={`sensitive-${el.id}`}>
-              <Icon name="lock" size={11} className="mark-icon" />
-              Sensitive: {el.sensitivityLevel}
-            </span>
-          )}
-          {has("usage") && freq && (
-            <span className="badge subtle" data-tip={`How often it is used: ${freq}`}>
-              Used {freq}
-            </span>
-          )}
-          {has("usage") && data.usedBy > 0 && (
-            <span
-              className="badge subtle"
-              data-tip={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
-              aria-label={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
-              data-testid={`used-by-${el.id}`}
-            >
-              Used by {data.usedBy}
-            </span>
-          )}
-          {has("notes") && el.notes && (
-            <span className="badge subtle" data-tip="Has notes: select the box and open Details to read them" data-testid={`notes-${el.id}`}>
-              Notes
-            </span>
-          )}
-          {has("tradeoffs") && el.tradeoffs.length > 0 && (
-            <span className="badge subtle" data-tip={el.tradeoffs.map((t) => `${t.kind}: ${t.text}`).join("\n")}>
-              Tradeoffs {el.tradeoffs.length}
-            </span>
-          )}
-          {data.contract && (
-            <span
-              className={`badge contract-badge ${data.contract}`}
-              data-tip={`${badgeWords(data.contract)}: select the box, open Details, then the relationship`}
-              aria-label={badgeWords(data.contract)}
-              role="img"
-              data-testid={`contract-node-${el.id}`}
-              data-state={data.contract}
-            >
-              <Icon name={STATE_ICON[data.contract]} size={10} /> Contract
-            </span>
-          )}
-          {has("code") && el.codePaths.length > 0 && el.kind !== "file" && (
-            <span className="badge subtle" data-tip={`Linked to code: ${el.codePaths.join(", ")}`}>
-              Code
-            </span>
-          )}
-        </div>
+        {!fit.onEdge && boxMarks}
       </div>
+      {fit.onEdge && boxMarks}
       {act && (
         <QuickBar visible={selected && !renaming && !data.multi}>
           <button className="ghost icon" onClick={() => setRenaming(true)} title="Rename (or double-click the name)" aria-label="Rename" data-testid="qb-rename">
