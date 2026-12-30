@@ -72,6 +72,8 @@ export interface DocumentProps {
   /** The decision as it is stored now. */
   onFresh(d: Decision): void;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  /** Load the model again as it is stored now. */
+  refresh(): Promise<unknown>;
   opening: boolean;
   escapeRef: RefObject<(() => void) | null>;
 }
@@ -122,18 +124,32 @@ export function DecisionDocument(p: DocumentProps) {
   const start = async (part: DecisionPartId) => {
     // The part before is saved, or keeps its fields; a text that is typed there and has a Save button is asked about.
     if (pending.current && !(await pending.current)) return;
-    if (await confirmScope("page:decisions")) setOpen(part);
-    else root.current?.querySelector<HTMLElement>(".dec-fields :is(textarea, input, select)")?.focus();
+    if (!(await confirmScope("page:decisions"))) return root.current?.querySelector<HTMLElement>(".dec-fields :is(textarea, input, select)")?.focus();
+    // A decision that is gone goes from the page before another part of it opens: what is typed there would go with it.
+    await Promise.all([statusOnItsWay.current, ticks.current]);
+    if (stale.current) catchUp();
+    await catchingUp.current;
+    if (alive.current) setOpen(part);
   };
   const openNow = useRef(open);
   openNow.current = open;
   /** The decision was gone, or not to be read, while a part was open: the page shows that once the part is closed. */
   const stale = useRef(false);
+  const catchingUp = useRef<Promise<unknown>>(Promise.resolve());
+  const { refresh } = p;
+  const catchUp = () => {
+    stale.current = false;
+    setOpen(null);
+    const load = async () => {
+      // No answer: another reload took its place, and may not be through yet.
+      for (let i = 0; i < 3 && alive.current && !(await refresh()); i++);
+    };
+    catchingUp.current = load().catch(() => undefined); // not to be reached: the next save says so
+  };
   const close = (part: DecisionPartId, goBack: boolean) => {
     if (goBack) back.current = part;
     setOpen((now) => (now === part ? null : now));
-    if (stale.current) void mutate(() => api.decision(d.id, madeIn(state.model.ref)));
-    stale.current = false;
+    if (stale.current) catchUp();
   };
 
   const nameOf = (id: string) => items?.find((x) => x.id === id)?.text ?? objectName(state, id) ?? id;
@@ -189,7 +205,9 @@ export function DecisionDocument(p: DocumentProps) {
     if (pressedStatus.current && document.activeElement === document.body) root.current?.querySelector<HTMLElement>('[data-testid="decision-status"]')?.focus();
     pressedStatus.current = false;
   }, [d.status]);
-  const setStatus = async (status: DecisionStatus) => {
+  const statusOnItsWay = useRef<Promise<unknown>>(Promise.resolve());
+  const setStatus = (status: DecisionStatus) => void (statusOnItsWay.current = changeStatus(status));
+  const changeStatus = async (status: DecisionStatus) => {
     const at = madeIn(state.model.ref);
     const { yes, now } = await mayWrite(at, d, { status }, "the status", "Leave it");
     if (yes) {
@@ -331,7 +349,7 @@ export function DecisionDocument(p: DocumentProps) {
           {open === "title" ? form("title") : <Pencil doc={doc} part="title" />}
         </div>
         <div className="dec-state">
-          {p.canEdit && !d.supersededBy.length ? <StatusMenu d={d} replaces={replaced.map(named)} onStatus={(s) => void setStatus(s)} /> : <StatusBadge status={d.status} />}
+          {p.canEdit && !d.supersededBy.length ? <StatusMenu d={d} replaces={replaced.map(named)} onStatus={setStatus} /> : <StatusBadge status={d.status} />}
           {d.supersededBy.length > 0 && (
             <span className="dec-by">
               <span className="muted">by</span> {links(d.supersededBy)}
@@ -339,10 +357,10 @@ export function DecisionDocument(p: DocumentProps) {
           )}
           {p.canEdit && d.status === "proposed" && !d.supersededBy.length && (
             <>
-              <button className="small" onClick={() => void setStatus("accepted")} aria-describedby={replaced.length ? "dec-will-replace" : undefined} data-testid="decision-accept">
+              <button className="small" onClick={() => setStatus("accepted")} aria-describedby={replaced.length ? "dec-will-replace" : undefined} data-testid="decision-accept">
                 <Icon name="check" size={14} /> Accept
               </button>
-              <button className="small ghost" onClick={() => void setStatus("rejected")} data-testid="decision-reject">
+              <button className="small ghost" onClick={() => setStatus("rejected")} data-testid="decision-reject">
                 Reject
               </button>
               {replaced.length > 0 && (

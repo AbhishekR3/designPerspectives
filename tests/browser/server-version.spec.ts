@@ -17,7 +17,8 @@ const description = (page: Page) => page.getByTestId("field-description");
 async function serverRuns(page: Page, dp: string): Promise<void> {
   const name = async (r: Route) => {
     if (r.request().method() !== "GET") return r.fallback();
-    const response = await r.fetch();
+    const response = await r.fetch().catch(() => null);
+    if (!response) return; // the test is over, and its server with it, while the page still loads
     if (!response.ok()) return r.fulfill({ response });
     await r.fulfill({ response, json: { ...((await response.json()) as object), dp } });
   };

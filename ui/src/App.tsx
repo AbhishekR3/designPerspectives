@@ -2669,6 +2669,7 @@ export default function App({
                   onReveal={revealFromPage}
                   onOpenFile={openFileViewOnly}
                   mutate={mutate}
+                  refresh={refresh}
                   opening={loading}
                   onCheck={reviewShown && (mayBmo || (checklist.can && !state.model.ref.startsWith("ref:"))) ? (ids) => openReviewForm({ preset: { decisions: ids } }) : undefined}
                   onAskFollowed={mayBmo && reviewShown ? askFollowed : undefined}

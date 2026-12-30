@@ -573,6 +573,106 @@ test.describe("while a part is open", () => {
     await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the reports");
   });
 
+  test("another part is not opened for a decision that is gone, however slow the server is: what is typed there would go with it", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    await openPart(page, "context");
+    await field(page, "context").fill("Typed for nothing");
+    await call(server, "DELETE", "/decisions/0004");
+    await page.getByTestId("decision-save").click();
+    await expect(page.getByTestId("error")).toContainText("Decision 0004 is not there any more.");
+    let through!: () => void;
+    const held = new Promise<void>((done) => (through = done));
+    await page.route("**/api/state", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest("**/api/state");
+    await opener(page, "consequences").click();
+    await page.getByTestId("dialog-confirm").click();
+    await asked;
+    await page.waitForTimeout(300);
+    await expect(editor(page)).toHaveCount(0);
+    through();
+    await expect(page.getByTestId("decision-0004")).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+    await expect(page.getByTestId("error")).toContainText("Decision 0004 is not there any more.");
+  });
+
+  test("a part with nothing typed gives way to no other part either, when a status said that the decision is gone", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    await openPart(page, "context");
+    await page.route("**/api/decisions/0004", async (route) => {
+      if ((await call(server, "GET", "/decisions")).some((d: { id: string }) => d.id === "0004")) await call(server, "DELETE", "/decisions/0004");
+      await route.continue();
+    });
+    await page.getByTestId("decision-accept").click();
+    await expect(page.getByTestId("error")).toContainText("Decision 0004 is not there any more.");
+    await opener(page, "consequences").click();
+    await expect(page.getByTestId("decision-0004")).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+  });
+
+  test("in a version that still has the decision, nothing says that it is gone", async ({ page, server }) => {
+    const { id } = await call(server, "POST", "/drafts", { title: "Another way" });
+    await showDecision(page, server, "0004");
+    await openPart(page, "context");
+    await field(page, "context").fill("Typed for nothing");
+    await call(server, "DELETE", "/decisions/0004");
+    await page.getByTestId("decision-save").click();
+    await expect(page.getByTestId("error")).toContainText("Decision 0004 is not there any more.");
+    // A slow answer about the version that is left would come after the other one is shown.
+    await page.route("**/api/decisions/0004", async (route) => {
+      if (route.request().headers()["x-dp-model"] !== `draft:${id}`) await new Promise((done) => setTimeout(done, 1000));
+      await route.continue();
+    });
+    await page.getByTestId(`draft-${id}`).click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("draft-banner")).toBeVisible();
+    await expect(record(page).locator(".dec-num").first()).toHaveText("0004");
+    await page.waitForTimeout(1200);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+  });
+
+  test("a decision that is deleted while a new one is typed says nothing of an open part, and the page takes the change in", async ({ page, server }) => {
+    await showDecision(page, server, "0003");
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("decision-new-title").fill("Keep the reports");
+    await page.getByTestId("decision-new-cancel").focus();
+    await call(server, "DELETE", "/decisions/0003");
+    await comeBack(page);
+    await expect(page.getByTestId("decision-0003")).toHaveCount(0);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the reports");
+  });
+
+  test("a second assumption, typed while the first is on its way, is added too: with Enter, and with Save", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    await openPart(page, "assumptions");
+    let through!: () => void;
+    let held = new Promise<void>((done) => (through = done));
+    await page.route("**/api/checklist", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const input = field(page, "assumption-new");
+    await input.fill("First");
+    await input.press("Enter");
+    await input.fill("Second");
+    await input.press("Enter");
+    through();
+    await expect(record(page).locator(".dec-fields .chip")).toHaveCount(2);
+    await expect(input).toHaveValue("");
+    held = new Promise<void>((done) => (through = done));
+    await input.fill("Third");
+    await input.press("Enter");
+    await input.fill("Fourth");
+    await page.getByTestId("decision-save").click();
+    through();
+    await expect(editor(page)).toHaveCount(0);
+    for (const text of ["First", "Second", "Third", "Fourth"]) await expect(record(page)).toContainText(text);
+    expect((await stored(server, "0004")).assumptions).toHaveLength(4);
+  });
+
   test("a decision whose file cannot be read meanwhile keeps what is typed, at the save and as the window comes back, until the file is mended", async ({ page, server }) => {
     const dir = path.join(server.root, "architecture/decisions");
     const file = path.join(

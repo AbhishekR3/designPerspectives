@@ -4,6 +4,8 @@ import { askDiscard, registerGuard, unsavedChanged, type GuardEntry, type GuardS
 interface GuardOptions {
   /** Where the form lives: which moves leave it (see `GuardScope`). */
   scope: GuardScope;
+  /** What the text is about (`decision:0003`): when that is gone, there is nothing to save it to (`unsavedAbout`). */
+  about?: string;
   /** The line under "Discard your unsaved changes?". */
   message?: string;
   /** What to do about it, for a field with no Save button (Ctrl/Cmd+S says it); left out, that is "Use its Save button." */
@@ -28,17 +30,18 @@ export const RevealContext = createContext<(() => void) | null>(null);
  * Cancel and close buttons: true at once when nothing is unsaved, else the answer to "Discard your unsaved changes?".
  * Once discarded, the form no longer counts as unsaved until it is clean again (saved or reset) and changes anew.
  */
-export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", fix, save, onDiscard }: GuardOptions): () => Promise<boolean> {
+export function useUnsavedGuard(dirty: boolean, { scope, about, message = "This form has changes that are not saved.", fix, save, onDiscard }: GuardOptions): () => Promise<boolean> {
   // Every field is read when the gate asks, so a form that changes its scope, message or reset is asked about as it is now.
   const reveal = useContext(RevealContext);
-  const state = useRef({ dirty, scope, message, fix, save, onDiscard, reveal });
-  state.current = { dirty, scope, message, fix, save, onDiscard, reveal };
+  const state = useRef({ dirty, scope, about, message, fix, save, onDiscard, reveal });
+  state.current = { dirty, scope, about, message, fix, save, onDiscard, reveal };
   const discarded = useRef(false);
   const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
     get scope() {
       return state.current.scope;
     },
+    about: () => state.current.about,
     isDirty: () => state.current.dirty && !discarded.current,
     message: () => state.current.message,
     fix: () => state.current.fix,

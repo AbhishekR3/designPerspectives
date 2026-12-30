@@ -140,6 +140,7 @@ function PartForm({
   const confirmLeave = useUnsavedGuard(changed && !saved && !(line && busy), {
     scope: "page:decisions",
     message: "This decision has changes that are not saved.",
+    about: `decision:${host.d.id}`,
     save: () => submit(true),
     onDiscard: () => host.close(part, false),
   });
@@ -641,25 +642,39 @@ export function AssumptionsPart({ host, part }: PartProps) {
   const [value, setValue] = useState(host.d.assumptions);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const adding = useRef<Promise<string | null> | null>(null);
+  /** What is cited now, with an item that was added since the last render. */
+  const cited = useRef(value);
+  cited.current = value;
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
+  const adding = useRef<{ text: string; done: Promise<boolean> } | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  /** The typed assumption becomes an item of the checklist: its ID, or null when it could not (the reason stands under the field). */
-  const add = (): Promise<string | null> => {
+  /** The typed assumption becomes an item of the checklist: false when it could not (the reason stands under the field). */
+  const add = async (): Promise<boolean> => {
     const text = typed.trim();
+    // One after another: the one on its way may hold a text from before.
+    while (adding.current) {
+      const { text: before, done } = adding.current;
+      if (!(await done)) return false;
+      if (before === text) return true;
+    }
     const run = async () => {
       try {
         const { id } = await api.checklistAdd({ text, kind: "assumption" });
+        cited.current = [...cited.current, id];
         setValue((x) => [...x, id]);
         setTyped((now) => (now.trim() === text ? "" : now)); // the next one may be typed already
         setError(null);
         host.onChecklistChanged();
-        return id;
+        return true;
       } catch (e) {
-        setError(errorMessage(e));
-        return null;
+        setError(typedNow.current.trim() === text ? errorMessage(e) : `“${text}” was not added: ${errorMessage(e)}`);
+        return false;
       }
     };
-    return (adding.current ??= run().finally(() => (adding.current = null)));
+    const done = run().finally(() => (adding.current = null));
+    adding.current = { text, done };
+    return done;
   };
   return (
     <PartForm
@@ -669,8 +684,8 @@ export function AssumptionsPart({ host, part }: PartProps) {
       texts={typed}
       make={async () => {
         // An assumption that is typed and not added yet belongs to the decision that is saved.
-        const id = typed.trim() ? await add() : undefined;
-        return id === null ? null : { assumptions: id ? [...value, id] : value };
+        const added = typed.trim() ? await add() : adding.current ? await adding.current.done : true;
+        return added ? { assumptions: cited.current } : null;
       }}
     >
       <Chips

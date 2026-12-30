@@ -54,6 +54,8 @@ interface Props {
   /** Open a file of the repository in dp, for reading only, at a line range. */
   onOpenFile(path: string, lines?: { from: number; to: number }): void;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  /** Load the model again as it is stored now. */
+  refresh(): Promise<unknown>;
   /** A version or a diagram is being opened. */
   opening: boolean;
   /** The review form with these decisions ticked; absent where it is not offered. */
@@ -65,7 +67,7 @@ interface Props {
   onOpenDiagram(key: string): void;
 }
 
-export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate, opening, onCheck, onAskFollowed, onOpenFindings, onOpenRule, onOpenDiagram }: Props) {
+export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate, refresh, opening, onCheck, onAskFollowed, onOpenFindings, onOpenRule, onOpenDiagram }: Props) {
   const [all, setAll] = useState<Decision[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -378,6 +380,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
               }
               onFresh={(d) => setAll((now) => now && now.map((x) => (x.id === d.id ? d : x)))}
               mutate={mutate}
+              refresh={refresh}
               opening={opening}
               escapeRef={partEscape}
               onDelete={async () => {

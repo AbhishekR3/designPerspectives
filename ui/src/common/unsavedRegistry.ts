@@ -32,6 +32,8 @@ export type Leaves = readonly (GuardScope | "*")[];
 
 export interface GuardEntry {
   scope: GuardScope;
+  /** What the text is about, for one that cannot be saved without it. */
+  about?(): string | undefined;
   /** Has unsaved changes, and they were not discarded already. */
   isDirty(): boolean;
   message(): string;
@@ -79,6 +81,9 @@ const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (le
 
 /** True while a form that lives in `scope` has unsaved changes. */
 export const unsavedIn = (scope: GuardScope): boolean => dirtyIn([scope]).length > 0;
+
+/** True while a form holds unsaved changes of this one thing. */
+export const unsavedAbout = (what: string): boolean => [...entries].some((e) => e.about?.() === what && e.isDirty());
 
 /**
  * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
