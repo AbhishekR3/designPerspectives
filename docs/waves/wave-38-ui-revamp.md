@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | **38a built** (see "Part 38a as built" below); 38b and 38c planned, and each **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
+| **Status** | **38a built** (see "Part 38a as built" below); **38b built and 38c in the making**, both waiting for the owner's marks. The owner asked for the wave on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
 | **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
 | **Size** | L in all: 38a M, 38b M–L, 38c M |
 | **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
@@ -81,9 +81,7 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ## Questions still open
 
-- **For 38c:** which of its items are in, and in which order? *Recommended: items 1, 4, 5 and 7 first; the rest if time allows.* (38a and 38b are answered below: all of their items.)
-- **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
-- **After 1.0.0?** If time runs out, 38c moves there.
+None. The questions of all three parts are answered below ("Questions, options and answers").
 
 ## Part 38a as built
 
@@ -261,6 +259,65 @@ Asked on 2026-12-29, before any code of 38b. The words are the ones that were sh
 - **Answer: "Into the version shown, like lenses (Recommended)".**
 
 **The plan of 38b** was approved by the owner on 2026-12-29. In it, named because this file did not name them: the routes `PUT /api/diagrams/:key/pin` (`edit`), `GET /api/home/diagrams`, `POST /api/export` and `POST /api/export/file` (`open`, only from this computer, only for one project and only for a person who sees the whole project), the field `pinned` of `designperspectives.json`, and no new permission. Choices of the assistant in it: today's instant search stays and `/api/find` adds to it, because that route has no diagrams, flows or pages and matches whole words only; "No line" and "In no flow" are not offered to a role with a "Cannot see" list; what was opened last is kept in the browser by its key only.
+
+### Part 38c
+
+Asked on 2026-12-30, when 38b was built and not yet marked, and before any code of 38c. The owner wanted to look at both parts at once: "Can you implement 38C as well so I can review both changes at once and give you my feedback in one go and we can have a back and forth from that point". The words are the ones that were shown.
+
+**14. 38c, scope.** "Wave 38c has seven items: the visual language, boxes by zoom, technology logos, pictures in empty places, decisions as documents, history in sentences, and one help menu. Which should I build tonight?"
+
+- Options: "All seven (Recommended)": in the order visual language, empty places, help menu, decisions, history, boxes by zoom, logos; an item that turns out badly is left out and said so · "The four the plan recommends" · "All but the logos".
+- **Answer: "All seven (Recommended)".**
+
+**15. 38c, typeface.** "Which typeface should dp ship? Today it uses the font of each person's computer. A shipped one looks the same everywhere, but adds files to the package (5 MB today) and a licence to its notices."
+
+- Options: "Inter (Recommended)": one family, code keeps the computer's own code font, free licence (OFL) · "IBM Plex Sans and Plex Mono" · "Keep the computer's font".
+- **Answer: "Inter (Recommended)".**
+
+**16. 38c, accent.** "A selected box is outlined in orange today, while the keyboard focus, links to press and the running flow are teal. Orange also means "warning". What should the one accent for selection and focus be?"
+
+- Options: "Teal for both (Recommended)": orange then only means a warning; a selected box and the current step of a flow are told apart by shape, a firm outline and a glow · "Violet for both" · "Leave orange".
+- **Answer: "Teal for both (Recommended)".**
+
+**17. 38c, zoom.** "How should boxes change when a large diagram is seen from far away? Close up nothing changes; far away today everything only gets smaller until it cannot be read."
+
+- Options: "Automatic, three levels (Recommended)": near everything, in the middle name and technology in a larger size, far only the name, as large as fits, and no labels on lines; boxes keep their size and place; never in a downloaded picture · "Automatic, with a switch" · "Two levels only".
+- **Answer: "Automatic, three levels (Recommended)".**
+
+**18. 38c, logos.** "If technology logos are built: which ones, and where are they shown? The demo and the language packs name about 25 technologies that have a logo, such as TypeScript, Kafka, PostgreSQL and Go."
+
+- Options: "Those about 25, one colour (Recommended)": small, beside the technology line of a box and in the Model page's technologies, in the theme's text colour; only logos whose licence allows it, the others left out and listed · "The same, in their own colours" · "No logos".
+- **Answer: "Those about 25, one colour (Recommended)".**
+
+**19. 38c, decisions.** "How should a decision open, once decisions read as documents?"
+
+- Options: "As a document, edited in place (Recommended)": number, large title, status as a mark, then the text; pressing the title, the status or a section changes just that; its history from git at the side; everything the form could do stays · "A document to read, today's form to edit" · "Only the head changes".
+- **Answer: "As a document, edited in place (Recommended)".**
+
+**20. 38c, history.** "On the History page each commit gets sentences such as "Payment Service was added", with the name as a link. How much of a commit is shown?"
+
+- Options: "The first 8, then "N more" (Recommended)": the changes to the design first, boxes that only moved as one line, the rest on a press · "Folded until pressed" · "Everything, always".
+- **Answer: "The first 8, then "N more" (Recommended)".**
+
+**21. 38c, report a problem.** "What should "Report a problem" in the help menu do? dp itself sends nothing to anybody in any case."
+
+- Options: "Open the project's GitHub issues (Recommended)": a new tab with only dp's version and the kind of browser filled in, shown to the person first, and a line that says how to report a security problem in private · "Show how, without a link" · "Leave it out".
+- **Answer: "Open the project's GitHub issues (Recommended)".**
+
+**22. 38c, the server.** "38c needs small read-only additions to what the server answers: dp's version, what is new in it, the licences, and the git history of one decision. No new permission and no change of any file format. May I add these, and what if something bigger turns up while you sleep?"
+
+- Options: "Yes, and leave out what is bigger (Recommended)": each addition is listed; a part that needs a new permission, a file format or something else that needs the owner's word is left out and written down · "Yes, but stop when something is bigger" · "No additions".
+- **Answer: "Yes, and leave out what is bigger (Recommended)".**
+
+**23. 38b, the suggestions.** "Wave 38b is built, and I made 14 suggestions on how to improve it, for example: the best name match first in the search, a × to empty it, shorter project cards, a pin button beside the path. Should I build my own suggestions tonight too?"
+
+- Options: "Yes, build them (Recommended)": the owner judges the result with a picture before and after, each a commit of its own · "No, wait for me".
+- **Answer: "Yes, build them (Recommended)".**
+
+**24. The merge.** "When you have given your marks on both parts and they are built, all checks pass and no question is open: how should 38b and 38c go to main?"
+
+- Options: "Two pull requests, I merge both (Recommended)": 38b first, then 38c, pushed and merged by the assistant without asking again; nothing is pushed before the marks · "One pull request, I merge it" · "I push, you merge".
+- **Answer: "Two pull requests, I merge both (Recommended)".**
 
 ## Start prompt
 

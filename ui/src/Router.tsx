@@ -14,6 +14,7 @@ import { api, setProject } from "./api";
 import { isExport } from "./exportMode";
 import { HubShell, type HubPage } from "./pages/Shell";
 import { errorMessage, notify } from "./common/notify";
+import { serverSays } from "./common/serverVersion";
 import type { HubInfo } from "./types";
 import { useBmoReviewStore } from "./hooks/useBmoReviews";
 import { fromHash, setHashProject } from "./hooks/useNavigation";
@@ -40,7 +41,7 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const refresh = useCallback(
     (quiet: boolean): Promise<HubInfo | null> =>
       api.hub().then(
-        (h) => (setHub(h), setError(null), h),
+        (h) => (setHub(h), setError(null), serverSays(h.dp), h),
         (e) => {
           if (!quiet) setError(errorMessage(e));
           return null;

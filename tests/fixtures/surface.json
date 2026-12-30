@@ -2494,6 +2494,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/help/news",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/help/search",
       "permission": "open"
     },

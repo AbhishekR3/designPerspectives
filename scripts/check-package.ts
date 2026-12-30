@@ -10,8 +10,19 @@ import { fileURLToPath } from "node:url";
 /** Folders that may ship (the folders in package.json `files`), and the files npm always adds. */
 export const ALLOWED_FOLDERS = ["dist", "static", "static-export", "demo"];
 export const ALLOWED_FILES = ["package.json", "README.md", "LICENSE"];
-/** Files the package cannot work without. No file imports the export's process: dp starts it by its path. */
-export const REQUIRED_FILES = ["static/index.html", "static-export/assets/app.js", "dist/cli.js", "dist/export/exportProcess.js", "dist/help/corpus.json"];
+/**
+ * Files the package cannot work without. No file imports the export's process: dp starts it by its path. The licences of what is in the page
+ * have to be with each copy of it.
+ */
+export const REQUIRED_FILES = [
+  "static/index.html",
+  "static/assets/licences.txt",
+  "static-export/assets/app.js",
+  "static-export/assets/licences.txt",
+  "dist/cli.js",
+  "dist/export/exportProcess.js",
+  "dist/help/corpus.json",
+];
 
 const FORBIDDEN_FOLDERS = ["local", ".dp", "test-results", "playwright-report", "node_modules"];
 const FORBIDDEN_NAMES = ["credentials.key", "credentials.json", "bmo.json", "users.json"];

@@ -4,6 +4,7 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
+ *   GET /api/help/news                     what is new in the dp that runs, from the changelog in the corpus (needs no project either)
  *   GET /api/find?q=[&kinds=][&limit=][&files=0][&docs=use]
  *                                          ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
@@ -32,7 +33,7 @@ import { findAll, findQueryOf, isFindKind, resolveTarget, runLine, type CommandC
 import { contextOverview } from "../../assistant/contextFile.js";
 import { contextOf, CONTEXT_FOR, digestsForContext, isContextFor } from "../../assistant/contextText.js";
 import { searchGate } from "../../assistant/fileGate.js";
-import { helpForUse, loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
+import { helpForUse, loadCorpus, newsOf, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { attachedFilesOf, findInFiles, type FileSearch } from "../../assistant/retrieval/inFiles.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
@@ -40,6 +41,7 @@ import { SightChanged, type BmoEnv } from "../../assistant/runTask.js";
 import { shownKey, visibilityOf } from "../../assistant/sight.js";
 import { REFS_UNREADABLE } from "../../core/attachmentRefs.js";
 import { searchCode } from "../../core/codeSearch.js";
+import { version } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
 import { tokenize } from "../../core/wordIndex.js";
@@ -55,6 +57,7 @@ import {
   type FindKind,
   type FindResponse,
   type FindResponseNoFiles,
+  type HelpNewsResponse,
   type HelpSearchResponse,
 } from "../../shared/types.js";
 import { actingAs } from "../auth.js";
@@ -95,8 +98,14 @@ function hitsOf(c: Context): { limit: number | undefined; kinds: ReadonlySet<Fin
   return { limit: n === undefined ? undefined : Number(n), kinds: kinds ? new Set(kinds) : null };
 }
 
-/** `GET /api/help/search`: needs no project, so a hub registers it too. */
+/** `GET /api/help/search` and `/news`: they need no project, so a hub registers them too. */
 export function registerHelpSearch(app: Hono): void {
+  app.get("/api/help/news", (c) => {
+    const news = newsOf(helpCorpus(), version());
+    if (!news) throw new HttpError(404, "This dp has no list of what is new in it.");
+    return c.json(news satisfies HelpNewsResponse);
+  });
+
   app.get("/api/help/search", (c) => {
     const q = queryOf(c);
     const n = Number(c.req.query("limit") ?? 10);

@@ -37,6 +37,7 @@
     "ci": "tsx scripts/ci-local.ts",
     "hooks:install": "tsx scripts/install-hooks.ts",
     "dp": "tsx src/cli.ts",
+    "licences": "tsx scripts/make-licences.ts",
     "make-demo": "tsx scripts/make-demo.ts",
     "make-screenshots": "tsx scripts/make-screenshots.ts",
     "surface:update": "tsx scripts/surface.ts --write",

@@ -103,15 +103,24 @@ button.rail-link:hover {
   overflow-y: auto;
   min-height: 0;
 }
-/* The bell of the hub pages: the top right corner; the page header keeps clear of it, and messages hang below it. */
+/* The bell and the help of the hub pages: the top right corner; the page header keeps clear of them, and messages and the help card hang below. */
 .hub-bell {
+  display: flex;
+  gap: var(--space-2);
   position: fixed;
   top: 12px;
   right: 16px;
   z-index: var(--z-pop-menu);
 }
 .hub-main .home-head {
-  padding-right: 36px;
+  padding-right: 72px;
+}
+.hub-bell .help-card {
+  position: fixed;
+  top: 52px;
+  right: 16px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 68px);
 }
 .hub-toasts .toasts {
   position: fixed;
@@ -119,7 +128,7 @@ button.rail-link:hover {
   right: 16px;
   z-index: var(--z-toast);
 }
-:root:has(.bell-panel) .hub-toasts .toasts {
+:root:has(.bell-panel, .help-card) .hub-toasts .toasts {
   top: auto;
   bottom: 16px;
 }

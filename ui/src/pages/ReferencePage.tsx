@@ -331,6 +331,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {empty && !editing && (
             <EmptyPage
               title="No reference notes yet"
+              picture="document"
               testId="reference-empty"
               actions={
                 canEdit &&

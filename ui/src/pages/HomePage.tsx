@@ -198,7 +198,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
               q ? (
                 <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
               ) : (
-                <EmptyPage title="No projects yet" testId="home-empty">
+                <EmptyPage title="No projects yet" picture="cards" testId="home-empty">
                   {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
                 </EmptyPage>
               )

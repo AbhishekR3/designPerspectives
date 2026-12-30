@@ -200,7 +200,7 @@ function ModelTab({ state, metrics, level, setLevel, figure, onReveal, onOpenDia
       )}
       {empty ? (
         !data.problem && (
-          <EmptyPage title="Nothing to measure yet" testId="metrics-empty">
+          <EmptyPage title="Nothing to measure yet" picture="table" testId="metrics-empty">
             Add software systems and the lines between them. The figures are computed from those.
           </EmptyPage>
         )
@@ -517,6 +517,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
         !data.problem && (
           <EmptyPage
             title="No code scan yet"
+            picture="table"
             testId="metrics-no-scan"
             actions={
               (!state.codeOff || isExport()) &&

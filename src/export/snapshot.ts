@@ -180,6 +180,7 @@ const STATE: Clean<AppState> = {
   permissions: () => ["open"],
   model: () => ({ ref: "main", title: "Main model" }),
   version: () => "export",
+  dp: () => undefined, // there is no server that could have another one by now
   drafts: () => [],
   compare: () => null,
   git: () => null,
@@ -201,6 +202,7 @@ const HUB: Clean<HubInfo> = {
   loginRequired: () => false,
   me: () => null,
   readOnly: () => true,
+  dp: () => undefined,
 };
 
 /** `/findings`: no stale acknowledgements (see the file header). */

@@ -1575,6 +1575,8 @@ export interface AppState {
   /** Changes whenever the shown model (or the one it is compared with) is edited or changed on disk;
    *  positions and layouts included, which the rest of this summary does not show. */
   version: string;
+  /** The version of the dp that answers. Not in a static export. */
+  dp?: string;
   drafts: DraftInfo[];
   /** Set when the model is compared with another version (overlay "Changes"). */
   compare: { against: string; title: string; summary: ChangeSummary } | null;
@@ -2667,6 +2669,8 @@ export interface HubInfo {
   me: SessionUser | null;
   /** The server was started read-only: only `open` and `bmo.run` are allowed here, whatever role the users file gives. */
   readOnly: boolean;
+  /** The version of the dp that answers. Not in a static export. */
+  dp?: string;
 }
 
 /** `POST /api/hub/projects` (body `{id, name?, path?, template?, from?, adopt?, expectModel?, brought?, onlyPeopleIAdd?, ownHistory?, codeRoot?, leadsTo?, shared?}`): the new project's ID. */
@@ -6017,6 +6021,16 @@ export interface BmoCommandResult {
   code?: CodeSearchResult;
   /** find (Wave 14b): what was found in files, behind the lines under "In files". */
   files?: FindFiles;
+}
+
+/** `GET /api/help/news`: what is new in the dp that runs, or in the newest version that dp's list of changes has when that one is not in it. */
+export interface HelpNewsResponse {
+  /** The version that `text` is about. */
+  version: string;
+  /** The day it was released (YYYY-MM-DD); null when dp cannot read it. */
+  date: string | null;
+  /** Markdown: a heading for each kind of change, with a list below it. */
+  text: string;
 }
 
 /** `GET /api/help/search`: the best sections of dp's own docs for a query. */

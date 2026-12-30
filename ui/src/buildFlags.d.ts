@@ -14,3 +14,9 @@ declare module "*.woff2" {
   const file: string;
   export default file;
 }
+
+/** The text of a file, put into the script by the build. */
+declare module "*.txt?raw" {
+  const text: string;
+  export default text;
+}
