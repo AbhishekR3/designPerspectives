@@ -210,6 +210,6 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - which boxes and lines stand out and which way each points: `selection-focus.test.ts`; what a box leads to and its counts: `leads-to.test.ts`; the neighbours of the Connections tab: `neighbours.test.ts`; moving, adding and removing the steps of a flow: `flow-steps-edit.test.ts`;
   - the Deprecated marks in `draft.json` and what is hidden of them: `draft-status.test.ts`; the follow-ups of an apply, and their undo and redo: `draft-follow-ups.test.ts`; what the page says of a status: `draft-status-ui.test.ts`.
 
-  Browser tests: `browser/selection-focus.spec.ts`, `element-tabs.spec.ts` and `flow-steps.spec.ts`. A test that reads a tab of the element panel opens it with `openTab` (`browser/fixtures.ts`).
+  Browser tests: `browser/selection-focus.spec.ts`, `leads-to.spec.ts`, `element-tabs.spec.ts`, `flow-steps.spec.ts` and `draft-status.spec.ts`. A test that reads a tab of the element panel opens it with `openTab` (`browser/fixtures.ts`).
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.
