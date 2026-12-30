@@ -223,5 +223,10 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the two sides of an element on the page Dependencies, and their words: `dependencies-sides.test.ts`.
 
   Fixture: `modelTablesFixture.ts` (the state of a page as the server sends it, parts and lines by hand, the slow counts, random models from a seed). Browser tests: `browser/model-page.spec.ts` (the ways in, sorting and filters, editing in a cell, who gets no field, what a name leads to, a large model, the exported page, a narrow window) and `browser/dependencies-page.spec.ts` (picking an element, its neighbours, the way back), with helpers in `tablesHelpers.ts`.
+- **Settings and the export of a project from the app (Wave 38b).** Unit tests, in `unit/`:
+  - the links of the dialog Settings for every mix of permissions, and what is said of the key that BMO uses: `settings-text.test.ts`;
+  - the dialog "Export the project as a page": `export-text.test.ts` (what is asked for, when a role has to be named, against each sentence that dp has, and the words of the report), `export-command.test.ts` (the command for a folder, read by bash, by zsh and by dp's own command line), `export-fields.test.ts` (the texts that may be secrets in words, against a real report with a key in every place, and names that are not said).
+
+  Browser tests: `browser/settings-links.spec.ts` (who gets which links, each way there and back by pointer and by keyboard, unsaved text, a person who may set only BMO, a hub and an exported page) and `browser/export-dialog.spec.ts` (who has the row, the way to a file with the bytes of the command, ticks, what ends the making, the refusals, the keyboard in a small light window). In the second the server gets a temporary folder of its own, so that a test sees what an export leaves on the disk and which process still runs. The routes behind it are under "The static export".
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.
