@@ -44,6 +44,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | REC - Collaboration and records         | Attachments                        | A34, A36                       |
 | HUB - Hub, home and catalog             | Projects                           | A3, A14                        |
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
+| HUB - Hub, home and catalog             | Search                             | A49                            |
 | COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31, A46          |
 | COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30, A41             |
 | COD - Code import, code reading and BMO | Import                             | A20, A37, A45                  |
@@ -875,3 +876,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - `dp diff` compares with a git ref, and main never holds a mark, so where it would find the marks is open.
   - Links: DRF-08, DRF-03, SEC-04.
 - Non-Technical Notes: Left out of Wave 38a, which marks elements only.
+
+---
+
+# A49 - A search over every project of a hub
+
+## A49 - 01
+
+- Status: Proposed, no release version
+- Feature Information: Ctrl/Cmd+K on the pages of a hub (home, catalog, history) finds elements, diagrams, decisions and notes in every project that the person may open, and says of each result in which project it is.
+- Feature Value to this tool: Somebody who knows the name of a service, but not which project holds it, finds it with one search. Today they open one project after the other.
+- Current Implementation: The search works inside one project (CAN-14). What it finds at once comes from the state of that project in the browser (`ui/src/common/searchRows.ts`), the rest from `GET /api/find` of that project (`src/server/routes/help.ts`). `GET /api/home/diagrams` already goes through several projects as one person sees each of them (`src/server/routes/hub.ts`, HUB-03). The pages of a hub have no search at all.
+- Proposal: [interpretation] A hub route that asks each project the person may open, in the way `GET /api/home/diagrams` does, for names only at first (elements, diagrams, flows, decisions), with a time limit and the best matches of each project. The same search box shows them, one group for each project. Validate with a hub of 20 projects, a person with a different role in each, and a project that cannot be read.
+- Technical Notes:
+  - Size: M.
+  - Trade-off: a search over all projects has to load each of them once, which is slow in a large hub (A18); a stored index would be quicker and would have to be kept up to date.
+  - What a role cannot see has to be left out for each project apart (SEC-04), and nothing may say that something was left out in a project the person does not know of.
+  - Links: CAN-14, HUB-03, HUB-04, SEC-04, SEC-05, A18.
+- Non-Technical Notes: Left out of Wave 38b on purpose: the wave is about one project.
