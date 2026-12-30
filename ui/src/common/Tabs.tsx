@@ -50,6 +50,10 @@ export function Tabs<T extends string>({ label, tabs, current, onPick }: { label
             aria-selected={t.id === current}
             aria-controls={`${base}-panel-${t.id}`}
             tabIndex={t.id === current ? 0 : -1}
+            // In one string, so that no space is read before the comma.
+            aria-label={t.said ? `${t.label}, ${t.said}` : undefined}
+            // What had the keyboard in the panel can go away with it (another element, a deleted line): it goes on here.
+            data-focus-home={t.id === current || undefined}
             className={`ghost tab${t.id === current ? " on" : ""}`}
             onClick={(e) => {
               // Not every browser moves the focus to a pressed button: without it a field would not save.
@@ -64,7 +68,6 @@ export function Tabs<T extends string>({ label, tabs, current, onPick }: { label
                 {t.count}
               </span>
             )}
-            {t.said && <span className="visually-hidden">, {t.said}</span>}
           </button>
         ))}
       </div>

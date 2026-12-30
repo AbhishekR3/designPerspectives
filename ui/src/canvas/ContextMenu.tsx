@@ -17,6 +17,8 @@ export type MenuItem =
       danger?: boolean;
       /** Shows a tick: the current value in a choice submenu. */
       checked?: boolean;
+      /** The tick of `checked` is on or off by itself, not one choice of several: a screen reader hears a checkbox. */
+      checkbox?: boolean;
       /** A setting that is on or off: the row changes it and the menu stays open. */
       toggle?: boolean;
       testId?: string;
@@ -234,7 +236,7 @@ function MenuList({
               ref={(b) => {
                 rows.current[i] = b;
               }}
-              role={m.toggle !== undefined ? "menuitemcheckbox" : m.checked === undefined ? "menuitem" : "menuitemradio"}
+              role={m.toggle !== undefined ? "menuitemcheckbox" : m.checked === undefined ? "menuitem" : m.checkbox ? "menuitemcheckbox" : "menuitemradio"}
               aria-checked={m.toggle ?? m.checked}
               aria-haspopup={m.submenu ? "menu" : undefined}
               aria-expanded={m.submenu ? sub?.index === i : undefined}

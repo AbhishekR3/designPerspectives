@@ -11,7 +11,7 @@ import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
 import { Icon } from "../common/icons";
 
 /** The controls of a step that take the focus back after the list changed. */
-type Control = "grip" | "up" | "down" | "link" | "gap" | "gap-after";
+type Control = "grip" | "up" | "down" | "link" | "gap" | "gap-after" | "filter";
 
 let made = 0;
 const newKey = () => `step-${++made}`;
@@ -71,6 +71,7 @@ export function FlowSteps({
     const ask = focusAsk.current;
     if (ask) {
       focusAsk.current = null;
+      if (ask.control === "filter") root.current?.querySelector<HTMLElement>('[data-testid="step-filter"]')?.focus();
       const row = root.current?.querySelector(`[data-step-key="${ask.key}"]`);
       const at = row?.querySelector<HTMLButtonElement>(`[data-step-control="${ask.control}"]`);
       (at?.disabled ? row?.querySelector<HTMLButtonElement>('[data-step-control="grip"]') : at)?.focus();
@@ -120,7 +121,9 @@ export function FlowSteps({
     if (at < 0) return;
     const next = removed(now, at);
     const near = next[Math.min(at, next.length - 1)];
-    if (near) focusAsk.current = { key: near.key, control: "link" };
+    // With no step left, the form at the end takes the keyboard; a form in a gap has no place any more.
+    focusAsk.current = near ? { key: near.key, control: "link" } : { key: "", control: "filter" };
+    if (!near) setAdding(null);
     show(shownAfterRemove(shown.current, at, now.length));
     void save(next);
   };
@@ -167,6 +170,9 @@ export function FlowSteps({
       focusAsk.current = { key: row.key, control: "link" };
       setFilter("");
       setAdding(null);
+    } else {
+      // "Add step" is disabled until the next pick, and would drop the keyboard: it goes to the list, for the next one.
+      root.current?.querySelector<HTMLElement>('[data-testid="step-select"]')?.focus();
     }
     setPick("");
     show(shownAfterInsert(shown.current, at, now.length));

@@ -3,7 +3,8 @@
  * neighbours) and Appears in (what points at it). The actions on the element stand below every tab. All tabs stay mounted.
  */
 
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { useFocusKept } from "../hooks/useFocusKept";
 import { Tabs } from "../common/Tabs";
 import { ElementDetails } from "./ElementDetails";
 import { ElementConnections } from "./ElementConnections";
@@ -27,8 +28,22 @@ interface Props extends Common {
   onOpenTask(id: string): void;
 }
 
+/** The panel of another element is a new one: the keyboard was in the one that went away. */
+let keyboardLeft = false;
+
 export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Props) {
   const { state, lens, diagram } = p;
+  // What had the keyboard here can go away with a link to another element or with a deleted line: it goes on at the tab that is shown.
+  const root = useRef<HTMLDivElement>(null);
+  useFocusKept(root, true);
+  useLayoutEffect(() => {
+    const panel = root.current;
+    if (keyboardLeft && document.activeElement === document.body) panel?.querySelector<HTMLElement>("[data-focus-home]")?.focus({ preventScroll: true });
+    keyboardLeft = false;
+    return () => {
+      keyboardLeft = !!panel?.contains(document.activeElement);
+    };
+  }, []);
   const has = (s: (typeof lens.visibleSections)[number]) => lens.visibleSections.includes(s);
   const parent = element.parentId ? state.elements.find((e) => e.id === element.parentId) : null;
   const neighbours = useMemo(() => neighboursOf(state.elements, state.relationships, element.id), [state.elements, state.relationships, element.id]);
@@ -39,7 +54,7 @@ export function ObjectPanel({ element, tab, onTab, tasks, onOpenTask, ...p }: Pr
   const pointing = pointingAt(element.id, p.appearsIn, lens, state, diagram, tasks);
 
   return (
-    <div className="panel-body" data-testid="object-panel" tabIndex={-1}>
+    <div className="panel-body" data-testid="object-panel" tabIndex={-1} ref={root}>
       <div className="panel-kind panel-kind-row">
         <span>
           {KIND_LABEL[element.kind]}
