@@ -192,6 +192,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Built (Wave 13): `--without contracts` leaves the contracts out; before, the name changed nothing. The marks of who checked what are never in an export. |
 | 2026-12-28 | Built (Wave 21b): `--single-file`, `--with attachments`, and example jobs for GitHub Pages and GitLab Pages. New with it: the `--out` rules for one file, the limits (100 MB for one file, 200 MB of attached files), the secret check of attached text files, and what the report says of each file. Decided by the owner on this day: `--with code`, `import-review` and `bmo-runs` stay refused and are planned work (A47). |
 | 2026-12-29 | Changed (0.14.0 release walk): who attached a file is left out of an export. The names were in its data, the page did not show them, and the report did not list them. |
+| 2026-12-30 | Changed (Wave 38b): the app makes the one-file form too, from the **Download** menu, where dp serves one project to the computer the person sits at, and never in a hub (the terms are in the wave file, from the owner's answers of 2026-12-29). Before, only the command made an export. Settled in the code: a process of its own without dp's keys, one export at a time, the file given once and kept for at most 10 minutes. Changed for both ways: two flagged texts with one name get two names (`NAME#2`), and a name whose ID looks like a secret, or was made from a name that does, holds a part of a hash (`element:hidden-…`), so a job that allowed such a field by its old name needs the new one, once. Corrected: the entry's list of what the report names was short of four kinds, and said that only owners that look like an e-mail address are listed (all are). |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -440,6 +441,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Added (Wave 9, after its review): who set the stars stays through a rename of the characteristic; the list takes at most 200 entries and a name is one line of at most 80 characters; a rename onto a name that a decision uses for another, removed characteristic is refused; the dock switches between current stars and the gap. |
 | 2026-12-24 | Built (Wave 11): BMO's proposed stars (COD-18), the last part of this entry that was not built. The owner's answer Q11.3 (word for word in the wave's review file): they are accepted row by row. Accepting records the person and the day, and that BMO proposed the stars is not stored. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): a light theme beside the dark one, which follows the computer; a choice under **Settings** is kept in the browser; "1.0.0 is dark only" no longer holds. Colours that people chose are stored unchanged and drawn darker on the light theme where needed. The texts of the dark theme that were hard to read are a little lighter or stand on darker ground (the owner's mark in the walk-through). On the characteristics page stars are set by pointing and clicking in quarters, with no number field, and the gap is in the details of a row instead of a column (the owner's mark too). |
+| 2026-12-30 | Changed (Wave 38b): the dialog **Settings** is the one way in to all settings and links to the pages that the person may use (the owner's answer of 2026-12-29: links, and no side list on every page). A person who may change BMO's settings and may not see the credentials gets a page with BMO's settings alone; before, only somebody with both permissions could set BMO in the app. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -724,6 +726,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (Wave 20): "Talk it through" (COD-13) is open to a role with a "Cannot see" list, made from what that role sees. Nobody can read another person's talk in dp, whatever they may do. |
 | 2026-12-29 | Changed (Wave 36): a role can be named for a coding agent also with sign-in off, and an agent's changes are refused when they would show people what their role cannot see. |
 | 2026-12-29 | Changed (Wave 38a): the follow-ups of an apply need the permissions of what they make, and a Deprecated mark on a hidden part makes its draft a hidden one. |
+| 2026-12-30 | Changed (Wave 38b): the export from the app (PRO-18) is one more area that is closed to a role with a "Cannot see" list. |
 
 ## SEC-05 - "No access" to a hub project
 

@@ -239,6 +239,19 @@ const SHOTS: Record<string, Shot> = {
     open: (at) => `${at.bank}#/d/landscape?p=characteristics/api-application`,
     stage: (page) => page.getByTestId("characteristics-table").waitFor(),
   },
+  // The tables of the page Model: the parts, and what is still missing of them.
+  model: {
+    size: { width: 1100, height: 600 },
+    prefs: FOLDED,
+    open: (at) => `${at.bank}#/d/landscape?p=model`,
+    // The parts with the most lines first: they show every column filled.
+    stage: async (page) => {
+      const lines = page.getByRole("columnheader", { name: "Lines" }).getByRole("button");
+      await lines.click();
+      await lines.blur();
+      await settle(page, 300);
+    },
+  },
   decisions: { size: { width: 1200, height: 700 }, prefs: FOLDED, open: (at) => `${at.bank}#/d/landscape?p=decisions/0004` },
   ask: {
     size: { width: 1100, height: 700 },

@@ -14,6 +14,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences: Engineer, Architect, DevOps, Security, Business, or one of your own.
 - **[A key on every diagram](#the-key-and-downloaded-pictures)** says what its boxes, symbols, colours and lines mean. A picture that you download has a title and that key, so people can read it without dp.
+- **[A page for people without dp](#static-export).** Make one file of the whole project from the **Download** menu, or a folder for a web server with a command. It opens in any browser, to look at only. You see what is in it before you pass it on.
 - **[The model as tables](#the-model-as-tables).** Every element, line, technology and flow in one place, to sort, to filter (what has no description?) and to fill in, cell by cell. For one part, [a page of its own](#dependencies-of-one-element) says what uses it and what it uses.
 - **[One search](#search)** (Ctrl/Cmd+K) over all of a project: elements, lines, diagrams, flows, pages, notes, decisions, comments, dp's own help and the files.
 - **[Pinned diagrams](#pinned-diagrams).** Pin the diagrams that everybody should find: they stand first in the search and, with a small picture, on the home page. The diagrams you opened last are there too.
@@ -145,7 +146,7 @@ and `dp import --schema`, which prints the JSON Schema of the import file.
 ## BMO, the optional assistant
 
 BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
-With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. These are the ways:
+With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, someone with the permission `bmo.settings` connects an LLM in the BMO settings (**Settings**, then **BMO**), or with `dp bmo set`. These are the ways:
 
 - **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
   `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
@@ -190,7 +191,9 @@ decision goes into a draft that you review and apply, what BMO suggests in the g
 `dp bmo eval` measures BMO on fixed cases in `demo/bmo-eval/` over a temporary copy of the demo model: `--canned` scores the shipped answers with no network, `--preview` writes every prompt and one combined hash, and `--yes-send HASH` sends them; a case over the model's context window is not sent. Answers are scored on citations and expected facts, never on wording; reports go to `.dp/bmo/eval/`. Four cases about the search for code have a twin without it (`--case ask/long-file` and `--case ask/long-file-no-search`), so you can see what the search is worth with your model. The fields of a case file are in [demo/bmo-eval/README.md](../demo/bmo-eval/README.md).
 
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
-permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
+permission change them. Open them with **Settings**, then **BMO**. They stand on the **Credentials** page. A person who may not see the
+credentials gets them as a page of their own, **BMO settings**: it names the credential in use, which stays when they save, and only
+someone with `credentials` can choose another. Who may run BMO is the permission `bmo.run` of each project's roles; all three
 presets hold it by default. Text tasks (explain, challenge, the summary, the reviews, the talk) work for every role that holds it,
 viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
 BMO is sent only what the person who asks can see ([What a role cannot see](#what-a-role-cannot-see)).
@@ -219,6 +222,8 @@ run a task first if it says the model is not loaded.
 --model NAME --context-window N`. It must speak the OpenAI chat API (for example LM Studio, llama-server or vLLM; dp has
 been run only against Ollama's own `/v1`). dp reads no window or GPU share from it, so type the window yourself. A server
 on this computer needs no key. One on another computer needs `--allow-custom-endpoint`, https and `--credential NAME`.
+In the BMO settings that is **Allow a custom endpoint**: tick it only for an address you trust, because the prompts and
+the key then go there.
 
 **The context window** is how much a model can read and write in one request. dp uses the number you type
 (`--context-window N`, or the BMO settings), else what Ollama reports, else a table of known Claude API and OpenAI
@@ -730,7 +735,7 @@ from that person everywhere in the hub.
 before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)),
 and **Push…** sends the commits to the project's remote ([Pushing to a remote](#pushing-to-a-remote)).
 
-**Credentials** (architects): keys and tokens dp uses to reach other services. Values are always sealed
+**Credentials** (in the list at the left, or **Settings**; for people with the permission `credentials`): keys and tokens dp uses to reach other services. Values are always sealed
 (AES-256-GCM) in `.dp/credentials.json`, never in git, and never shown again after saving; the list shows
 name, provider, scopes, dates and whether a value is locked. The sealing key is `DP_SECRET_KEY` when you
 set it; otherwise dp creates a key file on the first save at `~/.config/dp/credentials.key` (or under
@@ -939,10 +944,10 @@ Each project defines its roles in `architecture/roles.json` (in git). A role is 
 (such as `edit`, `draft.apply`, `bmo.run`, `people.manage`), the lens its holders start in and, if you want, a list of
 [what the role cannot see](#what-a-role-cannot-see). A person holds
 one role per project, or none. A new project has three presets, which hold the rights that the three fixed
-roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from your name at the top
-right, or from the side bar; it is for people who can manage a project's people or the hub): the **People** tab
+roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from **Settings**, from your
+name, or from the list at the left of the home page; it is for people who can manage a project's people or the hub): the **People** tab
 shows who holds which role in which project, the **Roles** tab shows what each role allows in plain words, and
-every change is shown in words before it is sent. "What can I do here?" in the same menu lists your own rights.
+every change is shown in words before it is sent. "What can I do here?" in the menu at your name lists your own rights.
 You can also edit the file and run `dp roles accept`: dp uses a changed file only after it is accepted (the page
 has an Accept button, and people who manage the project get a notice in the bell), so a `git pull` cannot grant
 anyone more rights.
@@ -1054,7 +1059,8 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
 **While a role lists a tag,** nobody can rename or remove that tag group or value, also not by applying a draft or with Undo. The parts
 would show again without anyone having decided it. Change the list first.
 
-**For someone without an account,** make an export for the role: [`dp export html PATH --as ROLE --out DIR`](#for-one-role).
+**For someone without an account,** make an export for the role: in the app with **Role it is for** ([Static export](#static-export)), or with
+[`dp export html PATH --as ROLE --out DIR`](#for-one-role).
 
 **Limits.**
 
@@ -1194,6 +1200,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
     letters.
 - Download a diagram as SVG or PNG, [with a title and a key](#the-key-and-downloaded-pictures), or the model's
   elements as a CSV file (**Elements as CSV**), from the Download menu. `dp export csv` writes the same CSV file.
+  **Export the project as a page…** in the same menu makes a [read-only copy](#static-export) of everything, in one file.
 
 ### The element panel
 
@@ -1288,14 +1295,15 @@ that, the page says "visible parts only", and **No line** and **In no flow** are
 The page **Dependencies** answers two questions about one element: what uses it, and what does it use? The element stands in the
 middle. On the left is **What uses it**, on the right **What it uses**, each with its number.
 
-Open it in one of three ways:
+Open it in one of four ways:
 
 - Press the number under **Lines** in the table of [elements](#the-model-as-tables).
 - Right-click a box and choose **Dependencies**.
 - Select a box, then press **Open as a page** on the **Connections** tab of its panel.
+- Select a box, press Ctrl/Cmd+K and type "dependencies". With no box selected the page says how to choose an element.
 
 **Read it.** Each neighbour stands there once, by name, with what it is and where. It is the element that the line really ends at, such as a
-component, not the box around it. Below its name are its lines, counted: "2 lines", or "3 lines: 1 direct, 2 to parts inside it". A direct line
+component, not the box around it. Below its name are its lines, counted: "2 lines", or "3 lines: 1 direct, 2 to parts inside Payments Service". A direct line
 ends at the element in the middle, the others at a part inside it. Press that count to see each line, with its technology and the part it ends at.
 Lines between two parts of the element do not count. A neighbour with lines both ways stands on both sides. Fifty neighbours show at first, then
 **Show all**.
@@ -2120,10 +2128,34 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 
 ### Static export
 
-`dp export html` writes one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
+A static export is one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
 picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
-set, and has the same **Settings** with the **Theme**.
+set, and its **Settings** have the **Theme** and nothing else.
+
+It is one project in one version: the model on disk, or a git commit. A draft is never exported.
+
+**In the app** you get one file, the same as the command below makes with `--single-file`.
+
+1. Open the **Download** menu above the canvas and choose **Export the project as a page…**.
+2. Choose the **Version** (the main model as it is now, or a version from git), the **Day the page shows**, what to **Put in as well** and what
+   to **Leave out**. When a role of the project has a ["Cannot see" list](#what-a-role-cannot-see), choose the **Role it is for** too. Press
+   **Make the page**. That can take half a minute. Closing the window stops it.
+3. Read **What you would pass on**. **Should this leave?** lists what usually stays in a team, such as names, costs and addresses. A button there,
+   such as **Leave the costs out**, takes you back with that choice made. Below are the counts, whom the page is for and what is not in it.
+4. Press **Download**. Your browser saves a file such as `Big-Bank-plc-2026-12-30.html`. dp keeps no copy.
+
+- **A text that may be a secret** stands at the top of the report, in most cases with a link to it. Look at it: everybody who gets the page can read it.
+  If it is a secret, change it in the model and make the page again. If it is none, tick **Leave it in, it is no secret**. Until each such text has a
+  tick, **Download** does not work. When the name of a part may be the secret itself, the window names no part at all: each line says only what kind
+  of text it is, and its ID.
+- **Where you find it:** when dp serves one project to the computer you sit at, also with `--read-only`. Everybody who can open the project and sees all
+  of it can make an export. The entry is not there in a hub, for a role with a "Cannot see" list, in a browser on another computer, or when dp also
+  answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
+- dp makes one export at a time, and keeps the page for 10 minutes. After that, press **Make it again**.
+- **As a folder, for a web server**, at the foot of the window, shows the command that makes a folder with the same choices.
+
+**In a terminal** `dp export html` makes a folder or one file:
 
 ```bash
 dp export html . --out ../site                              # the report only: nothing is written
@@ -2132,25 +2164,27 @@ dp export html . --single-file --out ../model.html --yes    # one file
 dp export html . --model ref:HEAD --out ../site --yes       # the last commit instead of the files on disk
 ```
 
-It is one project in one version: the model on disk, or a git commit. A draft is never exported.
-
 **A folder or one file.**
 
 - **A folder** is right for a web host, and for opening `index.html` from disk. Name a new or empty folder, or an earlier export, which is
   replaced whole.
 - **One file** (`--single-file`) is right for a mail or a chat. It holds the same as the folder. Name a new file that ends in `.html`, or an
-  earlier export as one file. The demo gives about 4 MB. From 20 MB on the report says that many mail servers refuse such a message, and
+  earlier export as one file. The demo gives about 4.5 MB. From 20 MB on the report says that many mail servers refuse such a message, and
   above 100 MB dp refuses to make the file. When a mail program shows only "This page needs JavaScript", save the file and open it in a browser.
 - An export of one kind never replaces one of the other. `--out` can be in the project (such as `./public`), but not in `architecture/` or
   `.dp/`, not the project or code folder or a folder above them, and not a link.
 
 **The report comes first.** Each run prints what the export holds, what usually should not leave the team (names of people, costs, sensitive
 data, addresses, links, local paths, attached files), who it is for, what was left out, the size and a content hash. Only `--yes` writes.
-For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. A value that looks like a
-secret refuses the export (exit code 1): change it, or name the field as the report does, with `--allow-secret-looking FIELD`. The same model
+For one file the hash is the SHA-256 of that file, so the person who gets it can compare: `shasum -a 256 model.html`. The same model
 and options give the same bytes (of attached files in another form in git: see below).
 
-**What is in it.**
+**A value that looks like a secret** refuses the export (exit code 1): change it, or name the field as the report does, with
+`--allow-secret-looking FIELD`. Each name stands for one text. Where two texts have the same name, such as two steps of a flow that run side by side,
+the second is `NAME#2`. Where the ID in a name looks like a secret, or was made from a name that does, the report does not say it either: an element
+called "password: x1y2" is `element:hidden-3f0c12ab9d4e.name`. If a build job allows such a field by its old name, give it the new one, once.
+
+**What is in it.** The window in the app has the same choices, in words.
 
 | How | What |
 | --- | --- |
@@ -2164,7 +2198,8 @@ and options give the same bytes (of attached files in another form in git: see b
 - The findings are those of the project's own rules.
 - Contracts are text: the file, the operation and the direction, with no state, no mark and no name of who checked one. The Findings page says
   that contracts were not compared. `--without contracts` leaves them out, with their file names.
-- The page shows the date you give with `--date YYYY-MM-DD`, else the date of the commit. Without a date the ages in Vitality are not counted.
+- The page shows the day you give with `--date YYYY-MM-DD` (or **Day the page shows**), else the day of the commit. An export of the main model with no
+  day given shows none, and counts no ages in Vitality.
 - `--with code`, `--with import-review` and `--with bmo-runs` are not available yet ([planned](planned_features.md), A47).
 
 **Attached files.** The export lists them by name and leaves out who attached them. `--with attachments` puts the files in too: the ones that something in the export
@@ -2184,8 +2219,8 @@ names, and no other.
 - In the page an image or a text file opens in a dialog. A PDF or an Office file is downloaded.
 - More than 200 MB of files is refused. A file that is only referenced on somebody's computer is never in an export.
 
-**For one role.** When a role of the project has a "Cannot see" list, `--as ROLE` says [for which role](#for-one-role) the snapshot is, and
-the export is refused without it. Under **Who it is for** the report names the role, its list and how much was left out. The banner of the
+**For one role.** When a role of the project has a "Cannot see" list, `--as ROLE` says [for which role](#for-one-role) the snapshot is (in the app:
+**Role it is for**), and the export is refused without it. Under **Who it is for** the report names the role, its list and how much was left out. The banner of the
 page names the role too. The files of the parts that this role cannot see are not in the export, and the report does not name them. A file on
 a comment stays, because comments stay.
 
@@ -2219,9 +2254,11 @@ of a group says when there are more; type more to narrow it. Roles are there onl
 
 - **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
   the field you are in, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
-- **Light and dark**: **Settings**, at the foot of the sidebar (on a hub's pages, in the list at the left), has the **Theme**.
-  **Computer**, the start, follows how your computer is set; **Light** and **Dark** keep that one. This browser remembers it. In the
-  light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
+- **Settings**, at the foot of the sidebar (on the home pages, in the list at the left), has the theme and, under **More settings**, a
+  link to each settings page that you may open: **Rules** (from a project), **People and permissions**, **BMO** and **Credentials**.
+  The browser's Back button brings you to where you were.
+- **Light and dark**: the **Theme** in **Settings**. **Computer**, the start, follows how your computer is set; **Light** and **Dark**
+  keep that one. This browser remembers it. In the light theme, a colour that you chose and that would be hardly seen is drawn darker; what is stored does not change.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes
