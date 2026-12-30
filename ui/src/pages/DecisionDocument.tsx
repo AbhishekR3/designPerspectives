@@ -125,19 +125,27 @@ export function DecisionDocument(p: DocumentProps) {
     if (await confirmScope("page:decisions")) setOpen(part);
     else root.current?.querySelector<HTMLElement>(".dec-fields :is(textarea, input, select)")?.focus();
   };
+  const openNow = useRef(open);
+  openNow.current = open;
+  /** The decision was gone, or not to be read, while a part was open: the page shows that once the part is closed. */
+  const stale = useRef(false);
   const close = (part: DecisionPartId, goBack: boolean) => {
     if (goBack) back.current = part;
     setOpen((now) => (now === part ? null : now));
+    if (stale.current) void mutate(() => api.decision(d.id, madeIn(state.model.ref)));
+    stale.current = false;
   };
 
   const nameOf = (id: string) => items?.find((x) => x.id === id)?.text ?? objectName(state, id) ?? id;
   // A change belongs to the project and the version it was begun in: `at` is taken before the first wait, never after one.
-  /** The decision as it is stored now; null when that cannot be asked (the save says why). One that is gone or cannot be read takes no change (false): a
-   *  refused save would load the page again, and what is typed would go with it. */
+  /** The decision as it is stored now; null when that cannot be asked (the save says why). While a part is open, one that is gone or cannot be read takes
+   *  no change (false): a refused save would load the page again, and what is typed would go with it. */
   const stored = async (at: MadeIn, what: string): Promise<Decision | null | false> => {
-    const now = await api.decision(d.id, at).catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? false : null));
+    // A 404 can be about the draft or the project too.
+    const now = await api.decision(d.id, at).catch((e: unknown) => (e instanceof ApiError && e.message === `No decision ${d.id}.` ? false : null));
     if (now && now.error === undefined) return now;
-    if (now === null) return null;
+    if (now === null || openNow.current === null || !alive.current) return null;
+    stale.current = true;
     notify.error(`${now ? `The file of decision ${d.id} cannot be read now: ${now.error}` : `Decision ${d.id} is not there any more`}. ${capital(what)} was not saved.`);
     return false;
   };

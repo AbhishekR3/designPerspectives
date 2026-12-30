@@ -41,8 +41,19 @@ export function holdsText(holds: () => boolean): () => void {
   return () => void holders.delete(holds);
 }
 
-/** What is typed is saved, or the person says that it may go. */
+let reloading = false;
+/** What is typed is saved, or the person says that it may go. A second press, while the first one waits or asks, is the same one. */
 async function reload(): Promise<void> {
+  if (reloading) return;
+  reloading = true;
+  try {
+    await saveAndReload();
+  } finally {
+    reloading = false;
+  }
+}
+
+async function saveAndReload(): Promise<void> {
   const field = document.activeElement;
   if (field instanceof HTMLElement && field.dataset.unsaved === "true") saveByLeaving(field);
   // A save that is on its way would be cut off, so it has two seconds, and longer where it asks something itself. Between two steps of one save, as a

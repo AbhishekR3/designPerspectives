@@ -536,6 +536,41 @@ test.describe("while a part is open", () => {
       await page.waitForTimeout(300);
     }
     await expect(editor(page)).toBeVisible();
+    // Given up, there is nothing to keep: the page shows how it is.
+    await page.getByTestId("decision-cancel").click();
+    await page.getByTestId("dialog-confirm").click();
+    await expect(page.getByTestId("decision-0004")).toHaveCount(0);
+  });
+
+  test("with no part open, a status for a decision that is gone brings the page up to date", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    // Somebody deletes it just as the button is pressed: earlier, and the page may have seen it by itself.
+    await page.route("**/api/decisions/0004", async (route) => {
+      if ((await call(server, "GET", "/decisions")).some((d: { id: string }) => d.id === "0004")) await call(server, "DELETE", "/decisions/0004");
+      await route.continue();
+    });
+    await page.getByTestId("decision-accept").click();
+    await expect(page.getByTestId("error")).toContainText("No decision 0004.");
+    await expect(page.getByTestId("decision-0004")).toHaveCount(0);
+  });
+
+  test("a decision whose file could not be read before says nothing of a part that was removed, while a new one is typed", async ({ page, server }) => {
+    const dir = path.join(server.root, "architecture/decisions");
+    const file = path.join(
+      dir,
+      fs.readdirSync(dir).find((f) => f.startsWith("0003"))!,
+    );
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace(/^---\n/, "---\n<<<<<<< ours\n"));
+    await page.goto(`${server.url}#/d/landscape?p=decisions/0003`);
+    await expect(page.getByTestId("decision-error")).toBeVisible();
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("decision-new-title").fill("Keep the reports");
+    await page.getByTestId("decision-new-cancel").focus();
+    await call(server, "PUT", "/decisions/0002", { title: "Changed elsewhere" });
+    await comeBack(page);
+    await expect(page.getByTestId("decision-0002")).toContainText("Changed elsewhere");
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the reports");
   });
 
   test("a decision whose file cannot be read meanwhile keeps what is typed, at the save and as the window comes back, until the file is mended", async ({ page, server }) => {

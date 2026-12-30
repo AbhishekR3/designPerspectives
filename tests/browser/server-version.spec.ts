@@ -236,6 +236,18 @@ test.describe("Reload with something typed", () => {
     await page.close();
   });
 
+  test("pressed twice, Reload asks once", async ({ page }) => {
+    await withNotice(page);
+    await clickEmptyCanvas(page);
+    await page.keyboard.press("l");
+    await page.getByTestId("checklist-add-input").fill("Look at the limits");
+    await reload(page).dblclick();
+    await page.getByTestId("dialog-cancel").click();
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+    expect(await isSame(page)).toBe(true);
+  });
+
   test("a save that asks a question itself is waited for, however long the answer takes, and then nothing is asked", async ({ page, server }) => {
     await withNotice(page);
     await page.evaluate(() => (window.location.hash += "?p=decisions/0002"));

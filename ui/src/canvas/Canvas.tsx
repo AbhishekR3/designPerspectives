@@ -849,9 +849,9 @@ export function Canvas({
       }
       lineGeometry.current = { routes: routes2, labels };
     }
-    /** A line as it is drawn. A call paused on it looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played. */
     const names = new Map(diagram.nodes.map((n) => [n.id, n.name]));
     const ends = (e: (typeof visible)[number]) => [e.source, e.target].map((id) => names.get(id) ?? id).join(" to ");
+    /** A line as it is drawn. A call paused on it looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played. */
     const lineAs = (e: (typeof visible)[number], mark: EdgeMark | null): Edge => {
       const offset = offsetOf(e);
       const current = stepRel === e.id || !!mark?.paused;

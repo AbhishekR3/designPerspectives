@@ -650,7 +650,7 @@ export function AssumptionsPart({ host, part }: PartProps) {
       try {
         const { id } = await api.checklistAdd({ text, kind: "assumption" });
         setValue((x) => [...x, id]);
-        setTyped("");
+        setTyped((now) => (now.trim() === text ? "" : now)); // the next one may be typed already
         setError(null);
         host.onChecklistChanged();
         return id;
