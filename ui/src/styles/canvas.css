@@ -190,9 +190,18 @@ button.drill-mark:hover {
 .c4-node.selected button.drill-mark {
   z-index: var(--z-selected-mark);
 }
-/* A box with a diagram behind it but nothing inside yet: a muted "open" shown on hover or selection. */
+/* A box with a diagram behind it but nothing inside yet: "open", shown on hover or selection. It stands on the upper edge, as the chip of an overlay
+   does on the other side: a wide name begins in the corner, and no text moves for what comes and goes. */
 .drill-mark.open-mark {
-  color: var(--on-fill, var(--muted));
+  top: -13px; /* Not lower than where the name of the smallest box begins. */
+  left: 8px;
+  min-height: 0;
+  padding: 1px 6px;
+  line-height: 1.4;
+  color: var(--tag-text);
+  background: var(--tag-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
   opacity: 0;
   transition: opacity 0.12s;
 }

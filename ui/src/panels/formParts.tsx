@@ -447,7 +447,8 @@ export function TagInput({
             label={label}
             text={text}
             onText={setText}
-            known={known}
+            known={suggestions}
+            chosen={value}
             onAdd={add}
             onBackspace={() => value.length && onChange(value.slice(0, -1))}
             placeholder={value.length ? "Add…" : placeholder}

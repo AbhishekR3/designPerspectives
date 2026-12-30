@@ -288,8 +288,11 @@ test.describe("the list below the Technology field", () => {
     await page.keyboard.type("spring");
     await expect(input).toHaveAttribute("aria-expanded", "true");
     const options = list(page).getByRole("option");
-    await expect(options).toHaveText(["Spring MVC", "Spring MVC Rest Controller", "Spring Bean", "Spring Boot"]);
-    expect(await logosIn(list(page))).toEqual(Array(4).fill("Spring"));
+    // Those of dP and of this model, then the others with a logo.
+    const names = await options.allTextContents();
+    expect(names.slice(0, 6)).toEqual(["Spring MVC", "Spring MVC Rest Controller", "Spring Bean", "Spring Boot", "Spring", "Spring Framework"]);
+    expect(names).toContain("Spring Cloud Gateway");
+    expect(await logosIn(list(page))).toHaveLength(names.length);
     // The arrows go through the list, and from its ends back to the field.
     await page.keyboard.press("ArrowDown");
     await expect(options.first()).toHaveAttribute("aria-selected", "true");
@@ -300,10 +303,24 @@ test.describe("the list below the Technology field", () => {
     await expect(options.last()).toHaveAttribute("aria-selected", "true");
     await expect(input).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect.poll(() => technologies(server, "session-cache")).toEqual(["Redis", "Spring Boot"]);
+    await expect.poll(() => technologies(server, "session-cache")).toEqual(["Redis", names.at(-1)]);
     await expect(input).toHaveValue("");
     await expect(input).toBeFocused();
     await expect(list(page)).toHaveCount(0);
+  });
+
+  test("offers the services of the clouds that nobody used yet, by any name of the cloud", async ({ page, server }) => {
+    await openDiagram(page, DIAGRAM);
+    await node(page, "session-cache").click();
+    const input = page.getByTestId("field-technology-input");
+    const option = (name: string) => list(page).getByRole("option", { name, exact: true });
+    await input.fill("azure");
+    for (const name of ["Azure Functions", "Azure Event Hubs", "Azure Kubernetes Service", "Azure Cosmos DB"]) await expect(option(name).locator("img.tech-logo"), name).toHaveCount(1);
+    await input.fill("databricks");
+    await expect(option("Databricks").locator("img.tech-logo")).toHaveCount(1);
+    await input.fill("aws ec");
+    await option("Amazon EC2").click();
+    await expect.poll(() => technologies(server, "session-cache")).toEqual(["Redis", "Amazon EC2"]);
   });
 
   test("what is typed counts: Enter and leaving the field add it as it is, and Escape closes the list and nothing else", async ({ page, server }) => {
@@ -333,7 +350,7 @@ test.describe("the list below the Technology field", () => {
     await expect(list(page)).toBeVisible();
     await expect(list(page).getByRole("option", { name: "Redis", exact: true })).toHaveCount(0);
     await page.keyboard.type("moNGo");
-    await list(page).getByRole("option", { name: "MongoDB" }).click();
+    await list(page).getByRole("option", { name: "MongoDB", exact: true }).click();
     await expect.poll(() => technologies(server, "session-cache")).toEqual(["Redis", "MongoDB"]);
     await expect(input).toBeFocused();
   });

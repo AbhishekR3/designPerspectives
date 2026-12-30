@@ -105,7 +105,8 @@ function MultiChips({
           label={label}
           text={text}
           onText={setText}
-          known={suggestions.filter((s) => !chips.some((c) => c.item === s))}
+          known={suggestions}
+          chosen={chips.map((c) => c.item)}
           onAdd={add}
           placeholder={chips.length ? "Add to all…" : "Add a technology…"}
           testId={`${testId}-input`}

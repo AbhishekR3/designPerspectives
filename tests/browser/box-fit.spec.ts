@@ -29,6 +29,9 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
     const was = canvas.dataset.detail!;
     canvas.dataset.detail = level;
     const out: Looked = { boxes: 0, parts: 0, wrong: [] };
+    // What shows under the pointer, in every box at once.
+    const underPointer = [...document.querySelectorAll<HTMLElement>(".open-mark")];
+    for (const m of underPointer) m.style.cssText = "opacity: 1; transition: none";
     for (const box of document.querySelectorAll<HTMLElement>(".c4-node")) {
       out.boxes++;
       const content = box.querySelector<HTMLElement>(".c4-content")!;
@@ -77,15 +80,16 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
       words.selectNodeContents(name);
       const lines = [...words.getClientRects()].filter((r) => r.top < shown.bottom - 2 * zoom);
       if (level === "near") for (const icon of content.querySelectorAll(".c4-icon svg")) lines.push(icon.getBoundingClientRect() as DOMRect);
-      const marks = [level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge", ".drill-mark:not(.open-mark)", ".status-pill", ".ov-chip", ".comment-pin", ".hidden-links"].join();
+      const marks = [level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge", ".drill-mark", ".status-pill", ".ov-chip", ".comment-pin", ".hidden-links"].join();
       for (const e of box.querySelectorAll(marks)) {
         const m = e.getBoundingClientRect();
         if (getComputedStyle(e).opacity === "0" || !m.width) continue;
-        if (lines.some((r) => m.left < r.right && m.right > r.left && m.top < r.bottom - 2 * zoom && m.bottom > r.top + 2 * zoom)) wrong(e.textContent!.trim(), "lies over the name");
+        if (lines.some((r) => m.left < r.right && m.right > r.left && m.top < r.bottom - 2 * zoom && m.bottom > r.top + 2 * zoom)) wrong(e.textContent!.trim() || "icon", "lies over the name");
       }
       for (const e of content.querySelectorAll<HTMLElement>(".c4-name, .c4-desc, .c4-type")) if (!hidden(e) && e.textContent && e.offsetHeight < 9) wrong(e.textContent.slice(0, 30), "has no height");
     }
     canvas.dataset.detail = was;
+    for (const m of underPointer) m.style.cssText = "";
     return out;
   }, level);
 

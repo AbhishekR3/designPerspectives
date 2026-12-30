@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { TechName } from "../common/TechLogo";
-import { matching } from "./tagText";
+import { offered } from "./tagText";
 
 /** The space between the field and its list, how high the list gets at most, and how narrow: a column of a table can be narrower than a name. */
 const GAP = 4;
@@ -19,7 +19,7 @@ function placeBy(field: DOMRect): Place {
 }
 
 /**
- * The field in which a technology is typed, with a list of the known ones that hold what is typed, each with its logo. A list of dp's own, because
+ * The field in which a technology is typed, with a list of those that hold what is typed, each with its logo. A list of dp's own, because
  * that of the browser has no pictures. What is typed counts: Enter and a comma add it as it is, unless the arrow keys went to a name in the list.
  */
 export function TechnologyInput({
@@ -28,6 +28,7 @@ export function TechnologyInput({
   text,
   onText,
   known,
+  chosen,
   onAdd,
   onBackspace,
   placeholder,
@@ -39,8 +40,10 @@ export function TechnologyInput({
   label: string;
   text: string;
   onText(text: string): void;
-  /** What the list can offer. */
+  /** The names that the list offers first; behind them come those with a logo. */
   known: readonly string[];
+  /** The names that are there already: they are not offered. */
+  chosen: readonly string[];
   onAdd(name: string): void;
   /** Backspace in the empty field. */
   onBackspace?(): void;
@@ -57,7 +60,7 @@ export function TechnologyInput({
   const field = input ?? own;
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
-  const names = useMemo(() => (open ? matching(known, text) : []), [open, known, text]);
+  const names = useMemo(() => (open ? offered(known, chosen, text) : []), [open, known, chosen, text]);
   const shown = names.length > 0;
   const on = at === null ? -1 : names.indexOf(at);
 
@@ -116,7 +119,7 @@ export function TechnologyInput({
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             const step = e.key === "ArrowDown" ? 1 : -1;
-            const all = shown ? names : matching(known, text);
+            const all = shown ? names : offered(known, chosen, text);
             setOpen(true);
             // From the field to the first name or the last one, and from the last one back to the field.
             const next = on < 0 ? (step > 0 ? 0 : all.length - 1) : on + step;

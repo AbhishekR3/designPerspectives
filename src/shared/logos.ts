@@ -39,6 +39,17 @@ export const LOGOS: readonly Logo[] = LOGO_ROWS.map(([name, , also, needs]) => {
   return logo;
 });
 
+/**
+ * The names to offer where a technology is typed: each one with a logo, then its products that go by its name too, such as "Azure Event Hubs".
+ * Of "Azure Event Hub" and "Azure Event Hubs" only the second.
+ */
+export const LOGO_NAMES: readonly string[] = (() => {
+  const products = LOGO_ROWS.flatMap(([name, , also]) => (also ? also.split(", ") : []).filter((s) => s.startsWith(`${name} `)));
+  const all = [...new Set([...LOGO_ROWS.map(([name]) => name), ...products])];
+  const there = new Set(all);
+  return all.filter((n) => !there.has(`${n}s`));
+})();
+
 /** No name of a technology is longer. */
 const LONGEST = 80;
 /** A version behind a name: "PostgreSQL 16.3", "Angular v17+", "Python 3.x", "redis:7", "Java 21 LTS", "Oracle 19c". */
