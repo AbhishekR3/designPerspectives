@@ -163,8 +163,8 @@ test.describe("the search", () => {
     await expect(page.getByTestId("search-status")).toHaveText(/^\d+ results$/);
     await settle(page);
     const count = await page.getByTestId("search-status").textContent();
-    // A search of the files that takes longer than the pause says so before.
-    expect((await said()).filter((s) => s !== "Still searching…")).toEqual([count]);
+    // A search of the files that takes longer than the pause says so before. The buttons are no rows of the list, so it is said that they are there.
+    expect((await said()).filter((s) => s !== "Still searching…")).toEqual([`${count}. The Tab key leads to buttons that show all of a kind`]);
   });
 
   test("that nothing was found is said", async ({ page }) => {
