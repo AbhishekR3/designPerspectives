@@ -147,8 +147,15 @@ Added to the routes, with no new permission: `PUT /api/diagrams/:key/pin` (`edit
 - In the search a page that matches only because the typed text holds a word of it stands last.
 - A code diagram whose element has no code paths cannot be pinned, because dp makes no such diagram.
 
+### Time budgets
+
+Measured on the large model (100 containers, 1,000 components, 5,005 lines) on an Apple M6. A press on the page Model (open, sort, filter), in Dependencies or in the search shows its result within 50 ms, and a letter typed in a search within 20 ms; all 5,005 lines are on screen in 0.4 s. The rest of what the search finds comes 0.32 s after the last key, 0.25 s of which is the pause that it waits for.
+
+Measuring found and mended, all with part 38c: with every line shown, opening a cell of the table froze the page for three seconds, and so did each letter typed in it (now under 0.1 s); the server's part of the search took twice as long; and the home page went through the whole model once more for each picture. `tests/unit/scale.test.ts` and `tests/browser/scale.spec.ts` have a budget for each of these pages, at least three times the time measured.
+
 ### Limits known
 
+- With all 5,005 lines shown, saving a cell takes about 0.14 s. A model ten times as large would take 3 to 4 s to sort with every line shown, and about 0.6 s for each search on the server [estimates].
 - A hub's own pages (home, catalog) have no search, as before.
 - A search over every project of a hub is written down as a planned feature (`docs/planned_features.md`).
 - When something called exactly what was typed comes in from the server and the list is shorter than its box, the row that a person went to moves down by one row. Enter opens the row that is chosen, not one that came later.
@@ -195,8 +202,13 @@ Added to the routes, both reads with no new permission: `GET /api/decisions/:id/
 - A decision that somebody deleted meanwhile, or whose file cannot be read, takes no save: what is typed stays on the page, and the page says why.
 - Found by the accessibility check and mended with this part, though some of it is older: the status menu and the menu of a draft can be used with the mouse in Safari; their dialogs give the focus back; a screen reader hears a box and a line by their names ("Line from Web Application to API Application: …") and not by their IDs; what is chosen is seen when the system sets the colours; the arrow keys and Delete in the help card are not about the selected box; in a narrow window the bell and the help cover no link of a hub's list of pages.
 
+### Time budgets
+
+On the same large model: zooming over both borders and dragging far out drop no frame (the longest is 22 ms), and selecting a box takes as long as before. 300 decisions open in 44 ms, and a part opens in 31 ms and is saved in 0.23 s. History shows 20 commits of 100 changes each in 0.9 s at the first look and in 0.05 s after it; the first look at 100 such commits takes 4.5 s, a fifth less than before this wave although it says more. The bundle of the page grew from 2.04 to 2.20 MB with the whole wave, and the first text is on screen as early as before.
+
 ### Limits known
 
+- The first look at the History page takes long on a large model for a person whose role has a "Cannot see" list: 12 s for 100 commits of 100 changes each, because each version is read whole. It is as before this wave, a little faster.
 - The link to the whole tour leads to the file of dp's own version. Between the release commit and its tag it leads nowhere.
 - A page of dp 0.14.0 or older does not know its version, so the first update from it is not told.
 - Two places of a draft have two main buttons, because its strip has **Apply…**: an empty landscape, and a diagram that is not in the model any more.
