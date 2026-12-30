@@ -34,8 +34,14 @@ export interface ExportChoices {
   date: string;
 }
 
-/** As the command has it: the main model with nothing added and nothing left out. A git version that is on screen is the one to start with. */
-export const firstChoices = (shown: string): ExportChoices => ({ version: shown.startsWith("ref:") ? shown : "main", typed: null, role: "", with: [], without: [], date: "" });
+/** The day that a version starts with: today for the main model as it is now. A git version shows the day of its commit, for which the field stays empty. */
+export const firstDay = (version: string, today: string): string => (version === "main" ? today : "");
+
+/** Nothing added and nothing left out, as the command has it. A git version that is on screen is the one to start with. */
+export function firstChoices(shown: string, today = ""): ExportChoices {
+  const version = shown.startsWith("ref:") ? shown : "main";
+  return { version, typed: null, role: "", with: [], without: [], date: firstDay(version, today) };
+}
 
 export const versionOf = (c: ExportChoices): string => (c.typed === null ? c.version : `ref:${c.typed.trim()}`);
 

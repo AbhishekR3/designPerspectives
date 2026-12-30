@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isoDay } from "../../../src/shared/decisionAlerts";
 import { api } from "../api";
 import { saveBlob } from "../canvas/picture";
 import { Modal } from "../panels/formParts";
@@ -26,6 +27,7 @@ import {
   countLines,
   draftNote,
   firstChoices,
+  firstDay,
   FOLDER,
   folderCommand,
   missingIn,
@@ -70,7 +72,11 @@ export function ExportDialog({
   onClose(): void;
 }) {
   const [step, setStep] = useState<Step>({ at: "choose" });
-  const [choices, setChoices] = useState<ExportChoices>(() => firstChoices(state.model.ref));
+  /** The day it is for the person who opened this. */
+  const [today] = useState(() => isoDay());
+  const [choices, setChoices] = useState<ExportChoices>(() => firstChoices(state.model.ref, today));
+  /** The day is as the person set it, also when that is none: it does not follow the version any more. */
+  const ownDay = useRef(false);
   const [roles, setRoles] = useState<RoleDef[]>([]);
   const [rolesProblem, setRolesProblem] = useState<string | null>(null);
   /** The version that the server asked for a role for, though none of the roles as they are now needs one. */
@@ -118,7 +124,11 @@ export function ExportDialog({
   }, []);
 
   const change = (to: Partial<ExportChoices>) => {
-    setChoices((c) => ({ ...c, ...to }));
+    if (to.date !== undefined && to.date !== choices.date) ownDay.current = true;
+    setChoices((c) => {
+      const next = { ...c, ...to };
+      return ownDay.current ? next : { ...next, date: firstDay(versionOf(next), today) };
+    });
     // What was said is about the choices as they were.
     setRefusal(null);
     setSaid("");
