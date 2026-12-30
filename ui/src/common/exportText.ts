@@ -212,13 +212,14 @@ const ACTS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
  * One word of a command, for the shells of a terminal on macOS and Linux (bash, zsh and fish): as it is, or between single quotes, where nothing has a
  * meaning. The quote itself and the backslash stand outside of them, because fish reads a backslash before a quote as one character also inside.
  * Text from a repository can hold characters that act on a terminal when they are pasted, so these are written by their numbers. Only bash and zsh
- * read that form; fish refuses the whole command.
+ * read that form; fish refuses the whole command. In it `!` is a number too: at a prompt bash looks for the end of the quotes as if they were
+ * plain ones, and `!` stands for an earlier command outside of them.
  */
 export function shellQuote(word: string): string {
   if (PLAIN.test(word)) return word;
   if (!ACTS.test(word)) return `'${word.replace(/['\\]/g, "'\\$&'")}'`;
   const byNumber = (c: string): string => [...new TextEncoder().encode(c)].map((b) => `\\${b.toString(8).padStart(3, "0")}`).join("");
-  return `$'${[...word].map((c) => (ACTS.test(c) ? byNumber(c) : c === "'" || c === "\\" ? `\\${c}` : c)).join("")}'`;
+  return `$'${[...word].map((c) => (c === "!" || ACTS.test(c) ? byNumber(c) : c === "'" || c === "\\" ? `\\${c}` : c)).join("")}'`;
 }
 
 /** What stands in the command for what a person has to fill in. */
