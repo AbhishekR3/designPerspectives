@@ -85,8 +85,24 @@ const placesOf = (page: Page) =>
     };
   });
 
-/** How each box and each label of a line is drawn on the page, without what belongs to the app and what has no room to be drawn. */
-export const looksOf = (page: Page): Promise<Looks> =>
+/** Looks at the diagram as it is drawn near, which is how a picture always shows it: on the page a diagram says less when it is zoomed out (Wave 38c). */
+export async function asNear<T>(page: Page, look: () => Promise<T>): Promise<T> {
+  const set = (level: string | null) =>
+    page.evaluate((level) => {
+      const canvas = document.querySelector<HTMLElement>(".canvas[data-detail]");
+      const was = canvas?.dataset.detail ?? null;
+      if (canvas && level) canvas.dataset.detail = level;
+      return was;
+    }, level);
+  const was = await set("near");
+  const seen = await look();
+  await set(was);
+  return seen;
+}
+
+/** How each box and each label of a line is drawn on the page near, without what belongs to the app and what has no room to be drawn. */
+export const looksOf = (page: Page): Promise<Looks> => asNear(page, () => looksNow(page));
+const looksNow = (page: Page): Promise<Looks> =>
   page.evaluate((app) => {
     const styles = ["opacity", "color", "font-size", "font-weight", "background-color", "border-top-color", "border-top-style", "border-top-width", "border-top-left-radius"];
     const look = (root: HTMLElement) =>

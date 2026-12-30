@@ -15,8 +15,9 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { canvasInsets } from "./coveredEdges";
+import { detailSizes } from "./detail";
 import { estimateLabelSize } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
 import { Icon, iconFor } from "../common/icons";
@@ -426,6 +427,16 @@ function Mark({ data, plain, className, title, testId, children }: { data: C4Nod
   );
 }
 
+/** Kept free above the name of a person, where the badge stands in the edge of the box, and as much below it: the name stays in the middle. */
+const PERSON_TOP = 16;
+
+const OPEN_HINT = "Double-click to open the connector detail";
+/**
+ * The label is not seen: the diagram is far (`DetailLevel` in Canvas.tsx), where only a few labels stay (canvas.css). Its place still takes a click, and
+ * it cannot be dragged by accident. Asked when something happens, so that no line is drawn again for it.
+ */
+const isUnseen = (label: Element) => label.matches('.canvas[data-detail="far"] .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both)');
+
 /** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
 const RENAME_WAIT = 600;
 const LATE_DOUBLE = 1500;
@@ -468,6 +479,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   const has = (s: Section) => data.sections.includes(s);
   const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
   const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
+  // The sizes of its texts where the diagram is zoomed out: worked out with the box, and only used by the stylesheet (`data-detail`).
+  const isPerson = el.kind === "person";
+  const second = techs || typeLabel(el);
+  const [roomW, roomH] = [w - inset.left - inset.right, h - Math.max(inset.top, isPerson ? PERSON_TOP : 0) - Math.max(inset.bottom, isPerson ? PERSON_TOP : 0)];
+  const sizes = useMemo(() => detailSizes({ name: el.name, second, size: fs, symbol: !isPerson, w: roomW, h: roomH }), [el.name, second, fs, isPerson, roomW, roomH]);
   const ofVisible = data.partial ? ` (${VISIBLE_ONLY})` : "";
   const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
@@ -507,10 +523,22 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
     look.byHand ? "on-own-fill" : "",
+    sizes.second === null ? "name-only" : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const style = { color: look.text, width: w, height: h, ...(look.quiet && { "--on-fill": look.quiet }) } as CSSProperties;
+  const style = {
+    color: look.text,
+    width: w,
+    height: h,
+    "--name-middle": `${sizes.middle.size}px`,
+    "--lines-middle": sizes.middle.lines,
+    "--width-middle": `${sizes.middle.width}px`,
+    "--second-middle": `${sizes.second ?? 0}px`,
+    "--name-far": `${sizes.far.size}px`,
+    "--lines-far": sizes.far.lines,
+    ...(look.quiet && { "--on-fill": look.quiet }),
+  } as CSSProperties;
   return (
     <div className={cls} style={style} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
@@ -637,11 +665,19 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
             {el.description}
           </div>
         )}
-        {el.kind === "stage" && el.linkedElementName && <div className="c4-type">→ {el.linkedElementName}</div>}
-        {el.kind === "file" && el.lineCount != null && <div className="c4-type">{plural(el.lineCount, "line")}</div>}
+        {el.kind === "stage" && el.linkedElementName && <div className="c4-type c4-more">→ {el.linkedElementName}</div>}
+        {el.kind === "file" && el.lineCount != null && <div className="c4-type c4-more">{plural(el.lineCount, "line")}</div>}
         <div className="c4-type" style={{ fontSize: Math.max(9, fs - 5) }}>
-          {typeLabel(el)}
-          {techs && <span className="c4-tech"> · {techs}</span>}
+          <span className={techs ? "c4-kind" : undefined}>
+            {typeLabel(el)}
+            {techs && " "}
+          </span>
+          {techs && (
+            <span className="c4-tech">
+              <span className="c4-kind">· </span>
+              {techs}
+            </span>
+          )}
         </div>
         <div className="c4-badges">
           {has("cost") && data.costLabel && !overlay && (
@@ -656,6 +692,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           )}
           {has("sensitive") && el.sensitivityLevel && (
             <span className={`badge sens-${el.sensitivityLevel}`} data-tip={`Data sensitivity: ${el.sensitivityLevel}`} data-testid={`sensitive-${el.id}`}>
+              <Icon name="lock" size={11} className="mark-icon" />
               Sensitive: {el.sensitivityLevel}
             </span>
           )}
@@ -895,6 +932,8 @@ export type C4EdgeData = {
   chipTitle?: string;
   /** A flow step that the variant compared with does not have. */
   variantOnly?: boolean;
+  /** The numbers of its steps in a flow ("2, 5"): what is left of the label far out. */
+  steps?: string;
   /** Open comment threads about the relationship, and whether one is a question. */
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
@@ -1032,7 +1071,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   const startRef = useRef<DragStart | null>(null);
   /** This render's move and end, for the window listeners a drag adds (see capture). */
   const live = useRef<{ move(e: { clientX: number; clientY: number }): void; end(): void }>({ move: () => {}, end: () => {} });
-  // The label's drawn size (canvas units: offset sizes ignore the zoom), so piece handles keep clear of it.
+  // The label's drawn size (canvas units: offset sizes ignore the zoom), so piece handles keep clear of it. Measured only while the line has handles:
+  // what another label shows can change with the zoom, and that must not draw its line again.
   const [labelDrawn, setLabelDrawn] = useState<{ w: number; h: number } | null>(null);
   const measureLabel = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
@@ -1348,22 +1388,28 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
         <div
           className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
           style={{
-            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
+            // The stylesheet makes the few labels larger that are still there far out.
+            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px) scale(var(--label-scale, 1))`,
             fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined,
             color: ownText && shownColour(ownText, colours, colours.card, 4.5),
           }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
           data-focus={data.focus ?? undefined}
-          ref={measureLabel}
-          onPointerDown={begin("label")}
+          data-steps={data.steps}
+          ref={editing ? measureLabel : undefined}
+          onPointerEnter={(e) => {
+            if (isUnseen(e.currentTarget)) e.currentTarget.dataset.tip = `${way}${data.label}${techs && ` (${techs})`}${data.hasDetail ? `\n${OPEN_HINT}` : ""}`;
+            else delete e.currentTarget.dataset.tip;
+          }}
+          onPointerDown={(e) => {
+            if (!isUnseen(e.currentTarget)) begin("label")(e);
+          }}
           onClick={() => data.onSelect(id)}
           onDoubleClick={() => data.onOpen(id)}
           {...grab}
           title={
-            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
-              .filter(Boolean)
-              .join("\n") || undefined
+            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? OPEN_HINT : data.editable ? "Drag to slide the label along the line" : ""].filter(Boolean).join("\n") || undefined
           }
         >
           <div className="edge-text">{data.label}</div>
@@ -1402,7 +1448,12 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               )}
               {data.kind && <span className="badge subtle">{data.kind.replace(/-/g, " ")}</span>}
               {data.stageCount > 0 && <span className="badge subtle">{data.stageCount} stages</span>}
-              {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}
+              {data.sensitivityLevel && (
+                <span className={`badge sens-${data.sensitivityLevel}`}>
+                  <Icon name="lock" size={11} className="mark-icon" />
+                  Sensitive: {data.sensitivityLevel}
+                </span>
+              )}
               {data.hasNotes && <span className="badge subtle">Notes</span>}
               {data.comments && data.comments.open > 0 && (
                 <span

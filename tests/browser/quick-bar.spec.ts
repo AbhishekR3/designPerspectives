@@ -146,13 +146,17 @@ test("the bar is never out of reach: whole inside a smaller window, and beside t
   await whole();
   await page.setViewportSize({ width: 1100, height: 700 });
   await openDiagram(page, KEY);
-  await node(page, API).click();
+  // The box is still selected here and below: zoomed out its name fills the box (Wave 38c), and a click on the name of a selected box renames it.
+  const select = async () => {
+    if (!(await bar(page).count())) await node(page, API).click();
+  };
+  await select();
   await whole();
 
   // Its place under the Add list, which the tests start with open: the bar stands beside the box, and comes back when the list is folded.
   await page.setViewportSize({ width: 1400, height: 900 });
   await openDiagram(page, KEY);
-  await node(page, API).click();
+  await select();
   await page.getByTestId("qb-back").click();
   await expect(page.getByTestId("qb-back")).toHaveCount(0);
   const palette = page.getByTestId("palette");
