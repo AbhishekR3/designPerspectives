@@ -1,4 +1,4 @@
-/** Nothing is left of an export that was made in the app (Wave 38b): no folder in the temporary folder and no process, after a download, a failure of each kind, a request that is ended before, during or after the making, the next export and the ten minutes. */
+/** Nothing is left of an export that was made in the app (Wave 38b): no folder in the temporary folder and no process, after a download, a failure of each kind, a request that is ended before, during or after the making, a new one right after Cancel, the next export and the ten minutes. */
 
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -34,6 +34,7 @@ afterEach(() => {
 });
 
 const CANCELLED = "The export was ended before it was ready.";
+const BUSY = "dp is making an export at the moment, and makes one at a time. Try again when that one is ready.";
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -196,13 +197,213 @@ describe("one export at a time", () => {
     const first = made(c);
     await started;
     const second = await c.post("/api/export", { date: "2026-12-17" });
-    expect([second.status, detailOf(second)]).toEqual([409, "dp is making an export at the moment, and makes one at a time. Try again when that one is ready."]);
+    expect([second.status, detailOf(second)]).toEqual([409, BUSY]);
     expect((await c.get("/api/state")).status).toBe(200);
     expect(run.times).toBe(1);
     goOn();
     const { hash, name } = await first;
     expect(name).not.toContain("2026-12-17");
     expect((await fetched(c, hash)).status).toBe(200);
+  });
+});
+
+describe("Cancel, and a new one at once", () => {
+  /** The processes that were started. One that is held stands still, so that it is over only when dp ends it. */
+  interface Held {
+    pids: number[];
+    /** By which signal each ended; null: by itself. */
+    ended: (NodeJS.Signals | null)[];
+    /** The most processes that ran at one time. */
+    most: number;
+    /** Waits until there are so many. */
+    started: (n: number) => Promise<void>;
+    /** Let the one that was started as the `n`th go on. */
+    goOn: (n: number) => void;
+  }
+  /** Hold the first `n` processes. */
+  function hold(n: number): Held {
+    const held: Held = {
+      pids: [],
+      ended: [],
+      most: 0,
+      started: (count) => vi.waitFor(() => expect(held.pids.length).toBeGreaterThanOrEqual(count), { timeout: 10_000, interval: 5 }),
+      goOn: (nth) => void process.kill(held.pids[nth - 1]!, "SIGCONT"),
+    };
+    let now = 0;
+    run.around = async (go) => {
+      const mine = held.pids.length;
+      let child!: ChildProcess;
+      held.most = Math.max(held.most, ++now);
+      const out = go({ spawn: (command, args, options) => (child = spawn(command, args, options)) });
+      held.pids.push(child.pid!);
+      if (mine < n) child.kill("SIGSTOP");
+      try {
+        return await out;
+      } finally {
+        held.ended[mine] = child.signalCode;
+        now--;
+      }
+    };
+    return held;
+  }
+  const soon = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+  it("the new request can be here before dp hears that the person left the old one: it waits, and the page is made", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    const before = handlers();
+    const held = hold(1);
+    const gone = new AbortController();
+    const old = postUntil(c, "/api/export", {}, gone.signal);
+    await held.started(1);
+    const next = made(c, { date: "2026-12-17" });
+    await soon(100);
+    expect(run.times).toBe(1);
+    gone.abort();
+    expect([(await old).status, detailOf(await old)]).toEqual([409, CANCELLED]);
+    const { hash, name } = await next;
+    expect(name).toContain("2026-12-17");
+    expect([run.times, held.most, held.ended]).toEqual([2, 1, ["SIGKILL", null]]);
+    expect(held.pids.filter(alive)).toEqual([]);
+    expect(tmp.left()).toHaveLength(1);
+    expect((await fetched(c, hash)).status).toBe(200);
+    expect([tmp.left(), handlers()]).toEqual([[], before]);
+  });
+
+  it("several times in a row: each takes the place of the one before, one at a time, and only the last is there", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    const before = handlers();
+    const held = hold(4);
+    const told: Promise<number>[] = [];
+    let gone = new AbortController();
+    told.push(postUntil(c, "/api/export", {}, gone.signal).then((r) => r.status));
+    // Which of the two dp hears first changes: that the person left the old one, or that there is a new one.
+    for (const n of [1, 2, 3, 4]) {
+      await held.started(n);
+      const was = gone;
+      gone = new AbortController();
+      if (n % 2) was.abort();
+      told.push(postUntil(c, "/api/export", { date: `2026-12-0${n}` }, gone.signal).then((r) => r.status));
+      await soon(20);
+      was.abort();
+    }
+    expect(await Promise.all(told)).toEqual([409, 409, 409, 409, 200]);
+    expect([run.times, held.most, held.ended]).toEqual([5, 1, ["SIGKILL", "SIGKILL", "SIGKILL", "SIGKILL", null]]);
+    expect(held.pids.filter(alive)).toEqual([]);
+    expect(tmp.left()).toHaveLength(1);
+    gone.abort(); // its answer was not used: the page goes too
+    expect([tmp.left(), handlers()]).toEqual([[], before]);
+  });
+
+  it("two that wait for the same end: one of them is made, and the other is told that dp makes one at a time", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    const held = hold(2);
+    const gone = new AbortController();
+    const old = postUntil(c, "/api/export", {}, gone.signal);
+    await held.started(1);
+    const both = [1, 2].map((n) => c.post("/api/export", { date: `2026-12-0${n}` }));
+    await soon(50);
+    gone.abort();
+    await old;
+    const refused = await Promise.race(both);
+    expect([refused.status, detailOf(refused)]).toEqual([409, BUSY]);
+    await held.started(2);
+    held.goOn(2);
+    expect((await Promise.all(both)).map((r) => r.status).sort()).toEqual([200, 409]);
+    expect([run.times, held.most]).toEqual([2, 1]);
+    expect(tmp.left()).toHaveLength(1);
+  });
+
+  it("two people who both wait for their own page: the second is refused after a moment, and the first gets the whole of it", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    const held = hold(1);
+    const one = made(c, { date: "2026-12-01" });
+    await held.started(1);
+    const other = await c.post("/api/export", { date: "2026-12-02" });
+    expect([other.status, detailOf(other)]).toEqual([409, BUSY]);
+    held.goOn(1);
+    const { hash, name } = await one;
+    expect(name).toContain("2026-12-01");
+    expect([run.times, held.ended]).toEqual([1, [null]]);
+    expect((await fetched(c, hash)).status).toBe(200);
+    expect(tmp.left()).toEqual([]);
+  });
+
+  it("the first one ends by itself while the second waits: the second is not refused, and is made", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    let [ready, end] = [() => {}, () => {}];
+    const nearlyDone = new Promise<void>((resolve) => (ready = resolve));
+    const over = new Promise<void>((resolve) => (end = resolve));
+    run.around = async (go) => {
+      const out = await go();
+      ready();
+      await over;
+      return out;
+    };
+    const first = made(c, { date: "2026-12-01" });
+    await nearlyDone;
+    const second = c.post("/api/export", { date: "2026-12-02" });
+    await soon(50);
+    expect(run.times).toBe(1);
+    end();
+    const [one, two] = [await first, await second];
+    expect(two.status, two.text).toBe(200);
+    expect(two.json().name).toContain("2026-12-02");
+    expect(run.times).toBe(2);
+    // The newer page takes the place of the older one, as always.
+    expect(tmp.left()).toHaveLength(1);
+    expect((await fetched(c, one.hash)).status).toBe(404);
+    expect((await fetched(c, two.json().hash)).status).toBe(200);
+  });
+
+  it("a person who goes away while the request waits gets none made, also when the way is free then", async () => {
+    const { dir } = await smallProject();
+    const c = served(dir);
+    const before = handlers();
+    const held = hold(9);
+    const [first, second] = [new AbortController(), new AbortController()];
+    const old = postUntil(c, "/api/export", {}, first.signal);
+    await held.started(1);
+    const waiting = postUntil(c, "/api/export", {}, second.signal);
+    await soon(50);
+    second.abort();
+    first.abort();
+    for (const r of [await old, await waiting]) expect([r.status, detailOf(r)]).toEqual([409, CANCELLED]);
+    expect([run.times, held.pids.filter(alive), tmp.left(), handlers()]).toEqual([1, [], [], before]);
+    // And it does not stand in the way of the next one.
+    run.around = null;
+    await made(c);
+  });
+
+  it("one that was told to end and does not: the next one is not held up for ever, and works once the end is there", async () => {
+    const { dir } = await smallProject();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const c = served(dir);
+    let [begun, end] = [() => {}, () => {}];
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const over = new Promise<void>((resolve) => (end = resolve));
+    run.around = async () => {
+      begun();
+      await over;
+      return { ok: false, why: "cancelled", stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+    };
+    const gone = new AbortController();
+    const old = postUntil(c, "/api/export", {}, gone.signal);
+    await started;
+    gone.abort();
+    const next = c.post("/api/export", {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([(await next).status, detailOf(await next)]).toEqual([409, BUSY]);
+    end();
+    expect((await old).status).toBe(409);
+    vi.useRealTimers();
+    run.around = null;
+    await made(c);
+    expect(tmp.left()).toHaveLength(1);
   });
 });
 

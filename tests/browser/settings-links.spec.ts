@@ -11,7 +11,7 @@ import { staticDir } from "../../src/core/project.js";
 import { setHubPermissions, usersPath } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { openSite, test as siteTest, watch } from "./exportSite.js";
-import { callAs, expect, openAdvanced, openDiagram, plain, ROLE_USERS, signIn, test, testPassword, writeTestUsers } from "./fixtures.js";
+import { callAs, expect, openAdvanced, openDiagram, plain, ROLE_USERS, signIn, sizeTo, test, testPassword, writeTestUsers } from "./fixtures.js";
 
 /** Where each link leads: its address, and the heading there. */
 const PLACES = {
@@ -159,6 +159,33 @@ test.describe("on the pages of the server", () => {
     await expect(heading(page, "BMO")).toBeFocused();
     await expect(heading(page, "Credentials")).not.toBeInViewport();
   });
+
+  for (const [how, go] of [
+    ["the pointer", follow],
+    ["the keyboard", followByKeys],
+  ] as const)
+    test(`the link credentials leads to the top of that page again by ${how} when its address is on screen and it is scrolled down, with the focus on its heading`, async ({ page }) => {
+      await sizeTo(page, 1280, 700);
+      await follow(page, "credentials");
+      const top = heading(page, "Credentials");
+      await expect(top).toBeFocused();
+      // Twice: the second time the heading has had the focus before.
+      for (let i = 0; i < 2; i++) {
+        const url = page.url();
+        await page.locator(".hub-main").evaluate((e) => e.scrollTo(0, e.scrollHeight));
+        await expect(top).not.toBeInViewport();
+        await go(page, "credentials");
+        await expect(top).toBeFocused();
+        await expect(top).toBeInViewport();
+        expect(page.url()).toBe(url);
+      }
+      // It stays the page's own: closing Settings with Escape leaves the place where it is, and the focus on the button.
+      await page.locator(".hub-main").evaluate((e) => e.scrollTo(0, e.scrollHeight));
+      await openSettings(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("settings-btn")).toBeFocused();
+      await expect(top).not.toBeInViewport();
+    });
 
   test("the link credentials leads to the top of that page while BMO's settings at its foot are on screen", async ({ page }) => {
     await follow(page, "bmo");

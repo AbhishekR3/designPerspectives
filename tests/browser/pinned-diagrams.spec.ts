@@ -7,7 +7,7 @@ import type { Browser, Page, Route } from "@playwright/test";
 import { api, callAs, clickEmptyCanvas, expect, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, test as siteTest } from "./exportSite.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
-import { call, group, mark, newest, openHome, openSearch, remembered, setPins } from "./searchHelpers.js";
+import { call, group, lastOpened, mark, newest, openHome, openSearch, remembered, setPins } from "./searchHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 const FLOW = "flow-make-a-payment";
@@ -15,6 +15,8 @@ const FLOW = "flow-make-a-payment";
 const OTHER = "components-payments-service";
 
 const pinSwitch = (page: Page) => page.getByTestId("diagram-pinned");
+/** The small pin at the end of the path (pin-button.spec.ts). */
+const pinButton = (page: Page) => page.getByTestId("diagram-pin");
 
 /** The pins in a project's file; undefined when the file says nothing of pins. */
 const stored = (root: string): string[] | undefined => JSON.parse(fs.readFileSync(path.join(root, "architecture", "designperspectives.json"), "utf-8")).pinned;
@@ -96,6 +98,7 @@ test.describe("pinning a diagram", () => {
     await expect(page).toHaveURL(new RegExp(`#/d/${key}`));
     await expect(page.getByTestId("canvas")).toBeVisible();
     await expect(pinSwitch(page)).toHaveCount(0);
+    await expect(pinButton(page)).toHaveCount(0);
     await menuOfCanvas(page);
     await expect(page.getByTestId("ctx-pin")).toHaveCount(0);
   });
@@ -175,11 +178,13 @@ test.describe("pinning a diagram", () => {
 });
 
 test.describe("who has no way to pin sees the pins all the same", () => {
-  /** The mark in the list and the first group of the search are there; the switch and the entry of the menu are not. */
+  /** The mark in the list and the first group of the search are there; the switch, the pin at the end of the path and the entry of the menu are not. */
   async function onlyLooks(page: Page): Promise<void> {
     await expect(mark(page, KEY)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Internet Banking System — containers" })).toBeVisible();
+    await expect(page.getByTestId(`crumb-${KEY}`)).toBeVisible();
     await expect(pinSwitch(page)).toHaveCount(0);
+    await expect(pinButton(page)).toHaveCount(0);
     await menuOfCanvas(page);
     await expect(page.getByTestId("ctx-pin")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -232,7 +237,9 @@ test.describe("who has no way to pin sees the pins all the same", () => {
 siteTest("a static export has no way to pin and remembers no diagram", async ({ page, site }) => {
   await openSite(page, site, `#/d/${KEY}`);
   await expect(page.getByRole("heading", { name: "Internet Banking System — containers" })).toBeVisible();
+  await expect(page.getByTestId(`crumb-${KEY}`)).toBeVisible();
   await expect(pinSwitch(page)).toHaveCount(0);
+  await expect(pinButton(page)).toHaveCount(0);
   await menuOfCanvas(page);
   await expect(page.getByTestId("ctx-pin")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -312,8 +319,21 @@ test("with one project the home page has its pins and what was opened last, with
   await page.reload();
   await openDiagram(page, "context-atm");
   await expect.poll(() => newest(page)).toBe("context-atm");
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route("**/api/home/diagrams?*", async (route) => {
+    await held;
+    await route.continue();
+  });
   await openHome(page);
   await expect(page.getByTestId("pins-main").getByRole("link")).toHaveCount(2);
+  // The room for what was opened last is as high as the row is, also with no name of a project in it.
+  await expect(lastOpened(page)).toBeVisible();
+  await expect(lastOpened(page).locator("a")).toHaveCount(0);
+  const room = await lastOpened(page).boundingBox();
+  go();
+  await expect(page.getByTestId("last-opened-context-atm")).toBeVisible();
+  expect(await lastOpened(page).boundingBox()).toEqual(room);
   await expect(page.getByTestId(`pins-main-${FLOW}`)).toHaveText("Make a payment");
   await expect(page.getByTestId("last-opened-context-atm")).toHaveText("ATM — context");
   await page.getByTestId(`pins-main-${FLOW}`).click();
@@ -368,12 +388,13 @@ test.describe("what a role cannot see", () => {
   });
 });
 
-test("the panel of a selected box has no switch: it is about the diagram", async ({ page }) => {
+test("the panel of a selected box has no switch, because it is about the diagram; the pin at the end of the path stays", async ({ page }) => {
   await openDiagram(page, KEY);
   await expect(pinSwitch(page)).toBeVisible();
   await page.getByTestId("node-database").click();
   await expect(page.getByTestId("field-name")).toHaveValue("Database");
   await expect(pinSwitch(page)).toHaveCount(0);
+  await expect(pinButton(page)).toBeVisible();
   await clickEmptyCanvas(page);
   await expect(pinSwitch(page)).toBeVisible();
 });
