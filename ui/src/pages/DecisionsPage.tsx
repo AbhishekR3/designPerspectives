@@ -196,9 +196,9 @@ export function DecisionsPage({
     if (emptyId !== null && (emptyId !== selected || (current && !focusEmpty))) setEmptyId(null);
   }, [emptyId, selected, current, focusEmpty]);
 
-  // Another decision or version takes the place of the document: when what was pressed went away with it (a link in the text, a commit),
-  // the focus goes to the title of what is shown now.
-  const place = `${state.model.ref}|${selected}`;
+  // Another decision or version takes the place of the document, or the document that of the form for a new one: when what had the focus went away with it
+  // (a link in the text, a commit, a button of the form), the focus goes to the title of what is shown now.
+  const place = `${state.model.ref}|${selected}|${creating}`;
   const placeBefore = useRef(place);
   useEffect(() => {
     if (placeBefore.current === place) return;

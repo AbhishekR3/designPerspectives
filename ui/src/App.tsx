@@ -1600,14 +1600,14 @@ export default function App({
       case "sticky":
         return void openSticky(to.diagram, to.id);
       case "decision":
-        return void openDecision(to.id);
+        return void leavePageForm().then((left) => left && openDecision(to.id));
       case "comment":
         if (comments.threads.some((t) => t.id === to.id)) return void openThread(to.id, true);
         // Written since the page asked for them.
         void comments.reload();
         return notify.info("The comments on this page were out of date and are read again now. Search once more to open this one.");
       case "reference":
-        return void openReferenceNote(to.slug);
+        return void leavePageForm().then((left) => left && openReferenceNote(to.slug));
       case "role":
         return void (window.location.hash = peopleLink("roles", project));
       case "help":
@@ -1639,7 +1639,7 @@ export default function App({
         switchTo(`draft:${t.id}`, "base");
         break;
       case "decision":
-        void openDecision(t.id);
+        void leavePageForm().then((left) => left && openDecision(t.id));
         break;
       case "checklist":
         openChecklist();

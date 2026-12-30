@@ -33,7 +33,22 @@ describe("the logo of a technology", () => {
     ["Spring Boot", "Spring Boot", "SpringBoot", "Spring Boot 3.2.1", "spring-boot"],
     ["React", "React", "React.js", "ReactJS", "React 19", "React 18.2.0", "React Native"],
     ["Angular", "Angular", "Angular 2", "Angular 10", "Angular 17", "Angular v17+", "angular@17.1.0"],
-    ["AngularJS", "AngularJS", "Angular.js", "Angular 1", "Angular 1.x", "Angular 1.4", "Angular 1.8", "Angular 1.8.3", "Angular v1", "Angular v1.8", "angular@1.8.3", "Angular1", "AngularJS 1.8"],
+    [
+      "AngularJS",
+      "AngularJS",
+      "Angular.js",
+      "Angular 1",
+      "Angular 1.x",
+      "Angular 1.4",
+      "Angular 1.8",
+      "Angular 1.8.3",
+      "Angular 1.8+",
+      "Angular v1",
+      "Angular v1.8",
+      "angular@1.8.3",
+      "Angular1",
+      "AngularJS 1.8",
+    ],
     ["HTML5", "HTML", "HTML5", "HTML 5", "HTML 5.2"],
     ["Java", "Java", "Java 8", "Java 21 LTS", "Java SE 17", "OpenJDK 21", "JDK 17"],
     ["JavaScript", "JavaScript", "JS", "js", "ES6", "Java Script"],
@@ -97,7 +112,7 @@ describe("the logo of a technology", () => {
   });
 
   it("SWIFT in capitals is the network of the banks and no programming language, and YARN and CAMEL are no names of software either", () => {
-    const none = ["SWIFT", "SWIFT 5", "SWIFT-5", "SWIFT_2024", "SWIFT MT103", "YARN", "YARN 3", "CAMEL"];
+    const none = ["SWIFT", "SWIFT 5", "SWIFT-5", "SWIFT_2024", "SWIFT v5", "SWIFT version 5", "SWIFT 5.x", "SWIFT 5 LTS", "SWIFT MT103", "YARN", "YARN 3", "YARN 3.x", "CAMEL"];
     expect(none.filter((text) => named(text))).toEqual([]);
     expect(["Yarn", "yarn", "Yarn 4", "Camel", "Apache CAMEL"].map(named)).toEqual(["Yarn", "Yarn", "Yarn", "Apache Camel", "Apache Camel"]);
   });

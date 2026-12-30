@@ -285,6 +285,37 @@ test.describe("boxes made for it", () => {
     );
   });
 
+  test("a mark with a star, whose width dp only estimates, does not end in dots where it has room", async ({ page, server }) => {
+    const names = ["Scalability", "Availability", "Fault tolerance", "可用性", "Безопасность", "Ą \u2192 ß"];
+    const ids: string[] = [];
+    new Project(server.root).edit((ws, sc) => {
+      createElement(ws, { kind: "softwareSystem", name: "Shop", description: "Sells things." });
+      for (const [i, name] of names.entries()) {
+        const id = createElement(ws, { kind: "container", parentId: "shop", name: `Part ${i + 1}`, description: "Does a part.", technology: "Go" });
+        setProp(buildIndex(ws).elements.get(id)!, "dp.characteristics", JSON.stringify([{ name, rating: 4, driving: true }]));
+        (sc.layouts[KEY] ??= emptyLayout()).sizes[id] = { w: 225, h: 120 };
+        ids.push(id);
+      }
+    });
+    await page.reload();
+    await openDiagram(page, KEY);
+    // Farther away the marks are icons.
+    await page.evaluate(() => (document.querySelector<HTMLElement>(".canvas[data-detail]")!.dataset.detail = "near"));
+    for (const [i, id] of ids.entries()) {
+      const mark = node(page, id).locator(".c4-badges > .badge").first();
+      await expect(mark).toHaveText(`★ ${names[i]}`);
+      // To the fraction of a pixel: the dots come as soon as anything is missing, and scrollWidth is rounded.
+      const [drawn, needs] = await mark.evaluate((m) => {
+        const width = () => Number.parseFloat(getComputedStyle(m).width);
+        const now = width();
+        m.style.maxWidth = "none";
+        return [now, width()];
+      });
+      expect(needs, `${names[i]} is drawn`).toBeGreaterThan(30);
+      expect(drawn, names[i]).toBe(needs);
+    }
+  });
+
   test("a mark with letters that are wider than dp thinks ends in dots, and pushes no mark that warns out of sight", async ({ page, server }) => {
     let id = "";
     new Project(server.root).edit((ws, sc) => {

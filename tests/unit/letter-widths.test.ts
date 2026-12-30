@@ -27,6 +27,13 @@ describe("the widths of letters", () => {
   });
 
   it("of a letter that the table does not have, such as one of another alphabet, are the generous ones", () => {
-    for (const text of ["é", "Ж", "支", "★", "·"]) expect(markTextWidth(text, 10), text).toBeCloseTo(textWidth(text, 10), 5);
+    for (const text of ["é", "Ж", "支", "★", "·", "🔒"]) expect(markTextWidth(text, 10), text).toBeCloseTo(textWidth(text, 10), 5);
+    // As a browser draws them on a Mac at 10 px: with less, "★ Scalability" ends in dots although it has room.
+    for (const [text, drawn] of [
+      ["★", 10.38],
+      ["支", 10.23],
+      ["🔒", 14],
+    ] as const)
+      expect(markTextWidth(text, 10), text).toBeGreaterThanOrEqual(drawn);
   });
 });

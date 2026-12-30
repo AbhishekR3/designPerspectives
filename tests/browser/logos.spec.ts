@@ -338,7 +338,7 @@ test.describe("the list below the Technology field", () => {
     await expect(input).toBeFocused();
   });
 
-  test("a press on its scroll bar or on the space around the names leaves the field as it is: nothing half typed is stored", async ({ page, server }) => {
+  test("a press on the list beside its names leaves the field as it is: nothing half typed is stored", async ({ page, server }) => {
     await openDiagram(page, DIAGRAM);
     await node(page, "session-cache").click();
     const input = page.getByTestId("field-technology-input");

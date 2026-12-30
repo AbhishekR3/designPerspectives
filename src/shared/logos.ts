@@ -4,7 +4,7 @@
  *
  * A whole tag decides, never a word in it: "Go" has the logo of Go and "Go live" has none, because a wrong logo says something untrue and a
  * missing one says nothing. What makes no difference: capital letters, spaces, dots, hyphens and slashes, a version number behind the name, and
- * whether a service of Amazon is written with "AWS" or "Amazon".
+ * whether a service of Amazon is written with "AWS" or "Amazon". A few names are something else in capitals (`IN_CAPITALS`) or with a number (`OTHERS`).
  *
  * Pure: no Node and no DOM imports. It is asked for each box and row at each drawing, so it keeps its answers.
  */
@@ -50,7 +50,7 @@ const IN_CAPITALS: ReadonlySet<string> = new Set(["SWIFT", "YARN", "CAMEL"]);
 const inCapitals = (text: string): boolean => IN_CAPITALS.has(text.replace(/[^A-Za-z]+/g, ""));
 /** With these numbers the name before them is something else: Angular was AngularJS before 2, the shield is that of HTML 5, and JSON5 is a format of its own. */
 const OTHERS: readonly (readonly [text: RegExp, name: string | null])[] = [
-  [/^angular[\s@:_-]*(?:v|version )?1(?:\.(?:\d{1,5}|x|\*)){0,3}(?: lts)?$/i, "AngularJS"],
+  [/^angular[\s@:_-]*(?:v|version )?1(?:\.(?:\d{1,5}|x|\*)){0,3}\+?(?: lts)?$/i, "AngularJS"],
   [/^html[\s@:_-]*(?:v|version )?[1-4](?:\.\d{1,2})?$/i, null],
   [/^json[\s@:_-]*5$/i, null],
 ];
@@ -64,7 +64,7 @@ function find(text: string): Logo | null {
   if (known) return known;
   const name = (VERSION.exec(whole) ?? CLOSE_VERSION.exec(whole))?.[1];
   // Of one letter only the whole tag counts: "C 4" is no version of C.
-  return name && name.length > 1 ? (BY_KEY.get(nameKey(name)) ?? null) : null;
+  return name && name.length > 1 && !inCapitals(name) ? (BY_KEY.get(nameKey(name)) ?? null) : null;
 }
 
 /** More different texts than this are not kept: the answers are then found anew. */

@@ -576,6 +576,8 @@ test.describe("while a part is open", () => {
   test("a decision that the search opens takes the place of the form for a new one, and a title that is typed there is asked about", async ({ page, server }) => {
     await showDecision(page, server, "0004");
     const find = async (words: string, id: string) => {
+      // While something is typed the keys are the field's.
+      await page.getByTestId("decision-new-cancel").focus();
       await page.keyboard.press("ControlOrMeta+k");
       await page.getByTestId("search-input").fill(words);
       await page.getByTestId(`result-decision-${id}`).click();
@@ -584,6 +586,12 @@ test.describe("while a part is open", () => {
     await expect(page.getByTestId("decision-new-form")).toBeVisible();
     await find("Mask personal data", "0006");
     await expect(record(page).locator(".dec-num").first()).toHaveText("0006");
+    await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
+    // The search gave the focus back to a button of the form, which is gone.
+    await expect(page.locator(".dec-title")).toBeFocused();
+    // Also the decision that the form had taken the place of.
+    await page.getByTestId("decision-new").click();
+    await find("Mask personal data", "0006");
     await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
 
     await page.getByTestId("decision-new").click();

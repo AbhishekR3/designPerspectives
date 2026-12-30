@@ -234,6 +234,8 @@ export const PLACES: Readonly<Record<string, PlaceRow>> = {
 /** The parts of a decision by the names of its record: a text, or a list whose items are marked one by one. */
 const DECISION_TEXTS = ["title", "context", "decision", "consequences", "compliance", "deciders", "proposedBy", "appliesTo", "tags", "impacts"];
 const DECISION_LISTS = ["alternatives", "links", "triggers", "extra"];
+/** The lists that stand in a part of their own, which is shown when the item itself is not marked: a row of its form that was changed. */
+const IN_A_PART = ["alternatives", "links", "triggers"];
 /** `raw` and `error`: of a file that dp cannot read as a decision. */
 const DECISION_FILE_ONLY = ["extraMeta", "metaNotes", "raw", "error"];
 /** What the page shows in the place of another field. */
@@ -247,7 +249,7 @@ function inRecord([field, i]: Rest, texts: readonly string[], lists: readonly st
   const name = String(field);
   if (fileOnly.includes(name)) return null;
   if (name === "attachments") return i === undefined ? [name] : [name, String(i)];
-  if (lists.includes(name)) return i === undefined ? [] : [`${name}:${i}`];
+  if (lists.includes(name)) return [...(IN_A_PART.includes(name) ? [name] : []), ...(i === undefined ? [] : [`${name}:${i}`])];
   return texts.includes(name) ? [name] : [];
 }
 

@@ -39,8 +39,11 @@ const LETTERS: readonly (readonly [string, number])[] = [
   ["%@MW", 1.02],
 ];
 const WIDTH = new Map([[LOGO, LOGO_WIDTH], ...LETTERS.flatMap(([letters, w]) => [...letters].map((c) => [c, w] as const))]);
-/** Any other letter: about as wide as the widest of its alphabet, and a Chinese or Japanese one as wide as the font is high. */
-const widthOf = (c: string): number => WIDTH.get(c) ?? (c < "\u0500" ? 0.78 : 1.02);
+/**
+ * Any other letter: about as wide as the widest of its alphabet, a Chinese or Japanese one and a star as wide as the font is high, and a little more (a
+ * system can draw its own letters wider at a small size), and an emoji wider than that.
+ */
+const widthOf = (c: string): number => WIDTH.get(c) ?? (c < "\u0500" ? 0.78 : /\p{Emoji_Presentation}/u.test(c) ? 1.45 : 1.1);
 
 /** The width of a text in a size of the font, on one line. */
 export function textWidth(text: string, size: number): number {
