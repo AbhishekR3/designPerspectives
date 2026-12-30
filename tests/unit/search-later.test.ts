@@ -24,10 +24,10 @@ const placeOf = async (c: Client): Promise<Place> => {
 };
 /** The two requests of the page, one after the other. */
 async function askedFor({ c }: Place, q: string): Promise<{ first: LaterAnswer; whole: LaterAnswer }> {
-  const { hits } = (await ok(c.get("/api/find", { q, files: "0", limit: String(LIMIT) }))) as FindResponseNoFiles;
+  const { hits, counts } = (await ok(c.get("/api/find", { q, files: "0", limit: String(LIMIT) }))) as FindResponseNoFiles;
   const { files } = (await ok(c.get("/api/find", { q, limit: "1" }))) as FindResponse;
-  const first: LaterAnswer = { hits, all: hits.length < LIMIT, files: [] };
-  return { first, whole: { ...first, files: files.files } };
+  const first: LaterAnswer = { hits, counts, files: [] };
+  return { first, whole: { ...first, files: files.files, allFiles: files.total } };
 }
 const later = (index: SearchIndex, typed: string, answer: LaterAnswer, shows = EVERY): SearchGroup[] => laterGroups(index, typed, answer, instantGroups(index, typed, []).found, shows);
 /** The whole list of the search box. */
@@ -38,7 +38,12 @@ const list = (index: SearchIndex, typed: string, answer: LaterAnswer | null, sho
 const rowsOf = (groups: readonly SearchGroup[]): SearchRow[] => groups.flatMap((g) => g.rows);
 const said = (groups: readonly SearchGroup[]): string[] => groups.flatMap((g) => g.rows.map((r) => [g.title, r.label, r.where, r.kind].join(" | ")));
 const hit = (over: Partial<BmoFindHit> & Pick<BmoFindHit, "kind" | "id">): BmoFindHit => ({ title: "", snippet: "", score: 1, ...over });
-const answer = (hits: BmoFindHit[], over: Partial<LaterAnswer> = {}): LaterAnswer => ({ hits, all: true, files: [], ...over });
+/** An answer with these hits, which are all there are unless `over` counts more. */
+const answer = (hits: BmoFindHit[], over: Partial<LaterAnswer> = {}): LaterAnswer => {
+  const counts: LaterAnswer["counts"] = {};
+  for (const { kind } of hits) counts[kind] = (counts[kind] ?? 0) + 1;
+  return { hits, counts, files: [], ...over };
+};
 
 /** The shop with the word "zebra" in one thing of each kind that only the server looks through. */
 async function zebras(): Promise<Place> {
@@ -184,23 +189,41 @@ describe("the list as a whole", () => {
     expect(others).toBeGreaterThan(0);
   });
 
-  it("everything that the server found is there, or is counted", () => {
-    for (const [w, { whole }] of answers) {
+  it("everything that the server found is there, or is counted, also what it did not send", () => {
+    let cut = 0;
+    // Each answer as it came, and as a server would send it that has room for the best ten.
+    for (const [w, whole] of [...answers].flatMap(([word, { whole: a }]) => [[word, a] as const, [word, { ...a, hits: a.hits.slice(0, 10) }] as const])) {
       const { found } = instantGroups(place.index, w, []);
       const add = later(place.index, w, whole);
-      const more = add.filter((g) => g.id !== "files").reduce((n, g) => n + g.rows.length + g.more, 0);
-      // What matches by itself is there or counted already; only a note on one that there is no room for is a row of its own.
+      const all = (id: string): number | null => {
+        const g = add.find((x) => x.id === id);
+        if (g) expect(g.more === null ? null : g.rows.length + g.more, `${w}: ${id}`).toBe(g.total);
+        return g ? g.total : 0;
+      };
+      const { counts } = whole;
+      for (const [id, kind] of [
+        ["decisions", "decision"],
+        ["comments", "comment"],
+        ["reference", "reference"],
+        ["roles", "role"],
+        ["help", "doc"],
+      ] as const)
+        expect(all(id), `${w}: ${id}`).toBe(counts[kind] ?? 0);
+      // A note counts also when the thing it is on is a row, but a group of notes is there only for one that is on nothing that has a row.
       const looked = new Set(tokenize(w));
       const { elements, relationships } = place.index.state;
       const noted = new Set([...elements, ...relationships].filter((x) => tokenize(x.notes).some((n) => looked.has(n))).map((x) => x.id));
-      const known = whole.hits.filter((h) => (h.kind === "element" || h.kind === "relationship") && found.has(h.id) && (found.get(h.id) || !noted.has(h.id))).length;
-      if (whole.all) expect(more, w).toBe(whole.hits.length - known);
-      else
-        expect(
-          add.filter((g) => g.id !== "files").every((g) => g.more === 0),
-          w,
-        ).toBe(true);
+      const notes = [...noted].some((id) => !found.get(id)) || counts.sticky ? noted.size + (counts.sticky ?? 0) : 0;
+      expect(all("notes"), w).toBe(notes);
+      // What else the words are in is known only when the server sent all of it.
+      const things = whole.hits.filter((h) => h.kind === "element" || h.kind === "relationship");
+      const others = things.filter((h) => !found.has(h.id) && !noted.has(h.id)).length;
+      const every = things.length === (counts.element ?? 0) + (counts.relationship ?? 0);
+      if (every) expect(all("others"), w).toBe(others);
+      else if (others) expect(all("others"), w).toBeNull();
+      if (!every && others) cut++;
     }
+    expect(cut).toBeGreaterThan(0);
   });
 
   it("before the first answer there is what the page knows, and an answer with nothing in it adds nothing", () => {
@@ -216,11 +239,11 @@ describe("what does not fit", () => {
   });
   const comments = (n: number) => Array.from({ length: n }, (_, i) => hit({ kind: "comment", id: `c${i}`, title: "question about The api", snippet: `Question ${i}` }));
 
-  it("five rows of a group, the best first, and how many more match; nothing is said where the server stopped counting", () => {
+  it("five rows of a group, the best first, and how many more match, with those that the server did not send", () => {
     const [group] = later(place.index, "question", answer(comments(8)));
     expect(group!.rows.map((r) => r.label)).toEqual(["Question 0", "Question 1", "Question 2", "Question 3", "Question 4"]);
     expect(group!.more).toBe(3);
-    expect(later(place.index, "question", answer(comments(8), { all: false }))[0]!.more).toBe(0);
+    expect(later(place.index, "question", answer(comments(8), { counts: { comment: 80 } }))[0]).toMatchObject({ rows: { length: 5 }, more: 75, total: 80 });
   });
 
   it("a thing that this page does not have, because it shows an older state, is no row", () => {

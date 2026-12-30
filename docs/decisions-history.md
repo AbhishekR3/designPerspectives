@@ -1430,6 +1430,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---- | ------ |
 | 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
 | 2026-12-26 | Changed and built in its second step (Wave 14b), from the owner's answers of this day: BMO's prompts get pieces of code found by the words of the question. A question that names objects searches their code, one that names none the whole code folder, and files that git ignores are left out. |
+| 2026-12-30 | Changed (Wave 38b): `GET /api/find?files=all` lists every file that matches, at most 200, each with at most five places; the search of the page asks for it when somebody wants to see all files. |
 
 ## MOD-21 - Contracts: what a line carries, who uses it, and who hears when it changes
 
@@ -1513,6 +1514,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
 | 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
 | 2026-12-30 | Changed (Wave 38b): what is called exactly what was typed stands above all other groups, also when a later answer brings it; before, an answer only added groups below. The help rows are from the user guide, the how-to for drafts, the README, the commands and the help card (`docs=use`); before, also from the security model, the changelog and these decisions. |
+| 2026-12-30 | Changed (Wave 38b): a button beside the heading of a kind shows all of it, up to 1,000 of a kind that the server finds and 200 files; before, the heading said how many more match, and only another word led to them. |
 
 ## Old DEC numbers
 

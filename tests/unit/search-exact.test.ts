@@ -16,7 +16,7 @@ const rowsOf = (groups: readonly SearchGroup[]): SearchRow[] => groups.flatMap((
 const idsOf = (groups: readonly SearchGroup[]): string[] => rowsOf(groups).map((r) => r.id);
 const exactIds = (groups: readonly SearchGroup[]): string[] => idsOf(groups.filter((g) => g.id === "exact"));
 /** All that the list says there is: its rows, and how many more match. */
-const total = (groups: readonly SearchGroup[]): number => groups.reduce((n, g) => n + g.rows.length + g.more, 0);
+const total = (groups: readonly SearchGroup[]): number => groups.reduce((n, g) => n + g.rows.length + (g.more ?? 0), 0);
 
 interface Place {
   c: Client;
@@ -25,9 +25,9 @@ interface Place {
 const placeOf = async (c: Client): Promise<Place> => ({ c, index: searchIndex({ ...((await ok(c.get("/api/state"))) as AppState), pinned: [] }, () => "x") });
 /** The two answers of the server, asked for as the page does. */
 async function answerOf({ c }: Place, q: string): Promise<LaterAnswer> {
-  const { hits } = (await ok(c.get("/api/find", { q, files: "0", docs: "use", limit: String(LIMIT) }))) as FindResponseNoFiles;
+  const { hits, counts } = (await ok(c.get("/api/find", { q, files: "0", docs: "use", limit: String(LIMIT) }))) as FindResponseNoFiles;
   const { files } = (await ok(c.get("/api/find", { q, limit: "1" }))) as FindResponse;
-  return { hits, all: hits.length < LIMIT, files: files.files };
+  return { hits, counts, files: files.files, allFiles: files.total };
 }
 /** The groups before the exact names are put first. Null: the server has not answered yet. */
 function plain({ index }: Place, typed: string, answer: LaterAnswer | null): SearchGroup[] {
@@ -152,13 +152,13 @@ describe("what is called exactly what was typed", () => {
       ["decision", "decisions"],
       ["reference", "reference"],
     ] as const) {
-      const answer: LaterAnswer = { hits: hits(kind, [...longer, "Caching", "Caching of files"]), all: true, files: [] };
+      const answer: LaterAnswer = { hits: hits(kind, [...longer, "Caching", "Caching of files"]), counts: { [kind]: 7 }, files: [] };
       const [first, ...others] = exactFirst(plain(place, "caching", answer), "caching");
       expect([first!.id, first!.rows.map((r) => r.label), first!.more], kind).toEqual(["exact", ["Caching"], 0]);
       // The others stay the best first, and none is lost from the count.
       expect(others.map((g) => [g.id, g.rows.map((r) => r.label), g.more])).toEqual([[group, longer.slice(0, 4), 2]]);
     }
-    const comments = plain(place, "caching", { hits: hits("comment", [...longer, "Caching"]), all: true, files: [] });
+    const comments = plain(place, "caching", { hits: hits("comment", [...longer, "Caching"]), counts: { comment: 6 }, files: [] });
     expect(exactFirst(comments, "caching")).toEqual(comments);
     expect(comments.map((g) => [g.rows.map((r) => r.label), g.more])).toEqual([[longer, 1]]);
   });
@@ -209,7 +209,7 @@ describe("the rest of the list", () => {
         expect(new Set(ids).size, typed).toBe(ids.length);
         expect([...ids].sort(), typed).toEqual(idsOf(before).sort());
         expect(
-          after.filter((g) => !g.rows.length && !g.more).map((g) => g.id),
+          after.filter((g) => !g.rows.length && g.more === 0).map((g) => g.id),
           typed,
         ).toEqual([]);
         expect(total(after), typed).toBe(total(before));
@@ -219,9 +219,11 @@ describe("the rest of the list", () => {
   });
 
   it("each group says itself how many more match, also one whose rows all moved up; the exact names never do", () => {
-    const group = (id: string, names: string[], more: number): SearchGroup => ({
+    const group = (id: string, names: string[], more: number | null): SearchGroup => ({
       id,
       title: id,
+      total: more === null ? null : names.length + more,
+      most: Infinity,
       rows: names.map((label, i) => ({ id: `${id}:${i}`, testId: "", icon: "", label, where: "", kind: "", target: { to: "page", page: "" } })),
       more,
     });

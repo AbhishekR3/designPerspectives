@@ -2247,9 +2247,17 @@ No LLM is used, and nothing leaves your computer.
 
 What is called exactly what you typed stands at the top, in the group **Exactly this name**, whatever kind of thing it is. Capital letters do not
 count. Everything else that comes later goes below what is there. The row that you went to stays chosen when more comes in, and the list scrolls
-along with it. Most groups show five rows, elements ten, and the head of a group says when there are more; type more to narrow it. When dp has
-more matches than it sends, a line under the list says that. Roles are there only for people who may manage them.
+along with it. Roles are there only for people who may manage them.
 
+**All of one kind.** Most groups show five rows, elements ten. When a kind has more, a button beside its name shows all of it, for example
+**Show all 34** beside **Files**. The list then has that kind alone, with its name and number above it, and what you type goes on inside it.
+**Back to all kinds**, Escape or an empty field leads back to all of them. The next Escape closes the search; the × closes it at once. With the
+keyboard, Tab leads from the field to the buttons.
+
+- There is no limit for elements, lines, diagrams, flows and pages. Of any other kind dp lists the best 1,000, and of the files the best 200.
+  When there are more, the line above the list says so: "Help, the first 1,000 of 1,480".
+- Each file is there once, with the lines that fit below it, at most five. "Code · 5 of 14 places" says that a file has more of them. At most 100
+  of the files are attached ones.
 - The help here is what you need to use dp: this guide, the how-to for drafts, the README, the commands and the help card. A row opens the help card at that place. The
   search in the help card and `dp help` look through dp's other documents too, such as the [how-to for drafts](planned-change.md) and the changelog.
 - The search does not look at owners, tags or characteristics. For an owner, use the search of the page [Model](#the-model-as-tables).
@@ -2257,7 +2265,7 @@ more matches than it sends, a line under the list says that. Roles are there onl
   of it. dp says so; search again to go on.
 - To find one exact name in the code, type `where NAME` in the BMO chat, or run `dp find NAME --code`. `dp find WORDS` searches from a terminal.
 - The search belongs to one project, so the pages of a hub (home, catalog, history) have none. Open a project first. A
-  [static export](#static-export) has the part that answers at once.
+  [static export](#static-export) has the part that answers at once, with the buttons that show all of a kind.
 
 ### Using the app
 

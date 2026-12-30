@@ -181,7 +181,7 @@ test.describe("by keyboard alone", () => {
     expect(await page.getByTestId("search-results").evaluate((el) => el.scrollTop)).toBe(0);
   });
 
-  test("Home and End move in the text, Tab leads to the × and back to the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
+  test("Home and End move in the text, Tab leads to the × and the buttons and back to the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
     await openDiagram(page, "landscape");
     const button = page.getByTestId("search");
     await button.focus();
@@ -201,13 +201,20 @@ test.describe("by keyboard alone", () => {
     await page.keyboard.press("Home");
     await page.keyboard.press("End");
     expect(await current(page)).toBe(row);
-    // The only other stop is the button that closes it.
-    for (const key of ["Tab", "Shift+Tab"]) {
-      await page.keyboard.press(key);
-      await expect(page.getByRole("button", { name: "Close the search" })).toBeFocused();
-      await page.keyboard.press(key);
-      await expect(input(page)).toBeFocused();
-    }
+    // The other stops are the button that closes it and, once all is found, those that show all of a kind.
+    await answered(page);
+    const buttons = await page.locator('[data-testid^="search-all-"]').evaluateAll((all) => all.map((b) => b.getAttribute("data-testid")));
+    expect(buttons.length).toBeGreaterThan(0);
+    const stops = ["search-close", ...buttons, "search-input"];
+    const focused = () => page.evaluate(() => document.activeElement!.getAttribute("data-testid"));
+    for (const [key, way] of [
+      ["Tab", stops],
+      ["Shift+Tab", [...stops.slice(0, -1).reverse(), "search-input"]],
+    ] as const)
+      for (const stop of way) {
+        await page.keyboard.press(key);
+        expect(await focused()).toBe(stop);
+      }
     expect(await current(page)).toBe(row);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
@@ -305,7 +312,7 @@ test.describe("by keyboard alone", () => {
     expect([await current(page), await page.getByTestId("search-results").evaluate((el) => el.scrollTop)]).toEqual([first, 0]);
   });
 
-  test("a group whose rows all moved up keeps its heading with how many more match, and the arrows go past it", async ({ page, server }) => {
+  test("a group whose rows all moved up keeps its heading and its button, and the arrows go past it", async ({ page, server }) => {
     for (const [i, from] of ["atm", "mainframe-banking-system", "e-mail-system", "event-stream", "database", "mobile-app", "web-application"].entries())
       await call(server.url, "POST", "/relationships", { sourceId: from, destinationId: i ? "atm" : "database", description: "Zigzags" });
     await page.reload();
@@ -313,10 +320,10 @@ test.describe("by keyboard alone", () => {
     await openSearch(page, "zigzags");
     await answered(page);
     await expect(group(page, "exact").getByRole("option")).toHaveCount(5);
-    await expect(group(page, "exact")).not.toContainText("more match");
+    await expect(page.getByTestId("search-all-exact")).toHaveCount(0);
     await expect(group(page, "lines").getByRole("option")).toHaveCount(0);
     await expect(group(page, "lines").getByText("Lines", { exact: true })).toBeVisible();
-    await expect(group(page, "lines").getByText("2 more match", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("search-all-lines")).toHaveText("Show all 7");
     const rows = await rowIds(page);
     for (const row of rows.slice(1)) {
       await page.keyboard.press("ArrowDown");
@@ -441,20 +448,25 @@ test.describe("what comes later", () => {
     await expect(page.getByTestId("search-empty")).toHaveCount(0);
   });
 
-  test("when the server has more matches than it sends, the search says so under the list, and is quiet about it when it has not", async ({ page }) => {
-    const hits = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "doc", id: `docs/user-guide.md#part-${i}`, title: `Part ${i}`, snippet: "", score: 1 }));
-    let n = 50;
-    await page.route(FIND, (route) => (route.request().url().includes("files=0") ? route.fulfill({ json: { query: "part", hits: hits(n) } }) : route.fallback()));
+  test("a kind that a common word of the help left no room for is asked for once more, before anything of the answer shows", async ({ page }) => {
+    const asked: (string | null)[] = [];
+    await page.route(FIND, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (searchParams.get("files") !== "0") return route.fallback();
+      const kinds = searchParams.get("kinds");
+      asked.push(kinds);
+      const hits = (kind: string, n: number) => Array.from({ length: n }, (_, i) => ({ kind, id: `${kind}-${i}`, title: `Part ${i}`, snippet: "", score: 9 }));
+      return route.fulfill({
+        json: kinds ? { query: "part", hits: hits("decision", 7), counts: { decision: 7 }, files: null } : { query: "part", hits: hits("doc", 50), counts: { doc: 60, decision: 7 }, files: null },
+      });
+    });
     await openDiagram(page, "landscape");
     await openSearch(page, "part");
     await answered(page);
-    const more = page.getByTestId("search-more-than-listed");
-    await expect(more).toHaveText("There are more matches than are listed here. Another word narrows them down.");
-    await expect(page.getByTestId("search-said")).toContainText("There are more matches than are listed here.");
-    n = 8;
-    await input(page).fill("parts");
-    await expect(group(page, "help").getByText("3 more match")).toBeVisible();
-    await expect(more).toHaveCount(0);
+    expect(asked).toEqual([null, "decision"]);
+    await expect(group(page, "decisions").getByRole("option")).toHaveCount(5);
+    await expect(page.getByTestId("search-all-decisions")).toHaveText("Show all 7");
+    await expect(page.getByTestId("search-all-help")).toHaveText("Show all 60");
   });
 
   test("a word typed at normal speed is asked for once, after a pause, and once more for its files", async ({ page }) => {
@@ -530,6 +542,292 @@ test.describe("what comes later", () => {
     await expect(page.getByTestId("field-name")).toHaveValue("Database");
     await expect(page.getByTestId("draft-banner")).toBeVisible();
   });
+});
+
+/** The buttons beside the headings, by their group, with what they say. */
+const buttons = (page: Page): Promise<Record<string, string>> =>
+  page.locator('[data-testid^="search-all-"]').evaluateAll((all) => Object.fromEntries(all.map((b) => [b.getAttribute("data-testid")!.replace("search-all-", ""), b.textContent!])));
+const showAll = (page: Page, id: string) => page.getByTestId(`search-all-${id}`);
+const only = (page: Page) => page.getByTestId("search-only");
+/** Every request of the search from now on, as its parameters. */
+function watchFind(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (r) => FIND.test(r.url()) && asked.push(new URL(r.url()).search));
+  return asked;
+}
+const scrolled = (page: Page) => page.getByTestId("search-results").evaluate((el) => el.scrollTop);
+
+test.describe("all of one kind", () => {
+  test("a button beside the heading of each kind that has more shows all of it in the same box, and a button leads back to where the list was", async ({ page, server }) => {
+    setPins(server.root, []);
+    await openDiagram(page, "landscape");
+    await openSearch(page, "payment");
+    await answered(page);
+    const all = await buttons(page);
+    // Eleven elements match and ten have room. What is on screen as a whole has no button.
+    expect(all).toMatchObject({ elements: "Show all 11", files: expect.stringMatching(/^Show all \d+$/), help: expect.stringMatching(/^Show all \d+$/) });
+    expect(all).not.toHaveProperty("flows");
+    for (const id of Object.keys(all)) {
+      const [head, button] = [(await group(page, id).locator(".search-group-head").boundingBox())!, (await showAll(page, id).boundingBox())!];
+      if (head.y < (await page.getByTestId("search-results").boundingBox())!.y + 400)
+        expect(Math.abs(head.y + head.height / 2 - (button.y + button.height / 2)), `${id} stands beside its heading`).toBeLessThan(4);
+    }
+    // A list box holds options and nothing else.
+    expect(await page.getByRole("listbox").locator('[data-testid^="search-all-"]').count()).toBe(0);
+    await expect(page.getByRole("button", { name: "Show all 11: Elements" })).toBeVisible();
+
+    await page.getByTestId("search-results").evaluate((el) => (el.scrollTop = 120));
+    const [rows, asked] = [await rowIds(page), watchFind(page)];
+    await showAll(page, "elements").click();
+    await expect(only(page)).toHaveText("Elements, 11");
+    await expect(options(page)).toHaveCount(11);
+    await expect(page.getByRole("listbox", { name: "Elements, 11" })).toBeVisible();
+    expect(await scrolled(page)).toBe(0);
+    expect(await current(page)).toBe((await rowIds(page))[0]);
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).toHaveValue("payment");
+    // The ten that were there, in their order, and the one there was no room for.
+    expect((await rowIds(page)).slice(0, 10)).toEqual(rows.slice(0, 10));
+
+    await page.getByTestId("search-back").click();
+    await expect(only(page)).toHaveCount(0);
+    expect(await rowIds(page)).toEqual(rows);
+    expect([await scrolled(page), await buttons(page)]).toEqual([120, all]);
+    await expect(input(page)).toBeFocused();
+    // The page has all of the elements itself, and what the server found before is still there.
+    expect(asked).toEqual([]);
+  });
+
+  test("all files, each once with its places below it, and a place opens the file at its line", async ({ page, server }) => {
+    const part = (i: number) => `function part${i}() {\n  return zebra(${i});\n}\n${`// line ${i}\n`.repeat(60)}`;
+    for (let i = 0; i < 14; i++) fs.writeFileSync(path.join(server.root, "sample_code", `f${i}.ts`), `// ${i}\nconst zebra = ${i};\n`);
+    fs.writeFileSync(path.join(server.root, "sample_code", "many.ts"), Array.from({ length: 8 }, (_, i) => part(i)).join("\n"));
+    await openDiagram(page, "landscape");
+    await openSearch(page, "zebra");
+    await answered(page);
+    await expect(showAll(page, "files")).toHaveText("Show all 15");
+    const asked = watchFind(page);
+    await showAll(page, "files").click();
+    await expect(only(page)).toHaveText("Files, 15");
+    expect(asked).toEqual(["?q=zebra&limit=1&files=all"]);
+    // Fifteen files are named, and one of them has four more places below it.
+    await expect(options(page)).toHaveCount(19);
+    const many = options(page).filter({ hasText: "many.ts" });
+    await expect(many).toHaveCount(5);
+    await expect(many.first()).toContainText("Code · 5 of 8 places");
+    await expect(many.nth(1)).toHaveText(/Line \d+ · return zebra\(\d\);$/);
+    await expect(status(page)).toHaveText("Files, 15");
+    const line = Number(/Line (\d+)/.exec((await many.nth(2).textContent())!)![1]);
+    await many.nth(2).click();
+    await expect(dialog(page)).toHaveCount(0);
+    const code = page.getByTestId("code-editor");
+    await expect.poll(() => code.evaluate((el: HTMLTextAreaElement) => el.value.slice(0, el.selectionStart).split("\n").length)).toBe(line);
+  });
+
+  test("typing goes on inside the kind, an empty field leads back to all of them, and × closes at once", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await openSearch(page, "payment");
+    await answered(page);
+    await showAll(page, "help").click();
+    await expect(only(page)).toHaveText(/^Help, \d+$/);
+    const before = await options(page).count();
+    expect(before).toBeGreaterThan(5);
+    const asked = watchFind(page);
+    await input(page).pressSequentially(" service");
+    await expect(only(page)).toHaveText(/^Help, \d+$/);
+    // Only that kind is asked for, and all there is of it.
+    expect(asked.at(-1)).toBe("?q=payment%20service&files=0&docs=use&kinds=doc&limit=1000");
+    expect(asked.every((q) => q.includes("kinds=doc"))).toBe(true);
+    expect(await options(page).count()).toBeGreaterThan(before);
+    expect(new Set((await rowIds(page)).map((id) => id.slice(0, 12)))).toEqual(new Set(["result-help-"]));
+
+    // Nothing of that kind: it says so of the kind, and the way back is still there.
+    await input(page).fill("zzqqzz");
+    await expect(page.getByTestId("search-empty")).toHaveText("Nothing under “Help” matches “zzqqzz”.");
+    await expect(page.getByTestId("search-back")).toBeVisible();
+
+    await input(page).fill("");
+    await expect(only(page)).toHaveCount(0);
+    await expect(group(page, "elements").getByRole("option")).toHaveCount(10);
+    await expect(input(page)).toBeFocused();
+
+    await input(page).fill("payment");
+    await showAll(page, "elements").click();
+    await expect(only(page)).toHaveText("Elements, 11");
+    await page.getByTestId("search-close").click();
+    await expect(dialog(page)).toHaveCount(0);
+    // It opens anew with all kinds.
+    await openSearch(page, "payment");
+    await expect(group(page, "elements")).toBeVisible();
+    await expect(only(page)).toHaveCount(0);
+  });
+
+  test("by keyboard alone: Tab to the button, the arrows in its list, Escape back to the row that was chosen, and the next Escape closes; each step is said", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    const opener = page.getByTestId("search");
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    await input(page).pressSequentially("payment");
+    await answered(page);
+    const said = page.getByTestId("search-said");
+    await expect(said).toHaveText(/^\d+ results\. The Tab key leads to buttons that show all of a kind$/);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    const [row, top] = [await current(page), await scrolled(page)];
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("search-close")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(showAll(page, "elements")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(showAll(page, "lines")).toBeFocused();
+    const button = (await showAll(page, "lines").textContent())!;
+    const lines = Number(button.replace("Show all ", ""));
+    await page.keyboard.press("Enter");
+    // The field has the focus, and is described by what is listed.
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).toHaveAccessibleDescription(`Lines, ${lines}`);
+    await expect(options(page)).toHaveCount(lines);
+    await expect(said).toHaveText(`Lines, ${lines}. Only these are listed`);
+    const rows = await rowIds(page);
+    expect(await current(page)).toBe(rows[0]);
+    for (const next of rows.slice(1)) {
+      await page.keyboard.press("ArrowDown");
+      expect(await current(page)).toBe(next);
+    }
+    await expect(options(page).last()).toBeInViewport({ ratio: 1 });
+    await expect(options(page).last()).toHaveAttribute("aria-posinset", String(lines));
+    await expect(options(page).last()).toHaveAttribute("aria-setsize", String(lines));
+    // The way back is a stop of its own, after the × and before the field.
+    for (const stop of ["search-close", "search-back", "search-input"]) {
+      await page.keyboard.press("Tab");
+      await expect(page.getByTestId(stop)).toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await expect(only(page)).toHaveCount(0);
+    expect([await current(page), await scrolled(page)]).toEqual([row, top]);
+    await expect(input(page)).toBeFocused();
+    await expect(said).toHaveText(/^All kinds are listed again\. \d+ results\./);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
+  test("Enter in the list of one kind opens the row", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await openSearch(page, "payment");
+    await showAll(page, "elements").click();
+    await expect(options(page)).toHaveCount(11);
+    for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
+    const last = options(page).last();
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    const name = (await last.locator("span").first().innerText()).trim();
+    await page.keyboard.press("Enter");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByTestId("field-name")).toHaveValue(name);
+  });
+
+  test("a kind that has more than can be shown says so on the button and in the heading", async ({ page }) => {
+    const hits = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "doc", id: `docs/user-guide.md#part-${i}`, title: `Part ${i}`, snippet: "", score: 1 }));
+    await page.route(FIND, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (searchParams.get("files") !== "0") return route.fallback();
+      return route.fulfill({ json: { query: "part", hits: hits(Number(searchParams.get("limit"))), counts: { doc: 1_480 }, files: null } });
+    });
+    await openDiagram(page, "landscape");
+    await openSearch(page, "part");
+    await expect(showAll(page, "help")).toHaveText("Show 1,000 of 1,480");
+    await showAll(page, "help").click();
+    await expect(only(page)).toHaveText("Help, the first 1,000 of 1,480");
+    await expect(page.getByTestId("search-said")).toHaveText("Help, the first 1,000 of 1,480. Only these are listed");
+    // They are drawn as the person comes to them.
+    const drawn = await options(page).count();
+    expect(drawn).toBeLessThan(200);
+    await expect(options(page).first()).toHaveAttribute("aria-setsize", "1000");
+    await expect
+      .poll(async () => {
+        await page.getByTestId("search-results").evaluate((el) => (el.scrollTop = el.scrollHeight));
+        return options(page).count();
+      })
+      .toBe(1_000);
+    await expect(options(page).last()).toHaveAttribute("aria-posinset", "1000");
+  });
+
+  test("while its answer is on the way the rows that there were stay, one that fails says why, and the next text starts anew", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await openSearch(page, "draft");
+    await answered(page);
+    const rows = await group(page, "help")
+      .getByRole("option")
+      .evaluateAll((all) => all.map((r) => r.getAttribute("data-testid")));
+    const asked = await holdFind(page);
+    await showAll(page, "help").click();
+    // Not all of the many sections came with the other kinds. No number until it is known that these are all.
+    await expect(only(page)).toHaveText("Help");
+    await expect(status(page)).toHaveText("Still searching…");
+    expect(await rowIds(page)).toEqual(expect.arrayContaining(rows));
+    await expect.poll(() => asked.length).toBe(1);
+    await asked[0]!.end(busy);
+    await expect(status(page)).toHaveText("Not everything could be searched. The server is busy.");
+    expect(await rowIds(page)).toEqual(expect.arrayContaining(rows));
+    await input(page).fill("drafts");
+    await expect.poll(() => asked.length).toBe(2);
+    await asked[1]!.end();
+    await expect(only(page)).toHaveText(/^Help, \d+$/);
+    // Back before an answer came: it is not waited for, and all kinds are asked for with the text as it is now.
+    await input(page).fill("draft plan");
+    await expect.poll(() => asked.length).toBe(3);
+    await page.keyboard.press("Escape");
+    await expect(only(page)).toHaveCount(0);
+    await expect.poll(() => asked.length).toBe(4);
+    await asked[3]!.end();
+    await expect(group(page, "help")).toBeVisible();
+    const now = await rowIds(page);
+    await asked[2]!.end();
+    await page.evaluate(() => fetch("api/state").then((r) => r.text()));
+    expect(await rowIds(page)).toEqual(now);
+    // The last one is for the files among all kinds.
+    await expect
+      .poll(() => asked.map((a) => [a.q, a.files]))
+      .toEqual([
+        ["draft", false],
+        ["drafts", false],
+        ["draft plan", false],
+        ["draft plan", false],
+        ["draft plan", true],
+      ]);
+  });
+
+  for (const scheme of ["dark", "light"] as const)
+    test(`in a small window (${scheme}) the button stays beside its heading while its rows scroll, and covers no row`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await sizeTo(page, 1024, 700);
+      await openDiagram(page, KEY);
+      await openSearch(page, "payment");
+      await answered(page);
+      const list = page.getByTestId("search-results");
+      const at = (await list.boundingBox())!;
+      for (const top of [0, 60, 150, 300, 600, 900, 1200]) {
+        await list.evaluate((el, y) => (el.scrollTop = y), top);
+        const seen = await list.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [...el.querySelectorAll<HTMLElement>("[data-testid^=search-all-]")].flatMap((b) => {
+            const r = b.getBoundingClientRect();
+            const head = el.querySelector(`[data-testid="${b.dataset.testid!.replace("search-all-", "search-group-")}"] .search-group-head`)!.getBoundingClientRect();
+            if (r.bottom <= box.top || r.top >= box.bottom) return [];
+            // What is under the middle of the button when its heading is in sight: the button itself.
+            const whole = r.top >= box.top && r.bottom <= box.bottom;
+            return [{ beside: Math.abs(r.top - head.top) < 1.5, hit: !whole || document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b, inside: r.right <= box.right }];
+          });
+        });
+        if (top === 0) expect(seen.length).toBeGreaterThan(1);
+        expect(seen, `scrolled by ${top}`).toEqual(seen.map(() => ({ beside: true, hit: true, inside: true })));
+      }
+      // Beside the button, in the room that its group has at the right, a press goes to the row.
+      await list.evaluate((el) => (el.scrollTop = 0));
+      const row = (await options(page).nth(3).boundingBox())!;
+      expect(row.y).toBeLessThan(at.y + at.height);
+      await page.mouse.click(row.x + row.width - 12, row.y + row.height / 2);
+      await expect(dialog(page)).toHaveCount(0);
+    });
 });
 
 test.describe("before anything is typed", () => {
@@ -706,6 +1004,56 @@ test.describe("a role that does not see everything", () => {
     await a.context.close();
   });
 
+  test("all of a kind has nothing hidden and counts nothing hidden, for elements, lines and files", async ({ browser, server }) => {
+    await tagHidden(server);
+    await makePartner(server);
+    const counts: Record<string, Record<string, number>> = {};
+    for (const name of ["pat", "architect"]) {
+      const { page, context } = await openAs(browser, server, name);
+      const answers: string[] = [];
+      await page.route(FIND, async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        answers.push(body.replace(/"query":"[^"]*"/, ""));
+        await route.fulfill({ response, body });
+      });
+      await openDiagram(page, KEY);
+      await openSearch(page);
+      counts[name] = {};
+      for (const [typed, id] of [
+        ["e", "elements"],
+        ["e", "lines"],
+        ["payment", "files"],
+      ] as const) {
+        await input(page).fill(typed);
+        await answered(page);
+        const all = await buttons(page);
+        expect(all, `${name} ${id}`).toHaveProperty(id);
+        await showAll(page, id).click();
+        await expect(only(page)).toHaveText(/, \d+$/);
+        const n = Number(/(\d+)$/.exec((await only(page).textContent())!)![1]);
+        // The number of the button is what is there: it tells of nothing more.
+        expect(`Show all ${n}`, `${name} ${id}`).toBe(all[id]);
+        if (id !== "files") await expect(options(page)).toHaveCount(n);
+        counts[name][id] = n;
+        const rows = await options(page).evaluateAll((list) => list.map((r) => `${r.getAttribute("data-testid")} ${r.textContent}`));
+        if (name === "pat") {
+          // A file of a part that they see may name it in its text, which people wrote.
+          expect(rows.filter((r) => r.includes(HIDDEN.id) || (id !== "files" && r.includes(HIDDEN.name)))).toEqual([]);
+          await expect(page.getByTestId("search-visible-only")).toContainText("visible parts only");
+        }
+        await page.keyboard.press("Escape");
+      }
+      if (name === "pat") expect(answers.join("\n")).not.toContain(HIDDEN.id);
+      await input(page).fill("zzqqzz");
+      await page.unrouteAll({ behavior: "wait" });
+      await context.close();
+    }
+    // The architect sees more of them, so there was something to hide.
+    expect(counts.pat!.elements!).toBeLessThan(counts.architect!.elements!);
+    expect(counts.pat!.lines!).toBeLessThan(counts.architect!.lines!);
+  });
+
   test("a role is found only by a person who may see the page with the roles", async ({ browser, server }) => {
     for (const [name, sees] of [
       ["architect", true],
@@ -742,4 +1090,24 @@ siteTest("a static export has what the page knows: elements, lines, diagrams, fl
   await page.keyboard.press("Enter");
   await expect(node(page, "statement-job")).toBeVisible();
   expect([bad, errors]).toEqual([[], []]);
+});
+
+siteTest("in a static export the button shows all of a kind without a request", async ({ page, site }) => {
+  const { seen, bad, errors } = watch(page);
+  await openSite(page, site, "#/d/landscape");
+  await page.keyboard.press("ControlOrMeta+k");
+  await input(page).fill("payment");
+  expect(await buttons(page)).toMatchObject({ elements: "Show all 11", lines: expect.stringMatching(/^Show all \d+$/) });
+  const before = seen.length;
+  for (const id of ["elements", "lines", "diagrams"]) {
+    const n = Number((await showAll(page, id).textContent())!.replace("Show all ", ""));
+    await showAll(page, id).click();
+    await expect(only(page)).toHaveText(new RegExp(`, ${n}$`));
+    await expect(options(page)).toHaveCount(n);
+    await expect(status(page)).toHaveText(new RegExp(`, ${n}$`));
+    await page.keyboard.press("Escape");
+    await expect(only(page)).toHaveCount(0);
+  }
+  await expect(dialog(page)).toBeVisible();
+  expect([seen.length - before, bad, errors]).toEqual([0, [], []]);
 });
