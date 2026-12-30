@@ -181,6 +181,11 @@ describe("the records and the settings", () => {
     [at("decision", "0001-keep-it.md", ["alternatives", 1, "text"]), "decision:0001 alternatives:1"],
     [at("decision", "0001-keep-it.md", ["attachments", 0, "name"]), "decision:0001 attachments 0"],
     [at("decision", "0001-keep-it.md", ["extraMeta", 0]), "architecture/decisions/0001-keep-it.md"],
+    // What dp could not read of it stands in its file only.
+    [at("decision", "0001-keep-it.md", ["raw"], 7), "architecture/decisions/0001-keep-it.md"],
+    [at("decision", "0001-keep-it.md", ["error"]), "architecture/decisions/0001-keep-it.md"],
+    // A list of impacts that is none stands where the impacts are.
+    [at("decision", "0001-keep-it.md", ["impactsRaw"]), "decision:0001 impacts"],
     [at("decision", "0009-gone.md", ["context"]), "architecture/decisions/0009-gone.md"],
     [at("reference", "house-rules", ["why"]), "reference:house-rules why"],
     [at("reference", "house-rules", ["sources", 2, "url"]), "reference:house-rules sources:2"],

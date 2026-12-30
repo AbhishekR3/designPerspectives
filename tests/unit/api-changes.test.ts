@@ -1,0 +1,53 @@
+/** What the page counts of the changes that it sends: how many so far, each as it is sent, by which the export dialog knows whether its report is out of date. */
+
+import { afterEach, expect, it, vi } from "vitest";
+
+/** What this file uses of the page's requests. */
+interface PageApi {
+  changesSoFar(): number;
+  api: {
+    state(): Promise<unknown>;
+    updateElement(id: string, patch: { description: string }): Promise<unknown>;
+    exportMake(ask: { version: string }, signal: AbortSignal): Promise<unknown>;
+  };
+}
+// By a path held in a variable: the page's modules are not written for the typecheck of the tests.
+const module = "../../ui/src/api.js";
+const { api, changesSoFar } = (await import(module)) as PageApi;
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** A server that answers when the test says so. */
+function server(): { answer: (status?: number) => Promise<void> } {
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal("fetch", () => new Promise<Response>((done) => waiting.push(done)));
+  return {
+    answer: async (status = 200) => {
+      waiting.shift()!(new Response(JSON.stringify(status === 200 ? {} : { detail: "No." }), { status }));
+      await new Promise((done) => setTimeout(done));
+    },
+  };
+}
+
+it("a change counts from the moment it is sent, also one that is refused later; what is only read, an export and a layout that dp makes by itself do not", async () => {
+  const { answer } = server();
+  const before = changesSoFar();
+  const sent = api.updateElement("web", { description: "Another text" });
+  expect(changesSoFar()).toBe(before + 1);
+  await answer();
+  await sent;
+  expect(changesSoFar()).toBe(before + 1);
+
+  const refused = api.updateElement("web", { description: "One more" }).catch(() => "refused");
+  await answer(422);
+  expect(await refused).toBe("refused");
+  expect(changesSoFar()).toBe(before + 2);
+
+  const read = api.state();
+  await answer();
+  await read;
+  const made = api.exportMake({ version: "main" }, new AbortController().signal);
+  await answer();
+  await made;
+  expect(changesSoFar()).toBe(before + 2);
+});

@@ -275,7 +275,7 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
 }
 
 let changes = 0;
-/** How many changes this page has made so far: what was worked out before one of them can be out of date. */
+/** How many changes this page has asked for so far, each counted as it is sent: what was worked out before one of them can be out of date. */
 export const changesSoFar = (): number => changes;
 
 async function request<T>(
@@ -298,6 +298,8 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
+  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
+  if (method !== "GET" && path !== "/export" && !path.endsWith("?auto=true")) changes++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,
@@ -325,8 +327,6 @@ async function request<T>(
     } else if (res.status === 403 && method !== "GET") handlers.forbidden?.();
     throw new ApiError(detail, res.status, conflicts, extra);
   }
-  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
-  if (method !== "GET" && path !== "/export" && !path.endsWith("?auto=true")) changes++;
   return res.json() as Promise<T>;
 }
 

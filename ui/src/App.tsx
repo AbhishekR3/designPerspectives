@@ -139,7 +139,7 @@ import { canvasClass } from "./layoutLimits";
 import { useSelection } from "./hooks/useSelection";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useColours } from "./hooks/useTheme";
-import { confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
+import { cancelPrompt, confirmDialog, DialogHost, promptDialog } from "./common/dialogs";
 import { errorMessage, notify, Toasts } from "./common/notify";
 import { TALK_INTRO } from "./common/talkText";
 import { NotificationBell, type StandingItem } from "./common/Notifications";
@@ -1533,6 +1533,8 @@ export default function App({
     // A dialog that the export led to can hold typed text.
     if (!(await confirmScope("dialog"))) return;
     notify.clearReport(backNotice.current);
+    // The question for the project's name, which the export can have led to.
+    flushSync(cancelPrompt);
     flushSync(() => setModal(null));
     // The dialog gives the focus back to where it was opened from.
     exportButton.current?.focus();

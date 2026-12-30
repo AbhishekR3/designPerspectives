@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { addUser, removeUser, usersPath } from "../../src/core/users.js";
 import type { ExportMade } from "../../src/shared/types.js";
-import { smallProject } from "./exportFixture.js";
+import { gitCommit, smallProject } from "./exportFixture.js";
 import { detailOf, fetched, made, ownTmp, served } from "./exportPageFixture.js";
 import { ok, testPassword, writeTestUsers, type Client } from "./helpers.js";
 
@@ -38,6 +38,8 @@ async function secrets(): Promise<{ dir: string; c: Client; ids: Record<string, 
 }
 
 const NOT_TICKED = (n: string): string => `${n} not ticked. Tick each of them, or change the model and make the export again.`;
+const CHANGED =
+  "Something in the project was changed after this export was made. A text that you ticked as no secret can be another one by now, so dp does not give this file out. Make it again: the ticks of texts that did not change stay.";
 const NOT_LISTED = '"allow" names a field that the report does not list as one that looks like a secret.';
 
 describe("fields that look like a secret", () => {
@@ -112,6 +114,61 @@ describe("fields that look like a secret", () => {
     const r = await c.post("/api/export/file", { hash, allow: [`element:${ids.web}.name`] });
     expect([r.status, detailOf(r)]).toEqual([422, NOT_LISTED]);
     expect((await fetched(c, hash)).status).toBe(200);
+  });
+});
+
+describe("something is changed after the export was made", () => {
+  const tried = async (c: Client, hash: string, allow: string[]): Promise<[number, string]> => {
+    const r = await c.post("/api/export/file", { hash, allow });
+    return [r.status, r.status === 200 ? "the file" : detailOf(r)];
+  };
+
+  it("with a ticked text: by another window, by hand on the disk or as a comment, the file is not given and is gone; made again it is the project as it is now", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: words("note") }));
+    const mine = served(dir);
+    const allow = [`element:${ids.web}.dp.notes`];
+    const workspace = path.join(dir, "architecture", "workspace.json");
+    const changes: [string, () => unknown][] = [
+      ["another window", () => ok(c.patch(`/api/elements/${ids.web}`, { notes: "Uses the vault" }))],
+      ["by hand", () => fs.writeFileSync(workspace, fs.readFileSync(workspace, "utf-8").replace("Uses the vault", words("description")))],
+      ["a comment", () => ok(c.post("/api/comments", { kind: "comment", target: { type: "element", id: ids.web }, text: "Is this right?", author: "Dana" }))],
+    ];
+    for (const [how, change] of changes) {
+      const { hash, report } = await made(mine);
+      if (!report.refused.length) await ok(c.patch(`/api/elements/${ids.web}`, { notes: words("note") }));
+      const { hash: next } = report.refused.length ? { hash } : await made(mine);
+      await change();
+      expect(await tried(mine, next, allow), how).toEqual([409, CHANGED]);
+      expect(await tried(mine, next, allow), how).toEqual([404, GONE]);
+    }
+    const { hash, report } = await made(mine);
+    expect(report.refused.map((r) => r.field)).toEqual(allow);
+    expect((await fetched(mine, hash, allow)).bytes.toString("utf-8")).toContain("Is this right?");
+  });
+
+  it("with a ticked text in a git version: when its branch moved, and not when the disk changed", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: words("note") }));
+    gitCommit(dir, "One", "2026-11-05T10:00:00Z");
+    const mine = served(dir);
+    const allow = [`element:${ids.web}.dp.notes`];
+    const first = await made(mine, { version: "ref:HEAD" });
+    await ok(c.patch(`/api/elements/${ids.web}`, { notes: "Uses the vault" }));
+    expect((await fetched(mine, first.hash, allow)).status).toBe(200);
+    const second = await made(mine, { version: "ref:HEAD" });
+    gitCommit(dir, "Two", "2026-11-06T10:00:00Z");
+    expect(await tried(mine, second.hash, allow)).toEqual([409, CHANGED]);
+  });
+
+  it("without one: the file is given as it was reported", async () => {
+    const { dir, c, ids } = await smallProject();
+    const mine = served(dir);
+    const { hash } = await made(mine);
+    await ok(c.patch(`/api/elements/${ids.web}`, { description: "Another text" }));
+    const file = await fetched(mine, hash);
+    expect(file.status).toBe(200);
+    expect(file.bytes.toString("utf-8")).not.toContain("Another text");
   });
 });
 

@@ -8,7 +8,7 @@
  * back goes on where they were. A tick is about one text and counts for as long as that text is the same. Closing the dialog ends what dp makes for it.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isoDay } from "../../../src/shared/decisionAlerts";
 import { api, changesSoFar } from "../api";
 import { saveBlob } from "../canvas/picture";
@@ -130,6 +130,9 @@ export function ExportDialog({
     goesTo.current = null;
   });
 
+  /** The file of the report on screen, once it was downloaded: dp gives it once. */
+  const file = useRef<Blob | null>(left && step.at === "report" ? left.file : null);
+
   /** The request on its way: a new one, Cancel and the end of the dialog end it. */
   const running = useRef<AbortController | null>(null);
   const start = (): AbortController => {
@@ -193,6 +196,7 @@ export function ExportDialog({
       const known = await knownPlaces(made.report, state, threads);
       if (mine.signal.aborted) return;
       goesTo.current = "report";
+      file.current = null;
       setStep({ at: "report", made, known, changes });
     } catch (e) {
       if (mine.signal.aborted) return;
@@ -265,11 +269,12 @@ export function ExportDialog({
           roleAsked={roleAsked}
           ticks={ticks}
           onTick={(secret, on) => setTicks((t) => withTick(t, secret, on))}
+          file={file}
           start={start}
           can={can}
           onGo={(row) => {
             const { made, known, changes } = step;
-            keep({ made, known, changes, row });
+            keep({ made, known, changes, row, file: file.current });
             onGo({ report: made.report, known, row });
           }}
           onChoose={choose}
@@ -497,6 +502,7 @@ function Report({
   roleAsked,
   ticks,
   onTick,
+  file,
   start,
   can,
   onGo,
@@ -513,6 +519,8 @@ function Report({
   roleAsked: boolean;
   ticks: ExportTicks;
   onTick(secret: ExportSecret, on: boolean): void;
+  /** The downloaded file. It is kept for as long as the report is. */
+  file: RefObject<Blob | null>;
   start(): AbortController;
   can: CanOpen;
   /** `row`: of the text, from 0. */
@@ -530,8 +538,6 @@ function Report({
   const [busy, setBusy] = useState(false);
   const [saves, setSaves] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
-  /** dp gives the file once; it stays here for as long as the report does. */
-  const file = useRef<Blob | null>(null);
   const shown = version === state.model.ref;
   const readOnly = shown ? state.readOnly : version.startsWith("ref:") || state.readOnlyServer || !state.permissions.includes("edit");
   const fields = exportFields(refused, state, { version, threads, readOnly, can: (o) => can(o, known) });
