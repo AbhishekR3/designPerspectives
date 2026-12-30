@@ -2,9 +2,9 @@
 
 Everything designPerspectives (dp) does today, feature by feature. For a short introduction with pictures, read the [README](../README.md) first; for a guided tour of the sample, [the demo tour](../demo/README.md).
 
-`dp help WORDS` and the search in the app's help card (press `?`) find the same text.
+`dp help WORDS` and the search in the app's [help card](#help) (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Connect a coding agent](#connect-a-coding-agent) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [The model as tables](#the-model-as-tables) · [Contracts](#contracts) · [Static export](#static-export) · [Search](#search)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Digests of the code](#digests-of-the-code) · [Connect a coding agent](#connect-a-coding-agent) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [The model as tables](#the-model-as-tables) · [Contracts](#contracts) · [Decisions](#reading-and-changing-a-decision) · [Static export](#static-export) · [Search](#search) · [Help](#help)
 
 ## At a glance
 
@@ -38,6 +38,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
   A decision can name a rule of dp, and dp then says when it finds something against it. No LLM.
+  A decision [reads like a document](#reading-and-changing-a-decision). Press a part to change it, and see beside it who changed the decision and when.
 - **[Talk it through](#talk-it-through).** BMO goes through your system with you, one part at a time, and asks what the code cannot say. Only you see the talk. You decide which answers become a note, a decision or a draft. It needs an LLM, or your own agent or chat app.
 - **[Design review by hand](#design-review-by-hand)**: a list of problems to look for, answered one by one, with what dp's own checks
   found beside each. No LLM. [BMO can look at the same problems](#ask-bmo-to-review-a-part) as a second opinion.
@@ -731,9 +732,12 @@ One sign-in (`<hub>/.dp/users.json`) covers every project, and a person's role c
 (`dp users role NAME ROLE HUB --project ID`), including `none`: no access, and the project is hidden
 from that person everywhere in the hub.
 
-**History** (`#/history`) lists the git commits that changed the models, each with what it changed
-(added, changed, removed objects, by project) and a link to that version compared with the one
-before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)),
+**History** (`#/history`) lists the git commits that changed the models, newest first, and what is not committed yet. Under
+each commit stands in sentences what it changed, by project: "Payment Service was added.", "Decision 0003 … is now
+Accepted.", "Web app → Orders (Reads): technology changed." The name in a sentence is a link: it opens the thing as it was
+in that commit, and a removed thing in the version before. The first eight sentences are shown; press **N more** for the
+rest. Of a very large commit dp lists 100 changes and says how many more there are. Boxes that were moved and lines that were restyled are one line at the end. **Open this version, compared with
+the one before** shows the whole commit on the diagrams. **Commit…** there commits the model folder ([below](#committing-the-model)),
 and **Push…** sends the commits to the project's remote ([Pushing to a remote](#pushing-to-a-remote)).
 
 **Credentials** (in the list at the left, or **Settings**; for people with the permission `credentials`): keys and tokens dp uses to reach other services. Values are always sealed
@@ -1333,6 +1337,10 @@ diagram.
   arrow keys (Shift for larger steps). It stays at that place for every box, also after a reload. The button beside
   the grip puts it back beside the box. While something else, such as the Add list, covers its grip, the bar stands
   beside the box.
+- **What is selected** has a firm outline in the accent colour, with a gap around the box. The step of a flow that plays has a
+  soft glow instead, so you can tell the two apart, also when one box is both. Where the keyboard is, a ring stands around the outline. Orange
+  is never a selection: it marks what needs a look, such as a warning, a question, or what changed in a draft.
+  <!-- 38c, boxes by zoom, to be written when it is built: what a box shows close up, in the middle and far away. -->
 - **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
   keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
   for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
@@ -1589,7 +1597,8 @@ the diagram starts with. Pick it at the top. Five are built in:
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
   dp says so.
-- The picture has the colours of the theme on screen, light or dark.
+- The picture has the colours of the theme on screen, light or dark, and dp's own typeface inside the file. So its texts look the same
+  on a computer that does not have that typeface, in an SVG too.
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#static-export) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
@@ -1758,14 +1767,14 @@ project has its own session; the shared catalog has none. Not against a draft.
 - **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
   Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
   **Open** shows that version read-only. Needs the `git` command.
-- **Decision records**: the **Decisions** page lists the model's decisions with filters, each decision's
-  record, and a form to write one. Six kinds: choice, conditional, deferred (decide by a date),
+- **Decision records**: the **Decisions** page lists the model's decisions with filters, and shows the chosen one as a
+  document that you [change part by part](#reading-and-changing-a-decision). Six kinds: choice, conditional, deferred (decide by a date),
   time-boxed (expires), policy (applies to) and reversal (accepting it marks the decisions it replaces
   as superseded). A decision can be watched through its revisit triggers. Accepted decisions stay editable.
   A decision can link to web pages, code and local files (a local file is only its path, never read or
   uploaded), cite checklist assumptions, and carry a Compliance section. Ctrl/Cmd+K finds the page by "ADR".
   - **Is it followed?** The Compliance section of an accepted decision can name rules of dp, and dp then checks the design against
-    them. It needs no LLM. In the form, **Add a rule…** under Compliance adds one. You can also type its ID, such as
+    them. It needs no LLM. Open the part **Compliance** and choose one under **Add a rule…**. You can also type its ID, such as
     `structure/cycle`; an ID of one word, such as `people`, counts only between backticks.
   - When a named rule has an open finding on something the decision is about, the decision reads **Possibly violated**, in the
     list and on its own page. A finding that someone acknowledged does not count. **Not checked** means that dp could not look at everything, or that
@@ -1916,7 +1925,7 @@ project has its own session; the shared catalog has none. Not against a draft.
     `bmo.run`. The proposals are gone when you close the sheet.
   - **Decisions** shows what a proposed or accepted decision about the part expects, as in "0002 +1". "expected by 0008: +0.5" means the change
     is still to come or is new in this comparison. An accepted decision counts so only when it is new there or expects something else there
-    (status, parts or changes), not when only its words changed. In the decision editor, **Expected impact** adds a characteristic and a change
+    (status, parts or changes), not when only its words changed. On a decision, the part **Expected impact** adds a characteristic and a change
     from -4 to +4 in steps of 0.25, not 0. It sets no stars. An item that cannot be read, or names no characteristic of the list, stays as written
     and is a finding.
   - **Hint:** under a characteristic is read from the [Metrics](#drafts-and-review) figures, for Modularity, Maintainability, Evolvability,
@@ -1942,6 +1951,46 @@ project has its own session; the shared catalog has none. Not against a draft.
 - **In CI**: `dp check` fails the build on model problems and on the findings of a rule your team made a problem;
   `--fail-on warn` (or `--strict`) also on warnings that nobody acknowledged, empty fields among them.
   `dp diff --base <ref>` writes a Markdown summary for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
+
+### Reading and changing a decision
+
+Open **Decisions** in the toolbar and choose one in the list. It reads like a document: the title, its status, then why it was decided and what
+follows from it. Beside the text, or below it in a narrow window, stand the dates, who decided, what it is about and its history.
+
+**With the mouse.** Point at a part and press its text, or the pencil that shows beside its heading. The fields open where the text stood. If you
+may not change the decision, there are no pencils.
+
+- A long text, such as the context, has **Save** and **Cancel**. Ctrl/Cmd+S saves it too.
+- A part of one line, such as the title, a date or a tag, is saved when you press Enter or leave the field. Escape brings the old text back.
+- One part is open at a time. If the open part has text that is not saved, dp asks before it opens another one.
+- A part that has nothing in it yet is offered under the text: **+ Alternatives**, **+ Consequences**, **+ Links** and so on.
+- Each save is one step for Undo.
+
+**With the keyboard.** Press Tab to go from pencil to pencil; each says what it changes, such as "Change the context". Enter opens the part, and the
+keyboard is in its field. Ctrl/Cmd+S saves, Escape cancels, and you are back on the pencil. Escape once more closes the page.
+
+**The status** is the coloured word under the title. Press it to choose another one. A proposed decision has **Accept** and **Reject** beside it, and
+says which decisions become superseded when you accept it. While an accepted decision replaces this one, its status cannot be changed; the
+number behind "by" leads to the new one.
+
+**A new decision**: press **New decision**, give it a title and a kind, and press **Create**. The document opens, with the first empty part ready to be
+written. If you may not change the model but may propose, press **Propose a decision**. You can change your own proposal while it is proposed, and
+take it back with **Withdraw**. Somebody who may change the model accepts it.
+
+**When two people change one decision.** Two parts do not disturb each other: a save sends only the part you changed. When somebody else changed the
+same part while you were typing, dp shows what stands there now and asks. **Save mine** puts your text in its place, **Go on editing** takes you
+back to yours.
+
+**A text that looks like a password or a key** gets a warning, because decisions are files in git.
+
+**Its history** stands under **History** at the side when the project is in git: who changed the decision and when, newest first, and what became of it
+("Accepted", "Context and links changed"). Press a line to read the decision as it was then. **Changed since the last commit** says that something is
+not committed yet.
+
+- The list goes back at most 30 commits, and to the commit that brought the file. Older ones are in git.
+- In a draft you see the history of the main model, and the heading says so.
+- When your role [cannot see everything](#what-a-role-cannot-see), the list is marked "visible parts only". It is shorter and says only when the status
+  changed, by whom and when. It ends at the first change that your role does not show you, and a line below says so. When it is empty although the decision is committed, something was left out; dp does not say what.
 
 ### Design review by hand
 
@@ -2132,7 +2181,8 @@ When the hand-off folder holds an answer to another prompt that nobody has read,
 A static export is one project as a read-only copy for people who do not run dp. It opens in a browser with no server and makes no
 request to another site. People can read the diagrams, the panels and the lists, and the [key](#the-key-and-downloaded-pictures) and the
 picture downloads work. A banner says that it is a snapshot, and no control writes. It opens light or dark as the reader's computer is
-set, and its **Settings** have the **Theme** and nothing else.
+set, and its **Settings** have the **Theme** and nothing else. Its [help](#help) has **How to work here**, **Keys** and **Licences**. dp's typeface
+is in the page, for the Latin letters; a name in another alphabet is drawn in a typeface of the reader's computer.
 
 It is one project in one version: the model on disk, or a git commit. A draft is never exported.
 
@@ -2173,7 +2223,7 @@ dp export html . --model ref:HEAD --out ../site --yes       # the last commit in
 - **A folder** is right for a web host, and for opening `index.html` from disk. Name a new or empty folder, or an earlier export, which is
   replaced whole.
 - **One file** (`--single-file`) is right for a mail or a chat. It holds the same as the folder. Name a new file that ends in `.html`, or an
-  earlier export as one file. The demo gives about 4.5 MB. From 20 MB on the report says that many mail servers refuse such a message, and
+  earlier export as one file. The demo gives about 4.7 MB. From 20 MB on the report says that many mail servers refuse such a message, and
   above 100 MB dp refuses to make the file. When a mail program shows only "This page needs JavaScript", save the file and open it in a browser.
 - An export of one kind never replaces one of the other. `--out` can be in the project (such as `./public`), but not in `architecture/` or
   `.dp/`, not the project or code folder or a folder above them, and not a link.
@@ -2195,7 +2245,7 @@ called "password: x1y2" is `element:hidden-3f0c12ab9d4e.name`. If a build job al
 | In, until you take it out with `--without` | `notes`, `decisions`, `comments`, `costs`, `links`, `owners`, `addresses`, `local-paths` (the file names stay), `library` (the reference notes), `keycode`, `findings`, `contracts` |
 | Out, until you ask for it with `--with` | `attachments` (below), `checklist` (with the [design reviews](#design-review-by-hand), as text), `metrics` (never the figures from the code scan) |
 | Always in | The model and its diagrams, with the marks of the pinned ones; the pages [Model](#the-model-as-tables) and [Dependencies](#dependencies-of-one-element), to read; and the [characteristics table](#drafts-and-review) as text, compared with nothing. It carries who set the stars, and the report lists those names. |
-| Never in | Drafts, sign-in data, `.dp/`, code files, the digests of the code, BMO and its answers, the Rules page, and whether a decision is followed |
+| Never in | Drafts, sign-in data, `.dp/`, code files, the digests of the code, BMO and its answers, the Rules page, whether a decision is followed, and the history of a decision |
 
 - The [search](#search) finds elements, lines, diagrams, flows and pages, by a piece of a word. Notes, decisions, comments and files need a server to
   search them, so it does not find those.
@@ -2256,13 +2306,37 @@ more matches than it sends, a line under the list says that. Roles are there onl
 - Files that BMO may not read are not searched, and values that look secret show as •••. The first search in a large code folder may not reach all
   of it. dp says so; search again to go on.
 - To find one exact name in the code, type `where NAME` in the BMO chat, or run `dp find NAME --code`. `dp find WORDS` searches from a terminal.
-- The search belongs to one project, so the pages of a hub (home, catalog, history) have none. Open a project first. A
-  [static export](#static-export) has the part that answers at once.
+- The search belongs to one project, so the pages of a hub (home, catalog, history) have none. Open a project first. The [help card](#help)
+  there searches dp's own help. A [static export](#static-export) has the part that answers at once.
+
+### Help
+
+Press **?**, or the question mark at the top right. The help card opens beside what you do, in a project and on the home, catalog and history pages.
+Type into its field to search dp's help, or choose:
+
+- **How to work here**: what to click, what to drag and where to find things.
+- **Take the tour**: the command that starts the demo, a made-up bank, in a folder of its own. In the demo itself: the first stops of its tour.
+- **Keys**: every keyboard shortcut.
+- **What is new in** your version: what was added, fixed and changed.
+- **Licences**: dp's own, and those of the typeface, the packages and the example that dp is built with. Press one to read it.
+- **Report a problem**: a link to a new issue on GitHub, for which you need an account there. dp's version and the kind of browser and system, such as
+  "Chrome on macOS", are filled in, and you see both before you press. You write the rest and send it yourself; dp sends nothing. Everybody can read an
+  issue, so leave out names, passwords and what your diagrams say. A security problem goes through a link of its own, which only the people of the
+  project can read.
+
+Escape, or the arrow at the top of the card, goes one step back; on the first screen Escape closes the card. The pages of a hub have no diagram, so
+**How to work here** and **Keys** are not there. A [static export](#static-export) has no search, no tour, no **What is new** and no
+**Report a problem**.
 
 ### Using the app
 
-- **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
-  the field you are in, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
+- **Keyboard**: press `?` and choose **Keys** for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
+  the field you are in or the open part of a decision, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
+- **When dp was updated** while a page is open, the page says once which version the server now runs, and that you should reload the page. Press **Reload** when it
+  suits you: a field you are typing in is saved first, and dp asks about other text that is not saved. It never reloads by itself.
+- **The typeface** is Inter. It comes with dp, so a diagram looks the same on every computer, and nothing is loaded from another
+  site. Code, arrows and stars, and alphabets that it does not have, such as Chinese, use a typeface of your computer.
+- **An empty page** says in a sentence what will stand there or what to do next, most of them with a faded picture of it.
 - **Settings**, at the foot of the sidebar (on the home pages, in the list at the left), has the theme and, under **More settings**, a
   link to each settings page that you may open: **Rules** (from a project), **People and permissions**, **BMO** and **Credentials**.
   The browser's Back button brings you to where you were.
