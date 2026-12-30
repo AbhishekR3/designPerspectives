@@ -1,7 +1,7 @@
 /** What fits into a box close up (Wave 38c, ui/src/canvas/boxFit.ts): the room that each shape leaves, what gives way and in which order as a box gets lower or narrower, "+2" for the marks that are left out, warnings that never go, and nothing that needs more room than there is. */
 
 import { describe, expect, it } from "vitest";
-import { boxFit, descSize, kindSize, roomIn, type BoxFit, type BoxRoom, type BoxTexts, type MarkId } from "../../ui/src/canvas/boxFit.js";
+import { boxFit, cornerOf, descSize, kindSize, roomIn, type BoxFit, type BoxRoom, type BoxTexts, type MarkId } from "../../ui/src/canvas/boxFit.js";
 import { textWidth, wrapLines } from "../../ui/src/canvas/labelSize.js";
 
 const SHAPES = ["box", "person", "database", "cache", "storage", "queue", "pipeline", "document", "cloud"];
@@ -218,6 +218,24 @@ describe("what fits", () => {
     const cloud = roomIn("cloud", 225, 120);
     const top = (name: string) => boxFit({ ...DATABASE, name, marks: [] }, cloud).top;
     expect(top("SMS Gateway"), "beside its symbol").toBeLessThan(top("Monitoring Platform of the Bank"));
+  });
+
+  it("a wide name does not begin under the badge in the upper left corner, and a short one stays where it is", () => {
+    const box = roomIn("box", 225, 120);
+    const full = { ...DATABASE, name: "Internet Banking System", description: DATABASE.description };
+    expect(boxFit(full, box).top).toBe(box.top);
+    const under = boxFit(full, box, cornerOf(8));
+    expect(under.top).toBe(cornerOf(8).h);
+    expect(under.kind).toBe(true);
+    expect(height(full, under)).toBeLessThanOrEqual(120 - under.top - under.bottom + 0.02);
+    for (const beside of [
+      { ...full, name: "Database" },
+      { ...full, description: "", marks: [] },
+    ])
+      expect(boxFit(beside, box, cornerOf(8))).toEqual(boxFit(beside, box));
+    // In a very low box the technology is worth more.
+    const low = roomIn("box", 225, 50);
+    expect(boxFit({ ...full, marks: [] }, low, cornerOf(8))).toEqual(boxFit({ ...full, marks: [] }, low));
   });
 
   it("a description of any length is worked out at once", () => {

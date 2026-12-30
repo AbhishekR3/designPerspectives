@@ -1,4 +1,4 @@
-/** Nothing in a box is cut through (Wave 38c): every text and mark of every box of the demo, in each built-in lens, is inside the shape that is drawn, and so are those of boxes made for it: each shape, small and large, with long names and every mark at once, near, in the middle and far, and in a downloaded picture; and "+2" for the marks that have no room. */
+/** Nothing in a box is cut through (Wave 38c): every text and mark of every box of the demo, in each built-in lens, is inside the shape that is drawn, and so are those of boxes made for it: each shape, small and large, with long names and every mark at once, near, in the middle and far, and in a downloaded picture; and "+2" for the marks that have no room. No letter of a line's label is cut either. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { buildIndex, createElement, createRelationship, ENDPOINTS_KEY, setProp }
 import { Project } from "../../src/core/project.js";
 import type { ContractsResponse, Diagram } from "../../src/shared/types.js";
 import { api, expect, node, openDiagram, test, type Server } from "./fixtures.js";
-import { readSvg, take } from "./pictureHelpers.js";
+import { differentPixels, readSvg, take } from "./pictureHelpers.js";
 
 type Level = "near" | "middle" | "far";
 interface Looked {
@@ -70,15 +70,18 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
       }
       for (const e of content.querySelectorAll(".badge, .c4-icon svg"))
         if (!hidden(e) && (level === "near" || !e.closest(".c4-badges"))) measure(e.textContent || "icon", e.getBoundingClientRect(), e, 0.5);
-      // What stands on the edge covers no line of the name.
+      // What stands on the edge or in a corner covers no line of the name, and close up not its symbol.
       const name = content.querySelector(".c4-name")!;
       const shown = name.getBoundingClientRect();
       const words = document.createRange();
       words.selectNodeContents(name);
       const lines = [...words.getClientRects()].filter((r) => r.top < shown.bottom - 2 * zoom);
-      for (const e of box.querySelectorAll(level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge, .status-pill, .ov-chip, .comment-pin")) {
+      if (level === "near") for (const icon of content.querySelectorAll(".c4-icon svg")) lines.push(icon.getBoundingClientRect() as DOMRect);
+      const marks = [level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge", ".drill-mark:not(.open-mark)", ".status-pill", ".ov-chip", ".comment-pin", ".hidden-links"].join();
+      for (const e of box.querySelectorAll(marks)) {
         const m = e.getBoundingClientRect();
-        if (m.width && lines.some((r) => m.left < r.right && m.right > r.left && m.top < r.bottom - 2 * zoom && m.bottom > r.top + 2 * zoom)) wrong(e.textContent!, "lies over the name");
+        if (getComputedStyle(e).opacity === "0" || !m.width) continue;
+        if (lines.some((r) => m.left < r.right && m.right > r.left && m.top < r.bottom - 2 * zoom && m.bottom > r.top + 2 * zoom)) wrong(e.textContent!.trim(), "lies over the name");
       }
       for (const e of content.querySelectorAll<HTMLElement>(".c4-name, .c4-desc, .c4-type")) if (!hidden(e) && e.textContent && e.offsetHeight < 9) wrong(e.textContent.slice(0, 30), "has no height");
     }
@@ -116,6 +119,50 @@ test.describe("the demo", () => {
       expect(seen.boxes).toBeGreaterThan(250);
       expect(seen.parts).toBeGreaterThan(seen.boxes * 2);
     });
+});
+
+test.describe("in a draft", () => {
+  test.use({ sampleDraft: true });
+
+  test("with the overlay of its changes, a status and comments: nothing is cut through, and no mark lies over a name, near, in the middle and far", async ({ page, server }) => {
+    const draft = "tell-customers-when-a-payment-is-held";
+    const send = async (method: string, path: string, body: unknown) => {
+      const r = await fetch(`${server.url}api${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      expect(r.ok, await r.text()).toBe(true);
+    };
+    for (const id of ["session-cache", "monitoring-platform", "payment-events"]) await send("PATCH", `/drafts/${draft}`, { deprecated: { id, on: true } });
+    for (const id of ["database", "api-application"]) await send("POST", "/comments", { kind: "question", target: { type: "element", id }, text: "Who may read this?" });
+    await openDiagram(page, "containers-internet-banking-system");
+    await page.getByTestId(`draft-${draft}`).click();
+    await expect(page.getByTestId("status-session-cache")).toBeVisible();
+    await expect(page.getByTestId("badge-held-payment-notifier")).toHaveText("Added");
+    for (const level of ["near", "middle", "far"] as const) {
+      const looked = await look(page, level);
+      expect(looked.wrong, level).toEqual([]);
+      expect(looked.boxes, level).toBeGreaterThan(15);
+    }
+  });
+});
+
+test("the last letter of a label in italics, which leans over its end, is whole", async ({ page }, testInfo) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const label = page.getByTestId("edge-derived:mobile-app->api-application");
+  await expect(label).toHaveText(/^Makes API calls to/);
+  // Near, large and alone, so that a part of a letter is many pixels.
+  await label.evaluate((e) => {
+    e.closest<HTMLElement>(".canvas")!.dataset.detail = "near";
+    const alone = e.cloneNode(true) as HTMLElement;
+    alone.dataset.testid = "alone";
+    alone.style.cssText = "position: fixed; top: 100px; left: 100px; z-index: 9999; transform: scale(6); transform-origin: 0 0";
+    e.closest(".canvas")!.append(alone);
+  });
+  const alone = page.getByTestId("alone");
+  await expect(alone.locator(".edge-text")).toBeInViewport();
+  const [shown, whole] = [testInfo.outputPath("shown.png"), testInfo.outputPath("whole.png")];
+  await alone.screenshot({ path: shown });
+  await alone.locator(".edge-text").evaluate((e) => (e.style.overflow = "visible"));
+  await alone.screenshot({ path: whole });
+  expect(await differentPixels(page, shown, whole)).toBe(0);
 });
 
 test.describe("boxes made for it", () => {

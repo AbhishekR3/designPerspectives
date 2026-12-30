@@ -1331,8 +1331,9 @@ diagram.
 - Connect to empty space: drag from a box's dot to an empty part of the diagram to add a new box there,
   already connected. A person or software system added on a context, container or component diagram
   comes with its line. Dragging a line onto empty canvas offers the kinds the diagram can add.
-- Rename: select a box, then click its name (or press F2). The bar above a selected box changes its
-  symbol, opens what is inside, duplicates or deletes it.
+- Rename: select a box, then press F2 or the pencil in the bar above it, or click its name. From far away a click only
+  selects the box, because the name fills it there. The bar also changes the symbol of the box, opens what is inside,
+  duplicates or deletes it.
 - Move that bar when it is in the way: drag it by the grip at its left end, or press Tab to the grip and use the
   arrow keys (Shift for larger steps). It stays at that place for every box, also after a reload. The button beside
   the grip puts it back beside the box. While something else, such as the Add list, covers its grip, the bar stands

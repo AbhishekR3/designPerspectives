@@ -1,6 +1,7 @@
 /** Stage P2 canvas fixes: no Cut, one add per click, a Delete key that follows the menu, one rename request,
  *  shortcuts that stay quiet while typing, a toolbar that fits read-only views, and ? for help. */
 
+import type { Page } from "@playwright/test";
 import { api, clickEmptyCanvas, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 const elements = async (server: Server) => (await api(server, "/state")).elements as any[];
@@ -84,8 +85,19 @@ test.describe("read-only", () => {
   });
 });
 
+/** Zooms in over a box until its name no longer fills it: far away a click on the name only selects the box (boxes-by-zoom.spec.ts). */
+async function nearer(page: Page, id: string): Promise<void> {
+  const at = (await node(page, id).boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(async () => {
+    await page.mouse.wheel(0, -250);
+    await expect(page.getByTestId("canvas")).toHaveAttribute("data-detail", "near", { timeout: 300 });
+  }).toPass();
+}
+
 test("a slow double-click on a selected name goes inside a box with a diagram, and a single click renames once", async ({ page }) => {
   await openDiagram(page, "containers-internet-banking-system");
+  await nearer(page, "api-application");
   const box = node(page, "api-application");
   await box.click();
   const name = box.locator(".c4-name");
@@ -102,6 +114,7 @@ test("a slow double-click on a selected name goes inside a box with a diagram, a
 
   // A single click on an already selected name renames, once the double-click window has passed.
   await openDiagram(page, "containers-internet-banking-system");
+  await nearer(page, "api-application");
   await box.click();
   await name.click();
   await expect(page.getByTestId("inline-name")).toHaveCount(0);
@@ -110,6 +123,7 @@ test("a slow double-click on a selected name goes inside a box with a diagram, a
 
 test("a click on a selected name then Escape within the wait leaves no rename field", async ({ page }) => {
   await openDiagram(page, "containers-internet-banking-system");
+  await nearer(page, "api-application");
   const box = node(page, "api-application");
   await box.click();
   await box.locator(".c4-name").click();
