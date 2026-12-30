@@ -15,6 +15,7 @@ import {
   type NodeSelectionChange,
 } from "@xyflow/react";
 import type { DiagramContractMarks } from "../common/contractsText";
+import { leadsElsewhere, type LeadsTo } from "../common/leadsTo";
 import { canvasInsets, fitInsets } from "./coveredEdges";
 import { viewToShow } from "./viewToShow";
 import { selectionFocus } from "./selectionFocus";
@@ -98,6 +99,10 @@ interface Props {
   /** Who uses each element (`usedByIndex`, MOD-02): three or more users show the box's "Used by N" badge. */
   usedBy: ReadonlyMap<string, readonly string[]> | null;
   decorate(n: DiagramNode): NodeDecor;
+  /** What each box leads to; null: no menu on a box (System Testing). */
+  leads: LeadsTo | null;
+  /** The badge or the quick bar button of a box was pressed. */
+  onLeads(id: string, button: HTMLElement): void;
   actions: NodeActions | null;
   archTypes: { id: string; label: string }[];
   renameId: string | null;
@@ -251,6 +256,8 @@ export function Canvas({
   lens,
   usedBy,
   decorate,
+  leads,
+  onLeads: givenLeads,
   actions: givenActions,
   archTypes,
   renameId,
@@ -294,6 +301,7 @@ export function Canvas({
   const onContextMenu = useSteady(givenContextMenu);
   const onComments = useSteady(givenComments);
   const onContract = useSteady(givenContract);
+  const onLeads = useSteady(givenLeads);
   const actions = useSteadyActions(givenActions);
   const rf = useReactFlow();
   const store = useStoreApi();
@@ -561,6 +569,9 @@ export function Canvas({
         contract: n.ghost ? null : (contracts?.nodes.get(n.id) ?? null),
         hiddenLinks: !n.ghost && !!partial?.elements.includes(n.id),
         partial: !!partial,
+        menu: !!leads,
+        more: !!leads && leadsElsewhere(leads(n)),
+        onLeads,
         onComments: (id) => onComments({ type: "element", id }),
         actions,
         archTypes,
@@ -591,6 +602,8 @@ export function Canvas({
     colours,
     positions,
     decorate,
+    leads,
+    onLeads,
     actions,
     archTypes,
     renameId,

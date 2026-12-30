@@ -144,6 +144,11 @@ export type C4NodeData = {
   /** This person's role does not show everything: the figures of a box are of the visible parts only. */
   partial: boolean;
   onComments(id: string): void;
+  /** The badge opens a menu of what the box leads to (off in System Testing). */
+  menu: boolean;
+  /** It leads to something besides the diagram inside. */
+  more: boolean;
+  onLeads(id: string, button: HTMLElement): void;
   actions: NodeActions | null;
   archTypes: { id: string; label: string }[];
   /** Part of a selection of several boxes: no quick bar, resize handles or click-to-rename. */
@@ -254,6 +259,43 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   );
 }
 
+/**
+ * The badge in the corner of a box. A button that opens what the box leads to, without a Tab stop of its own: the keyboard has the quick bar
+ * and the right-click menu. A double-click still reaches the box.
+ */
+function Mark({ data, plain, className, title, testId, children }: { data: C4NodeData; plain?: boolean; className?: string; title: string; testId?: string; children: React.ReactNode }) {
+  const cls = className ? `drill-mark ${className}` : "drill-mark";
+  if (plain || !data.menu)
+    return (
+      <div className={cls} title={title} data-testid={testId}>
+        {children}
+      </div>
+    );
+  const { el } = data;
+  const inside = el.childCount ? `, ${el.childCount} inside${data.partial ? `, ${VISIBLE_ONLY}` : ""}` : "";
+  return (
+    <button
+      type="button"
+      className={`${cls} nodrag nopan`}
+      title={title}
+      aria-label={`What ${el.name} leads to${inside}`}
+      aria-haspopup="menu"
+      tabIndex={-1}
+      data-testid={testId ?? `drill-mark-${el.id}`}
+      // The press takes the focus from nothing: Escape gives it back to what had it.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        // The second click of a double-click that opens the diagram: the menu stays closed.
+        if (e.detail > 1 && el.drillKey) return;
+        data.onLeads(el.id, e.currentTarget);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 /** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
 const RENAME_WAIT = 600;
 const LATE_DOUBLE = 1500;
@@ -352,14 +394,25 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
       )}
       {el.drillKey && el.childCount > 0 && (
-        <div className="drill-mark" title={`${el.childCount} inside${ofVisible}; double-click to open`}>
+        <Mark data={data} title={`${el.childCount} inside${ofVisible}; double-click to open`}>
           <Icon name="search" size={11} /> {el.childCount}
-        </div>
+        </Mark>
       )}
       {el.drillKey && el.childCount === 0 && (
-        <div className="drill-mark open-mark" title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"} data-testid={`open-mark-${el.id}`}>
+        <Mark
+          data={data}
+          plain={!data.more}
+          className="open-mark"
+          title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"}
+          testId={`open-mark-${el.id}`}
+        >
           <Icon name="search" size={11} /> open
-        </div>
+        </Mark>
+      )}
+      {!el.drillKey && data.more && (
+        <Mark data={data} className="open-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
+          <Icon name="forward" size={11} /> leads to
+        </Mark>
       )}
       {data.comments && data.comments.open > 0 && (
         <button
@@ -532,6 +585,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {el.drillKey && (
             <button className="ghost" onClick={() => act.open(el.drillKey!)} title="Open what is inside" data-testid="qb-open">
               <Icon name="search" size={13} /> Open
+            </button>
+          )}
+          {data.more && (
+            <button className="ghost" onClick={(e) => data.onLeads(el.id, e.currentTarget)} aria-haspopup="menu" data-testid="qb-leads">
+              <Icon name="forward" size={13} /> Leads to
             </button>
           )}
           <button className="ghost icon" onClick={() => act.duplicate(el.id)} title="Duplicate (Ctrl/Cmd+D)" aria-label="Duplicate" data-testid="qb-duplicate">

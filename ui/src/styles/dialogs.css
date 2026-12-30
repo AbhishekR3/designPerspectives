@@ -388,6 +388,11 @@ kbd {
   color: var(--muted);
   margin-left: var(--space-3);
 }
+.ctx-note {
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
+  color: var(--muted);
+  font-size: 11px;
+}
 .ctx-sep {
   height: 1px;
   margin: var(--space-1) var(--space-2);

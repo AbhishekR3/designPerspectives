@@ -111,6 +111,8 @@ export interface MenuContext {
   key: string | null;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
   open(k: string): void;
+  /** What the box leads to besides the diagram inside, as rows of a menu; none: there is nothing else. */
+  leadsTo?(n: DiagramNode): MenuItem[];
   select(s: Selection): void;
   setFocusName: (on: boolean) => void;
   /** Open the details panel for now: "Show details" is a request for it. */
@@ -208,8 +210,10 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
     const canEdit = !state.readOnly && !frozen && !n.ghost;
     const canEditEl = !!el && canEdit;
     const clip = clipboard.current && state.elements.some((x) => x.id === clipboard.current) ? clipboard.current : null;
+    const leads = c.leadsTo?.(n) ?? [];
     return tidy([
       n.drillKey && { label: "Open", icon: "search", shortcut: "Double-click", testId: "ctx-open", onSelect: () => open(n.drillKey!) },
+      leads.length > 0 && { label: "Leads to", icon: "forward", testId: "ctx-leads", submenu: leads },
       n.filePath && { label: "Open file", icon: "file", shortcut: "Double-click", testId: "ctx-open-file", onSelect: () => setOpenFile(n.filePath!) },
       { label: canEditEl ? "Edit details…" : "Show details", icon: "panel", testId: "ctx-details", onSelect: () => (select({ type: "node", id: n.id }), c.showDetails(), setFocusName(canEditEl)) },
       el && !n.ghost && c.canSticky && { label: "Add sticky note to this", icon: "comment", testId: "ctx-add-sticky", onSelect: () => c.addSticky({ on: n.id, x: (n.size?.w ?? 225) + 8, y: 0 }) },

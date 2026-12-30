@@ -104,6 +104,7 @@ import { Sidebar } from "./common/Sidebar";
 import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
+import { useLeadsTo } from "./hooks/useLeadsTo";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
@@ -852,6 +853,7 @@ export default function App({
     findingMarks: marks,
     metricMarks: figureMarks,
   });
+  const leads = useLeadsTo({ state, lens, diagram, off: testingOn, page, open: (k) => void open(k), openDecision: (id) => void openDecision(id) });
   // Contracts (Wave 13): one instance, asked while the lens shows them or a list of findings is open.
   const contractsInLens = !!lens?.visibleSections.includes("contracts");
   const contracts = useContracts(state, contractsInLens || findingsOpen || rulesOpen, loading, findingsOpen || rulesOpen ? findings.data : null);
@@ -1378,6 +1380,7 @@ export default function App({
         key,
         mutate,
         open,
+        leadsTo: leads.submenuOf,
         select,
         setFocusName,
         showDetails: () => {
@@ -1963,6 +1966,8 @@ export default function App({
                     lens={lens}
                     usedBy={usedBy}
                     decorate={decorate}
+                    leads={leads.index}
+                    onLeads={leads.openAt}
                     actions={testingOn ? null : nodeActions}
                     archTypes={state.enums.archTypes}
                     renameId={renameId}
@@ -2767,6 +2772,19 @@ export default function App({
           </aside>
 
           {menu && shownMenu.length > 0 && <ContextMenu key={menu.seq} x={menu.x} y={menu.y} items={shownMenu} keyboard={menu.keyboard} onClose={closeMenu} />}
+          {leads.menu && (
+            <ContextMenu
+              key={`leads-${leads.menu.seq}`}
+              x={leads.menu.x}
+              y={leads.menu.y}
+              above={leads.menu.above}
+              back={leads.menu.back}
+              label={leads.menu.label}
+              items={leads.menu.items}
+              keyboard
+              onClose={leads.close}
+            />
+          )}
           {choiceMenu && <ContextMenu key={`choice-${choiceMenu.seq}`} x={choiceMenu.x} y={choiceMenu.y} items={choiceMenu.items} keyboard onClose={() => setChoiceMenu(null)} />}
           {movingEl && canMove(movingEl) && (
             <MoveDialog

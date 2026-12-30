@@ -1,15 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../common/icons";
 
 /** One row of a right-click menu: an action, a submenu, or a separator. */
 export type MenuItem =
-  | { sep: true }
+  /** With a `note`: words under the line that say something about the whole menu, not a row. */
+  | { sep: true; note?: string }
   | {
       sep?: false;
       label: string;
       icon?: string;
       /** Shown on the right, e.g. "⌘D". */
       shortcut?: string;
+      /** Shown on the right: how many are behind the row. */
+      count?: number;
       disabled?: boolean;
       danger?: boolean;
       /** Shows a tick: the current value in a choice submenu. */
@@ -33,7 +36,7 @@ export function tidy(items: (MenuItem | false | "" | null | undefined)[]): MenuI
     if (m.sep && (out.length === 0 || out[out.length - 1].sep)) continue;
     out.push(m);
   }
-  while (out.length && out[out.length - 1].sep) out.pop();
+  for (let last = out[out.length - 1]; last?.sep && !last.note; last = out[out.length - 1]) out.pop();
   return out;
 }
 
@@ -51,7 +54,28 @@ export const keys = (s: string) => (isMac ? s.replace(/Mod\+/g, "⌘").replace(/
  * Clicking elsewhere, scrolling or resizing closes it. With `keyboard` the first row starts highlighted,
  * so Enter takes it.
  */
-export function ContextMenu({ x, y, items, onClose, keyboard = false }: { x: number; y: number; items: MenuItem[]; onClose(): void; keyboard?: boolean }) {
+export function ContextMenu({
+  x,
+  y,
+  items,
+  onClose,
+  keyboard = false,
+  label,
+  above,
+  back,
+}: {
+  x: number;
+  y: number;
+  items: MenuItem[];
+  onClose(): void;
+  keyboard?: boolean;
+  /** The name of the menu. */
+  label?: string;
+  /** For a menu under a button: where its lower edge goes when there is no room below, so that it does not cover the button. */
+  above?: number;
+  /** What Escape gives the focus to, instead of what had it when the menu opened. */
+  back?: HTMLElement;
+}) {
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (!(e.target as HTMLElement | null)?.closest?.(".ctx-menu")) onClose();
@@ -72,21 +96,22 @@ export function ContextMenu({ x, y, items, onClose, keyboard = false }: { x: num
       window.removeEventListener("blur", close);
     };
   }, [onClose]);
-  const anchor = useMemo(() => ({ left: x, right: x, top: y }), [x, y]);
-  const before = useRef(document.activeElement);
+  const anchor = useMemo(() => ({ left: x, right: x, top: y, above }), [x, y, above]);
+  const before = useRef(back ?? document.activeElement);
   const leave = () => {
     onClose();
     // A line of the diagram is an SVG element. What is gone by now cannot take the focus: the diagram does.
     const to = before.current?.isConnected ? before.current : document.querySelector(".canvas");
     if (to instanceof HTMLElement || to instanceof SVGElement) to.focus({ preventScroll: true });
   };
-  return <MenuList items={items} anchor={anchor} onDone={onClose} onLeave={leave} keyboard={keyboard} testId="context-menu" />;
+  return <MenuList items={items} anchor={anchor} onDone={onClose} onLeave={leave} keyboard={keyboard} label={label} testId="context-menu" />;
 }
 
 interface Anchor {
   left: number;
   right: number;
   top: number;
+  above?: number;
 }
 
 function MenuList({
@@ -130,7 +155,7 @@ function MenuList({
     let px = anchor.right;
     if (px + w > window.innerWidth - MARGIN) px = nested ? anchor.left - w : window.innerWidth - MARGIN - w;
     let py = anchor.top;
-    if (py + h > window.innerHeight - MARGIN) py = window.innerHeight - MARGIN - h;
+    if (py + h > window.innerHeight - MARGIN) py = anchor.above !== undefined && anchor.above - h >= MARGIN ? anchor.above - h : window.innerHeight - MARGIN - h;
     setPos({ x: Math.max(MARGIN, px), y: Math.max(MARGIN, py) });
   }, [anchor, nested]);
   // Take the keyboard once placed (a hidden element cannot be focused).
@@ -160,6 +185,7 @@ function MenuList({
   };
 
   const subItem = sub ? items[sub.index] : null;
+  const noted = items.some((m) => m.sep && m.note);
   return (
     <>
       <div
@@ -167,6 +193,7 @@ function MenuList({
         className="ctx-menu"
         role="menu"
         aria-label={label}
+        aria-describedby={noted ? `${id}-note` : undefined}
         // The focus stays on the menu, so this names the row the arrows are on: a screen reader says it, and a tick that changes.
         aria-activedescendant={cur >= 0 ? `${id}-${cur}` : undefined}
         tabIndex={-1}
@@ -192,7 +219,14 @@ function MenuList({
       >
         {items.map((m, i) =>
           m.sep ? (
-            <div key={`sep-${i}`} className="ctx-sep" role="separator" />
+            <Fragment key={`sep-${i}`}>
+              <div className="ctx-sep" role="separator" />
+              {m.note && (
+                <div id={`${id}-note`} className="ctx-note">
+                  {m.note}
+                </div>
+              )}
+            </Fragment>
           ) : (
             <button
               key={`${m.label}-${i}`}
@@ -224,6 +258,7 @@ function MenuList({
               <span className="ctx-icon">{m.toggle !== undefined ? <MenuCheck on={m.toggle} /> : m.checked ? <Icon name="check" size={14} /> : m.icon ? <Icon name={m.icon} size={14} /> : null}</span>
               <span className="ctx-label">{m.label}</span>
               {m.shortcut && <span className="ctx-key">{m.shortcut}</span>}
+              {m.count !== undefined && <span className="ctx-key">{m.count}</span>}
               {m.submenu && <Icon name="chevron" size={12} className="ctx-more" />}
             </button>
           ),
