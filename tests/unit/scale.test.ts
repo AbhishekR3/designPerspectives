@@ -65,6 +65,9 @@ import { planTalk, talkFacts } from "../../src/assistant/talkPlan.js";
 import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { diagramKey, drawnParts, pictureHeading } from "../../ui/src/common/diagramKey.js";
+import { leadsToIndex, type LeadsToInput } from "../../ui/src/common/leadsTo.js";
+import { neighboursOf } from "../../ui/src/common/neighbours.js";
+import { selectionFocus } from "../../ui/src/canvas/selectionFocus.js";
 import { COLOURS } from "../../ui/src/colours.js";
 import { overlayOf, techColors, type OverlaySpec } from "../../ui/src/colourOverlays.js";
 import { relationshipKinds } from "../../ui/src/lineColours.js";
@@ -109,6 +112,10 @@ const BASE_BUDGET = {
   // that rates every container otherwise. Three looks each.
   // The first look opens the draft (623 to 865 ms), which is not this route's work and does not repeat; the budget is for a later one.
   characteristicsLarge: 250, // measured 25 to 79 ms (load average 15 to 23): GET /api/characteristics; the 250 ms floor
+  // Wave 38a, arm64, Apple M6, 2026-12-29, model L, what the canvas and the element panel work out: the index behind the badges and
+  // its answer for every element (4 to 6 ms), the focus of each of the 29 boxes of a diagram (under 1 ms), and the neighbours of the 10
+  // systems (about 13 ms). Together far under the floor, so it fails only when one of them starts to go through the model for each box.
+  canvasLarge: 250, // floor
   // Wave 31, same machine, 2026-12-24, four runs of three looks each.
   reviewLarge: 630, // measured 208 to 220 ms: GET /api/reviews/:id on model L, a review of one container with a row for every rule
   scan: 1_600, // measured 523 ms (5,000 files)
@@ -710,6 +717,38 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const two = await timedBest("L key of a diagram compared with another version", BUDGET.diagramKeyCompared, () => keyOf(compared, { kind: "changes" }));
     expect([two.drawn.boxes.length, two.drawn.lines.length]).toEqual([58, 1_108]);
     expect(two.ids).toEqual(expect.arrayContaining(["change-added", "change-removed"]));
+  });
+
+  it("works out what a box leads to, the focus of a selection and the neighbours of an element (Wave 38a)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const c = client(root);
+    const state = (await c.get("/api/state")).json() as AppState;
+    const shown = (await c.get("/api/diagrams/containers-system-01")).json() as Diagram;
+    const rels = state.relationships;
+    // The generated model has no flow and no decision, which the index behind the badges is mostly made of.
+    const at = <T>(list: readonly T[], i: number): T => list[i % list.length]!;
+    const input: LeadsToInput = {
+      elements: state.elements,
+      relationships: rels,
+      diagrams: state.diagrams,
+      flows: Array.from({ length: 100 }, (_, f) => ({ key: `flow-f${f}`, title: `Flow ${f}`, steps: Array.from({ length: 30 }, (_, s) => ({ relationshipId: at(rels, f * 97 + s * 13).id })) })),
+      decisions: Array.from({ length: 300 }, (_, d) => ({ id: `${d}`, title: `Decision ${d}`, affects: [at(state.elements, d * 31).id, at(state.elements, d * 7).id] })),
+    };
+    const lines = shown.edges.map((e) => ({ id: e.id, source: e.source, target: e.target }));
+    const boxes = new Set(shown.nodes.map((n) => n.id));
+    const systems = state.elements.filter((e) => e.kind === "softwareSystem");
+    const out = await timedBest("L menus, focus and neighbours", BUDGET.canvasLarge, () => {
+      const leads = leadsToIndex(input, () => true);
+      return {
+        menus: state.elements.filter((e) => leads({ id: e.id, drillKey: null, childCount: 0 }).length).length,
+        focused: shown.nodes.filter((n) => selectionFocus(lines, boxes, { type: "node", id: n.id })).length,
+        neighbours: systems.reduce((n, s) => n + neighboursOf(state.elements, rels, s.id).length, 0),
+      };
+    });
+    expect(out.menus).toBeGreaterThan(1_000);
+    expect(out.focused).toBeGreaterThan(20);
+    expect(out.neighbours).toBeGreaterThan(5_000);
   });
 
   it("answers GET /api/characteristics with every system and container rated, compared with a draft (Wave 9)", { timeout: 300_000 }, async () => {
