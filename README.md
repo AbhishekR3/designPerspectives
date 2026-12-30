@@ -121,7 +121,7 @@ _"dp" is short for designPerspectives._
 
 ### Find it, or ask
 
-One **search** finds parts, diagrams, decisions, notes, comments, help and files. Connect an AI (a Claude plan takes one press) and ask **BMO**, the assistant. It shows where each statement comes from. It can be wrong: answers say "not checked by a person".
+One **search** finds parts, diagrams, decisions, notes, help and files. Connect an AI (a Claude plan takes one press) and ask **BMO**, the assistant. It shows where each statement comes from and can be wrong: answers say "not checked by a person".
 
 In **Talk it through** BMO asks you, part by part, what the code cannot say. Only you see your answers until you save one.
 
