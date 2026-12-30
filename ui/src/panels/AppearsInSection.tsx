@@ -36,7 +36,7 @@ export function useAppearsInFocus(diagramKey: string | undefined, selection: Sel
 /**
  * "Appears in" (MOD-08): the diagrams an element is drawn on, or a relationship is drawn on as a line. Each entry opens that
  * diagram with the object selected (a connector entry selects nothing, so its panel shows). Levels the current lens hides
- * are left out and counted. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
+ * are left out and counted. For an element the flows stand under a heading of their own. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
  */
 export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen }: { id: string; element: boolean } & Pick<Common, "appearsIn" | "lens" | "diagram" | "onOpen">) {
   const [all, setAll] = useState(() => !!pressed?.all);
@@ -45,37 +45,47 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
   const hidden = entries.length - shown.length;
   const list = all ? shown : shown.slice(0, SHOWN);
   const select = (e: AppearsIn) => (element ? ({ type: "node", id } as const) : e.line ? ({ type: "edge", id: e.line.edgeId } as const) : undefined);
+  // The panel of an element has this under its "Appears in" tab: flows stand apart from the diagrams there.
+  const flows = element ? shown.filter((e) => e.level === "flow").length : 0;
+  const entry = (e: AppearsIn) => (
+    <li key={e.key}>
+      <button
+        className="link"
+        onClick={() => {
+          const to = select(e);
+          pressed = { key: e.key, selected: to?.id ?? null, all };
+          // A move that was refused (unsaved changes) leaves nothing to come back to.
+          void onOpen(e.key, to).then((went) => {
+            if (!went) pressed = null;
+          });
+        }}
+        data-testid={`appears-in-${e.key}`}
+      >
+        {e.title}
+        {e.key === diagram.key && " (open)"}
+      </button>{" "}
+      <span className="muted small">{LEVEL_LABEL[e.level]}</span>
+    </li>
+  );
+  const apart = element ? list.filter((e) => e.level === "flow") : [];
+  const others = element ? list.filter((e) => e.level !== "flow") : list;
   return (
     <Section
-      title="Appears in"
-      count={shown.length}
+      title={element ? "Diagrams" : "Appears in"}
+      count={shown.length - flows}
+      defaultOpen={element}
       testId="appears-in"
       footer={
         <>
           {entries.length === 0 && <EmptyNote>No diagram shows it.</EmptyNote>}
-          {list.length > 0 && (
-            <ul className="rel-list">
-              {list.map((e) => (
-                <li key={e.key}>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      const to = select(e);
-                      pressed = { key: e.key, selected: to?.id ?? null, all };
-                      // A move that was refused (unsaved changes) leaves nothing to come back to.
-                      void onOpen(e.key, to).then((went) => {
-                        if (!went) pressed = null;
-                      });
-                    }}
-                    data-testid={`appears-in-${e.key}`}
-                  >
-                    {e.title}
-                    {e.key === diagram.key && " (open)"}
-                  </button>{" "}
-                  <span className="muted small">{LEVEL_LABEL[e.level]}</span>
-                </li>
-              ))}
-            </ul>
+          {others.length > 0 && <ul className="rel-list">{others.map(entry)}</ul>}
+          {apart.length > 0 && (
+            <>
+              <h4>
+                Flows <span className="count">{flows}</span>
+              </h4>
+              <ul className="rel-list">{apart.map(entry)}</ul>
+            </>
           )}
           {!all && shown.length > SHOWN && (
             <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">

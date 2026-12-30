@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse, ScanMetricsResponse } from "../../src/shared/types.js";
-import { api, expect, node, openDiagram, plain, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, openTab, plain, test } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 
 const figures = (server: Parameters<typeof api>[0]): Promise<MetricsResponse> => api(server, "/metrics");
@@ -156,6 +156,7 @@ test("the panel of a system shows its coupling and leads to the page; a person's
   await page.getByTestId("metrics-close").click();
 
   await node(page, "personal-banking-customer").click();
+  await openTab(page, "appears-in");
   await expect(page.getByTestId("appears-in")).toBeVisible();
   await expect(page.getByTestId("coupling")).toHaveCount(0);
 });
@@ -348,6 +349,7 @@ exported.describe("the static export", () => {
     await page.getByTestId("lens-select").selectOption("operations");
     await expect(page.locator('[data-testid^="badge-"]')).toHaveCount(0);
     await node(page, "internet-banking-system").click();
+    await openTab(page, "appears-in");
     await expect(page.getByTestId("appears-in")).toBeVisible();
     await expect(page.getByTestId("coupling")).toHaveCount(0);
     await page.getByTestId("search").click();

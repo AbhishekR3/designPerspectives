@@ -6,9 +6,10 @@ import { DECISION_KIND_INFO } from "../types";
 import type { Common } from "./panelProps";
 import { EmptyNote } from "../common/Empty";
 
-/** The decisions about an element or relationship, and a button to record a new one (REC-04). */
-export function DecisionSection({ id, name, state, mutate, onOpenDecision }: Pick<Common, "state" | "mutate" | "onOpenDecision"> & { id: string; name: string }) {
-  const about = state.decisions.filter((d) => d.affects.includes(id));
+type About = Pick<Common, "state" | "mutate" | "onOpenDecision"> & { id: string; name: string };
+
+/** "Record a decision" about an element or relationship (the version shown must be one that can be changed). */
+export function RecordDecision({ id, name, mutate, onOpenDecision }: About) {
   const record = async () => {
     const title = await promptDialog({ title: `Record a decision about ${name}`, placeholder: "e.g. Keep it on the relational database", confirmLabel: "Create" });
     if (!title?.trim()) return;
@@ -19,18 +20,18 @@ export function DecisionSection({ id, name, state, mutate, onOpenDecision }: Pic
     if (ok && made) onOpenDecision(made);
   };
   return (
-    <Section
-      title="Decisions"
-      count={about.length}
-      testId="sec-decisions"
-      footer={
-        !state.readOnly && (
-          <button className="add" onClick={() => void record()} data-testid="decision-record-here">
-            + Record a decision
-          </button>
-        )
-      }
-    >
+    <button className="add" onClick={() => void record()} data-testid="decision-record-here">
+      + Record a decision
+    </button>
+  );
+}
+
+/** The decisions about an element or relationship, and a button to record a new one (REC-04). */
+export function DecisionSection(p: About) {
+  const { id, state, onOpenDecision } = p;
+  const about = state.decisions.filter((d) => d.affects.includes(id));
+  return (
+    <Section title="Decisions" count={about.length} testId="sec-decisions" footer={!state.readOnly && <RecordDecision {...p} />}>
       {about.length === 0 ? (
         <EmptyNote>No decision is about this yet.</EmptyNote>
       ) : (
