@@ -179,7 +179,7 @@ Press **Ctrl/Cmd+K**. Before you type, the list shows the two diagrams that the 
 - `runbook` is in no name and no description. It finds a note, a sticky note, a line of code and the runbook itself, which is a file attached to the model.
 - `gateway` also finds a question that Sam asked in a comment, and a reference note.
 
-Use the arrow keys and Enter to open a row, or Escape to close the search. Press **?** for every keyboard shortcut.
+Use the arrow keys and Enter to open a row, or Escape to close the search. Press **?** for help; **Keys** in it lists every keyboard shortcut.
 
 To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••. To look for words instead of a name, type `/find fraud score`: after what the model says about it, **In files** lists the parts of the code that fit best.
 
@@ -327,7 +327,7 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 3. Now in a terminal. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
 4. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
 5. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
-6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (4.5 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there. That includes the day: the app starts with today, so empty **Day the page shows** there, or give the command `--date` with today's day.
+6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (4.7 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there. That includes the day: the app starts with today, so empty **Day the page shows** there, or give the command `--date` with today's day.
 7. These exports list the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dp refuses, because of the made-up key in the runbook:
 
    ```text

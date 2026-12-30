@@ -122,6 +122,42 @@ Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting 
 - Moved with the arrow keys to a place that something covers, the bar stands beside the box, and the next key moves it from there. A screen reader is told why.
 - The badge of a box is about 19 px high. The same menu is in the quick bar and the right-click menu.
 
+## Part 38c as built
+
+Built on `feat/w38c-look` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE.
+
+### What was built
+
+Of the seven items of "38c. The look" these: the visual language (item 1), the pictures in empty places (4), decisions as documents (5), History in sentences (6) and the help menu (7). The rules are in [decisions.md](../decisions.md): MOD-14 (typeface, accent, main button), REC-04 (decisions), DRF-06 (History), CAN-11 (help, the notice of another version), CAN-12 (Ctrl/Cmd+S), COD-14, HUB-03, PRO-01 (licences), PRO-18 and PRO-25.
+
+<!-- 38c, boxes by zoom, to be written when it is built: item 2, with its differences (no switch) and its limits. -->
+
+Added to the routes, both reads with no new permission: `GET /api/decisions/:id/history` and `GET /api/help/news`; the surface snapshot holds them for that reason. `GET /api/state` and `GET /api/hub` name the version of dp that runs, and `GET /api/history` names what changed. No file format changed. New for a developer: `npm run licences`.
+
+### What is left out
+
+- The technology logos (item 3): of the 26 that were looked at, only 7 have a licence that allows it. The owner is asked.
+
+### Differences from the plan
+
+- The typeface is set up by code and not by the stylesheet, because a picture and an export need its bytes. Words in italics are the upright letters, slanted by the browser. The part of the font with arrows and stars is not shipped, so these are drawn in a font of the computer, as are code and alphabets that the font does not have. An export holds the Latin letters only.
+- What replaced a decision stands under its title, beside the status, and not at the side.
+- A decision goes by the name of its file: its history starts again where the file got another name.
+- A new decision asks for a title and a kind first, and then opens as a document with its first empty part.
+- The new issue is filled in without the label "bug", because GitHub refuses an address with a label for people who have no rights in the repository.
+- On the pages of a hub the help has no **How to work here** and no **Keys**, because both are about diagrams.
+- The notice says that the server runs *another* version, an older one too, and dp never reloads the page by itself.
+
+### Limits known
+
+- The link to the whole tour leads to the file of dp's own version. Between the release commit and its tag it leads nowhere.
+- A page of dp 0.14.0 or older does not know its version, so the first update from it is not told.
+- Two places of a draft have two main buttons, because its strip has **Apply…**: an empty landscape, and a diagram that is not in the model any more.
+- A decision shows at most 30 commits, History at most 100 changes of a commit; the rest is in git or in the opened version.
+- A role with a "Cannot see" list gets at most 10 commits of a decision. Each is judged by the two versions as that person sees them, and the list ends at the first commit of which a version has the decision and does not show it. The answer always says "visible parts only". It never says that a commit added the decision, which fields changed, that there are older commits, or what the status was before the oldest one shown. When nothing is listed although main holds a committed decision, the person can tell that something was left out, and never what.
+- When two people change the same part, the second one is asked at the save and not while typing.
+- The typeface makes the package about 0.4 MB larger, and a one-file export of the demo is 4.7 MB instead of 4.5 MB.
+
 ## Stop and ask if
 
 - An item needs a permission, a route or a file format that is not named above.
