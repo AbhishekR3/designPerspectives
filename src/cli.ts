@@ -163,7 +163,7 @@ import { BmoError } from "./assistant/backend.js";
 import { HANDOFF_KEY, windowKey, WINDOW_LIMITS, WINDOW_SOURCE_WORDS } from "./assistant/contextWindow.js";
 import { readRuntime, reportedWindow } from "./assistant/localRuntime.js";
 import { commandBackend } from "./assistant/commandBackend.js";
-import { choosesClaude, claudeAcceptance, claudeMissing, CLAUDE_NOT_ACCEPTED, findClaude, noteClaude } from "./assistant/claudeAccept.js";
+import { choosesClaude, claudeAcceptance, claudeMissing, CLAUDE_NOT_ACCEPTED, CLAUDE_NOT_FOUND, findClaude, noteClaude } from "./assistant/claudeAccept.js";
 import { lookAtClaude } from "./assistant/claudeBackend.js";
 import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
 import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
@@ -2167,7 +2167,7 @@ function bmoCommands(p: Command): void {
         console.log(`  provider:    ${st.provider ?? "(none)"}`);
         console.log(`  model:       ${st.model ?? "(none)"}`);
         if (choosesClaude(s)) {
-          const program = findClaude();
+          const program = findClaude(root);
           console.log(`  sends to:    ${st.model ? CLAUDE_GOES : "(nowhere)"}`);
           console.log(`  program:     ${program === null ? "(not found)" : terminalLine(program)}`);
           console.log(`  chosen here: ${claudeAcceptance(root, s)?.accepted ? "yes, on this computer for this folder" : "no (dp bmo set --provider claude-code)"}`);
@@ -2417,14 +2417,14 @@ function bmoCommands(p: Command): void {
         let saved: BmoSettings;
         try {
           const wanted = parseSettings(next).settings;
-          const missing = wanted ? claudeMissing(before, wanted) : null;
+          const missing = toClaude && !findClaude(root) ? CLAUDE_NOT_FOUND : wanted ? claudeMissing(root, before, wanted) : null;
           if (missing) throw new ModelError(missing);
           saved = writeSettings(root, next);
           // A command typed here (--command-arg), or one changed around a command accepted here, is accepted on this machine;
           // the same arguments as a command in the file that nobody accepted here are not (dp bmo set --accept-command does that).
           if (!saved.command) forgetCommand(root);
           else if (savingAccepts(root, before, saved, !!o.commandArg)) acceptCommand(root, saved);
-          noteClaude(root, before, saved, toClaude);
+          noteClaude(root, before, saved, { named: toClaude });
         } catch (e) {
           if (e instanceof ModelError) {
             console.error(e.message);
@@ -2438,7 +2438,7 @@ function bmoCommands(p: Command): void {
         if (droppedModel) console.log(`The model ${terminalLine(droppedModel)} was for ${before.provider} and is removed (give --model to name one).`);
         for (const note of windowNotes) console.log(note);
         if (toClaude && choosesClaude(saved)) {
-          const look = await lookAtClaude();
+          const look = await lookAtClaude(root);
           console.log(`Claude Code: ${terminalLine(look.reason)}`);
           if (look.program) console.log(`  program:     ${terminalLine(look.program)}${look.version ? ` (${look.version})` : ""}`);
           console.log(`Each prompt goes to ${CLAUDE_GOES} ${CLAUDE_ADDS}`);

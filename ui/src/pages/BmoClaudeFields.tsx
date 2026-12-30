@@ -11,7 +11,7 @@ interface Props {
   fallback: string | null;
   onModel(model: string | undefined): void;
   error: ReactNode;
-  /** The saved settings chose it before anybody here did (a cloned or copied folder): the way to say yes. Null: nothing to say. */
+  /** The saved settings choose it and nobody here said yes to this program for this folder (it was cloned or copied, or the program moved): the way to do so. Null: nothing to say. */
   accept: { run(): void; busy: boolean } | null;
 }
 
@@ -28,6 +28,14 @@ export function BmoClaudeFields({ model, fallback, onModel, error, accept }: Pro
     );
   }, []);
   useEffect(look, [look]);
+  // Its button goes with the question: the keyboard goes to the next one.
+  const again = useRef<HTMLButtonElement>(null);
+  const waited = useRef(false);
+  const waits = accept !== null;
+  useEffect(() => {
+    if (waited.current && !waits && document.activeElement === document.body) again.current?.focus();
+    waited.current = waits;
+  }, [waits]);
   const chosen = model ?? "";
   const known = CLAUDE_MODELS.some((m) => m.id === chosen);
   return (
@@ -36,13 +44,13 @@ export function BmoClaudeFields({ model, fallback, onModel, error, accept }: Pro
         <p className={found && !found.ready ? "warn-note small" : "small"} role="status" data-testid="bmo-claude-found">
           {found ? found.text : "Looking for Claude Code…"}
         </p>
-        <button type="button" onClick={look} data-testid="bmo-claude-look">
+        <button type="button" onClick={look} ref={again} data-testid="bmo-claude-look">
           Look again
         </button>
       </div>
       {accept && (
         <div data-testid="bmo-claude-not-chosen">
-          <p className="warn-note small">These settings came with the folder: nobody chose Claude Code on this computer yet, so BMO does not use your plan.</p>
+          <p className="warn-note small">Nobody said yes to this claude program for this folder on this computer yet, so BMO does not use your plan.</p>
           <button type="button" onClick={accept.run} disabled={accept.busy} aria-busy={accept.busy} data-testid="bmo-claude-accept">
             Use it on this computer
           </button>

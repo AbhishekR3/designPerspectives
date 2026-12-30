@@ -63,6 +63,30 @@ describe("connecting in one step", () => {
     expect((await ok(c.get("/api/bmo"))).route).toBe("handoff");
   });
 
+  test("saves nothing when the settings changed while it asked: somebody may have switched BMO off", async () => {
+    const dir = demoDir();
+    claude.will({ slow: 700 });
+    const connecting = here(dir).post("/api/bmo/claude", { connect: true });
+    await vi.waitFor(() => expect(claude.questions()).toHaveLength(1), 5000);
+    writeSettings(dir, { enabled: false, backend: "handoff" });
+    const r = await connecting;
+    expect([r.status, r.json().detail]).toEqual([409, expect.stringContaining("changed while dP asked")]);
+    expect(readSettings(dir)).toMatchObject({ enabled: false, backend: "handoff" });
+    expect(isClaudeAccepted(dir, claude.program)).toBe(false);
+  });
+
+  test("saves nothing when another claude program is found than the one it asked", async () => {
+    const dir = demoDir();
+    const other = standInClaude(path.join(tmpDir(), "bin"));
+    claude.will({ slow: 700 });
+    const connecting = here(dir).post("/api/bmo/claude", { connect: true });
+    await vi.waitFor(() => expect(claude.questions()).toHaveLength(1), 5000);
+    vi.stubEnv("DP_CLAUDE", other.program);
+    const r = await connecting;
+    expect([r.status, r.text]).toEqual([422, expect.stringContaining("another claude program now")]);
+    expect([saved(dir), isClaudeAccepted(dir, other.program), other.calls()]).toEqual([null, false, []]);
+  });
+
   test("keeps the other settings, and leaves out what belonged to another provider", async () => {
     const dir = demoDir();
     writeSettings(dir, { enabled: true, backend: "direct", provider: "openai-compatible", model: "my-model", endpoint: "http://127.0.0.1:1/v1", passBudgetTokens: 7000, timeoutSeconds: 90 });
@@ -108,6 +132,37 @@ describe("one person's sign-in is for one person", () => {
     expect(claude.calls()).toEqual([]);
   });
 
+  test("nor does one that a proxy hands requests to: whoever asks may sit at another computer", async () => {
+    const dir = demoDir();
+    const local = here(dir).from("127.0.0.1");
+    for (const c of [local.header("X-Forwarded-For", "203.0.113.9"), here(dir).from("203.0.113.9")]) {
+      expect((await ok(c.post("/api/bmo/claude", {}))).reason).toBe(CLAUDE_ONE_PERSON);
+      expect((await c.put("/api/bmo/settings", CHOSEN)).status).toBe(403);
+    }
+    expect([saved(dir), claude.calls()]).toEqual([null, []]);
+    await ok(local.post("/api/bmo/claude", { connect: true }));
+    const asked = claude.calls().length;
+    const outside = local.header("X-Forwarded-For", "203.0.113.9");
+    expect((await ok(outside.get("/api/bmo"))).routeReady).toEqual({ ok: false, reason: CLAUDE_ONE_PERSON });
+    expect((await outside.post("/api/bmo/preview", { task: "explain", element: "database", lens: "Architect" })).status).toBe(403);
+    expect((await ok(outside.post("/api/bmo/test", { route: "direct" }))).result).toBe("refused");
+    expect(claude.calls()).toHaveLength(asked);
+    expect((await ok(local.get("/api/bmo"))).routeReady).toEqual({ ok: true });
+  });
+
+  test("where it is closed, switching BMO off works, and nothing done there is a yes to the program", async () => {
+    const dir = demoDir();
+    writeSettings(dir, CHOSEN);
+    const open = client(dir);
+    const st = await ok(open.get("/api/bmo"));
+    const accept = await open.post("/api/bmo/command/accept", { hash: st.claudeAcceptance.hash });
+    expect([accept.status, accept.json().detail]).toEqual([403, CLAUDE_ONE_PERSON]);
+    expect((await ok(open.put("/api/bmo/settings", { ...CHOSEN, enabled: false }))).enabled).toBe(false);
+    const other = demoDir();
+    await ok(client(other).put("/api/bmo/settings", { ...CHOSEN, enabled: false }));
+    expect([isClaudeAccepted(dir, claude.program), isClaudeAccepted(other, claude.program)]).toEqual([false, false]);
+  });
+
   test("one account of their own is no reason", async () => {
     const dir = demoDir();
     const me = await here(dir, { users: [{ name: "me", role: "architect" }] }).as("me");
@@ -150,6 +205,10 @@ describe("the settings page", () => {
     const after = await ok(c.put("/api/bmo/settings", { ...st.settings, passBudgetTokens: 5000 }));
     expect(after.claudeAcceptance.accepted).toBe(false);
     expect((await ok(c.post("/api/bmo/test", { route: "direct" }))).result).toBe("refused");
+    // Another way is tried with its own Test: Claude Code is asked only where it is the one that is chosen.
+    const handoff = demoDir();
+    writeSettings(handoff, { ...CHOSEN, backend: "handoff" });
+    expect(await ok(here(handoff).post("/api/bmo/test", { route: "direct" }))).toMatchObject({ result: "refused", reason: expect.stringContaining("is not chosen in the BMO settings") });
     expect(claude.calls()).toEqual([]);
     expect((await c.post("/api/bmo/command/accept", { hash: "0".repeat(64) })).status).toBe(409);
     expect((await ok(c.post("/api/bmo/command/accept", { hash: after.claudeAcceptance.hash }))).routeReady).toEqual({ ok: true });
@@ -192,6 +251,22 @@ describe("a run", () => {
     expect(log).toContain("claude-code");
     expect(log).not.toContain("someone@example.org");
   });
+  test("connecting asked the test question already, so the first run sends the prompt alone; an update of the program is asked again", async () => {
+    const c = here(demoDir());
+    await ok(c.post("/api/bmo/claude", { connect: true }));
+    const answer = citedAnswer([{ text: "It keeps the accounts." }]);
+    claude.will({ form: JSON.parse(answer), text: [answer] });
+    const body = { task: "explain", element: "database", lens: "Architect" };
+    const run = async () => ok(c.post("/api/bmo/run", { ...body, hash: (await ok(c.post("/api/bmo/preview", body))).hash }));
+    await run();
+    expect(claude.questions()).toHaveLength(2);
+    claude.will({ version: "2.2.0", readsFiles: true });
+    const r = await c.post("/api/bmo/run", { ...body, hash: (await ok(c.post("/api/bmo/preview", body))).hash });
+    expect(r.status).not.toBe(200);
+    expect(r.text).toContain("adds files to a prompt");
+    expect(claude.questions()).toHaveLength(3);
+    expect(claude.questions().at(-1)!.stdin).not.toContain("database");
+  });
   test("a preview that was not the one shown is refused before the program starts", async () => {
     const c = here(demoDir());
     await ok(c.post("/api/bmo/claude", { connect: true }));
@@ -230,8 +305,17 @@ describe("the commands", () => {
     const run = await dp("bmo", "run", "explain", dir, "--element", "database", "--yes-send");
     expect([run.status, run.err]).toEqual([0, expect.any(String)]);
     expect(run.out).toContain("It keeps the accounts.");
-    expect(claude.questions()).toHaveLength(1);
+    // Nothing was asked yet on this computer, so dP's own small question came first; the prompt is the second.
+    expect(claude.questions()).toHaveLength(2);
+    expect(claude.questions()[0]!.stdin).not.toContain("database");
   }, 60_000);
+
+  test("dp bmo set --backend direct is no yes to a provider that came with the folder", async () => {
+    const dir = demoDir();
+    writeSettings(dir, { enabled: true, backend: "handoff", provider: "claude-code" });
+    expect((await dp("bmo", "set", dir, "--backend", "direct")).status).toBe(0);
+    expect(isClaudeAccepted(dir, claude.program)).toBe(false);
+  }, 30_000);
 
   test("dp bmo set without the program changes nothing", async () => {
     vi.stubEnv("DP_CLAUDE", "/no/such/claude");
@@ -240,5 +324,9 @@ describe("the commands", () => {
     expect(r.status).toBe(1);
     expect(r.out + r.err).toContain(CLAUDE_NOT_FOUND);
     expect(saved(dir)).toBeNull();
+    writeSettings(dir, CHOSEN);
+    const before = saved(dir);
+    expect((await dp("bmo", "set", dir, "--provider", "claude-code")).status).toBe(1);
+    expect(saved(dir)).toBe(before);
   }, 30_000);
 });

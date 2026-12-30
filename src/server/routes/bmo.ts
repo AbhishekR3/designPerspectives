@@ -222,7 +222,7 @@ import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
 import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Auth, type Who } from "../auth.js";
 import { listsHere } from "../audience.js";
-import { canOpenHere } from "../openLocal.js";
+import { askedHere, canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked, type Planning } from "./bmoConversations.js";
 import { registerBmoTalk } from "./bmoTalk.js";
 import { knownRuleAnywhere, maySetBmo, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
@@ -255,16 +255,17 @@ function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
 
 /**
  * Claude Code (COD-20) answers with the sign-in of one person, so it is used only on a dP they have to themselves: a server that answers this computer
- * alone, with no second account. Why it is not, when these settings choose it; null: it may be used, or another way is chosen.
+ * alone, asked from this computer (never through a proxy), with no second account. Why it is not, when these settings choose it; null: it may be used,
+ * or another way is chosen.
  */
-const claudeClosed = (s: BmoSettings, at: { localAdmin: boolean; auth: Pick<Auth, "loginRequired" | "userCount"> }): string | null =>
-  s.enabled && choosesClaude(s) && (!at.localAdmin || (at.auth.loginRequired && at.auth.userCount > 1)) ? CLAUDE_ONE_PERSON : null;
+const claudeClosed = (c: Context, s: BmoSettings, at: { localAdmin: boolean; auth: Pick<Auth, "loginRequired" | "userCount"> }): string | null =>
+  choosesClaude(s) && (!at.localAdmin || !askedHere(c) || (at.auth.loginRequired && at.auth.userCount > 1)) ? CLAUDE_ONE_PERSON : null;
 
 /**
  * `POST /api/bmo/claude` (hub and project alike; `bmo.settings`): is Claude Code on this computer, and signed in? With `connect`, one tiny question to
  * it, and only when that works the settings that make BMO use it: whoever asked for this chose it here (`noteClaude`).
  */
-async function claudeRoute(c: Context, at: { root: string } & Parameters<typeof claudeClosed>[1], status: () => BmoStatus): Promise<Response> {
+async function claudeRoute(c: Context, at: { root: string } & Parameters<typeof claudeClosed>[2], status: () => BmoStatus): Promise<Response> {
   const b = await objBody(c);
   for (const k of Object.keys(b)) if (k !== "connect") throw new HttpError(422, `Unknown field "${k}"; send only "connect": dP looks for the program itself.`);
   if (b.connect !== undefined && b.connect !== true) throw new HttpError(422, '"connect" must be true (or left out: dP only looks).');
@@ -275,18 +276,21 @@ async function claudeRoute(c: Context, at: { root: string } & Parameters<typeof 
     const { allowedRoles: _r, projects: _p, endpoint: _e, allowCustomEndpoint: _a, credential: _c, model, ...kept } = s;
     return { ...kept, enabled: true, backend: "direct", provider: "claude-code", ...(model?.startsWith("claude-") ? { model } : {}) };
   };
-  const closed = () => claudeClosed({ ...defaultSettings(), backend: "direct", provider: "claude-code" }, at);
+  const closed = () => claudeClosed(c, { ...defaultSettings(), backend: "direct", provider: "claude-code" }, at);
   const no = (reason: string): BmoClaude => ({ ready: false, program: null, version: null, plan: null, reason });
   const shut = closed();
   if (shut) return c.json(no(shut));
-  const look = await lookAtClaude();
+  const before = JSON.stringify(settingsOf(at.root).s);
+  const look = await lookAtClaude(at.root);
   if (!b.connect || !look.ready || !look.program) return c.json(look);
   const test = await testClaude(look.program, effectiveModel(wanted())!);
   if (test.result !== "works") return c.json({ ...look, ready: false, reason: test.reason } satisfies BmoClaude);
-  // The question took a while: whatever else was saved meanwhile stays, and a second account closes this here too.
+  // The question took a while: what somebody saved meanwhile stays (they may have switched BMO off), and a second account closes this here too.
   const now = closed();
   if (now) return c.json(no(now));
-  saveSettings(at.root, { ...wanted() }, true);
+  if (JSON.stringify(settingsOf(at.root).s) !== before) throw new HttpError(409, "The BMO settings changed while dP asked Claude Code, so nothing was saved. Look at them, then try again.");
+  acceptClaude(at.root, { program: look.program, version: look.version });
+  saveSettings(c, { ...wanted() }, at);
   return c.json({ ...look, connected: status() } satisfies BmoClaude);
 }
 
@@ -303,7 +307,7 @@ function statusFor(
   fake: boolean,
   closed: string | null,
 ): BmoStatus {
-  const none = problem ?? closed;
+  const none = problem ?? (s.enabled ? closed : null);
   let r = none ? { route: "none" as const, ready: { ok: false as const, reason: none } } : routeFor(s, creds, root);
   if (fake && s.enabled && r.route === "none") r = { route: "direct", ready: { ok: true } };
   return {
@@ -325,7 +329,7 @@ function statusFor(
 
 /** The answer to a settings change: 422 with the field errors, or null when `b` may be written. Who may run BMO is no
  *  longer a setting (`bmo.run` in each role), so the fields that said it before Wave 26 are refused. */
-function settingsRefusal(c: Context, b: Record<string, unknown>, at: { root: string } & Parameters<typeof claudeClosed>[1]): Response | null {
+function settingsRefusal(c: Context, b: Record<string, unknown>, at: { root: string } & Parameters<typeof claudeClosed>[2]): Response | null {
   const legacy = LEGACY_KEYS.filter((k) => k in b).map((k) => ({
     pointer: `/${k}`,
     message: "Who may run BMO is the permission `bmo.run` of each role now (People and permissions), not a BMO setting.",
@@ -334,9 +338,10 @@ function settingsRefusal(c: Context, b: Record<string, unknown>, at: { root: str
   const all = [...legacy, ...errors.filter((e) => !legacy.some((l) => e.pointer.startsWith(l.pointer)))];
   if (parsed && !legacy.length) {
     const before = settingsOf(at.root);
-    const closed = claudeClosed(parsed, at);
-    if (closed) throw new HttpError(403, closed);
-    const missing = claudeMissing(before.problem ? null : before.s, parsed);
+    // With BMO off they may be saved: a person who switches it off is not asked to choose another way first (`saveSettings` accepts nothing then).
+    const closed = claudeClosed(c, parsed, at);
+    if (closed && parsed.enabled) throw new HttpError(403, closed);
+    const missing = claudeMissing(at.root, before.problem ? null : before.s, parsed);
     if (missing) throw new HttpError(422, missing);
     return null;
   }
@@ -345,27 +350,32 @@ function settingsRefusal(c: Context, b: Record<string, unknown>, at: { root: str
 
 /**
  * Write a settings change typed on this machine, and record its command as accepted here (`savingAccepts`: not the same
- * arguments as a command in the file that nobody accepted). A change without a command drops the folder's acceptance. The same for Claude Code (`noteClaude`).
+ * arguments as a command in the file that nobody accepted). A change without a command drops the folder's acceptance. The same for Claude Code
+ * (`noteClaude`), which nobody can choose where it is closed.
  */
-function saveSettings(root: string, b: Record<string, unknown>, claudeNamed = false): void {
+function saveSettings(c: Context, b: Record<string, unknown>, at: { root: string } & Parameters<typeof claudeClosed>[2]): void {
+  const { root } = at;
   const before = settingsOf(root);
   const saved = writeSettings(root, b);
   if (!saved.command) forgetCommand(root);
   else if (savingAccepts(root, before.problem ? null : before.s, saved)) acceptCommand(root, saved);
-  noteClaude(root, before.problem ? null : before.s, saved, claudeNamed);
+  noteClaude(root, before.problem ? null : before.s, saved, { closed: claudeClosed(c, saved, at) !== null });
 }
 
 /**
  * `POST /api/bmo/command/accept` (hub and project alike; `bmo.settings`): accept the settings' command on this machine when
  * `hash` is the one the status showed for it, so the person accepts exactly what they saw. Settings that choose Claude Code: the program dP found.
  */
-async function acceptRoute(c: Context, root: string, readOnly: boolean, status: () => BmoStatus): Promise<Response> {
-  if (readOnly) throw new HttpError(403, READ_ONLY_SERVER);
+async function acceptRoute(c: Context, at: { root: string; readOnly: boolean } & Parameters<typeof claudeClosed>[2], status: () => BmoStatus): Promise<Response> {
+  const { root } = at;
+  if (at.readOnly) throw new HttpError(403, READ_ONLY_SERVER);
   const b = await objBody(c);
   for (const k of Object.keys(b)) if (k !== "hash") throw new HttpError(422, `Unknown field "${k}"; send only "hash" (the command's hash the status shows).`);
   if (typeof b.hash !== "string" || !b.hash) throw new HttpError(422, '"hash" is required: the command\'s hash the status shows (commandAcceptance.hash).');
   const { s, problem } = settingsOf(root);
   if (problem) throw new HttpError(422, problem);
+  const closed = claudeClosed(c, s, at);
+  if (closed) throw new HttpError(403, closed);
   const claude = claudeAcceptance(root, s);
   if (claude) {
     if (claude.hash !== b.hash) throw new HttpError(409, "The claude program on this computer changed since it was shown: look at it again before you use it.");
@@ -414,7 +424,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
   const root = hub.dir;
   const status = (c: Context): BmoStatus => {
     const { s, problem } = settingsOf(root);
-    const closed = claudeClosed(s, hub);
+    const closed = claudeClosed(c, s, hub);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
     const g = !s.enabled
       ? { ok: false as const, reason: problem ?? LLM_OFF }
@@ -433,16 +443,17 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     const why = decide("bmo.settings", whoOf(hub, c), "main");
     if (why) throw new HttpError(403, why);
     const b = await objBody(c);
-    const refused = settingsRefusal(c, b, { root, localAdmin: hub.localAdmin, auth: hub.auth });
+    const at = { root, localAdmin: hub.localAdmin, auth: hub.auth };
+    const refused = settingsRefusal(c, b, at);
     if (refused) return refused;
-    saveSettings(root, b);
+    saveSettings(c, b, at);
     return c.json(status(c));
   });
   app.post("/api/bmo/command/accept", async (c, next) => {
     if (forProject(c)) return next();
     const why = decide("bmo.settings", whoOf(hub, c), "main");
     if (why) throw new HttpError(403, why);
-    return acceptRoute(c, root, hub.readOnly, () => status(c));
+    return acceptRoute(c, { root, readOnly: hub.readOnly, localAdmin: hub.localAdmin, auth: hub.auth }, () => status(c));
   });
   // Test per route at hub level (Wave 25a): the direct route tests the hub's own settings; the handoff folder belongs to a
   // project, so without `X-DP-Project` it is refused with a plain sentence. With the header the project answers. The command
@@ -457,7 +468,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     if (route === "handoff") throw new HttpError(422, "Pick a project to test its handoff folder.");
     const { s, problem } = settingsOf(root);
     const answer = (result: BmoRouteTest["result"], reason: string): Response => c.json({ route, result, reason } satisfies BmoRouteTest);
-    const shut = problem ?? (s.enabled ? claudeClosed(s, hub) : LLM_OFF);
+    const shut = problem ?? (s.enabled ? claudeClosed(c, s, hub) : LLM_OFF);
     if (shut) return answer("refused", shut);
     if (route === "command") {
       if (ruleAnywhere(hub, c)) return answer("refused", NEEDS_WHOLE); // the program can read the projects from any folder
@@ -525,7 +536,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // The command backend (Wave 25b): ready when a command is set (routeFor); `canRun` stays the direct route's check. It
     // writes the prompt's files in the project before the program runs, so a read-only server refuses it.
     if (s.backend === "command" && ctx.readOnly) return { ok: false, status: 403, reason: COMMAND_READ_ONLY };
-    const closed = claudeClosed(s, ctx);
+    const closed = claudeClosed(c, s, ctx);
     if (closed) return { ok: false, status: 403, reason: closed };
     const r = s.backend === "command" ? routeFor(s, ctx.credentials, root).ready : canRun(s, ctx.credentials, root);
     return r.ok ? r : { ok: false, status: 409, reason: r.reason };
@@ -537,7 +548,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
-    const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), ruled(c), !!ctx.bmoBackend, claudeClosed(s, ctx));
+    const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), ruled(c), !!ctx.bmoBackend, claudeClosed(c, s, ctx));
     return commandRoute(s) && ruled(c) ? { ...status, route: "none", routeReady: { ok: false, reason: NEEDS_WHOLE } } : status;
   };
 
@@ -575,7 +586,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const { s, problem } = settings();
     const route = testRouteOf(b, s);
     const answer = (result: BmoRouteTest["result"], reason: string): Response => c.json({ route, result, reason } satisfies BmoRouteTest);
-    const shut = problem ?? (s.enabled ? claudeClosed(s, ctx) : LLM_OFF);
+    const shut = problem ?? (s.enabled ? claudeClosed(c, s, ctx) : LLM_OFF);
     if (shut) return answer("refused", shut);
     if (route === "handoff") {
       const r = testHandoffRoute(project.root);
@@ -612,14 +623,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   // ROUTE_RULES ("bmo.settings") has refused everyone else before this runs.
   app.put("/api/bmo/settings", async (c) => {
     const b = await objBody(c);
-    const refused = settingsRefusal(c, b, { root, localAdmin: ctx.localAdmin, auth: ctx.auth });
+    const at = { root, localAdmin: ctx.localAdmin, auth: ctx.auth };
+    const refused = settingsRefusal(c, b, at);
     if (refused) return refused;
-    saveSettings(root, b);
+    saveSettings(c, b, at);
     return c.json(statusOf(c));
   });
 
   // Accept the settings' command on this machine (ROUTE_RULES "bmo.settings"; never on a read-only server).
-  app.post("/api/bmo/command/accept", (c) => acceptRoute(c, root, ctx.readOnly, () => statusOf(c)));
+  app.post("/api/bmo/command/accept", (c) => acceptRoute(c, { root, readOnly: ctx.readOnly, localAdmin: ctx.localAdmin, auth: ctx.auth }, () => statusOf(c)));
 
   // ---------------------------------------------------------------- preview and run
 

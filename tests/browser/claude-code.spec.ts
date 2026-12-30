@@ -121,13 +121,54 @@ test.describe("on this computer", () => {
     await expect(page.getByTestId("bmo-model")).toHaveValue("");
   });
 
+  test("a look at Claude Code and away again leaves the provider that was saved; a price that cannot be saved is said there too", async ({ page, server }) => {
+    const ollama = { enabled: true, backend: "direct", provider: "ollama", model: "gemma3:1b" };
+    fs.mkdirSync(path.dirname(settingsFile(server)), { recursive: true });
+    fs.writeFileSync(settingsFile(server), JSON.stringify(ollama));
+    await openSettings(page, server);
+    await page.getByTestId("bmo-backend-claude").check();
+    await page.getByTestId("bmo-backend-handoff").check();
+    await page.getByTestId("bmo-save").click();
+    await expect(page.getByTestId("bmo-save")).toBeDisabled();
+    expect(saved(server)).toMatchObject({ provider: "ollama", model: "gemma3:1b" });
+    expect(saved(server).backend).not.toBe("direct"); // the handoff is what counts when none is named
+
+    fs.writeFileSync(settingsFile(server), JSON.stringify({ ...ollama, pricePerMTok: { input: 1, output: 2 } }));
+    await page.reload();
+    await page.getByTestId("bmo-price-in").fill("-5");
+    await page.getByTestId("bmo-backend-claude").check();
+    await page.getByTestId("bmo-save").click();
+    await expect(page.getByTestId("bmo-error-other")).toContainText("/pricePerMTok");
+    expect(saved(server)).toMatchObject(ollama);
+  });
+
+  test("an answer that comes after the card was closed is said, and does not close or move what is open now", async ({ page, server }) => {
+    claude.will({ slow: 1500 });
+    await page.goto(`${server.url}#/home`);
+    const card = page.getByTestId("home-bmo-connect-dialog");
+    await page.getByTestId("home-bmo-connect").click();
+    await page.getByTestId("bmo-connect-use-claude").click();
+    await expect.poll(() => claude.questions().length).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await page.getByTestId("home-bmo-connect").click();
+    const at = card.getByRole("button").last();
+    await at.focus();
+    await expect(page.getByText("BMO uses Claude Code (Claude Max) now.")).toBeVisible();
+    await expect(card).toBeVisible();
+    await expect(at).toBeFocused();
+    expect(saved(server)).toMatchObject({ provider: "claude-code" });
+  });
+
   test("settings that came with a folder are used only after a yes on this computer", async ({ page, server }) => {
     fs.mkdirSync(path.dirname(settingsFile(server)), { recursive: true });
     fs.writeFileSync(settingsFile(server), JSON.stringify({ enabled: true, backend: "direct", provider: "claude-code" }));
     await openSettings(page, server);
-    await expect(page.getByTestId("bmo-claude-not-chosen")).toContainText("nobody chose Claude Code on this computer yet");
-    await page.getByTestId("bmo-claude-accept").click();
+    await expect(page.getByTestId("bmo-claude-not-chosen")).toContainText("Nobody said yes to this claude program");
+    await page.getByTestId("bmo-claude-accept").focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("bmo-claude-not-chosen")).toHaveCount(0);
+    await expect(page.getByTestId("bmo-claude-look")).toBeFocused();
     const status = (await (await fetch(`${server.url}api/bmo`)).json()) as { route: string };
     expect(status.route).toBe("direct");
     expect(claude.questions()).toEqual([]);

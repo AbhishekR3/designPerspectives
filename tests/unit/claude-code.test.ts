@@ -4,8 +4,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BmoRequest } from "../../src/assistant/backend.js";
-import { acceptClaude, claudeAcceptance, claudeReady, CLAUDE_NOT_ACCEPTED, CLAUDE_NOT_FOUND, findClaude, forgetClaude, isClaudeAccepted, noteClaude } from "../../src/assistant/claudeAccept.js";
-import { claudeForm, lookAtClaude, testClaude } from "../../src/assistant/claudeBackend.js";
+import {
+  acceptClaude,
+  claudeAcceptance,
+  claudeReady,
+  isClaudeTested,
+  CLAUDE_NOT_ACCEPTED,
+  CLAUDE_NOT_FOUND,
+  findClaude,
+  forgetClaude,
+  isClaudeAccepted,
+  noteClaude,
+} from "../../src/assistant/claudeAccept.js";
+import { claudeForm, lookAtClaude, testChosenClaude, testClaude } from "../../src/assistant/claudeBackend.js";
 import { runCommand } from "../../src/assistant/commandBackend.js";
 import { knownWindow } from "../../src/assistant/contextWindow.js";
 import { directBackend } from "../../src/assistant/providerBackend.js";
@@ -36,33 +47,50 @@ afterEach(() => vi.unstubAllEnvs());
 
 /** One run of the backend, as BMO makes it, on a folder where somebody chose Claude Code. */
 const run = (req: Partial<BmoRequest> = {}, s = settings()) => {
-  acceptClaude(root);
+  acceptClaude(root, { program: claude.program, version: "2.1.358" });
   return directBackend(s, noCreds, { root }).run(question(req));
 };
 
 describe("which program", () => {
   test("DP_CLAUDE names it, and then no other counts", () => {
-    expect(findClaude()).toBe(claude.program);
-    expect(findClaude({ DP_CLAUDE: "bin/claude", PATH: path.dirname(claude.program) })).toBeNull();
-    expect(findClaude({ DP_CLAUDE: "/no/such/claude", PATH: path.dirname(claude.program) })).toBeNull();
+    expect(findClaude(root)).toBe(claude.program);
+    expect(findClaude(root, { DP_CLAUDE: "bin/claude", PATH: path.dirname(claude.program) })).toBeNull();
+    expect(findClaude(root, { DP_CLAUDE: "/no/such/claude", PATH: path.dirname(claude.program) })).toBeNull();
   });
   test("else the PATH, without the entries that depend on a folder, then the folders of its installers", () => {
     const home = tmpDir();
-    expect(findClaude({ PATH: `/no/such:${path.dirname(claude.program)}` })).toBe(claude.program);
+    expect(findClaude(root, { PATH: `/no/such:${path.dirname(claude.program)}` })).toBe(claude.program);
     const here = process.cwd();
     try {
       process.chdir(path.dirname(claude.program));
-      expect(findClaude({ PATH: ".:", HOME: home })).not.toBe("claude");
-      expect(findClaude({ PATH: ".:", HOME: home })).not.toBe(claude.program);
+      expect(findClaude(root, { PATH: ".:", HOME: home })).not.toBe("claude");
+      expect(findClaude(root, { PATH: ".:", HOME: home })).not.toBe(claude.program);
     } finally {
       process.chdir(here);
     }
     const installed = standInClaude(path.join(home, ".local", "bin"));
-    expect(findClaude({ PATH: "", HOME: home })).toBe(installed.program);
+    expect(findClaude(root, { PATH: "", HOME: home })).toBe(installed.program);
+  });
+  test("none that lies in the project or in a node_modules, although the PATH leads there", () => {
+    const own = standInClaude(path.join(root, ".venv", "bin"));
+    const npm = standInClaude(path.join(tmpDir(), "node_modules", ".bin"));
+    const linked = path.join(tmpDir(), "linked");
+    fs.symlinkSync(path.dirname(own.program), linked);
+    const PATH = [path.dirname(own.program), linked, path.dirname(npm.program), path.dirname(claude.program)].join(":");
+    expect(findClaude(root, { PATH })).toBe(claude.program);
+    // A repository can hold a link to a program of this computer.
+    const inside = path.join(root, "bin");
+    fs.mkdirSync(inside);
+    fs.symlinkSync(npm.program, path.join(inside, "claude"));
+    expect(findClaude(root, { PATH: `${inside}:${path.dirname(claude.program)}` })).toBe(claude.program);
+    const elsewhere = path.join(tmpDir(), "bin");
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(own.program, path.join(elsewhere, "claude"));
+    expect(findClaude(root, { PATH: `${elsewhere}:${path.dirname(claude.program)}` })).toBe(claude.program);
   });
   test("a file that cannot be started is none", () => {
     fs.chmodSync(claude.program, 0o644);
-    expect(findClaude()).toBeNull();
+    expect(findClaude(root)).toBeNull();
     expect(claudeReady(root)).toEqual({ ok: false, reason: CLAUDE_NOT_FOUND });
   });
 });
@@ -81,13 +109,18 @@ describe("chosen on this computer", () => {
     const brought = settings();
     noteClaude(root, brought, settings({ passBudgetTokens: 5000 }));
     expect(isClaudeAccepted(root, claude.program)).toBe(false);
-    noteClaude(root, brought, brought, true); // named in this very change
+    noteClaude(root, brought, brought, { named: true }); // named in this very change
     expect(isClaudeAccepted(root, claude.program)).toBe(true);
     noteClaude(root, brought, settings({ passBudgetTokens: 5000 }));
     expect(isClaudeAccepted(root, claude.program)).toBe(true);
     noteClaude(root, brought, { ...brought, backend: "handoff" });
     expect(isClaudeAccepted(root, claude.program)).toBe(false);
+    // Named beside another way in a folder from elsewhere: a change of the way alone is no yes.
     noteClaude(root, { ...brought, backend: "handoff" }, brought);
+    expect(isClaudeAccepted(root, claude.program)).toBe(false);
+    noteClaude(root, { ...brought, provider: "ollama" }, brought, { closed: true });
+    expect(isClaudeAccepted(root, claude.program)).toBe(false);
+    noteClaude(root, { ...brought, provider: "ollama" }, brought);
     expect(isClaudeAccepted(root, claude.program)).toBe(true);
     noteClaude(root, brought, { ...brought, provider: "ollama" });
     expect(isClaudeAccepted(root, claude.program)).toBe(false);
@@ -218,12 +251,55 @@ describe("a run", () => {
     );
     expect(await said({ error: { kind: "rate_limit", said: "limit" } })).toBe("backend: The limit of your Claude plan is reached.");
     expect(await said({ error: { said: "Prompt is too long" } })).toMatch(/^too-large: /);
-    expect(await said({ error: { kind: "server_error", status: 529, said: `Overloaded ${"x".repeat(900)}` } })).toMatch(/^backend: Claude Code gave no answer: Overloaded x{200,300}$/);
+    expect(await said({ error: { kind: "server_error", status: 529, said: `Overloaded ${"x".repeat(900)}` } })).toBe(
+      "backend: Anthropic's servers gave no answer just now. Try again in a few minutes.",
+    );
+    expect(await said({ error: { said: "Unable to connect to API (ENOTFOUND)" } })).toContain("could not reach Anthropic");
+    expect(await said({ error: { kind: "billing_error", said: "Credit balance is too low" } })).toContain("a problem with its payment");
+    expect(await said({ error: { said: "Claude's response exceeded the 1000 output token maximum." } })).toMatch(/^invalid-output: The answer was cut off/);
     expect(await said({ noTurn: true })).toBe("invalid-output: Claude Code sent no text.");
     expect(await said({}, { schema: FORM })).toMatch(/^invalid-output: .* form dP asked for/);
     expect(await said({ refuses: "error: unknown option '--safe-mode'" })).toContain("too old for dP");
     expect(await said({ refuses: "Error: something else" })).toBe("backend: Claude Code ended without an answer.");
     expect(await said({ hangs: true }, {}, settings({ timeoutSeconds: 1 }))).toBe("backend: Claude Code gave no answer in 1 seconds.");
+  });
+
+  test("keeps the program's own words about an unknown error for the terminal: they can name the account", async () => {
+    claude.will({ error: { said: "The organisation An Organisation of someone@example.org has no access." } });
+    const e = (await run().catch((x: unknown) => x)) as { message: string; programSaid?: string };
+    expect(e.message).toBe("Claude Code gave no answer. Run claude in a terminal to see why.");
+    expect(e.programSaid).toContain("An Organisation");
+  });
+
+  test("asks its test question before the first prompt of each version, and sends no prompt when that fails", async () => {
+    acceptClaude(root); // as the settings page and the commands do: nothing was asked
+    const ask = () => directBackend(settings(), noCreds, { root }).run(question());
+    claude.will({ readsFiles: true });
+    for (let i = 0; i < 2; i++) await expect(ask()).rejects.toMatchObject({ kind: "refused", message: expect.stringContaining("adds files to a prompt") });
+    expect(claude.questions().every((q) => /@\/\S+word\.txt /.test(q.stdin))).toBe(true);
+    claude.will({ text: ["An answer."] });
+    expect((await ask()).text).toBe("An answer.");
+    expect((await ask()).text).toBe("An answer.");
+    expect(claude.questions()).toHaveLength(2 + 1 + 2); // refused twice, asked once more, then only the prompts
+    claude.will({ text: ["An answer."], version: "2.2.0" });
+    await ask();
+    await ask();
+    expect(claude.questions()).toHaveLength(5 + 1 + 2);
+  });
+
+  test("a Test that fails takes back what was known of the version; one that got no answer does not", async () => {
+    acceptClaude(root, { program: claude.program, version: "2.1.358" });
+    claude.will({ error: { kind: "server_error", said: "x" } });
+    expect((await testChosenClaude(root, claude.program, "claude-haiku-5-5")).result).toBe("unreachable");
+    expect(isClaudeTested(root, claude.program, "2.1.358")).toBe(true);
+    claude.will({ readsFiles: true });
+    expect((await testChosenClaude(root, claude.program, "claude-haiku-5-5")).result).toBe("refused");
+    expect(isClaudeTested(root, claude.program, "2.1.358")).toBe(false);
+    expect(isClaudeAccepted(root, claude.program)).toBe(true);
+    claude.will({});
+    expect((await testChosenClaude(root, claude.program, "claude-haiku-5-5")).result).toBe("works");
+    expect(isClaudeTested(root, claude.program, "2.1.358")).toBe(true);
+    expect(isClaudeTested(root, claude.program, null)).toBe(false);
   });
 
   test("does not use an answer of a program that started with tools or an MCP server", async () => {
@@ -259,7 +335,7 @@ test("the form of an answer has none of what the program refuses, and keeps ever
 
 describe("the look", () => {
   test("says what is there, asks no model and passes no address on", async () => {
-    const look = await lookAtClaude();
+    const look = await lookAtClaude(root);
     expect(look).toEqual({ ready: true, program: claude.program, version: "2.1.358", plan: "Claude Max", reason: "Signed in with the Claude Max plan." });
     expect(SIGNED_IN).toContain("someone@example.org");
     expect(JSON.stringify(look)).not.toMatch(/someone|Organisation/);
@@ -267,13 +343,13 @@ describe("the look", () => {
   });
   test("says why it cannot be used", async () => {
     claude.will({ status: SIGNED_OUT });
-    expect(await lookAtClaude()).toMatchObject({ ready: false, reason: CLAUDE_SIGNED_OUT });
+    expect(await lookAtClaude(root)).toMatchObject({ ready: false, reason: CLAUDE_SIGNED_OUT });
     claude.will({ status: null });
-    expect(await lookAtClaude()).toMatchObject({ ready: false, reason: expect.stringContaining("claude update") });
+    expect(await lookAtClaude(root)).toMatchObject({ ready: false, reason: expect.stringContaining("claude update") });
     claude.will({ status: JSON.stringify({ loggedIn: true, authMethod: "console", subscriptionType: "<b>new</b>" }) });
-    expect(await lookAtClaude()).toMatchObject({ ready: true, plan: null, reason: expect.stringContaining("may be billed") });
+    expect(await lookAtClaude(root)).toMatchObject({ ready: true, plan: null, reason: expect.stringContaining("may be billed") });
     vi.stubEnv("DP_CLAUDE", "/no/such/claude");
-    expect(await lookAtClaude()).toEqual({ ready: false, program: null, version: null, plan: null, reason: CLAUDE_NOT_FOUND });
+    expect(await lookAtClaude(root)).toEqual({ ready: false, program: null, version: null, plan: null, reason: CLAUDE_NOT_FOUND });
   });
 });
 

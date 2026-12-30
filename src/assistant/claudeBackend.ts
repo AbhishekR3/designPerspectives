@@ -11,11 +11,12 @@
  *   What it says it started with is checked before its answer is used (`startedBare`).
  * - A prompt holds code from repositories, and Claude Code replaces `@/some/file` in a prompt with that file, whatever tools it has. Two locks keep it
  *   from that, and each is enough alone (tried on 2026-12-30 with 2.1.358): the variable `CLAUDE_CODE_DISABLE_ATTACHMENTS` and a rule that denies every
- *   read. The connection test asks for a file of dP's own in this way, and the route only passes when its text does not come back (`testClaude`).
+ *   read. dP's test question names a file of its own in this way, and its text may not come back (`testClaude`). It is asked before the first run of each
+ *   version of the program, however it was chosen (`keepsToPrompt`).
  * - The prompt goes in on standard input. In the arguments stand the fixed system text and the form of the answer, never a text of the project.
  * - Claude Code adds lines of its own to every prompt: two fixed sentences and the e-mail address of the account. dP cannot switch that off, so the
  *   preview says it (`CLAUDE_ADDS` in shared/claudeWords.ts). The folder, the system and the date are switched off where the version knows how.
- * - Of what the program prints only the answer is used, and of an error its kind; the text of an unknown one is cut short.
+ * - Of what the program prints only the answer is used, and of an error its kind. The text of an unknown one shows only in a terminal, by `dp bmo run` (`programSaid`).
  */
 
 import fs from "node:fs";
@@ -27,7 +28,7 @@ import { isObj } from "../core/util.js";
 import { CLAUDE_PLAN_LABEL, CLAUDE_SIGNED_OUT } from "../shared/claudeWords.js";
 import type { BmoClaude, BmoRouteTest } from "../shared/types.js";
 import { BmoError, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
-import { claudeReady, CLAUDE_NOT_FOUND, findClaude } from "./claudeAccept.js";
+import { claudeReady, CLAUDE_NOT_FOUND, findClaude, isClaudeTested, noteClaudeTested } from "./claudeAccept.js";
 import { cleanEnv, firstLine, NO_FILE_MENTIONS } from "./commandBackend.js";
 import { knownWindow } from "./contextWindow.js";
 import { effectiveModel, MAX_OUTPUT_LIMIT, type BmoSettings } from "./settings.js";
@@ -116,21 +117,27 @@ function opensAgain(lines: readonly Json[]): string | null {
   return at ? new Date(at * 1000).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : null;
 }
 
-const cut = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, 300);
-
 /** Why the program gave no answer, in dP's words where the kind is known. */
 function failure(lines: readonly Json[], result: Json | undefined, model: string): BmoError {
   const kind = lines.findLast((l) => l.type === "assistant" && typeof l.error === "string")?.error;
   const status = num(result?.api_error_status);
-  const said = cut(typeof result?.result === "string" ? result.result : "");
+  const said = typeof result?.result === "string" ? result.result : "";
   if (kind === "authentication_failed" || status === 401) return new BmoError("backend", CLAUDE_SIGNED_OUT);
   if (kind === "rate_limit" || status === 429) {
     const again = opensAgain(lines);
     return new BmoError("backend", `The limit of your Claude plan is reached${again ? `. It opens again on ${again}` : ""}.`);
   }
   if (kind === "model_not_found" || status === 404) return new BmoError("backend", `Your Claude account does not have the model ${model}. Choose another one in the BMO settings.`);
+  if (kind === "max_output_tokens" || /output token maximum/i.test(said))
+    return new BmoError("invalid-output", "The answer was cut off at the output limit (Claude Code stopped before it was complete). Ask for less, or raise the output limit.", { cutOff: true });
   if (/prompt is too long/i.test(said)) return new BmoError("too-large", "The prompt is too long for the model. Ask for less.");
-  return new BmoError("backend", `Claude Code gave no answer${said ? `: ${said}` : "."}`);
+  if (kind === "billing_error" || status === 402) return new BmoError("backend", "Your Claude account cannot be used now: there is a problem with its payment. Look at it on claude.ai.");
+  if (kind === "server_error" || status >= 500) return new BmoError("backend", "Anthropic's servers gave no answer just now. Try again in a few minutes.");
+  if (/unable to connect|connection (error|refused)|ENOTFOUND|ECONN|network/i.test(said))
+    return new BmoError("backend", "Claude Code could not reach Anthropic. Look at the network of this computer.");
+  // Its own words can name the account or a folder, so they go to a terminal only, as those of a command do.
+  const programSaid = firstLine(Buffer.from(said, "utf-8"));
+  return new BmoError("backend", "Claude Code gave no answer. Run claude in a terminal to see why.", programSaid ? { programSaid } : {});
 }
 
 /** The answer of a run, or the BmoError that says why there is none. `form`: the answer had to have a form. */
@@ -232,6 +239,7 @@ export function claudeBackend(settings: BmoSettings, root: string | undefined): 
       const ready = claudeReady(root);
       if (!ready.ok) throw new BmoError("off", ready.reason);
       const model = effectiveModel(settings)!;
+      await keepsToPrompt(root!, ready.program, model, req.signal);
       const reply = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, req.limits?.replyTokens ?? MAX_OUTPUT_LIMIT));
       const most = Math.min(settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, knownWindow("claude-code", model)?.output ?? 32_000);
       return ask(ready.program, {
@@ -250,16 +258,41 @@ export function claudeBackend(settings: BmoSettings, root: string | undefined): 
 const LOOK_MS = 10_000;
 const TEST_MS = 60_000;
 
+/** The version the program says it is, or null. */
+async function versionOf(program: string, signal?: AbortSignal): Promise<string | null> {
+  const v = await start(program, ["--version"], { timeoutMs: LOOK_MS, signal });
+  return v.ok ? (/^\d+\.\d+\.\d+/.exec(v.stdout.toString("utf-8").trim())?.[0] ?? null) : null;
+}
+
+/**
+ * Before a prompt goes out: did this version of the program keep to dP's test question? One that was not asked yet (Claude Code updates itself, and the
+ * settings page, the commands and a copied folder save without asking) is asked now, once. A version that cannot be read is asked each time.
+ */
+async function keepsToPrompt(root: string, program: string, model: string, signal?: AbortSignal): Promise<void> {
+  const version = await versionOf(program, signal);
+  if (isClaudeTested(root, program, version)) return;
+  const t = await testClaude(program, model, signal);
+  if (t.result !== "works") throw new BmoError(t.result === "refused" ? "refused" : "backend", t.reason);
+  noteClaudeTested(root, program, version);
+}
+
+/** The Test of the settings page: the question, and what it showed kept for the runs that follow. */
+export async function testChosenClaude(root: string, program: string, model: string): Promise<Pick<BmoRouteTest, "result" | "reason">> {
+  const version = await versionOf(program);
+  const t = await testClaude(program, model);
+  if (t.result !== "unreachable") noteClaudeTested(root, program, t.result === "works" ? version : null);
+  return t;
+}
+
 /**
  * What there is on this computer: the program, its version and whether somebody is signed in (`claude auth status`, which asks no model and costs
  * nothing). It prints the person's address and organisation too; dP reads the kind of the sign-in and the plan, and passes nothing else on.
  */
-export async function lookAtClaude(): Promise<BmoClaude> {
-  const program = findClaude();
+export async function lookAtClaude(root: string): Promise<BmoClaude> {
+  const program = findClaude(root);
   if (!program) return { ready: false, program: null, version: null, plan: null, reason: CLAUDE_NOT_FOUND };
   const o = { timeoutMs: LOOK_MS };
-  const [v, a] = await Promise.all([start(program, ["--version"], o), start(program, ["auth", "status", "--json"], o)]);
-  const version = v.ok ? (/^\d+\.\d+\.\d+/.exec(v.stdout.toString("utf-8").trim())?.[0] ?? null) : null;
+  const [version, a] = await Promise.all([versionOf(program), start(program, ["auth", "status", "--json"], o)]);
   let status: unknown = null;
   try {
     // It ends with 1 when nobody is signed in, and says so in the same form.
@@ -275,11 +308,11 @@ export async function lookAtClaude(): Promise<BmoClaude> {
 }
 
 /**
- * Test the program with one tiny question (`POST /api/bmo/test`, and before it is connected): does the program answer, and does it keep to the prompt? The question names a file
- * that dP made for this, in the way that makes Claude Code add a file to a prompt. When the word in that file comes back, the locks do not hold in this
- * version of the program, and dP does not use it.
+ * Test the program with one tiny question (before it is connected, before the first run of each version, and for the Test of the settings): does the
+ * program answer, and does it keep to the prompt? The question names a file that dP made for this, in the way that makes Claude Code add a file to a
+ * prompt. When the word in that file comes back, the locks do not hold in this version of the program, and dP does not use it.
  */
-export async function testClaude(program: string, model: string): Promise<Pick<BmoRouteTest, "result" | "reason">> {
+export async function testClaude(program: string, model: string, signal?: AbortSignal): Promise<Pick<BmoRouteTest, "result" | "reason">> {
   const word = `dp${crypto.randomBytes(8).toString("hex")}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-claude-test-"));
   try {
@@ -291,6 +324,7 @@ export async function testClaude(program: string, model: string): Promise<Pick<B
       model,
       maxOutput: 4000,
       timeoutMs: TEST_MS,
+      signal,
     });
     if (r.text.includes(word)) return { result: "refused", reason: "This version of Claude Code adds files to a prompt although dP forbids it. dP does not use it." };
     return { result: "works", reason: `Claude Code answered with ${r.model ?? model}.` };

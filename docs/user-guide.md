@@ -210,11 +210,12 @@ BMO can use the plan you already have with Claude. You need [Claude Code](https:
 1. Press **Connect** on the home page, or open any BMO task, and press **Use Claude Code**. In a terminal: `dp bmo set --provider claude-code`.
 2. That is all. The preview of each question now says that it goes to Claude Code, and **Send** sends it.
 
-Claude only answers the prompt you were shown. It cannot open your files, run anything or use your own Claude Code settings, skills or servers. Each question counts toward the limits of your plan; when a limit is reached, dP says when it opens again.
+Claude only answers the prompt you were shown. It cannot open your files, run anything or use your own Claude Code settings, skills or servers. Each question counts toward the limits of your plan (or toward your bill, when you signed in to Claude Code without a plan). When a limit is reached, dP says when it opens again.
 
 - **What Claude Code adds.** It puts a few fixed lines of its own and the e-mail address of your Claude account beside each prompt. dP cannot switch that off, and each preview says it.
 - **The model** is Claude Sonnet 5.6. The BMO settings offer Opus for reviews and Haiku for quick, small questions ([Choosing a model](#choosing-a-model)); `dp bmo set --model NAME` takes any that your account has.
-- **For one person.** Your plan is yours, so dP uses it only while it answers this computer alone and nobody else has an account in it.
+- **For one person.** Your plan is yours, so dP uses it only while it answers this computer alone, not through a proxy, and nobody else has an account in it.
+- **After an update of Claude Code** dP first asks it one tiny question again, to see that it still keeps to the prompt. The first answer then takes a few seconds longer.
 - **A folder you cloned or copied** never uses your plan by itself. If its settings name Claude Code, press **Use it on this computer** in the BMO settings first.
 - **When it does not work**, the card says why: the program is not there, nobody is signed in, a limit is reached or the version is too old (`claude update`). If dP finds the wrong program, or none, name it when you start dP: `DP_CLAUDE=/path/to/claude dp serve`.
 

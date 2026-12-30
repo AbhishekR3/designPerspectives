@@ -3,7 +3,7 @@
  * it one tiny question and, when that works, writes the settings (`POST /api/bmo/claude`). When it does not, it says why and nothing was changed.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CLAUDE_ADDS } from "../../../src/shared/claudeWords";
 import { api } from "../api";
 import type { BmoClaude } from "../types";
@@ -16,6 +16,12 @@ export const claudeName = (c: Pick<BmoClaude, "plan">): string => (c.plan ? `Cla
 export function ConnectClaude({ admin, onReady }: { admin: boolean; onReady(): void }) {
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
+  // The answer can take a minute, and the card can be gone by then: what the person did meanwhile stays as it is.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const connect = async () => {
     if (busy) return;
     setBusy(true);
@@ -23,10 +29,11 @@ export function ConnectClaude({ admin, onReady }: { admin: boolean; onReady(): v
     try {
       const c = await api.bmoClaude(true);
       if (!c.connected) return setWhy(c.reason);
-      routeSaved(c.connected);
-      notify.success(`BMO uses ${claudeName(c)} now.`);
+      if (here.current) routeSaved(c.connected);
+      // Without a plan the runs can cost money, which its reason says.
+      notify.success(`BMO uses ${claudeName(c)} now.${c.plan ? "" : ` ${c.reason}`}`);
       bmoStatusChanged();
-      onReady();
+      if (here.current) onReady();
     } catch (e) {
       setWhy(errorMessage(e));
     } finally {

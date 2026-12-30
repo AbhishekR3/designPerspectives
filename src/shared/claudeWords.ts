@@ -6,7 +6,8 @@ export const CLAUDE_PLAN_LABEL: Readonly<Record<string, string>> = { free: "Clau
 export const CLAUDE_SIGNED_OUT = "Claude Code is not signed in on this computer. Open a terminal, run claude and sign in, then try again.";
 
 /** Where a prompt goes with this provider, after "to". */
-export const CLAUDE_GOES = "Claude Code on this computer, which sends it to Anthropic with your sign-in. It counts toward the limits of your Claude plan.";
+export const CLAUDE_GOES =
+  "Claude Code on this computer, which sends it to Anthropic with your sign-in. It counts toward the limits of your Claude plan, or toward your bill when you signed in without one.";
 
 /** What Claude Code puts beside a prompt, which dP cannot switch off. */
 export const CLAUDE_ADDS = "Claude Code adds a few fixed lines of its own and the e-mail address of your Claude account.";

@@ -16,6 +16,10 @@ export interface ClaudePlan {
   servers?: { name: string }[];
   /** Repeats what the files hold that the prompt names with "@", as a program would whose locks do not hold. */
   readsFiles?: boolean;
+  /** The version it says it is. */
+  version?: string;
+  /** Answers a question only after so many milliseconds. */
+  slow?: number;
   /** Never answers. */
   hangs?: boolean;
   /** Says this on standard error and ends with 1, before it asked anyone. */
@@ -44,14 +48,15 @@ const here = __dirname, plan = JSON.parse(fs.readFileSync(path.join(here, "plan.
 let stdin = "";
 const end = (code) => process.stdout.write("", () => process.exit(code));
 const say = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
-process.stdin.on("data", (d) => (stdin += d)).on("end", () => {
+process.stdin.on("data", (d) => (stdin += d)).on("end", async () => {
   fs.appendFileSync(path.join(here, "calls.jsonl"), JSON.stringify({ argv, env: process.env, cwd: process.cwd(), beside: fs.readdirSync("."), stdin }) + "\\n");
-  if (argv[0] === "--version") return process.stdout.write("2.1.358 (Claude Code)\\n", () => end(0));
+  if (argv[0] === "--version") return process.stdout.write((plan.version ?? "2.1.358") + " (Claude Code)\\n", () => end(0));
   if (argv[0] === "auth") {
     const status = plan.status === undefined ? ${JSON.stringify(SIGNED_IN)} : plan.status;
     if (status === null) return end(2);
     return process.stdout.write(status + "\\n", () => end(/"loggedIn":true/.test(status) ? 0 : 1));
   }
+  if (plan.slow) await new Promise((r) => setTimeout(r, plan.slow));
   if (plan.hangs) return setInterval(() => {}, 1000);
   if (plan.refuses) return process.stderr.write(plan.refuses + "\\n", () => end(1));
   const form = argv.includes("--json-schema"), model = argv[argv.indexOf("--model") + 1];

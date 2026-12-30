@@ -136,7 +136,7 @@ export function BmoSettings({
       </span>
     ) : null;
   };
-  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens", "pricePerMTok"];
+  const shown = ["enabled", "backend", "provider", "model", "endpoint", "credential", "command", "passBudgetTokens"];
   const claude = form.backend === "direct" && form.provider === "claude-code";
   const direct = form.backend === "direct" && !claude;
   const command = form.backend === "command";
@@ -178,6 +178,7 @@ export function BmoSettings({
     if (field === "command") return !command;
     if (field === "keepAliveSeconds") return !ollama;
     if (field === "contextWindows") return !windowPointers.includes(e.pointer) && !(chosen.key !== "handoff" && e.pointer === "/contextWindows/handoff");
+    if (field === "pricePerMTok") return claude;
     return !shown.includes(field);
   });
   /** Check asks about the saved model, so it waits for a save when the form names another one. */
@@ -203,7 +204,7 @@ export function BmoSettings({
     return out;
   };
   /** Another way to reach an LLM. What belongs to one provider alone goes with it, and what was saved for the way chosen now comes back. */
-  const go = (way: "claude" | "direct") =>
+  const go = (way: "claude" | "direct" | "handoff" | "command") =>
     setForm((f) => {
       if (!f) return f;
       const { provider: _p, model, endpoint: _e, allowCustomEndpoint: _a, credential: _c, ...rest } = f;
@@ -212,10 +213,16 @@ export function BmoSettings({
         const kept = s?.provider === "claude-code" ? s.model : model?.startsWith("claude-") ? model : undefined;
         return { ...rest, backend: "direct", provider: "claude-code", ...(kept ? { model: kept } : {}) };
       }
-      if (f.provider !== "claude-code") return { ...f, backend: "direct" };
-      if (!s?.provider || s.provider === "claude-code") return { ...rest, backend: "direct" };
-      const back = Object.fromEntries((["provider", "model", "endpoint", "allowCustomEndpoint", "credential"] as const).flatMap((k) => (k in s ? [[k, s[k]]] : [])));
-      return { ...rest, ...back, backend: "direct" };
+      const back = s && s.provider !== "claude-code" ? s : {};
+      const own =
+        f.provider !== "claude-code"
+          ? f
+          : {
+              ...rest,
+              ...Object.fromEntries((["provider", "model", "endpoint", "allowCustomEndpoint", "credential"] as const).flatMap((k) => (k in back ? [[k, back[k as keyof typeof back]]] : []))),
+            };
+      if (way !== "command") return { ...own, backend: way };
+      return { ...own, backend: way, command: f.command?.argv.length ? f.command : { ...(f.command ?? {}), argv: [""] } };
     });
   const dirty = !savedSettings || stable(body()) !== stable(savedSettings);
   /** The saved command was not accepted on this machine (a cloned or copied folder brought it): shown as it is, never
@@ -306,7 +313,7 @@ export function BmoSettings({
             </span>
           </label>
           <label className="check">
-            <input type="radio" name="bmo-backend" checked={form.backend === "handoff"} onChange={() => set("backend", "handoff")} data-testid="bmo-backend-handoff" />
+            <input type="radio" name="bmo-backend" checked={form.backend === "handoff"} onChange={() => go("handoff")} data-testid="bmo-backend-handoff" />
             <span>
               <strong>Handoff.</strong> BMO writes the prompt and files; you run them in your own coding agent and bring the result back. dp sends nothing anywhere.
             </span>
@@ -318,13 +325,7 @@ export function BmoSettings({
             </span>
           </label>
           <label className="check">
-            <input
-              type="radio"
-              name="bmo-backend"
-              checked={command}
-              onChange={() => setForm((f) => (f ? { ...f, backend: "command", command: f.command && f.command.argv.length ? f.command : { ...(f.command ?? {}), argv: [""] } } : f))}
-              data-testid="bmo-backend-command"
-            />
+            <input type="radio" name="bmo-backend" checked={command} onChange={() => go("command")} data-testid="bmo-backend-command" />
             <span>
               <strong>Command.</strong> dp runs your own agent program on the machine dp runs on, with the prompt on its standard input, and reads its answer.
             </span>
