@@ -181,7 +181,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
-        <EmptyPage title="No credentials yet" testId="credentials-empty">
+        <EmptyPage title="No credentials yet" picture="keys" testId="credentials-empty">
           BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.
         </EmptyPage>
       ) : (

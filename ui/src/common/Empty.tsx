@@ -5,11 +5,16 @@
  */
 
 import type { ReactNode } from "react";
+import { EmptyPicture, type EmptyPictureKind } from "./EmptyPicture";
 
-/** For a page, or the main part of one. `actions`: a button for the next step, where the page has one already for it. */
-export function EmptyPage({ title, children, actions, testId }: { title: string; children: ReactNode; actions?: ReactNode; testId: string }) {
+/**
+ * For a page, or the main part of one. `actions`: a button for the next step, where the page has one already for it. `picture`: what the page looks
+ * like once it has something; not where only a filter hides what there is.
+ */
+export function EmptyPage({ title, children, actions, picture, testId }: { title: string; children: ReactNode; actions?: ReactNode; picture?: EmptyPictureKind; testId: string }) {
   return (
     <div className="empty-page" data-testid={testId}>
+      {picture && <EmptyPicture kind={picture} />}
       <h2>{title}</h2>
       <p>{children}</p>
       {actions && <div className="empty-page-actions">{actions}</div>}

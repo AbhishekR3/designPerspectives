@@ -221,7 +221,7 @@ function Reviews({ reviews, onOpen }: { reviews: DesignReviewSummary[] | null; o
     );
   if (!reviews.length)
     return (
-      <EmptyPage title="No design reviewed yet" testId="review-none">
+      <EmptyPage title="No design reviewed yet" picture="verdicts" testId="review-none">
         A review goes through a list of problems to look for, one row at a time, with what dp itself finds beside each. It needs no LLM.
       </EmptyPage>
     );

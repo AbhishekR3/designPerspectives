@@ -94,7 +94,7 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
         {loadError && <p className="error">{loadError}</p>}
         {!notes && !loadError && <p className="muted">Loading notes…</p>}
         {notes && total === 0 && (
-          <EmptyPage title="No notes yet" testId="notes-empty">
+          <EmptyPage title="No notes yet" picture="notes" testId="notes-empty">
             Click a box or a line on a diagram and write its note under Details, or put a sticky note on a diagram. They are all listed here.
           </EmptyPage>
         )}

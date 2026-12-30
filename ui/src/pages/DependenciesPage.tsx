@@ -87,6 +87,7 @@ export function DependenciesPage({ state, elementId, onElement, onModel, onClose
         ) : (
           <EmptyPage
             title={elementId === null ? "No element is chosen" : "This element is not in the version you are looking at"}
+            picture="neighbours"
             testId="dependencies-empty"
             actions={
               <button onClick={onModel} data-testid="dependencies-to-model">

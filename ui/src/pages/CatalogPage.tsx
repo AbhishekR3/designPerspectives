@@ -244,7 +244,7 @@ export function CatalogPage({ hub }: { hub: HubInfo }) {
         {u.assets.length === 0 && none.data ? (
           <EmptyNote>{none.data}</EmptyNote>
         ) : u.assets.length === 0 ? (
-          <EmptyPage title="No data listed yet" testId="catalog-no-data">
+          <EmptyPage title="No data listed yet" picture="table" testId="catalog-no-data">
             Select a database, broker or store, open <strong>Details</strong> and add its tables or topics under <strong>Data</strong>; then say on each line which ones it reads or writes.
           </EmptyPage>
         ) : assets.length === 0 ? (

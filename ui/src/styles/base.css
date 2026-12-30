@@ -208,6 +208,103 @@ button[aria-busy="true"]::after {
   margin: 0;
   color: var(--muted);
 }
+/* What the page looks like once it has something (common/EmptyPicture.tsx): quieter than the words below it, and fading out towards them. */
+.empty-picture {
+  display: block;
+  width: min(320px, 100%);
+  margin: 0 0 var(--space-4);
+  opacity: 0.75;
+  mask-image: linear-gradient(var(--text) 45%, transparent);
+}
+:where(:root[data-short]) .empty-picture {
+  width: min(210px, 100%);
+}
+.ep-head,
+.ep-point {
+  fill: var(--muted);
+}
+.ep-text {
+  fill: var(--line-hover);
+}
+.ep-soft {
+  fill: var(--line-strong);
+}
+.ep-link,
+.ep-key {
+  fill: var(--link-line);
+}
+.ep-card,
+.ep-tag,
+.ep-box {
+  fill: var(--raise);
+  stroke: var(--line-strong);
+}
+.ep-card.chosen {
+  stroke: var(--accent-line);
+}
+.ep-chosen {
+  fill: var(--accent-bg);
+}
+.ep-well {
+  fill: var(--bg);
+}
+.ep-box {
+  fill: var(--thumb-fill);
+  stroke: var(--thumb-stroke);
+}
+.ep-box.person {
+  fill: var(--thumb-person);
+  stroke: var(--thumb-person-stroke);
+}
+.ep-rule {
+  fill: none;
+  stroke: var(--line);
+}
+.ep-line {
+  fill: none;
+  stroke: var(--edge-derived);
+}
+.ep-dot {
+  fill: var(--panel);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.ep-star,
+.ep-tile {
+  fill: var(--thumb-stroke);
+}
+.ep-star.off,
+.ep-tile.off {
+  fill: var(--line-strong);
+  opacity: 0.6;
+}
+.ep-sticky {
+  fill: var(--sticky-bg);
+  stroke: var(--sticky-line);
+  opacity: 0.55;
+}
+/* On dark the yellow of a sticky note would be the first thing one sees. */
+:where(:root:not([data-theme="light"])) .ep-sticky {
+  opacity: 0.25;
+}
+.ep-sticky-text {
+  fill: var(--sticky-tag);
+  opacity: 0.5;
+}
+.ep-mark,
+.ep-key {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ep-mark.fine {
+  stroke: var(--ok-mark);
+}
+.ep-mark.problem {
+  stroke: var(--bad);
+}
 .empty-page-actions {
   display: flex;
   flex-wrap: wrap;

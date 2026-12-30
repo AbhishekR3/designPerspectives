@@ -271,7 +271,7 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
   if (rows.length === 0) {
     const empty = emptyTable(tab, partial);
     return (
-      <EmptyPage title={empty.title} testId="model-empty">
+      <EmptyPage title={empty.title} picture="table" testId="model-empty">
         {empty.next}
       </EmptyPage>
     );

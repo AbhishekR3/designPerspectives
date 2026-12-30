@@ -132,7 +132,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
         <>
           {noGit.length > 0 &&
             (noGit.length === data.projects.length ? (
-              <EmptyPage title="No history yet" testId="history-no-git">
+              <EmptyPage title="No history yet" picture="history" testId="history-no-git">
                 <NoGit names={noGit} />
               </EmptyPage>
             ) : (
