@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22, CAN-14 and MOD-23 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22, CAN-14, MOD-23 and COD-20 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -1058,6 +1058,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Changed (0.13.0): an answer in BMO's hand-off folder that nobody has read is kept when the same prompt is written again, for every task, and another prompt takes its place only after the person was asked (`dp bmo run`: is refused). |
 | 2026-12-28 | Changed (Wave 29): a template of its own for one observed call, `explain-call`, with the cite kind `call`. The task stays `explain`; no other template or hash changed. |
 | 2026-12-29 | Changed (Wave 36): a coding agent connected over MCP (PRO-12) reads with no preview; one OK for each project on this computer stands in its place. |
+| 2026-12-30 | Changed: Claude Code on the person's computer is one more direct way, the first on the card and in the settings (COD-20). The command backend sets the variable that keeps Claude Code from reading files a prompt names with "@". |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1538,6 +1539,12 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | ---------- | ------ |
 | 2026-12-30 | Added as a new entry (Wave 38c), from the owner's answer of this day: "Bring in all the official logos of famous technologies not just coding languages but also services such as Azure, AWS, Databricks, etc". So they are shown unchanged, in their own colours. Before, the wave planned small logos in one colour, and left them out when the terms of 26 owners had been read and only 7 allowed that. Trade-off: some owners ask for permission first, and dp has not asked. |
 | 2026-12-30 | Built (Wave 38c), and the entry says what the code settled: 442 logos in a file of its own, the exact name decides, a tile behind a logo that could not be seen, and an export has only the logos of its model. |
+
+## COD-20 - BMO can ask Claude Code on the person's computer, with their own Claude plan
+
+| Date | Change |
+| ---- | ------ |
+| 2026-12-30 | Decided and built. The owner asked for a way to use their Claude subscription with BMO that is as simple as the other LLMs, and expects most people to choose it. Their answers: release it; Claude only answers, with no files and no tools; build it right after Wave 38c, as a change of its own. The rule for one person, the look and the question before anything is saved, and the record outside the project were added while building it. |
 
 ## Old DEC numbers
 
