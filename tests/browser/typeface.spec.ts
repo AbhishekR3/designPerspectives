@@ -200,7 +200,8 @@ test("a downloaded SVG holds the parts that its texts need and no address, and o
   await openDiagram(page, KEY);
   const plain = fs.readFileSync(await take(page, "svg"), "utf-8");
   expect(plain.match(/@font-face\{[^}]*\}/g)).toHaveLength(1);
-  expect([...new Set(plain.match(/url\([^)]{0,12}/g))].filter((u) => !/^url\((&quot;|["'])?(data:|#)/.test(u))).toEqual([]);
+  // A logo is an image inside the file, and names its own parts as "%23a".
+  expect([...new Set(plain.match(/url\([^)]{0,12}/g))].filter((u) => !/^url\((&quot;|["'])?(data:|#|%23)/.test(u))).toEqual([]);
 
   await rename(server.url, "Τραπεζική");
   await page.reload();

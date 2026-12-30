@@ -203,11 +203,20 @@ button.drill-mark:hover {
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   opacity: 0;
+  pointer-events: none; /* Not seen, it takes no press beside the box. */
   transition: opacity 0.12s;
 }
 .c4-node:hover .open-mark,
 .c4-node.selected .open-mark {
   opacity: 1;
+  pointer-events: auto;
+}
+/* The chip of an overlay gives way to it. */
+.c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: calc(54px * var(--mark, 1));
+}
+.c4-node:is(:hover, .selected):has(.leads-mark) {
+  --beside: calc(76px * var(--mark, 1));
 }
 .ov-chip {
   position: absolute;
@@ -225,7 +234,7 @@ button.drill-mark:hover {
   border-radius: 5px;
   padding: 1px 6px;
   white-space: nowrap;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 16px - var(--beside, 0px));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -236,7 +245,7 @@ button.drill-mark:hover {
 /* Beside the pin of comments, which has the corner. */
 .comment-pin ~ .ov-chip {
   right: 26px;
-  max-width: calc(100% - 34px);
+  max-width: calc(100% - 34px - var(--beside, 0px));
 }
 .ov-chip.none {
   color: var(--muted);
@@ -1298,7 +1307,7 @@ button.badge.contract-badge::after {
 /* As an icon: the words are moved out of sight, and are still there for a screen reader. */
 .c4-badges.on-edge .badge:not(.subtle, .cost),
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
-.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
+.canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
   display: block;
   flex: none;
   width: 20px;
@@ -1315,7 +1324,7 @@ button.badge.contract-badge::after {
 }
 .c4-badges.on-edge .badge:not(.subtle, .cost) svg,
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
-.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
+.canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
   position: absolute;
   inset: 0;
   display: block;
@@ -1330,17 +1339,34 @@ button.badge.contract-badge::after {
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .ov-chip {
   top: 0;
-  max-width: calc((100% - 16px) / var(--mark));
+  max-width: calc((100% - 16px - var(--beside, 0px)) / var(--mark));
   scale: var(--mark);
   translate: 0 calc(5px - 100% * var(--mark));
   transform-origin: right top;
 }
 .canvas[data-detail="middle"] .comment-pin ~ .ov-chip {
   right: 38px;
-  max-width: calc((100% - 46px) / var(--mark));
+  max-width: calc((100% - 46px - var(--beside, 0px)) / var(--mark));
 }
-/* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected, and the chip of an overlay
-   has its corner. */
+/* "open" is larger as well, and stands on the edge as it does close up. Far, it is its icon, on the right: the chip of an overlay stands on the left. */
+.canvas:is([data-detail="middle"], [data-detail="far"]) .open-mark {
+  top: 0;
+  scale: var(--mark);
+  translate: 0 calc(5px - 100% * var(--mark));
+  transform-origin: left top;
+}
+.canvas[data-detail="far"] .open-mark {
+  right: 8px;
+  left: auto;
+  transform-origin: right top;
+}
+.canvas[data-detail="far"] .open-mark:has(~ .comment-pin) {
+  right: 64px;
+}
+.canvas[data-detail="far"] .c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: calc(22px * var(--mark));
+}
+/* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected. */
 .canvas[data-detail="far"] .react-flow__node:not(:hover, :focus-within, .selected) .drill-mark {
   opacity: 0;
 }
@@ -1350,7 +1376,7 @@ button.badge.contract-badge::after {
   transform-origin: left top;
 }
 .canvas[data-detail="far"] .comment-pin ~ .ov-chip {
-  max-width: calc((100% - 72px) / var(--mark));
+  max-width: calc((100% - 72px - var(--beside, 0px)) / var(--mark));
 }
 
 /* Lines, far. The label of the step that is played, of the line that is selected or has the keyboard, and of the lines of the selected box stay, larger; the numbers of the other steps

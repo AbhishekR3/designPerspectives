@@ -1189,7 +1189,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   panel lists the users at the top of the Connections tab.
 - **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
   tooltip in the sidebar, the overlay dock and the panel's tag selects.
-- Technology as tags (with suggestions: those of the model and some common ones, and as you type every technology that has a logo, so `azure` or `aws` lists the services of that cloud), with the [logo](#logos-of-technologies) of each well-known one, **symbols** per architecture type (database, queue,
+- Technology as tags (with suggestions: those of the model and some common ones, and as you type the technologies that have a logo, so `azure` or `aws` lists the services of that cloud), with the [logo](#logos-of-technologies) of each well-known one, **symbols** per architecture type (database, queue,
   pipeline, web, mobile, cache, storage, cloud, document, service), **notes**, **tradeoffs**, **usage**
   (who, how often), and **sensitive** labels (public to restricted) on objects.
 - **Data access letters**: a line can say what it does with each data item it touches: **C** creates,

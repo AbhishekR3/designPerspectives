@@ -39,17 +39,6 @@ export const LOGOS: readonly Logo[] = LOGO_ROWS.map(([name, , also, needs]) => {
   return logo;
 });
 
-/**
- * The names to offer where a technology is typed: each one with a logo, then its products that go by its name too, such as "Azure Event Hubs".
- * Of "Azure Event Hub" and "Azure Event Hubs" only the second.
- */
-export const LOGO_NAMES: readonly string[] = (() => {
-  const products = LOGO_ROWS.flatMap(([name, , also]) => (also ? also.split(", ") : []).filter((s) => s.startsWith(`${name} `)));
-  const all = [...new Set([...LOGO_ROWS.map(([name]) => name), ...products])];
-  const there = new Set(all);
-  return all.filter((n) => !there.has(`${n}s`));
-})();
-
 /** No name of a technology is longer. */
 const LONGEST = 80;
 /** A version behind a name: "PostgreSQL 16.3", "Angular v17+", "Python 3.x", "redis:7", "Java 21 LTS", "Oracle 19c". */
@@ -90,6 +79,31 @@ export function logoOf(technology: string): Logo | null {
   if (answers.size >= KEPT) answers.clear();
   answers.set(technology, found);
   return found;
+}
+
+/** The first words of the services of a cloud, where they are not its name. */
+const FIRST_WORDS: Readonly<Record<string, readonly string[]>> = { AWS: ["AWS", "Amazon"], "Google Cloud": ["Google"] };
+
+/**
+ * The names to offer where a technology is typed: each one with a logo, then its products that go by its name too, such as "Azure Event Hubs" and
+ * "Amazon ECR". Of "Azure Event Hub" and "Azure Event Hubs" only the second.
+ */
+export const LOGO_NAMES: readonly string[] = (() => {
+  const itself = new Set(["Amazon Web Services", "Amazon AWS", "Google Cloud Platform"]);
+  const products = LOGO_ROWS.flatMap(([name, , also]) => {
+    const first = FIRST_WORDS[name] ?? [name];
+    return (also ? also.split(", ") : []).filter((s) => !itself.has(s) && first.some((f) => s.startsWith(`${f} `)));
+  });
+  const all = [...new Set([...LOGO_ROWS.map(([name]) => name), ...products])];
+  const there = new Set(all);
+  return all.filter((n) => !there.has(`${n}s`));
+})();
+
+/** One form for all names of a technology, the short ones too: "Kafka" and "Apache Kafka", "SQS" and "Amazon SQS". A product of a cloud stays its own. */
+export function technologyKey(name: string): string {
+  const key = nameKey(name);
+  const logo = logoOf(name);
+  return logo && logo.id.includes(key) ? logo.id : key;
 }
 
 /** A drawing in the file of drawings (`LOGOS_FILE`): the SVG inside `<svg viewBox>`, and what differs where the logo is drawn in white or in black. */

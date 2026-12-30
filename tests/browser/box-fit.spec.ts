@@ -21,7 +21,8 @@ interface Looked {
 
 /**
  * Every text, icon and mark that is drawn in a box, held against the outline of its shape and against what cuts it: a part that is outside, cut through or
- * gone without a word is wrong. A text that ends in dots is not. The marks that stand on the edge of a box, on purpose, may not lie over its name.
+ * gone without a word is wrong. A text that ends in dots is not. The marks that stand on the edge of a box, on purpose, may not lie over its name,
+ * and "open", which shows on a box under the pointer, not over another mark.
  */
 const look = (page: Page, level: Level = "near"): Promise<Looked> =>
   page.evaluate((level) => {
@@ -29,8 +30,10 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
     const was = canvas.dataset.detail!;
     canvas.dataset.detail = level;
     const out: Looked = { boxes: 0, parts: 0, wrong: [] };
-    // What shows under the pointer, in every box at once.
+    // What shows under the pointer or while a box is selected, in every box at once.
     const underPointer = [...document.querySelectorAll<HTMLElement>(".open-mark")];
+    const selected = underPointer.map((m) => m.closest(".c4-node")!).filter((box) => !box.classList.contains("selected"));
+    for (const box of selected) box.classList.add("selected");
     for (const m of underPointer) m.style.cssText = "opacity: 1; transition: none";
     for (const box of document.querySelectorAll<HTMLElement>(".c4-node")) {
       out.boxes++;
@@ -86,10 +89,18 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
         if (getComputedStyle(e).opacity === "0" || !m.width) continue;
         if (lines.some((r) => m.left < r.right && m.right > r.left && m.top < r.bottom - 2 * zoom && m.bottom > r.top + 2 * zoom)) wrong(e.textContent!.trim() || "icon", "lies over the name");
       }
+      const open = box.querySelector(".open-mark")?.getBoundingClientRect();
+      if (open?.width)
+        for (const e of box.querySelectorAll(marks)) {
+          const m = e.getBoundingClientRect();
+          if (e.matches(".open-mark") || !m.width || m.left >= open.right || m.right <= open.left || m.top >= open.bottom || m.bottom <= open.top) continue;
+          wrong(e.textContent!.trim() || "icon", 'lies over "open"');
+        }
       for (const e of content.querySelectorAll<HTMLElement>(".c4-name, .c4-desc, .c4-type")) if (!hidden(e) && e.textContent && e.offsetHeight < 9) wrong(e.textContent.slice(0, 30), "has no height");
     }
     canvas.dataset.detail = was;
     for (const m of underPointer) m.style.cssText = "";
+    for (const box of selected) box.classList.remove("selected");
     return out;
   }, level);
 
@@ -116,6 +127,7 @@ test.describe("the demo", () => {
         );
         const looked = await look(page);
         wrong.push(...looked.wrong.map((w) => `${key}, ${w}`));
+        for (const level of ["middle", "far"] as const) wrong.push(...(await look(page, level)).wrong.map((w) => `${key}, ${level}, ${w}`));
         seen.boxes += looked.boxes;
         seen.parts += looked.parts;
       }

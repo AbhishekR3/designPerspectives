@@ -685,7 +685,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </Mark>
       )}
       {!el.drillKey && data.more && (
-        <Mark data={data} className="open-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
+        <Mark data={data} className="open-mark leads-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
           <Icon name="forward" size={11} /> leads to
         </Mark>
       )}

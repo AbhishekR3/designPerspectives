@@ -1,7 +1,7 @@
 /** The technology field: a pick from the list of the browser is told apart from typing by the change event's input type, and what the list of dp's own offers, in which order. */
 
 import { describe, expect, it } from "vitest";
-import { LOGO_NAMES, logoOf, nameKey } from "../../src/shared/logos.js";
+import { LOGO_NAMES, logoOf, technologyKey } from "../../src/shared/logos.js";
 import { isPickedFromList, matching, offered } from "../../ui/src/panels/tagText.js";
 
 describe("a change of a field with a list", () => {
@@ -31,11 +31,12 @@ describe("the names that the list offers", () => {
 });
 
 describe("the technologies that the field offers", () => {
-  const known = ["Kafka", "Azure Functions", "AWS S3", "Lambda of ours"];
+  // As in every project: dP knows some names by itself, and people add theirs.
+  const known = ["Kafka", "Azure Functions", "AWS S3", "Node.js", "GCP Cloud Run", "SQL Server", "Lambda of ours"];
 
   it("are only the known ones while nothing is typed, without those that are chosen", () => {
     expect(offered(known, [], " ")).toEqual(known);
-    expect(offered(known, ["Kafka"], "")).toEqual(["Azure Functions", "AWS S3", "Lambda of ours"]);
+    expect(offered(known, ["Kafka"], "")).toEqual(known.slice(1));
   });
 
   it("are the known ones first, and then those with a logo that nobody used yet", () => {
@@ -47,22 +48,44 @@ describe("the technologies that the field offers", () => {
 
   it("of one cloud are found however its name is written", () => {
     for (const typed of ["aws ec", "AWS EC2", "amazon ec", "Amazon Web Services EC"]) expect(offered(known, [], typed), typed).toContain("Amazon EC2");
-    expect(offered(known, [], "aws").slice(0, 1)).toEqual(["AWS S3"]);
+    expect(offered(known, [], "aws").slice(0, 2)).toEqual(["AWS S3", "AWS"]);
     expect(offered(known, [], "aws")).toEqual(expect.arrayContaining(["AWS Lambda", "Amazon EC2", "Amazon RDS", "AWS CDK"]));
-    expect(offered(known, [], "gcp run")).toContain("Google Cloud Run");
-    expect(offered(known, [], "nodejs")).toEqual(["Node.js"]);
+    expect(offered(known, [], "gcp")).toEqual(expect.arrayContaining(["GCP Cloud Run", "Google Cloud Storage", "Google Cloud SQL"]));
+    for (const [typed, name] of [
+      ["sagemaker", "Amazon SageMaker"],
+      ["amazon ecr", "Amazon ECR"],
+      ["google kub", "Google Kubernetes Engine"],
+      ["vertex", "Google Vertex AI"],
+    ] as const)
+      expect(offered(known, [], typed), typed).toEqual([name]);
   });
 
-  it("never name one twice, in no spelling, and none that is chosen", () => {
+  it("are found in another spelling, so that nobody stores a second one", () => {
+    for (const [typed, name] of [
+      ["nodejs", "Node.js"],
+      ["google cloud run", "GCP Cloud Run"],
+      ["amazon s3", "AWS S3"],
+      ["microsoft azure func", "Azure Functions"],
+    ] as const)
+      expect(offered(known, [], typed)[0], typed).toBe(name);
+  });
+
+  it("never name one twice, in no spelling and not in short, and none that is chosen", () => {
+    expect(offered(known, [], "kafka")).toEqual(["Kafka"]);
+    expect(offered(known, ["Kafka"], "kafka")).toEqual([]);
+    expect(offered(known, ["Apache Kafka"], "kafka")).toEqual([]);
+    expect(offered(known, [], "sql server")).toEqual(["SQL Server"]);
+    // A product is another thing than what it belongs to.
+    expect(offered(known, ["Azure"], "azure f")).toContain("Azure Functions");
     for (const typed of ["a", "s3", "azure", "aws", "sql", "e"]) {
       const names = offered(known, ["Amazon SQS", "PostgreSQL"], typed);
-      expect(new Set(names.map(nameKey)).size, typed).toBe(names.length);
+      expect(new Set(names.map(technologyKey)).size, typed).toBe(names.length);
       for (const n of ["Amazon S3", "Amazon SQS", "PostgreSQL", "Azure Event Hub"]) expect(names, typed).not.toContain(n);
     }
   });
 
   it("are no longer a list than somebody can go through, and none for what fits nothing", () => {
-    expect(offered([], [], "a")).toHaveLength(100);
+    expect(offered([], [], "a")).toHaveLength(150);
     for (const typed of ["zzz", "\u4e2d", "??"]) expect(offered(known, [], typed), typed).toEqual([]);
     // Signs that count for nothing in a name do not stand for every name.
     expect(offered(known, [], "/").every((n) => n.includes("/"))).toBe(true);
@@ -70,6 +93,6 @@ describe("the technologies that the field offers", () => {
 
   it("have a logo, each of them", () => {
     expect(LOGO_NAMES.filter((n) => !logoOf(n))).toEqual([]);
-    expect(LOGO_NAMES.length).toBeGreaterThan(550);
+    expect(LOGO_NAMES.length).toBeGreaterThan(700);
   });
 });
