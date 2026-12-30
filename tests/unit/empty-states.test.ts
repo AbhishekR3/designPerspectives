@@ -62,6 +62,37 @@ describe("an empty place", () => {
   });
 });
 
+describe("the picture above an empty page (Wave 38c)", () => {
+  const drawing = read("common/EmptyPicture.tsx");
+  const css = read("styles/base.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const kinds = [...drawing.slice(drawing.indexOf("const PICTURES")).matchAll(/^ {2}(\w+): \w+,$/gm)].map((m) => m[1]!);
+  /** What the rules for a class of the drawing say of its colours. */
+  const colours = (name: string) =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, of]) => new RegExp(`\\.${name}(?![\\w-])`).test(of!))
+      .flatMap(([, , body]) => [...body!.matchAll(/(?:^|\s)(fill|stroke): ([^;]+);/g)].map((m) => m[2]!));
+
+  it("is on every page that can be empty, and each kind is on one", () => {
+    const uses = files("").flatMap((f) => [...read(f).matchAll(/<EmptyPage\b[\s\S]*?testId=/g)].map((m) => ({ f, kind: /picture=(?:"(\w+)"|\{[^}]*"(\w+)"\})/.exec(m[0])?.slice(1).find(Boolean) })));
+    expect(uses.length).toBeGreaterThan(10);
+    expect(uses.filter((u) => !u.kind)).toEqual([]);
+    expect(kinds.length).toBeGreaterThan(8);
+    expect([...new Set(uses.map((u) => u.kind))].sort()).toEqual([...kinds].sort());
+  });
+
+  it("has no colour of its own and no text: its classes give it the colours of the theme", () => {
+    expect(drawing).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:fill|stroke|color|style|filter|opacity)=|<(?:text|title|desc|image|use|a)\b|\bid=/i);
+    // The tone of a bar is the end of its class.
+    const tones = [...drawing.matchAll(/type Tone = (.+);/g)][0]![1]!.match(/\w+/g)!;
+    const names = [...new Set([...tones.map((t) => `ep-${t}`), ...[...drawing.matchAll(/ep-[a-z]+(?:-[a-z]+)*/g)].map((m) => m[0])])];
+    expect(names.length).toBeGreaterThan(12);
+    for (const name of names) {
+      expect(colours(name).length, `${name} has a rule`).toBeGreaterThan(0);
+      for (const c of colours(name)) expect(c, name).toMatch(/^(?:none|var\(--[\w-]+\))$/);
+    }
+  });
+});
+
 describe("why Data access shows no grid", () => {
   const rows = (...kinds: AccessRow["kind"][]) => kinds.map((kind) => ({ kind }) as AccessRow);
   const columns = [{ key: "db/orders" } as AccessColumn];
