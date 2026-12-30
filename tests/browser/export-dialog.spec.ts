@@ -465,7 +465,7 @@ test.describe("texts that may be secrets", () => {
   const KEY = /sk_live_/;
   const ticks = (page: Page): Locator => page.getByTestId("export-tick");
 
-  test("the download waits for a tick on each, the dialog never holds the value, and no tick is there for the next report", async ({ page, server }) => {
+  test("the download waits for a tick on each, the dialog never holds the value, and in the next report a tick is there only for a text that is the same", async ({ page, server }) => {
     await plantKeys(server);
     // The report names costs and links one by one, those with a key too.
     await send(server, "PATCH", `/elements/${WEB}`, { cost: [{ item: `Hosting ${key(5)}`, monthly: 5 }], links: [{ label: "Wiki", url: `https://example.org/${key(6)}` }] });
@@ -499,15 +499,20 @@ test.describe("texts that may be secrets", () => {
     same(file, await byCommand(server, { allowSecretLooking: fields }));
     expect(fs.readFileSync(file, "utf-8")).toContain(key(1));
 
+    // Elsewhere, while the report is on screen.
+    await send(server, "PATCH", `/elements/${WEB}`, { notes: `Uses ${key(7)}` });
     await page.getByTestId("export-back").click();
     await make(page);
     await expect(ticks(page)).toHaveCount(6);
-    for (const tick of await ticks(page).all()) await expect(tick).not.toBeChecked();
+    const other = page.getByTestId("export-secrets").getByRole("listitem").filter({ hasText: "Notes of Web ApplicationShow it" });
+    await expect(other).toHaveCount(1);
+    await expect(other.getByTestId("export-tick")).not.toBeChecked();
+    await expect(page.getByTestId("export-tick").and(page.locator(":checked"))).toHaveCount(5);
     await expect(button).toHaveAttribute("aria-disabled", "true");
     expect(await dialog.evaluate((d) => d.outerHTML)).not.toMatch(KEY);
   });
 
-  test("the name of each leads to it and closes the dialog", async ({ page, server }) => {
+  test("the button of each leads to it and closes the dialog", async ({ page, server }) => {
     const { thread } = await plantKeys(server);
     await page.reload();
     await openDiagram(page, "landscape");
@@ -517,18 +522,20 @@ test.describe("texts that may be secrets", () => {
       [/^The text of decision \d+$/, () => expect(page.getByTestId("decisions-page")).toContainText(key(3))],
       [/^A comment on Web Application$/, () => expect(page.getByTestId(`thread-${thread}`).first()).toContainText(key(4))],
     ];
+    await openExport(page);
+    await make(page);
     for (const [name, opened] of there) {
-      await openExport(page);
-      await make(page);
       const row = page
         .getByTestId("export-secrets")
         .getByRole("listitem")
         .filter({ has: page.locator("div").filter({ hasText: name }) });
       await expect(row).toHaveCount(1);
-      await row.getByTestId("export-field-link").click();
+      await row.getByRole("button", { name: "Show it" }).click();
       await expect(dialogOf(page)).toHaveCount(0);
       await opened();
-      await page.goto(`${server.url}#/d/landscape`);
+      // Nothing was changed since, so the report is there again at once.
+      await page.getByRole("button", { name: "Back to the export" }).click();
+      await expect(page.getByTestId("export-secrets")).toBeVisible();
     }
   });
 

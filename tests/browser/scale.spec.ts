@@ -1,10 +1,10 @@
-/** Scale: on a generated 100-container model a container diagram draws, zooms and takes a selection, and the pages Model, Dependencies, History and Decisions and the search answer a press or a key, within their time budgets. */
+/** Scale: on a generated 100-container model a container diagram draws, zooms and takes a selection, and the pages Model, Dependencies, History and Decisions and the search, with all 5,000 lines too, answer a press or a key, within their time budgets. */
 
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { atomicWrite } from "../../src/core/project.js";
 import { dumpWorkspace } from "../../src/core/workspace.js";
-import type { Diagram } from "../../src/shared/types.js";
+import type { AppState, Diagram } from "../../src/shared/types.js";
 import { changesOf, largeHistory, largeWorkspace, scaleFactor, SIZE_M, writeDecisions } from "../unit/largeModel.js";
 import { cleanGit } from "./decisionHelpers.js";
 import { expect, test, type Server } from "./fixtures.js";
@@ -19,6 +19,11 @@ const BUDGET_MS = 3000 * scaleFactor; // DP_SCALE_FACTOR multiplies it (see test
  */
 const SELECT_BUDGET_MS = 400 * scaleFactor;
 const MENU_BUDGET_MS = 250 * scaleFactor;
+/**
+ * All 5,000 lines of the search, behind their button, on the same computer on 2026-12-30: 25 to 27 ms from the press, 27 to 31 ms for an
+ * arrow key in that list, 16 to 18 ms for a letter (the 250 ms floor for each).
+ */
+const LIST_BUDGET_MS = 250 * scaleFactor;
 
 /**
  * Wave 38: the fastest of up to three tries on arm64, Apple M6, 2026-12-30, five runs, load average 3. At least 3x the time measured, and more
@@ -44,7 +49,7 @@ const HISTORY_BUDGET_MS = 6000 * scaleFactor;
 
 test.use({ project: "empty" });
 
-/** The time from the next press in the page, or the next key, until every selector of `shown` is on screen and a frame with it was painted. */
+/** The time from the next press in the page, of a button or a key, until every selector of `shown` is on screen and a frame with it was painted. */
 async function pressToPaint(page: Page, shown: string[], press: () => Promise<void>): Promise<number> {
   await page.evaluate((shown) => {
     (window as unknown as { dpPainted: Promise<number> }).dpPainted = new Promise((resolve) => {
@@ -324,5 +329,38 @@ test.describe("in a repository", () => {
       await expect(rest).toHaveText(/more$/);
       return pressToPaint(page, [`${says} > :nth-child(100)`], () => rest.click());
     });
+  });
+});
+
+test("all 5,000 lines of the search are shown, gone through and narrowed down within their budgets", async ({ page, server }) => {
+  test.setTimeout(120_000);
+  atomicWrite(path.join(server.root, "architecture", "workspace.json"), dumpWorkspace(largeWorkspace(SIZE_M)));
+  await page.goto(`${server.url}#/d/containers-system-01`);
+  await page.waitForFunction(() => document.querySelectorAll(".react-flow__node").length >= 20);
+  const { relationships } = (await (await page.request.get(`${server.url}api/state`)).json()) as AppState;
+  const lines = relationships.filter((r) => r.description.includes("operation")).length;
+  expect(lines).toBeGreaterThanOrEqual(5_000);
+  await page.keyboard.press("ControlOrMeta+k");
+  const field = page.getByTestId("search-input");
+  await field.fill("operation");
+  const button = page.getByTestId("search-all-lines");
+  await expect(button).toHaveText(`Show all ${lines.toLocaleString("en-US")}`);
+  const rowAt = (n: number) => `[role="option"][aria-posinset="${n}"][aria-setsize="${lines}"][aria-selected="true"]`;
+
+  await within("browser all lines of the search", LIST_BUDGET_MS, async () => {
+    const ms = await pressToPaint(page, [rowAt(1)], () => button.click());
+    await expect(page.getByTestId("search-only")).toHaveText(`Lines, ${lines.toLocaleString("en-US")}`);
+    await page.keyboard.press("Escape");
+    await expect(button).toBeVisible();
+    return ms;
+  });
+
+  await button.click();
+  let at = 1;
+  await within("browser arrow key in all lines", LIST_BUDGET_MS, () => pressToPaint(page, [rowAt(++at)], () => page.keyboard.press("ArrowDown")));
+  await within("browser letter in all lines", LIST_BUDGET_MS, async () => {
+    await field.fill("operation ");
+    // "operation 1" leaves fewer of them.
+    return pressToPaint(page, [`[role="option"][aria-posinset="1"]:not([aria-setsize="${lines}"])`], () => page.keyboard.type("1"));
   });
 });

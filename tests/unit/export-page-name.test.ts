@@ -4,13 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { exportName } from "../../src/server/routes/export.js";
-import type { ExportFacts } from "../../src/shared/types.js";
+import type { ExportFacts, ExportSecret } from "../../src/shared/types.js";
 import { smallProject } from "./exportFixture.js";
 import { fetched, made, served } from "./exportPageFixture.js";
 
 const TODAY = "2026-12-29";
 const named = (project: string | null, more: Partial<Pick<ExportFacts, "commit" | "date" | "refused">> = {}): string =>
   exportName({ project, commit: null, date: null, refused: [], ...more } as unknown as ExportFacts, TODAY);
+const flagged = (field: string): ExportSecret => ({ field, reason: "", place: null, mark: "" });
 const NONE = `designperspectives-export-${TODAY}.html`;
 
 describe("the name of the file", () => {
@@ -49,8 +50,8 @@ describe("the name of the file", () => {
 
   it("holds nothing of a name that looks like a secret, also when it is ticked; another field that does says nothing about the name", () => {
     expect(named(null)).toBe(NONE);
-    expect(named("The shop", { refused: [{ field: "workspace.name", reason: "" }] })).toBe(NONE);
-    expect(named("The shop", { refused: [{ field: "workspace.description", reason: "" }] })).toBe(`The-shop-${TODAY}.html`);
+    expect(named("The shop", { refused: [flagged("workspace.name")] })).toBe(NONE);
+    expect(named("The shop", { refused: [flagged("workspace.description")] })).toBe(`The-shop-${TODAY}.html`);
   });
 
   it("has the commit, else the day that the page shows, else today", () => {

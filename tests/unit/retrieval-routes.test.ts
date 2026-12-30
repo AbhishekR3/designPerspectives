@@ -41,7 +41,7 @@ describe("GET /api/find", () => {
   it("keeps query and hits as they were, and adds the files", async () => {
     const c = client(project());
     const r = await find(c, "payments");
-    expect(Object.keys(r)).toEqual(["query", "hits", "files"]);
+    expect(Object.keys(r)).toEqual(["query", "hits", "counts", "files"]);
     expect(r.query).toBe("payments");
     expect(r.hits[0]).toMatchObject({ kind: "element", title: "Payments Service" });
     // The hits are what the command finds in the model, which reads no file.
@@ -77,7 +77,7 @@ describe("GET /api/find", () => {
     const problem = "The files were not searched: no word of this search tells one file from another.";
     for (const q of ["of the", "what is it", "x"]) expect((await find(c, q)).files, q).toEqual({ files: [], cut: null, problem });
     for (const q of ["", "  ", "- ?!"]) expect((await find(c, q)).files, JSON.stringify(q)).toEqual({ files: [], cut: null });
-    expect(await find(c, "")).toEqual({ query: "", hits: [], files: { files: [], cut: null } });
+    expect(await find(c, "")).toEqual({ query: "", hits: [], counts: {}, files: { files: [], cut: null } });
     expect((await c.get("/api/find")).status).toBe(422);
     expect((await c.get("/api/find", { q: "a".repeat(501) })).status).toBe(422);
   });

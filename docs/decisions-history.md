@@ -196,6 +196,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-30 | Changed (Wave 38b): the app makes the one-file form too, from the **Download** menu, where dp serves one project to the computer the person sits at, and never in a hub (the terms are in the wave file, from the owner's answers of 2026-12-29). Before, only the command made an export. Settled in the code: a process of its own without dp's keys, one export at a time, the file given once and kept for at most 10 minutes. Changed for both ways: two flagged texts with one name get two names (`NAME#2`), and a name whose ID looks like a secret, or was made from a name that does, holds a part of a hash (`element:hidden-…`), so a job that allowed such a field by its old name needs the new one, once. Corrected: the entry's list of what the report names was short of four kinds, and said that only owners that look like an e-mail address are listed (all are). |
 | 2026-12-30 | Changed (Wave 38b): the dialog starts with today as the day of the main model; before, it started with none, as the command still does. A new export right after Cancel waits a moment for the one that was told to end; before, it was refused. |
 | 2026-12-30 | Changed (Wave 38c): an export holds dp's typeface as bytes in its script, the Latin letters only, and its help has the entries that need no server. Its page policy is as before. |
+| 2026-12-30 | Changed (Wave 38b): a text that may be a secret has the button **Show it**, which leads to the very field, on the owner's wish ("give a button that quickly takes the user to the specific location of that particular secret"); before, its name was a link to the box, line, diagram, decision, note or comment that holds it, and a text of the settings, of the checklist or of a step had none. A tick now stays in the next report while the text is the same; before, no tick did. The dialog remembers the choices until the page is reloaded; before, it forgot them when it closed. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -1442,6 +1443,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---- | ------ |
 | 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
 | 2026-12-26 | Changed and built in its second step (Wave 14b), from the owner's answers of this day: BMO's prompts get pieces of code found by the words of the question. A question that names objects searches their code, one that names none the whole code folder, and files that git ignores are left out. |
+| 2026-12-30 | Changed (Wave 38b): `GET /api/find?files=all` lists every file that matches, at most 200, each with at most five places; the search of the page asks for it when somebody wants to see all files. |
 
 ## MOD-21 - Contracts: what a line carries, who uses it, and who hears when it changes
 
@@ -1528,6 +1530,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
 | 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
 | 2026-12-30 | Changed (Wave 38b): what is called exactly what was typed stands above all other groups, also when a later answer brings it; before, an answer only added groups below. The help rows are from the user guide, the how-to for drafts, the README, the commands and the help card (`docs=use`); before, also from the security model, the changelog and these decisions. |
+| 2026-12-30 | Changed (Wave 38b): a button beside the heading of a kind shows all of it, up to 1,000 of a kind that the server finds and 200 files; before, the heading said how many more match, and only another word led to them. |
 
 ## Old DEC numbers
 

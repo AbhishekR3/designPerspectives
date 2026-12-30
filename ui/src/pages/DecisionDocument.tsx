@@ -89,6 +89,19 @@ interface Doc {
   form(part: DecisionPartId): ReactNode;
 }
 
+/** The parts that are one text for a way that leads to it (`common/spot.ts`), by its name in the record. In the others each item has a mark of its own. */
+const SPOTS: Partial<Record<DecisionPartId, string>> = {
+  context: "context",
+  decision: "decision",
+  consequences: "consequences",
+  impacts: "impacts",
+  compliance: "compliance",
+  attachments: "attachments",
+  deciders: "deciders",
+  "applies-to": "appliesTo",
+  tags: "tags",
+};
+
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
 export function DecisionDocument(p: DocumentProps) {
@@ -326,7 +339,7 @@ export function DecisionDocument(p: DocumentProps) {
   const offered = (Object.keys(empty) as DecisionPartId[]).filter((part) => empty[part] && part !== open && (part !== "attachments" || attach));
 
   return (
-    <article className="dec-doc" ref={root} data-testid="decision-record">
+    <article className="dec-doc" ref={root} data-spot={`decision:${d.id}`} data-testid="decision-record">
       <div className="dec-main">
         <div className="dec-record-top">
           <span className="dec-num">{d.id}</span>
@@ -345,7 +358,9 @@ export function DecisionDocument(p: DocumentProps) {
         </div>
         {open === "kind" && form("kind")}
         <div className="dec-title-row" onClick={pressed(doc, "title")}>
-          <h2 className={`dec-title${open === "title" ? " visually-hidden" : ""}`}>{d.title}</h2>
+          <h2 className={`dec-title${open === "title" ? " visually-hidden" : ""}`} data-part="title">
+            {d.title}
+          </h2>
           {open === "title" ? form("title") : <Pencil doc={doc} part="title" />}
         </div>
         <div className="dec-state">
@@ -382,7 +397,7 @@ export function DecisionDocument(p: DocumentProps) {
           {d.extra
             .filter((s) => !s.heading)
             .map((s, i) => (
-              <Prose key={i} text={s.body} />
+              <Prose key={i} text={s.body} part={`extra:${d.extra.indexOf(s)}`} />
             ))}
           <Part doc={doc} part="context" title="Context" text={d.context} />
           <Part doc={doc} part="decision" title={d.kind === "deferred" ? "Where it stands" : "Decision"} text={d.decision} />
@@ -419,7 +434,7 @@ export function DecisionDocument(p: DocumentProps) {
           <Part doc={doc} part="triggers" title="Revisit when" empty={empty.triggers}>
             <ul className="dec-triggers" role="list">
               {d.triggers.map((t, i) => (
-                <li key={i} className={t.met ? "met" : ""}>
+                <li key={i} className={t.met ? "met" : ""} data-part={`triggers:${i}`}>
                   <label>
                     <input type="checkbox" checked={t.met} disabled={!can} onChange={() => tick(i)} data-testid={`decision-trigger-${i}`} />
                     <span>{t.text}</span>
@@ -432,7 +447,7 @@ export function DecisionDocument(p: DocumentProps) {
           {d.extra
             .filter((s) => s.heading)
             .map((s) => (
-              <section key={s.heading} className="dec-part">
+              <section key={s.heading} className="dec-part" data-part={`extra:${d.extra.indexOf(s)}`}>
                 <h3>{s.heading}</h3>
                 <Prose text={s.body} />
               </section>
@@ -492,7 +507,7 @@ function Part({ doc, part, title, text, empty = false, children }: { doc: Doc; p
   if (empty && !open) return null;
   const written = text === undefined || !!text;
   return (
-    <section className={`dec-part${open ? " open" : doc.can && written ? " can" : ""}`}>
+    <section className={`dec-part${open ? " open" : doc.can && written ? " can" : ""}`} data-part={SPOTS[part]}>
       <div className="dec-part-head">
         <h3>{title}</h3>
         {!open && written && <Pencil doc={doc} part={part} />}
@@ -524,15 +539,15 @@ function Offers({ doc, parts }: { doc: Doc; parts: DecisionPartId[] }) {
   );
 }
 
-function Prose({ text }: { text: string }) {
-  return <Markdown text={text} links className="dec-prose" />;
+function Prose({ text, part }: { text: string; part?: string }) {
+  return <Markdown text={text} links className="dec-prose" part={part} />;
 }
 
 function Alternatives({ d }: { d: Decision }) {
   return (
     <div className="dec-alts">
-      {d.alternatives.map((a) => (
-        <div key={a.name} className="dec-alt" data-testid="decision-alternative">
+      {d.alternatives.map((a, i) => (
+        <div key={a.name} className="dec-alt" data-part={`alternatives:${i}`} data-testid="decision-alternative">
           <div className="dec-alt-name">{a.name}</div>
           {a.notes && <Prose text={a.notes} />}
           {a.whyNot && (
@@ -569,7 +584,7 @@ function Links({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile(path: 
         const target = linkTarget(l);
         const named = l.title.trim() !== l.target && l.title.trim() !== target;
         return (
-          <li key={i} data-kind={l.kind}>
+          <li key={i} data-kind={l.kind} data-part={`links:${i}`}>
             {l.kind === "web" && (
               <a href={l.target} target="_blank" rel="noopener noreferrer" data-testid={`decision-link-${i}`}>
                 {named ? l.title : target}
@@ -658,7 +673,7 @@ function Facts({ doc, state, links, onReveal }: { doc: Doc; state: AppState; lin
   const row = (part: DecisionPartId, label: string, text: ReactNode, o: { asked?: boolean; beside?: boolean } = {}) => {
     if (!text && open !== part && !(o.asked && can)) return null;
     return (
-      <div className="dec-fact" key={part}>
+      <div className="dec-fact" key={part} data-part={SPOTS[part]}>
         <dt>{label}</dt>
         <dd>
           {open === part ? (
@@ -690,7 +705,7 @@ function Facts({ doc, state, links, onReveal }: { doc: Doc; state: AppState; lin
         {row("date", "Date", d.date, { asked: true })}
         {row("deciders", "Decided by", d.deciders.join(", "))}
         {d.proposedBy && (
-          <div className="dec-fact">
+          <div className="dec-fact" data-part="proposedBy">
             <dt>Proposed by</dt>
             <dd data-testid="decision-proposed-by">{d.proposedBy}</dd>
           </div>

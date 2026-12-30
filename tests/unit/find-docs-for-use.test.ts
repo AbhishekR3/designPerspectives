@@ -52,7 +52,8 @@ describe("GET /api/find?docs=use", () => {
     const index = searchIndex({ ...((await ok(c.get("/api/state"))) as AppState), pinned: [] }, () => "x");
     for (const q of ["undo an apply", "Undo an apply"]) {
       const { groups, found } = instantGroups(index, q, []);
-      const answer = { hits: await hitsFor(c, q, { docs: "use" }), all: true, files: [] };
+      const { hits, counts } = (await ok(find(c, q, { docs: "use" }))) as FindResponse;
+      const answer = { hits, counts, files: [] };
       const [first] = exactFirst([...groups, ...laterGroups(index, q, answer, found, { roles: true, reference: true })], q);
       expect([first!.title, first!.rows.map((r) => [r.kind, r.label, r.target])]).toEqual([
         "Exactly this name",
@@ -90,15 +91,14 @@ describe("GET /api/find?docs=use", () => {
     const c = client();
     const index = searchIndex({ ...((await ok(c.get("/api/state"))) as AppState), pinned: [] }, () => "x");
     let counted = 0;
-    for (const q of ["keyboard", "stickies", "screenshot", "checklist item", "zoom", "undo"]) {
-      const hits = await hitsFor(c, q, { docs: "use" });
-      const all = hits.length < Number(LIMIT);
-      const docs = hits.filter(isDoc).length;
-      if (!all || docs <= 5) continue;
-      const help = laterGroups(index, q, { hits, all, files: [] }, instantGroups(index, q, []).found, { roles: true, reference: true }).find((g) => g.id === "help")!;
-      expect([help.rows.length, help.more], q).toEqual([5, docs - 5]);
-      expect(docs, q).toBe(sectionsWith(q));
-      counted++;
+    for (const q of ["keyboard", "stickies", "screenshot", "checklist item", "zoom", "undo", "draft"]) {
+      const { hits, counts } = (await ok(find(c, q, { docs: "use" }))) as FindResponse;
+      const docs = sectionsWith(q);
+      if (docs <= 5) continue;
+      const help = laterGroups(index, q, { hits, counts, files: [] }, instantGroups(index, q, []).found, { roles: true, reference: true }).find((g) => g.id === "help")!;
+      expect([help.rows.length, help.more, help.total], q).toEqual([5, docs - 5, docs]);
+      // The answer has no room for all of them, and says how many there are all the same.
+      if (docs > hits.filter(isDoc).length) counted++;
     }
     expect(counted).toBeGreaterThan(0);
   });

@@ -359,8 +359,8 @@ export function AttachmentStrip({
   return (
     <>
       <ul className="att-strip" data-testid={testId} aria-label="Attached files">
-        {items.map((a) => (
-          <li key={attachmentKey(a)} className="att-item">
+        {items.map((a, i) => (
+          <li key={attachmentKey(a)} className="att-item" data-part={i}>
             {isStored(a) ? (
               ATTACHMENT_TYPE_INFO[a.type].opens === "image" ? (
                 <Thumb a={a} onOpen={() => void open(a)} />
@@ -517,7 +517,7 @@ export function AttachmentsSection({
   const count = items?.length ?? 0;
   if (!count && !edits) return null;
   return (
-    <Section title="Attachments" count={count} testId="section-attachments" plain>
+    <Section title="Attachments" count={count} testId="section-attachments" part="dp.attachments" plain>
       <div className="fields">
         <AttachmentStrip items={items} onRemove={edits ? (a) => change({ remove: [attachmentKey(a)] }) : undefined} />
         {count === 0 && <p className="muted small">Nothing attached.</p>}

@@ -35,13 +35,14 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
   return (
     <>
       <Fields loose>
-        <TextField label="Name" value={element.name} onCommit={(v) => p.onRename(element.id, v)} testId="field-name" autoFocus={!state.readOnly && p.focusName} />
+        <TextField label="Name" value={element.name} onCommit={(v) => p.onRename(element.id, v)} testId="field-name" part="name" autoFocus={!state.readOnly && p.focusName} />
         <TextField
           label="Description"
           value={element.description}
           multiline
           onCommit={(v) => save({ description: v })}
           testId="field-description"
+          part="description"
           hint={editable && !element.description.trim() ? p.hint("descriptions", element.id) : undefined}
         />
         {element.kind !== "person" && (
@@ -66,6 +67,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
             suggestions={state.technologies}
             onChange={(v) => save({ technology: v })}
             testId="field-technology"
+            part="technology"
             hint={editable && !element.technologies.length ? p.hint("technology", element.id) : undefined}
           />
         )}
@@ -76,6 +78,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
           placeholder={!element.owner.trim() && inherited.from ? inherited.owner : undefined}
           onCommit={(v) => save({ owner: v })}
           testId="field-owner"
+          part="dp.owner"
         />
       </Fields>
       {/* Outside the fieldset: the button stays usable in a version that cannot be changed. */}
@@ -104,6 +107,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
                 <select
                   value={element.tags[g.name] ?? ""}
                   data-testid={`tag-${g.name}`}
+                  data-part={`dp.tag.${g.name}`}
                   title={g.description || undefined}
                   aria-description={g.description || undefined}
                   onChange={(e) => save({ tags: { [g.name]: e.target.value || null } })}
@@ -126,9 +130,16 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
       <Discussion target={{ type: "element", id: element.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={element.id} />
       {element.kind !== "person" && !state.readOnly && (
-        <Section title="Running system" count={(element.runUrl ? 1 : 0) + (element.otelService ? 1 : 0)} testId="sec-running">
-          <TextField label="Address it runs at" value={element.runUrl} placeholder="http://localhost:3000/" onCommit={(v) => save({ runUrl: v })} testId="field-run-url" />
-          <TextField label="Service name in trace files" value={element.otelService} placeholder={element.id} onCommit={(v) => save({ otelService: v })} testId="field-otel-service" />
+        <Section title="Running system" count={(element.runUrl ? 1 : 0) + (element.otelService ? 1 : 0)} testId="sec-running" part="running">
+          <TextField label="Address it runs at" value={element.runUrl} placeholder="http://localhost:3000/" onCommit={(v) => save({ runUrl: v })} testId="field-run-url" part="dp.run.url" />
+          <TextField
+            label="Service name in trace files"
+            value={element.otelService}
+            placeholder={element.id}
+            onCommit={(v) => save({ otelService: v })}
+            testId="field-otel-service"
+            part="dp.otel.service"
+          />
           <p className="muted small">
             A local or test address. It is saved with the model. System testing forwards calls for this element here. In trace files, spans match this element by the file they ran in (its code paths)
             or by this service name (default: its ID or name).
@@ -141,6 +152,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
           title="Characteristics"
           count={element.characteristics.length}
           testId="sec-characteristics"
+          part="dp.characteristics"
           plain
           footer={
             p.onOpenTable &&
@@ -160,33 +172,33 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
         </Section>
       )}
       {has("cost") && element.kind !== "person" && (
-        <Section title={`Cost${element.costRollup ? ` · ${formatMoney(element.costRollup, state.costSettings.currency)}/mo` : ""}`} count={element.cost.length} testId="sec-cost">
+        <Section title={`Cost${element.costRollup ? ` · ${formatMoney(element.costRollup, state.costSettings.currency)}/mo` : ""}`} count={element.cost.length} testId="sec-cost" part="dp.cost">
           <CostEditor element={element} currency={state.costSettings.currency} partial={!!state.partial} onSave={(r) => save({ cost: r })} />
         </Section>
       )}
       {has("details") && (
-        <Section title="Details" count={element.details.length} testId="sec-details">
+        <Section title="Details" count={element.details.length} testId="sec-details" part="dp.details">
           <DetailsEditor tables={element.details} onSave={(t) => save({ details: t })} />
         </Section>
       )}
       {has("notes") && (
-        <Section title="Notes" count={element.notes ? 1 : 0} testId="sec-notes">
+        <Section title="Notes" count={element.notes ? 1 : 0} testId="sec-notes" part="notes">
           <NotesEditor value={element.notes} onSave={(v) => save({ notes: v })} canAttach={editable && !!state.can.attach} />
         </Section>
       )}
       {has("notes") && <AttachmentsSection target={{ type: "element", id: element.id }} items={element.attachments} canEdit={editable} canAttach={!!state.can.attach} mutate={p.mutate} />}
       {has("tradeoffs") && (
-        <Section title="Tradeoffs" count={element.tradeoffs.length} testId="sec-tradeoffs">
+        <Section title="Tradeoffs" count={element.tradeoffs.length} testId="sec-tradeoffs" part="dp.tradeoffs">
           <TradeoffsEditor rows={element.tradeoffs} onSave={(r) => save({ tradeoffs: r })} />
         </Section>
       )}
       {has("usage") && (
-        <Section title="Usage" count={element.usage.length} testId="sec-usage">
+        <Section title="Usage" count={element.usage.length} testId="sec-usage" part="dp.usage">
           <UsageEditor rows={element.usage} frequencies={state.enums.frequencies} onSave={(r) => save({ usage: r })} />
         </Section>
       )}
       {has("sensitive") && (
-        <Section title="Sensitive information" count={element.sensitive.length} testId="sec-sensitive">
+        <Section title="Sensitive information" count={element.sensitive.length} testId="sec-sensitive" part="dp.sensitive">
           <SensitiveEditor rows={element.sensitive} levels={state.enums.sensitivity} onSave={(r) => save({ sensitive: r })} />
         </Section>
       )}
@@ -195,6 +207,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
           title="Code"
           count={element.codePaths.length}
           testId="sec-code"
+          part="dp.code.paths"
           footer={element.kind !== "person" && element.codePaths.length > 0 ? <OpenCodeDiagram onOpen={() => p.onOpen(`code-${element.id}`)} /> : undefined}
         >
           <CodePaths paths={element.codePaths} onSave={(paths) => save({ codePaths: paths })} />
@@ -204,12 +217,12 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
         </Section>
       )}
       {has("code") && <KeyCodeSection element={element} editable={editable} save={(patch) => save(patch)} onOpenFile={p.onOpenFile} onPropose={p.onProposeKeyCode} modelRef={state.model.ref} />}
-      <Section title="Links" count={element.links.length + (element.url ? 1 : 0)}>
+      <Section title="Links" count={element.links.length + (element.url ? 1 : 0)} part="dp.links">
         <Fields>
-          <TextField label="Main link (URL)" value={element.url} onCommit={(v) => save({ url: v })} placeholder="https://" />
+          <TextField label="Main link (URL)" value={element.url} onCommit={(v) => save({ url: v })} placeholder="https://" part="url" />
           <ul className="links">
             {element.links.map((l, i) => (
-              <li key={i}>
+              <li key={i} data-part={i}>
                 <a href={l.url} target="_blank" rel="noreferrer">
                   {l.label || l.url}
                 </a>

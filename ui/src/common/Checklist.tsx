@@ -511,6 +511,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
     <li
       className={`cl-item${done ? " done" : ""}${skipped ? " skipped" : ""}${wrong ? " wrong" : ""}`}
       data-testid={`checklist-item-${item.id}`}
+      data-spot={`task:${item.id}`}
       data-status={item.status}
       data-kind={item.kind}
       data-rule={item.rule ?? undefined}

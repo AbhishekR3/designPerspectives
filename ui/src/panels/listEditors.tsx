@@ -99,7 +99,7 @@ export function Rows<T extends object>({
   return (
     <div data-testid={testId} ref={box}>
       {draft.map((r, i) => (
-        <div className="rowed" key={i}>
+        <div className="rowed" key={i} data-part={i}>
           {render(
             r,
             (patch, commit) => update(i, patch, commit),
@@ -138,6 +138,7 @@ export function NotesEditor({ value, onSave, canAttach = false }: { value: strin
       placeholder="Free-form notes about this object…"
       onCommit={onSave}
       testId="field-notes"
+      part="dp.notes"
       onPasteFiles={
         canAttach
           ? (e, insert) => {
@@ -195,27 +196,33 @@ export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSav
     <div data-testid="details" ref={box}>
       <p className="muted small edit-only">Do not store passwords or keys here; name where they are kept.</p>
       {draft.map((t, i) => (
-        <div className="detail-table" key={i} data-testid={`detail-${i}`}>
+        <div className="detail-table" key={i} data-part={i} data-testid={`detail-${i}`}>
           <div className="row">
-            <input className="detail-title" value={t.title} onChange={(e) => set(i, { ...t, title: e.target.value })} onBlur={() => commit()} aria-label="Table title" />
+            <input className="detail-title" value={t.title} onChange={(e) => set(i, { ...t, title: e.target.value })} onBlur={() => commit()} aria-label="Table title" data-part="title" />
             <button className="icon edit-only" aria-label="Remove table" title="Remove table" onClick={() => commit(draft.filter((_, j) => j !== i))}>
               ×
             </button>
           </div>
           <table>
             <thead>
-              <tr>
+              <tr data-part="columns">
                 {t.columns.map((c, k) => (
                   <th key={k}>
-                    <input value={c} onChange={(e) => set(i, { ...t, columns: t.columns.map((x, m) => (m === k ? e.target.value : x)) })} onBlur={() => commit()} aria-label="Column name" />
+                    <input
+                      value={c}
+                      onChange={(e) => set(i, { ...t, columns: t.columns.map((x, m) => (m === k ? e.target.value : x)) })}
+                      onBlur={() => commit()}
+                      aria-label="Column name"
+                      data-part={k}
+                    />
                   </th>
                 ))}
                 <th />
               </tr>
             </thead>
-            <tbody>
+            <tbody data-part="rows">
               {t.rows.map((r, ri) => (
-                <tr key={ri}>
+                <tr key={ri} data-part={ri}>
                   {r.map((cell, k) => (
                     <td key={k}>
                       <input
@@ -223,6 +230,7 @@ export function DetailsEditor({ tables, onSave }: { tables: DetailTable[]; onSav
                         onChange={(e) => set(i, { ...t, rows: t.rows.map((x, m) => (m === ri ? x.map((y, n) => (n === k ? e.target.value : y)) : x)) })}
                         onBlur={() => commit()}
                         aria-label={`${t.columns[k] || "Value"}, row ${ri + 1}`}
+                        data-part={k}
                       />
                     </td>
                   ))}
@@ -284,7 +292,7 @@ export function TradeoffsEditor({ rows, onSave }: { rows: Tradeoff[]; onSave(r: 
             <option value="cost">Cost</option>
             <option value="risk">Risk</option>
           </select>
-          <input value={r.text} placeholder="What is the tradeoff?" onChange={(e) => set({ text: e.target.value })} onBlur={commit} />
+          <input value={r.text} placeholder="What is the tradeoff?" onChange={(e) => set({ text: e.target.value })} onBlur={commit} data-part="text" />
         </>
       )}
     />
@@ -307,7 +315,7 @@ export function UsageEditor({ rows, frequencies, onSave }: { rows: Usage[]; freq
       testId="usage"
       render={(r, set, commit) => (
         <div className="stack">
-          <input value={r.users} placeholder="Who uses it?" onChange={(e) => set({ users: e.target.value })} onBlur={commit} />
+          <input value={r.users} placeholder="Who uses it?" onChange={(e) => set({ users: e.target.value })} onBlur={commit} data-part="users" />
           <div className="row">
             <select value={r.frequency} onChange={(e) => set({ frequency: e.target.value }, true)} aria-label="How often">
               {frequencies.map((f) => (
@@ -316,7 +324,7 @@ export function UsageEditor({ rows, frequencies, onSave }: { rows: Usage[]; freq
                 </option>
               ))}
             </select>
-            <input value={r.volume ?? ""} placeholder="Volume (optional)" onChange={(e) => set({ volume: e.target.value })} onBlur={commit} />
+            <input value={r.volume ?? ""} placeholder="Volume (optional)" onChange={(e) => set({ volume: e.target.value })} onBlur={commit} data-part="volume" />
           </div>
         </div>
       )}
@@ -340,7 +348,7 @@ export function SensitiveEditor({ rows, levels, onSave }: { rows: SensitiveItem[
       testId="sensitive"
       render={(r, set, commit) => (
         <>
-          <input value={r.item} placeholder="Document or information" onChange={(e) => set({ item: e.target.value })} onBlur={commit} />
+          <input value={r.item} placeholder="Document or information" onChange={(e) => set({ item: e.target.value })} onBlur={commit} data-part="item" />
           <select value={r.level} onChange={(e) => set({ level: e.target.value }, true)} aria-label="Level">
             {levels.map((l) => (
               <option key={l} value={l}>
@@ -577,7 +585,7 @@ export function CharacteristicsEditor({
         const details = `${base}-${i}`;
         const shown = open.has(name);
         return (
-          <div className="char-row" key={name}>
+          <div className="char-row" key={name} data-part={own.has(name) ? element.characteristics.indexOf(own.get(name)!) : undefined}>
             <div className="row">
               <span className="char-name">{name}</span>
               <DrivingToggle name={name} driving={!!r.driving} onSave={save && ((driving) => save({ driving: driving || null }))} />
@@ -606,9 +614,13 @@ export function CharacteristicsEditor({
               <span className="small char-gap">{gap !== null ? `Gap: ${gapText(gap)}` : <span className="muted">{noGapText(r.rating, needed?.target)}</span>}</span>
             </div>
             {save ? (
-              <TextField label={`${name}, why`} hideLabel value={r.note ?? ""} placeholder="Why this rating? (optional)" onCommit={(note) => save({ note: note.trim() ? note : null })} />
+              <TextField label={`${name}, why`} hideLabel value={r.note ?? ""} placeholder="Why this rating? (optional)" onCommit={(note) => save({ note: note.trim() ? note : null })} part="note" />
             ) : (
-              r.note && <span className="small">{r.note}</span>
+              r.note && (
+                <span className="small" data-part="note">
+                  {r.note}
+                </span>
+              )
             )}
             {shown && <RatingDetails id={details} testId={`char-details-${name}`} stored={isStars(r.rating) || isStars(r.target)} row={r} def={defs.find((d) => d.name === name)} />}
           </div>
@@ -660,7 +672,7 @@ export function CostEditor({
         render={(r, set, commit) => (
           <div className="stack">
             <div className="row">
-              <input value={r.item} placeholder="What (e.g. 3 VMs, licence)" onChange={(e) => set({ item: e.target.value })} onBlur={commit} />
+              <input value={r.item} placeholder="What (e.g. 3 VMs, licence)" onChange={(e) => set({ item: e.target.value })} onBlur={commit} data-part="item" />
               <input
                 type="number"
                 min={0}
@@ -672,7 +684,7 @@ export function CostEditor({
                 style={{ width: 90, flex: "none" }}
               />
             </div>
-            <input className="small" value={r.note ?? ""} placeholder="Note (optional)" onChange={(e) => set({ note: e.target.value })} onBlur={commit} />
+            <input className="small" value={r.note ?? ""} placeholder="Note (optional)" onChange={(e) => set({ note: e.target.value })} onBlur={commit} data-part="note" />
           </div>
         )}
       />
@@ -700,6 +712,7 @@ export function ExampleFields({
   label = "Example data",
   what = "this relationship",
   trim = trimSample,
+  parts,
 }: {
   example: string;
   format: string;
@@ -709,10 +722,12 @@ export function ExampleFields({
   /** Who holds the sample, as the server names it in its refusal: "this relationship" or `stage "Parse"`. */
   what?: string;
   trim?(s: string): string;
+  /** The names of the two fields, as `part` of a `TextField`. */
+  parts?: { example: string; format: string };
 }) {
   return (
     <>
-      <TextField label="Data format" value={format} placeholder="e.g. JSON event, CSV row, SQL" onCommit={(v) => onSave({ format: v })} testId={testId && `${testId}-format`} />
+      <TextField label="Data format" value={format} placeholder="e.g. JSON event, CSV row, SQL" onCommit={(v) => onSave({ format: v })} testId={testId && `${testId}-format`} part={parts?.format} />
       <TextField
         label={label}
         value={example}
@@ -722,6 +737,7 @@ export function ExampleFields({
         onCommit={(v) => onSave({ example: v })}
         check={(v) => sampleProblem(v, example, what, trim)}
         testId={testId}
+        part={parts?.example}
       />
     </>
   );

@@ -384,8 +384,8 @@ export function ContractSection({
   const ownLineMarkable = markableOf(data, rel.id);
 
   return (
-    <section className="p-section contracts" ref={root} data-contracts={rel.id} data-testid="sec-rel-contracts">
-      <button type="button" ref={head} className="p-section-head" onClick={() => setChoice(!open)} aria-expanded={open} aria-controls={open ? bodyId : undefined}>
+    <section className="p-section contracts" ref={root} data-contracts={rel.id} data-part="dp.contract" data-testid="sec-rel-contracts">
+      <button type="button" ref={head} className="p-section-head" onClick={() => setChoice(!open)} aria-expanded={open} aria-controls={open ? bodyId : undefined} data-unfold>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
         {count ? <span className="count">{count}</span> : null}
         {toLook > 0 && <span className="contract-head-look">{toLook} to look at</span>}
@@ -421,7 +421,7 @@ export function ContractSection({
                 const key = refKey(ref);
                 const row = rowOf(data, rel.id, ref);
                 return (
-                  <div key={key} className="contract-card" data-testid="contract-card">
+                  <div key={key} className="contract-card" data-part={i} data-testid="contract-card">
                     <div className="contract-title">{contractText(ref)}</div>
                     {ref.kind === "sample" && !ref.file && <p className="muted small">Uses the example data of this relationship.</p>}
                     {!isKind(ref.kind) && <p className="muted small">This version of dp cannot read it, and keeps it as it is.</p>}

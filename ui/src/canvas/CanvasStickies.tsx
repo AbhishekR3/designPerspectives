@@ -216,6 +216,7 @@ export function CanvasStickies({ diagram }: { diagram: Diagram }) {
               data-sticky-id={s.id}
               data-on={placeOf(s).on ?? ""}
               data-testid={`sticky-${s.id}`}
+              data-spot={`sticky:${s.id}`}
               role="group"
               tabIndex={0}
               aria-label={`Sticky note, ${stuckTo(diagram, placeOf(s).on)}: ${s.text.slice(0, 80)}.${canEdit ? " Enter edits it, Delete removes it." : ""}`}

@@ -127,6 +127,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       ref={root}
       className="dreview-row"
       data-testid={`review-row-${id}`}
+      data-spot={`task:${id}`}
       data-review-row={id}
       data-return={id}
       data-state={state}

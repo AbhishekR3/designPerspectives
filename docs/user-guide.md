@@ -2212,10 +2212,19 @@ It is one project in one version: the model on disk, or a git commit. A draft is
    not in it.
 4. Press **Download**. Your browser saves a file such as `Big-Bank-plc-2026-12-30.html`. dp keeps no copy.
 
-- **A text that may be a secret** stands at the top of the report, in most cases with a link to it. Look at it: everybody who gets the page can read it.
-  If it is a secret, change it in the model and make the page again. If it is none, tick **Leave it in, it is no secret**. Until each such text has a
-  tick, **Download** does not work. When the name of a part may be the secret itself, the window names no part at all: each line says only what kind
-  of text it is, and its ID.
+- **A text that may be a secret** stands at the top of the report. **Show it** closes the window and leads to that very text: the field, the row of a
+  list, the step of a flow, the part of a decision or the setting has the focus, and an outline for a moment. Look at it: everybody who gets the page
+  can read it. If it is a secret, change it there. Then press **Back to the export** in the notice: what you chose and ticked is still there, and
+  when something was changed, the page is made again. If it is no secret, tick **Leave it in, it is no secret**. Until each such text has a tick,
+  **Download** does not work.
+- A tick counts for as long as the text is the same. When the text changes, the next report asks about it again. What you chose and ticked is forgotten
+  when you reload the page or sign out.
+- A text that dp cannot lead to has no **Show it**. The line names the file that it stands in, and **Copy path** copies the path. That is so for a
+  few fields of the files that dp only keeps, and for some fields of a git version, which nobody can change.
+- When the export is of another version than the one on screen, **Show it** opens that version. When your lens hides the part that the text is in, that
+  part is shown for this box for now, and the notice says so.
+- When the name of a part may be the secret itself, the window names no part at all: each line says only what kind of text it is, and its ID. The way to
+  such a part writes its name neither into the address nor into the title of the browser's tab.
 - **Where you find it:** when dp serves one project to the computer you sit at, also with `--read-only`. Everybody who can open the project and sees all
   of it can make an export. The entry is not there in a hub, for a role with a "Cannot see" list, in a browser on another computer, or when dp also
   answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
@@ -2312,9 +2321,17 @@ No LLM is used, and nothing leaves your computer.
 
 What is called exactly what you typed stands at the top, in the group **Exactly this name**, whatever kind of thing it is. Capital letters do not
 count. Everything else that comes later goes below what is there. The row that you went to stays chosen when more comes in, and the list scrolls
-along with it. Most groups show five rows, elements ten, and the head of a group says when there are more; type more to narrow it. When dp has
-more matches than it sends, a line under the list says that. Roles are there only for people who may manage them.
+along with it. Roles are there only for people who may manage them.
 
+**All of one kind.** Most groups show five rows, elements ten. When a kind has more, a button beside its name shows all of it, for example
+**Show all 34** beside **Files**. The list then has that kind alone, with its name and number above it, and what you type goes on inside it.
+**Back to all kinds**, Escape or an empty field leads back to all of them. The next Escape closes the search; the × closes it at once. With the
+keyboard, Tab leads from the field to the buttons.
+
+- There is no limit for elements, lines, diagrams, flows and pages. Of any other kind dp lists the best 1,000, and of the files the best 200.
+  When there are more, the line above the list says so: "Help, the first 1,000 of 1,480".
+- Each file is there once, with the lines that fit below it, at most five. "Code · 5 of 14 places" says that a file has more of them. At most 100
+  of the files are attached ones.
 - The help here is what you need to use dp: this guide, the how-to for drafts, the README, the commands and the help card. A row opens the help card at that place. The
   search in the help card and `dp help` look through dp's other documents too, such as the [how-to for drafts](planned-change.md) and the changelog.
 - The search does not look at owners, tags or characteristics. For an owner, use the search of the page [Model](#the-model-as-tables).
@@ -2322,7 +2339,8 @@ more matches than it sends, a line under the list says that. Roles are there onl
   of it. dp says so; search again to go on.
 - To find one exact name in the code, type `where NAME` in the BMO chat, or run `dp find NAME --code`. `dp find WORDS` searches from a terminal.
 - The search belongs to one project, so the pages of a hub (home, catalog, history) have none. Open a project first. The [help card](#help)
-  there searches dp's own help. A [static export](#static-export) has the part that answers at once.
+  there searches dp's own help. A [static export](#static-export) has the part that answers at once, with the buttons that show all of
+  a kind.
 
 ### Help
 

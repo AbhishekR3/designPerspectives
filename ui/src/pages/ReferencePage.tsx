@@ -431,7 +431,7 @@ function EntryView({
   ];
   const hubEntryInProject = !hubPage && e.scope === "hub";
   return (
-    <article className="dec-record ref-entry" data-testid="reference-entry">
+    <article className="dec-record ref-entry" data-spot={`reference:${e.slug}`} data-testid="reference-entry">
       <div className="dec-record-top">
         <span className="muted">{REFERENCE_KIND_LABEL[e.kind]}</span>
         {e.scope === "hub" && !hubPage && <span className="ref-badge">Hub</span>}
@@ -449,7 +449,7 @@ function EntryView({
           </>
         )}
       </div>
-      <h2 className="dec-title" ref={title} tabIndex={-1}>
+      <h2 className="dec-title" ref={title} tabIndex={-1} data-part="title">
         {e.title}
       </h2>
       {hubEntryInProject && (
@@ -477,13 +477,13 @@ function EntryView({
         {e.tags.length > 0 && (
           <>
             <dt>Tags</dt>
-            <dd>{e.tags.join(", ")}</dd>
+            <dd data-part="tags">{e.tags.join(", ")}</dd>
           </>
         )}
         {e.characteristics.length > 0 && (
           <>
             <dt>Characteristics</dt>
-            <dd>{e.characteristics.join(", ")}</dd>
+            <dd data-part="characteristics">{e.characteristics.join(", ")}</dd>
           </>
         )}
         {rules.known.length + rules.unknown.length > 0 && (
@@ -514,8 +514,10 @@ function EntryView({
             <dt>Sources</dt>
             <dd>
               <ul className="ref-sources">
-                {e.sources.map((s) => (
-                  <li key={s}>{s}</li>
+                {e.sources.map((s, i) => (
+                  <li key={s} data-part={`sources:${i}`}>
+                    {s}
+                  </li>
                 ))}
               </ul>
             </dd>
@@ -529,11 +531,11 @@ function EntryView({
           </code>
         </dd>
       </dl>
-      {e.intro.trim() && <Markdown text={e.intro} links className="ref-section" />}
+      {e.intro.trim() && <Markdown text={e.intro} links className="ref-section" part="intro" />}
       {sections
         .filter((s) => s.text.trim())
         .map((s) => (
-          <section key={s.id} className="ref-section" aria-label={s.heading}>
+          <section key={s.id} className="ref-section" aria-label={s.heading} data-part={s.id.replace(/^known:/, "")}>
             <h3>{s.heading}</h3>
             <Markdown text={s.text} links />
           </section>

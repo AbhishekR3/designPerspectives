@@ -10,6 +10,7 @@ import { plural } from "./plural";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
+import { keepInSight } from "./spot";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import { unsavedChanged, type GuardScope } from "./unsavedRegistry";
 import { dialogOpen, isTyping, typingNow } from "../panels/formParts";
@@ -503,7 +504,7 @@ function ThreadView({
   const mine = (author: string) => c.canModerate || (!!c.me && c.me.toLowerCase() === author.toLowerCase());
   const askName = c.me ? undefined : { value: name, onChange: setName };
   return (
-    <li className={`thread ${t.status}`} data-testid={`thread-${t.id}`} data-kind={t.kind}>
+    <li className={`thread ${t.status}`} data-testid={`thread-${t.id}`} data-spot={`comment:${t.id}`} data-kind={t.kind}>
       <div className="thread-head">
         <KindChip kind={t.kind} />
         <strong>{t.author}</strong>
@@ -543,7 +544,7 @@ function ThreadView({
       {t.replies.length > 0 && (
         <ul className="replies">
           {t.replies.map((r) => (
-            <li key={r.id} data-testid={`reply-${r.id}`}>
+            <li key={r.id} data-part={r.id} data-testid={`reply-${r.id}`}>
               <div className="thread-head">
                 <strong>{r.author}</strong>
                 <span className="muted" title={new Date(r.at).toLocaleString()}>
@@ -660,29 +661,6 @@ export function UnreadableFiles({ files, noun, testId }: { files: readonly Unrea
 }
 
 // ---------------------------------------------------------------- the block in a details panel
-
-/** How long a thread that was asked for is kept in sight while the panel fills in. */
-const SETTLE_MS = 4000;
-
-/**
- * Scrolls to a thread, and again each time what stands around it in the panel changes its size: figures that come from the server
- * after the panel is shown would push it out of sight. Only for a moment, and not once the person does something. Returns the end of it.
- */
-function keepInSight(thread: HTMLElement): () => void {
-  const show = () => thread.scrollIntoView({ block: "nearest" });
-  show();
-  const sizes = new ResizeObserver(show);
-  for (const part of thread.closest(".panel")?.querySelectorAll(".panel-body") ?? []) sizes.observe(part);
-  const acts = ["wheel", "touchmove", "pointerdown", "keydown"];
-  const stop = () => {
-    sizes.disconnect();
-    window.clearTimeout(timer);
-    for (const a of acts) window.removeEventListener(a, stop, true);
-  };
-  const timer = window.setTimeout(stop, SETTLE_MS);
-  for (const a of acts) window.addEventListener(a, stop, true);
-  return stop;
-}
 
 /**
  * The thread asked for with `CommentsApi.show`, once a list that holds it (`among`) is on screen: `bring` makes the list show it

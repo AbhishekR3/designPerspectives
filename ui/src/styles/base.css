@@ -171,6 +171,11 @@ textarea:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* The text that a way led to, for a moment (common/spot.ts): a line around it, which takes no room. */
+[data-lit] {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
 .chips:focus-within,
 .search-input:focus-within {
   outline: 2px solid var(--accent);

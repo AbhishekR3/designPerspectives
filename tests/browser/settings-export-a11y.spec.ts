@@ -167,13 +167,14 @@ test.describe("the export dialog", () => {
     const dialog = page.getByRole("dialog");
     for (const button of await dialog.locator(".export-report").getByRole("button").all()) await expect(button).toHaveAccessibleName(new RegExp(`^${await button.innerText()}`));
     await expect(dialog.getByRole("button", { name: "Put it in: The checklist" })).toHaveText("Put it in");
+    // Each of the two says of which text it is.
+    await expect(dialog.getByRole("button", { name: /^Show it: Description of ./ })).toHaveCount(2);
   });
 
   test("in the report what can be pressed in a line of text is underlined", async ({ page, server }) => {
     await twoSecrets(server);
     await openExport(page);
     await make(page);
-    await expect(page.getByTestId("export-field-link").first()).toHaveCSS("text-decoration-line", "underline");
     await expect(page.getByTestId("export-put-in-checklist")).toHaveCSS("text-decoration-line", "underline");
   });
 });

@@ -62,6 +62,7 @@ import {
   type DesignReviewResponse,
   type Diagram,
   type DiagramNode,
+  type FindCounts,
   type FindingsResponse,
   type HistoryList,
   type HomeDiagrams,
@@ -943,13 +944,13 @@ describe.skipIf(!RUN_L)("the page Model, Dependencies, the search and the home p
   it("finds what is typed letter by letter, in the page and on the server", { timeout: TIMEOUT }, async () => {
     const word = "operation";
     const res = await timedBest("L GET /api/find, as the search asks", BUDGET.searchFind, () => c.get("/api/find", { q: word, files: "0", docs: "use", limit: "50" }));
-    const { hits } = res.json() as { hits: BmoFindHit[] };
+    const { hits, counts } = res.json() as { hits: BmoFindHit[]; counts: FindCounts };
     expect(hits).toHaveLength(50);
     const rows = await timedBest("L search: a word typed letter by letter", BUDGET.searchTyped, () => {
       const index = searchIndex(state, () => "");
       let instant = instantGroups(index, "", []);
       for (let n = 1; n <= word.length; n++) instant = instantGroups(index, word.slice(0, n), []);
-      return [...instant.groups, ...laterGroups(index, word, { hits, all: false, files: [] }, instant.found, { roles: true, reference: true })].flatMap((g) => g.rows);
+      return [...instant.groups, ...laterGroups(index, word, { hits, counts, files: [] }, instant.found, { roles: true, reference: true })].flatMap((g) => g.rows);
     });
     expect(rows.length).toBeGreaterThan(0);
   });

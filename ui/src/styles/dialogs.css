@@ -634,32 +634,76 @@ kbd {
   border-bottom-color: var(--accent);
   box-shadow: inset 0 -1px 0 var(--accent);
 }
+/* A row for each group. The buttons are no part of the list box, so they stand beside it in the document and take the same rows. */
 .search-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   padding: 0 var(--space-2) var(--space-2);
   max-height: min(60vh, 520px);
   overflow-y: auto;
   /* SearchBox.tsx keeps the chosen row in place itself. */
   overflow-anchor: none;
 }
-/* It stays in sight above the rows of its group. */
-.search-group-head {
-  position: sticky;
-  top: 0;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
+.search-results:focus {
+  outline: none;
+}
+.search-groups {
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+}
+/* It stays in sight above the rows of its group, and so does the button at its right. */
+.search-group-head,
+.search-only {
   padding: var(--space-3) var(--space-3) var(--space-1);
   background: var(--float);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
-.search-more {
-  margin-left: auto;
-  font-weight: 400;
+.search-group-head {
+  position: sticky;
+  top: 0;
+}
+.search-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 var(--space-2);
+}
+/* As tall as the group, so that its button stays in sight as long as the heading does. What is pressed beside the button is the row below. */
+.search-all {
+  grid-column: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.search-all button {
+  position: sticky;
+  top: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  pointer-events: auto;
+}
+.search-all button,
+.search-only button {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: inherit;
+  white-space: nowrap;
+}
+.search-only button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  margin: calc(-1 * var(--space-1)) 0;
 }
 /* One row: the icon, the name with what it is at the right, and where it is below them. */
-.search-results button {
+.search-results [role="option"] {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -676,7 +720,7 @@ kbd {
   scroll-margin-top: 36px;
 }
 /* The keyboard is on this row while the field has the focus: the bar shows it where the ground alone is too faint. */
-.search-results button.on {
+.search-results [role="option"].on {
   border-left: 3px solid var(--accent);
   padding-left: calc(var(--space-3) - 3px);
   background: var(--raise);
@@ -686,6 +730,11 @@ kbd {
 }
 .search-results .search-where {
   grid-column: 2 / -1;
+}
+/* Another place in the file above: as far in as the text of that row, whose icon it does without. */
+.search-results [role="option"].under {
+  grid-template-columns: 15px minmax(0, 1fr);
+  min-height: 24px;
 }
 .search-foot {
   margin: 0;
@@ -826,13 +875,16 @@ kbd {
   display: grid;
   gap: var(--space-2);
 }
-/* Which text it is, and its tick at the right; below it where both do not fit. */
+/* Which text it is, the way to it, and its tick at the right; below it where they do not fit. */
 .export-secrets li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0 var(--space-4);
+}
+.export-secrets li > button {
+  flex: none;
 }
 .export-secrets li > div {
   flex: 1 1 320px;

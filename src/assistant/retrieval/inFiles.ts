@@ -7,6 +7,10 @@
  * Attached files are searched beside the code, never as a part of it: the text files by their masked contents, the others (and one whose
  * name says that it holds secrets) by their name. A file on someone's computer is not opened. The caller gives only those that something
  * the person sees refers to.
+ *
+ * It shows the best few pieces. With `all` it shows files instead: each that matches once, the best first, with its places in the order of
+ * the file. Then a file that only its name was found by has one place, and `total` and `places` say what there was no room for. All of the
+ * files were ranked anyway: what costs time is to read again those that are shown, so that is done in batches that let others through.
  */
 
 import { versionRefs, type RefSources } from "../../core/attachmentRefs.js";
@@ -15,15 +19,17 @@ import type { AttachmentStore } from "../../core/attachments.js";
 import { pathsOf } from "../../core/codeSearch.js";
 import { IDENTIFIER_MAX } from "../../core/nameWords.js";
 import { cleanRel, FILES_MAX, readFiles, type CodeGate, type CodeSource } from "../../core/codeFiles.js";
-import { ATTACHMENT_TYPE_INFO, type AttachmentType, type FindFile, type FindFiles } from "../../shared/types.js";
+import { ATTACHMENT_TYPE_INFO, FIND_FILES_MAX, type AttachmentType, type FindFile, type FindFiles } from "../../shared/types.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { plainText } from "../packAttachments.js";
 import { deniedName, redactText } from "../redact.js";
 import { isMarkdown } from "./files.js";
 import { hasTooLongWord, queryWords, type QueryWord } from "./query.js";
 import {
+  bestOf,
   bringUpToDate,
   BUSY,
+  cutUp,
   FIND_BUDGET_MS,
   INDEX_BYTES_MAX,
   INDEX_FILES_MAX,
@@ -32,6 +38,7 @@ import {
   rank,
   saidOf,
   using,
+  type CutUp,
   type Piece,
   type IndexCut,
   type Ranked,
@@ -52,6 +59,10 @@ const ATTACHED_BYTES = 4 * 1024 * 1024;
 const ATTACHED_FILE_BYTES = 256 * 1024;
 /** A shown line is at most this long. */
 const LINE_SHOWN = 200;
+/** With `all`: places of one file, and how many of the `FIND_FILES_MAX` files are attached ones, at most. And how many files are read again in one go. */
+const ALL_PLACES = 5;
+const ALL_ATTACHED = 100;
+const ALL_BATCH = 10;
 
 /** A stored file that something the person sees refers to. */
 export interface AttachedFile {
@@ -71,6 +82,8 @@ export interface FileSearch {
   gate: () => CodeGate | { problem: string };
   /** Or why it cannot be said which files those are. */
   attached: readonly AttachedFile[] | { problem: string };
+  /** Every file that matches, up to `FIND_FILES_MAX`, in place of the best pieces. */
+  all?: boolean;
   /** Store the index: only for the code folder itself, by someone who sees the whole project. */
   save?: boolean;
   /** Null: go to the end (default `FIND_BUDGET_MS`). */
@@ -141,12 +154,14 @@ export async function findInFiles(query: string, s: FileSearch): Promise<FindFil
   const o: WorkOptions = { budgetMs, ...(s.now ? { now: s.now } : {}), signal: s.signal };
   const found = await using(store, o, async (work): Promise<FindFiles> => {
     // The attached files are few and small, so they come first: behind a large code folder they would wait for several searches.
-    const attached = "problem" in s.attached ? NONE_ATTACHED : await attachedPieces(work, words, s.attached);
-    const { now, ...code } = await codePieces(work, words, s, o);
+    const attached = "problem" in s.attached ? NONE_ATTACHED : await attachedPieces(work, words, s.attached, !!s.all);
+    const { now, ...code } = await codePieces(work, words, s, o, FIND_FILES_MAX - filesIn(attached.files));
     const all = { searched: now.searched + attached.searched, total: now.total + attached.total, counted: now.counted, cuts: new Set([...attached.cuts, ...now.cuts]) };
     const cut = [cutText(all, budgetMs), ...leftText(attached)].filter((t) => t).join(" ") || null;
     const problem = [code.problem, "problem" in s.attached ? s.attached.problem : ""].filter((t) => t).join(" ");
-    return { files: [...code.files, ...attached.files], cut, ...(problem ? { problem } : {}) };
+    const files = [...code.files, ...attached.files];
+    const total = code.match + attached.match;
+    return { files, ...(total > filesIn(files) ? { total } : {}), cut, ...(problem ? { problem } : {}) };
   });
   if (found === BUSY) return { files: [], cut: "The files were not searched: other searches are still at work. Search again in a moment." };
   return found ?? NO_FILES;
@@ -154,35 +169,92 @@ export async function findInFiles(query: string, s: FileSearch): Promise<FindFil
 
 const NOTHING: UpToDate = { docs: [], searched: 0, total: 0, counted: true, cuts: new Set() };
 
-async function codePieces(work: Work, words: readonly QueryWord[], s: FileSearch, o: WorkOptions): Promise<{ files: FindFile[]; now: UpToDate; problem?: string }> {
+/** How many files these are. */
+const filesIn = (files: readonly FindFile[]): number => new Set(files.map((f) => f.hash ?? f.name)).size;
+
+/** What is shown of the pieces that were found: the best few, or with `files` each file with its places, the file with the best piece first. `places`: how many each file has. */
+function chosen(found: readonly Ranked[], best: { limit: number; perFile: number }, files: number | null): { ranked: Ranked[]; places: ReadonlyMap<string, number> } {
+  const byFile = new Map<string, { best: Ranked; own: Ranked[] }>();
+  for (const r of found) {
+    let of = byFile.get(r.doc.id);
+    if (!of) byFile.set(r.doc.id, (of = { best: r, own: [] }));
+    if (r.own) of.own.push(r);
+  }
+  const places = new Map([...byFile].map(([id, { own }]) => [id, own.length || 1]));
+  if (files === null) return { ranked: bestOf(found, best), places };
+  const ranked = [...byFile.values()].slice(0, files).flatMap(({ best, own }) => (own.length ? own.slice(0, ALL_PLACES).sort((a, b) => a.chunk - b.chunk) : [best]));
+  return { ranked, places };
+}
+
+/** Each with how many places its file has, where that is more than are listed. */
+function withPlaces(files: FindFile[], places: ReadonlyMap<string, number>, idOf: (f: FindFile) => string): FindFile[] {
+  const listed = new Map<string, number>();
+  for (const f of files) listed.set(idOf(f), (listed.get(idOf(f)) ?? 0) + 1);
+  return files.map((f) => {
+    const n = places.get(idOf(f)) ?? 0;
+    return n > listed.get(idOf(f))! ? { ...f, places: n } : f;
+  });
+}
+
+interface CodePieces {
+  files: FindFile[];
+  /** How many files match. */
+  match: number;
+  now: UpToDate;
+  problem?: string;
+}
+
+async function codePieces(work: Work, words: readonly QueryWord[], s: FileSearch, o: WorkOptions, most: number): Promise<CodePieces> {
   const { store } = work;
-  if (!s.source.hasRoot) return { files: [], now: NOTHING, ...(s.source.off === undefined ? {} : { problem: `The code was not searched: ${s.source.off}` }) };
+  const none = { files: [], match: 0, now: NOTHING };
+  if (!s.source.hasRoot) return { ...none, ...(s.source.off === undefined ? {} : { problem: `The code was not searched: ${s.source.off}` }) };
   const gate = s.gate();
-  if ("problem" in gate) return { files: [], now: NOTHING, problem: `The code was not searched: ${gate.problem}` };
+  if ("problem" in gate) return { ...none, problem: `The code was not searched: ${gate.problem}` };
   if (s.save) store.prepareToSave();
   const listed = withRealpathMemo(() => pathsOf(s.source, null));
   const now = await bringUpToDate(store, s.source, gate, listed.paths, { ...o, more: listed.cut }, work);
   if (s.save && !now.cuts.has("time") && !now.cuts.has("room")) store.save(new Set(now.docs.map((d) => d.key)));
-  const ranked = rank(store, now.docs, words, { limit: PIECES_SHOWN, perFile: PER_FILE });
-  // From here on nothing waits: what is shown is judged and read in one breath.
-  const again = s.gate();
-  const pieces = "problem" in again ? [] : readPieces(store, s.source, again, ranked, words);
-  return { files: pieces.map(({ doc, piece }) => fileOf(doc, piece)), now };
+  const { ranked, places } = chosen(rank(store, now.docs, words, { limit: Infinity }), { limit: PIECES_SHOWN, perFile: PER_FILE }, s.all ? most : null);
+  const files: FindFile[] = [];
+  for (const [i, batch] of (s.all ? inBatches(ranked) : [ranked]).entries()) {
+    if (i) await work.breathe();
+    work.check();
+    // From here on nothing waits: what is shown is judged and read in one breath.
+    const again = s.gate();
+    if ("problem" in again) break;
+    files.push(...readPieces(store, s.source, again, batch, words).map(({ doc, piece }) => fileOf(doc, piece)));
+  }
+  return { files: withPlaces(files, places, (f) => f.name), match: places.size, now };
+}
+
+/** The pieces of `ALL_BATCH` files at a time. Those of one file stand together. */
+function inBatches(ranked: readonly Ranked[]): Ranked[][] {
+  const out: Ranked[][] = [];
+  let inLast = new Set<string>();
+  for (const r of ranked) {
+    if (!out.length || (inLast.size === ALL_BATCH && !inLast.has(r.doc.id))) {
+      out.push([]);
+      inLast = new Set();
+    }
+    inLast.add(r.doc.id);
+    out.at(-1)!.push(r);
+  }
+  return out;
 }
 
 /** The pieces as the files hold them now: each file judged by the gate and read again. One that is closed or gone by now is left out. */
 export function readPieces(store: WordStore, source: CodeSource, gate: CodeGate, ranked: readonly Ranked[], words: readonly QueryWord[]): { ranked: Ranked; doc: SearchDoc; piece: Piece }[] {
   return withRealpathMemo(() => {
     const paths = [...new Set(ranked.map((r) => r.doc.id))].filter((p) => cleanRel(p) === p && gate.allows(p));
-    const texts = new Map<string, { masked: string; same: boolean }>();
+    const texts = new Map<string, { now: CutUp; same: boolean }>();
     for (const [path, text] of readFiles(source, paths)) {
       const masked = text === null ? null : gate.mask(path, text);
-      if (text !== null && masked !== null) texts.set(path, { masked, same: store.isOf(ranked.find((r) => r.doc.id === path)!.doc.key, path, text) });
+      if (text !== null && masked !== null) texts.set(path, { now: cutUp(path, masked), same: store.isOf(ranked.find((r) => r.doc.id === path)!.doc.key, path, text) });
     }
     const seen = new Set<string>();
     return ranked.flatMap((r) => {
       const t = texts.get(r.doc.id);
-      const piece = t ? pieceIn(r, t.masked, t.same, words) : null;
+      const piece = t ? pieceIn(r, t.now, t.same, words) : null;
       const at = `${r.doc.id}:${piece?.first}`;
       if (!piece || !piece.words.length || seen.has(at)) return [];
       seen.add(at);
@@ -222,13 +294,15 @@ const maskAttached = (text: string): string | null => {
 
 interface Attached extends Pick<UpToDate, "searched" | "total" | "cuts"> {
   files: FindFile[];
+  /** How many of them match. */
+  match: number;
   /** Behind the limit for how many are looked at, and behind the one for their text. Neither are in `total`. */
   left: number;
   byName: number;
 }
-const NONE_ATTACHED: Attached = { files: [], searched: 0, total: 0, cuts: new Set(), left: 0, byName: 0 };
+const NONE_ATTACHED: Attached = { files: [], match: 0, searched: 0, total: 0, cuts: new Set(), left: 0, byName: 0 };
 
-async function attachedPieces(work: Work, words: readonly QueryWord[], files: readonly AttachedFile[]): Promise<Attached> {
+async function attachedPieces(work: Work, words: readonly QueryWord[], files: readonly AttachedFile[], all: boolean): Promise<Attached> {
   const { store } = work;
   const docs: SearchDoc[] = [];
   const byId = new Map<string, { file: AttachedFile; text: string | null }>();
@@ -267,13 +341,24 @@ async function attachedPieces(work: Work, words: readonly QueryWord[], files: re
     byId.set(id, { file, text });
     docs.push({ id, name: file.name, cls: "docs", entry, key });
   }
-  const found = rank(store, docs, words, { limit: ATTACHED_SHOWN, perFile: 1 }).map((r): FindFile => {
+  const { ranked, places } = chosen(rank(store, docs, words, { limit: Infinity }), { limit: ATTACHED_SHOWN, perFile: 1 }, all ? ALL_ATTACHED : null);
+  const found: FindFile[] = [];
+  /** The texts of those that are shown. */
+  const texts = new Map<string, CutUp | null>();
+  for (const r of ranked) {
     const { file, text } = byId.get(r.doc.id)!;
     const base = { kind: "attachment" as const, hash: file.hash, name: file.name };
-    const masked = text === null ? null : maskAttached(text);
-    const p = masked === null ? null : pieceIn({ ...r, doc: { ...r.doc, name: TEXT_NAME } }, masked, true, words);
+    if (!texts.has(r.doc.id)) {
+      const masked = text === null ? null : maskAttached(text);
+      texts.set(r.doc.id, masked === null ? null : cutUp(TEXT_NAME, masked));
+    }
+    const now = texts.get(r.doc.id);
+    const p = now ? pieceIn({ ...r, doc: { ...r.doc, name: TEXT_NAME } }, now, true, words) : null;
     const said = saidOf(r.found, words);
-    return p ? { ...base, from: p.first, to: p.last, title: "", line: p.line, text: shownLine(p.text), words: said } : { ...base, title: ATTACHMENT_TYPE_INFO[file.type].label, text: "", words: said };
-  });
-  return { files: found, searched, total: looked.length - byName, cuts, left, byName };
+    found.push(
+      p ? { ...base, from: p.first, to: p.last, title: "", line: p.line, text: shownLine(p.text), words: said } : { ...base, title: ATTACHMENT_TYPE_INFO[file.type].label, text: "", words: said },
+    );
+    await work.breathe();
+  }
+  return { files: withPlaces(found, places, (f) => `attached:${f.hash}`), match: places.size, searched, total: looked.length - byName, cuts, left, byName };
 }

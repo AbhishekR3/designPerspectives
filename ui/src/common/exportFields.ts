@@ -1,6 +1,6 @@
 /**
  * The texts of an export that may hold a secret, in words (PRO-18). The report names each by a field ("element:web.dp.notes"), which is for
- * the tick and for the command; a person reads "Notes of Web Application". Pure.
+ * the tick and for the command; a person reads "Notes of Web Application". Where each stands is in `exportPlaces.ts`. Pure.
  *
  * What a field is made of is in `src/export/exportReport.ts` (`namedTexts`, `sayable`, `findSecrets`, `secretFiles`):
  *   workspace.<property>   element:<id>.<property>   relationship:<id>.<property>   view:<key>.<property>
@@ -13,16 +13,10 @@
  * so then no name is said.
  */
 
-import type { AppState, ExportSecret, ShownThread } from "../../../src/shared/types.js";
+import type { AppState, ExportFacts, ExportPlace, ExportSecret, ShownThread } from "../../../src/shared/types.js";
 import { diagramNames } from "./diagramNames.js";
+import { isStandIn, wayTo, type ExportWay, type PlacesHere } from "./exportPlaces.js";
 import { objectNames } from "./objectName.js";
-
-/** Where the thing can be opened. */
-export type ExportGo =
-  | { to: "element" | "line" | "decision" | "comment"; id: string }
-  /** A diagram or a flow. */
-  | { to: "diagram"; key: string }
-  | { to: "reference"; slug: string };
 
 export interface ExportField {
   /** The name for the tick. */
@@ -30,9 +24,14 @@ export interface ExportField {
   reason: string;
   /** Which text it is. */
   what: string;
-  /** What it is a text of, when that has a name here: after `what` and "of". It can be opened when `go` is there. */
+  /** What it is a text of, when that has a name here: after `what` and "of". */
   of: string | null;
-  go: ExportGo | null;
+  /** Where the page leads to for it, or the file it stands in. */
+  way: ExportWay;
+  /** The same as the report has it: for a version that is not on screen yet. */
+  place: ExportPlace | null;
+  /** The thing's own ID may be a secret. */
+  telling: boolean;
   /** The field's name says more than the words do. */
   vague: boolean;
 }
@@ -112,7 +111,65 @@ const own = (words: Readonly<Record<string, string>>, name: string): string | nu
 const ORDINAL = ["", "", "2nd", "3rd"];
 const ordinal = (n: number): string => ORDINAL[n] || `${n}th`;
 
-type State = Pick<AppState, "elements" | "relationships" | "diagrams" | "flows" | "decisions" | "model">;
+type State = Pick<AppState, "elements" | "relationships" | "model"> & NonNullable<PlacesHere["state"]>;
+
+/** The ID of a thing looks like a secret: the report says so in the name of the field. */
+const TELLING = /^[a-z]+:hidden-[0-9a-f]{12}(?:\.|#|$)/;
+
+/** The flagged texts of a report, with the IDs that the server did not say. */
+export interface ExportKnown {
+  refused: readonly ExportSecret[];
+  /** The IDs that may be secrets themselves: no address may hold one, because the browser's history keeps it. */
+  telling: readonly string[];
+  /** There are more of them, which the version on screen does not have: any address could hold one. */
+  more: boolean;
+}
+
+/**
+ * The report has a part of a hash in place of an ID that may be a secret itself. The page has these IDs already: here each is found again, in the version on
+ * screen. What is not found stays as it is, and has no way (`wayTo`).
+ */
+export async function knownPlaces(
+  { refused, hiddenIds }: Pick<ExportFacts, "refused" | "hiddenIds">,
+  state: Pick<AppState, "elements" | "relationships" | "diagrams" | "flows" | "decisions">,
+  threads: readonly ShownThread[],
+): Promise<ExportKnown> {
+  const asked = new Set([...hiddenIds, ...refused.flatMap(({ place }) => (place ? [place.id, ...place.path] : [])).filter(isStandIn)]);
+  if (!asked.size) return { refused, telling: [], more: false };
+  const ids = [
+    ...[...state.elements, ...state.relationships, ...threads].map((x) => x.id),
+    ...[...state.diagrams, ...state.flows].map((d) => d.key),
+    ...state.decisions.map((d) => d.file),
+    ...threads.flatMap((t) => t.replies.map((r) => r.id)),
+  ];
+  const found = new Map<string, string>();
+  // A browser hashes only on a page of this computer or behind https. Without it none is found.
+  const hash = (globalThis.crypto as Crypto | undefined)?.subtle;
+  if (hash)
+    await Promise.all(
+      ids.map(async (id) => {
+        const bytes = new Uint8Array(await hash.digest("SHA-256", new TextEncoder().encode(id)));
+        const is = `hidden-${[...bytes.subarray(0, 6)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+        if (asked.has(is)) found.set(is, id);
+      }),
+    );
+  const real = <T extends string | number>(part: T): T | string => (typeof part === "string" ? (found.get(part) ?? part) : part);
+  return {
+    refused: refused.map((r) => (r.place ? { ...r, place: { ...r.place, id: real(r.place.id), path: r.place.path.map(real) } } : r)),
+    telling: hiddenIds.flatMap((x) => found.get(x) ?? []),
+    more: hiddenIds.some((x) => !found.has(x)),
+  };
+}
+
+/** The names that were flagged themselves: the title of the page, which the browser's history keeps too, may not have one. */
+export function flaggedNames({ refused }: ExportKnown, state: Pick<AppState, "elements" | "diagrams" | "flows" | "workspace">): string[] {
+  const flagged = (kind: ExportPlace["kind"], id: string, field: string) => refused.some(({ place: p }) => p?.kind === kind && p.id === id && p.path[0] === field);
+  return [
+    ...state.elements.filter((e) => flagged("element", e.id, "name")).map((e) => e.name),
+    ...[...state.diagrams, ...state.flows].filter((d) => flagged("diagram", d.key, "title")).map((d) => d.title),
+    ...(flagged("project", "", "name") ? [state.workspace.name] : []),
+  ].filter(Boolean);
+}
 
 /** `<id>.<rest>` for the longest of `ids` that `text` starts with: an ID that somebody wrote by hand can hold a dot. */
 function atId(text: string, ids: readonly string[]): { id: string; rest: string } | null {
@@ -132,11 +189,12 @@ function propertyWords(name: string): string | null {
 const endWords = (end: string): string | null => (end === "url" ? "An address" : (propertyWords(end) ?? propertyWords(`dp.${end}`)));
 
 /**
- * Each text of `refused` in words. `state`: the version on screen; `version`: the one that the export is of. Only where they are the same does
- * a name lead anywhere, because what it leads to is on screen otherwise as another version has it.
+ * Each text of `refused` in words, with the way to it. `state`: the version on screen; `version`: the one that the export is of. `readOnly` and `can`
+ * are about the exported one (`PlacesHere`).
  */
-export function exportFields(refused: readonly ExportSecret[], state: State, version: string, threads: readonly ShownThread[] = []): ExportField[] {
-  const same = version === state.model.ref;
+export function exportFields(refused: readonly ExportSecret[], state: State, o: { version: string; threads?: readonly ShownThread[] } & Omit<PlacesHere, "state">): ExportField[] {
+  const { threads = [] } = o;
+  const here: PlacesHere = { state: o.version === state.model.ref ? state : null, readOnly: o.readOnly, can: o.can };
   const flagged = new Set(refused.map((r) => r.field.replace(/#\d+$/, "")));
   const objects = objectNames(state);
   const diagram = diagramNames(state);
@@ -159,8 +217,8 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
   /** An object of the model by its name, or by its ID with what it is. An ID that may be a secret never gets here. */
   const called = (id: string): string => (lines.has(id) ? (lineName(id) ?? `the relationship ${id}`) : (sayable(elements.get(id) ?? null) ?? `the element ${id}`));
 
-  type Said = Omit<ExportField, "field" | "reason">;
-  const said = (what: string, o: Partial<Said> = {}): Said => ({ what, of: null, vague: false, ...o, go: same ? (o.go ?? null) : null });
+  type Said = Pick<ExportField, "what" | "of" | "vague">;
+  const said = (what: string, o: Partial<Said> = {}): Said => ({ what, of: null, vague: false, ...o });
   const vague = (what: string): Said => said(what, { vague: true });
 
   const words = (field: string): Said => {
@@ -191,7 +249,7 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
         const property = line && at.rest === "description" ? "Description" : propertyWords(at.rest);
         const there = line ? lines.has(at.id) : elements.has(at.id);
         const of = there ? called(at.id) : `the ${line ? "relationship" : "element"} ${at.id}`;
-        return said(property ?? "A property", { of, go: there ? { to: line ? "line" : "element", id: at.id } : null, vague: property === null });
+        return said(property ?? "A property", { of, vague: property === null });
       }
       case "view": {
         const at = atId(
@@ -203,31 +261,28 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
         const flow = state.flows.some((f) => f.key === at.id) || (!known && at.id.startsWith("flow-"));
         const title = sayable(known?.title ?? null);
         const of = title === null ? `the ${flow ? "flow" : "diagram"} ${at.id}` : `the ${flow ? "flow" : "diagram"} “${title}”`;
-        const go: ExportGo | null = known ? { to: "diagram", key: at.id } : null;
         const step = /^step(\d+)\.description$/.exec(at.rest);
-        if (step) return said(`Step ${step[1]}`, { of, go });
+        if (step) return said(`Step ${step[1]}`, { of });
         const line = /^(.+)\.description$/.exec(at.rest);
-        if (line) return said("The words on a line", { of, go });
+        if (line) return said("The words on a line", { of });
         const property = propertyWords(at.rest);
-        return said(property ?? "A property", { of, go, vague: property === null });
+        return said(property ?? "A property", { of, vague: property === null });
       }
       case "decision": {
         const known = state.decisions.find((d) => d.file === rest);
         const id = known?.id ?? /^(\d+)-/.exec(rest)?.[1];
         // Its title is a part of the text that may be a secret.
-        return id ? said("The text", { of: `decision ${id}`, go: known ? { to: "decision", id: known.id } : null }) : vague("The text of a decision");
+        return id ? said("The text", { of: `decision ${id}` }) : vague("The text of a decision");
       }
-      case "reference": {
-        const slug = rest.replace(/\.md$/, "");
-        return said("The text", { of: `the reference note ${slug}`, go: { to: "reference", slug } });
-      }
+      case "reference":
+        return said("The text", { of: `the reference note ${rest.replace(/\.md$/, "")}` });
       case "comment": {
         const [id = "", reply] = rest.split(".");
         const thread = threads.find((t) => t.id === id);
         const target = thread && !thread.missing && thread.target.type !== "hidden" ? thread.target : null;
         const about = !target ? null : target.type === "diagram" ? sayable(diagram(target.id)?.title ?? null) : sayable(objects(target.id));
         const what = reply === undefined ? "A comment" : "A reply to a comment";
-        return said(about === null ? what : `${what} on ${about}`, { go: thread ? { to: "comment", id } : null, vague: about === null });
+        return said(about === null ? what : `${what} on ${about}`, { vague: about === null });
       }
       case "checklist":
         return vague("An item of the checklist");
@@ -238,12 +293,14 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
     }
   };
 
-  return refused.map(({ field, reason }) => {
+  return refused.map(({ field, reason, place }): ExportField => {
+    const telling = TELLING.test(field);
+    const there = { field, reason, place, telling, way: wayTo(place, here, telling) };
     // The reason of an attached file starts with its name.
     const file = field.startsWith("attachment:") ? /^the attached file (.+) ((?:looks like|could not be) .+)$/s.exec(reason) : null;
-    if (file) return { field, reason: file[2]!, ...said(`The attached file ${file[1]}`) };
+    if (file) return { ...there, reason: file[2]!, ...said(`The attached file ${file[1]}`) };
     const again = /#(\d+)$/.exec(field);
     const w = words(again ? field.slice(0, again.index) : field);
-    return { field, reason, ...w, what: again ? `${w.what} (the ${ordinal(Number(again[1]))} text there)` : w.what };
+    return { ...there, ...w, what: again ? `${w.what} (the ${ordinal(Number(again[1]))} text there)` : w.what };
   });
 }

@@ -22,7 +22,7 @@ describe("the report as the page gets it", () => {
     await ok(c.patch(`/api/elements/${ids.web}`, { notes: "key sk_live_" + "51Habcdefghijklmnopqrstuv", owner: "ann@example.org", cost: [{ item: "Hosting", monthly: 5 }] }));
     const o: Partial<ExportOptions> = { with: ["attachments", "checklist", "metrics"], without: ["links", "local-paths"] };
     const facts = factsOf(await report(dir, o));
-    const parts: (keyof ExportFacts)[] = ["project", "version", "commit", "date", "counts", "mayNotLeave", "audience", "leftOut", "refused", "bytes", "largeForMail", "hash"];
+    const parts: (keyof ExportFacts)[] = ["project", "version", "commit", "date", "counts", "mayNotLeave", "audience", "leftOut", "refused", "hiddenIds", "bytes", "largeForMail", "hash"];
     expect(Object.keys(facts).sort()).toEqual([...parts].sort());
     expect(facts.refused.map((r) => r.field)).toEqual([`element:${ids.web}.dp.notes`]);
     const text = JSON.stringify(facts);
@@ -30,7 +30,9 @@ describe("the report as the page gets it", () => {
     for (const option of ["--", "allow-secret", "dp export"]) expect(text, option).not.toContain(option);
     // The app sends exactly this.
     const { report: sent } = await made(served(dir), { with: ["attachments", "checklist", "metrics"], without: ["links", "local-paths"], date: "2026-12-01" });
-    expect(sent).toEqual(facts);
+    // The marks are made with another key each time that dp runs.
+    const unmarked = (f: ExportFacts) => ({ ...f, refused: f.refused.map((r) => ({ ...r, mark: r.mark.length })) });
+    expect(unmarked(sent)).toEqual(unmarked(facts));
   });
 
   it("says from 20 MB on that the file is large for mail, as the command does", async () => {
