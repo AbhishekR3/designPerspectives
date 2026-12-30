@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21 and PRO-25 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13 and DRF-08 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -1464,6 +1464,18 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | The verdict on all 81 questions of the stage reviews                                                                                                               | The deleted `reviews.md`, last section "Where every question went" (`git show 24bbca1:docs/reviews.md`); the stage limits it listed are section 31 of the [manual test plan](manual-test-plan.md#31-known-limits-by-area) |
 | **D3** (the 0.6.0 release change), **D8** (where `.gitlab-ci.yml` lives), **D10** (a permission in `.claude/settings.json`), **D11** (the code map in `CLAUDE.md`) | Chores, now in the wave files. D3 has its steps in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release)                                                                                                                    |
 | **D12** (`docs/determinism.md` does not exist yet), **D13** (Prettier is enforced), **D14** (the demo web app page)                                                | Closed: stated in [waves/README.md](waves/README.md), in the STK-05 and RUN-08 rows of this file                                                                                                                          |
+
+## CAN-13 - Selecting a box shows what it is connected to, and a box leads to everything about it
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of this day (word for word in the wave file): the fading happens on every selection, with a switch in the Key. |
+
+## DRF-08 - In a draft, each object says what becomes of it; main never holds a status
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of 2026-12-19 (a status in a draft only) and of this day (at apply, a follow-up is offered for each object marked Deprecated, and the mark ends with the draft). |
 
 ## Old DEC numbers
 

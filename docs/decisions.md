@@ -41,8 +41,8 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 |      |                                   | Colour and overlays     | MOD-14, MOD-15                         |
 | CAN  | Canvas, editing and layout        | Editing behaviour       | CAN-01, CAN-02, CAN-04                 |
 |      |                                   | Lines and layout        | CAN-05, CAN-06                         |
-|      |                                   | UI state and awareness  | CAN-09, CAN-10, CAN-11, CAN-12         |
-| DRF  | Drafts, compare and history       | Drafts                  | DRF-01, DRF-02, DRF-03                 |
+|      |                                   | UI state and awareness  | CAN-09, CAN-10, CAN-11, CAN-12, CAN-13 |
+| DRF  | Drafts, compare and history       | Drafts                  | DRF-01, DRF-02, DRF-03, DRF-08         |
 |      |                                   | Version selection       | DRF-04, DRF-05                         |
 |      |                                   | History                 | DRF-06, DRF-07                         |
 | SEC  | Security, sign-in and permissions | Server protection       | SEC-01, SEC-02, SEC-03                 |
@@ -70,6 +70,8 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | PRO-18         | `--with` for code, the import review and BMO's runs, three names that are refused with "not available yet" ([planned feature A47](planned_features.md)) |
 | CAN-04         | Box colours in the multi-selection panel, as one undo step (before the waves)                                                                                                                                                                                                                                                                                                                                   |
 | CAN-11         | One shared guard that warns before unsaved work is lost (before the waves)                                                                                                                                                                                                                                                                                                                                      |
+| CAN-13         | All of it (Wave 38a, being built) |
+| DRF-08         | All of it (Wave 38a, being built) |
 
 ---
 
@@ -594,6 +596,13 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Non-Technical Notes:
   - Undo history is lost when the server stops. A draft is the place for work that should not reach main yet (DRF-01).
 
+### CAN - 13 - Selecting a box shows what it is connected to, and a box leads to everything about it
+
+- Decision: selecting one box fades what is not connected to it and colours its lines by direction, in and out. A switch in the Key turns that off for this browser. The badge of a box opens a menu of what the box leads to: the diagram inside, the flows through it, its connectors, its code and the decisions about it. The element panel has the tabs Details, Connections and Appears in.
+- Why: a person who opens a model for the first time sees how its parts hang together with one click, and does not have to know where dp keeps what belongs to a box.
+- Technical Notes:
+  - Not built: Wave 38a.
+
 # DRF - Drafts, compare and history
 
 ## Drafts
@@ -644,6 +653,13 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - A draft is a full copy of main, also when a person who sees a part of main starts it; what they are sent of it is filtered like main. The ID of a draft they start always ends in random characters, so that it does not tell whether the name was taken.
 - Non-Technical Notes:
   - With sign-in off the author is a label, not an identity check. Two people share one draft only when one holds `draft.edit.any`. **Update from main…** (DRF-01) closes the gap the count reports.
+
+### DRF - 08 - In a draft, each object says what becomes of it; main never holds a status
+
+- Decision: in a draft, an object is Future (the draft adds it), Removed (the draft deletes it), Deprecated (it stays for now and is going away) or Live. Only Deprecated is set by a person. It is kept with the draft, never in the model, and ends with the draft: when the draft is applied, dp offers a checklist item or a proposed decision for each object that is marked.
+- Why: a draft shows a plan, so it should say what will come and what will go. Main says what is there today, and a status in main would be one more thing to keep true by hand.
+- Technical Notes:
+  - Not built: Wave 38a.
 
 ## Version selection
 

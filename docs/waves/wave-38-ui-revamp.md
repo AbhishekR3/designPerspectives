@@ -81,8 +81,7 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ## Questions still open
 
-- **For each part:** which of its items are in, and in which order? *Recommended: 38a items 1 to 4, 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.*
-- **38a, status:** is Deprecated lost at apply right, or should main hold it after all? *Recommended: lost, with the checklist item or the decision in its place; main says what is there today.*
+- **For 38b and 38c:** which of their items are in, and in which order? *Recommended: 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.* (38a is answered below: all five.)
 - **38b, export from the app:** it needs a new route and a permission, and it writes files on the computer that runs dp. *Recommended: only for one project on this computer, as with opening files (SEC-03); never in a hub.*
 - **38b, settings:** one page with a side list, or only one way in? *Recommended: one way in first.*
 - **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
@@ -138,7 +137,29 @@ Only one agent builds the UI or runs browser tests at a time. After UI changes, 
 
 ## Questions, options and answers
 
-None yet: the discussion fills this in.
+Asked on 2026-12-29, before any code of 38a. The words are the ones that were shown.
+
+**1. 38a, scope.** "Wave 38a (the canvas) has five items: (1) selecting a box highlights what it is connected to, (2) a menu of everything a box leads to, (3) tabs in the element panel, (4) flow steps edited as a list, (5) a status on objects in drafts. Which are in, and in which order?"
+
+- Options: "1 to 4, then 5 if time allows (Recommended)" · "All five" · "Only 1 to 3".
+- **Answer: "All five".**
+
+**2. 38a, focus.** "Today a click on a box only selects it. With item 1, the click also fades everything not connected to it to about 30% and colours its lines by direction (in and out). People also click boxes just to rename or move them. When should the fading happen?"
+
+- Options: "On every selection, with a switch (Recommended)": selecting one box fades the rest, the fading pauses while a box is dragged or renamed, and a switch beside "Colour by kind" in the Key turns it off for this browser · "On every selection, no switch" · "Only when asked".
+- **Answer: "On every selection, with a switch (Recommended)".**
+
+**3. 38a, Deprecated.** "In a draft, a person can mark an object Deprecated: it stays for now but is going away. You settled that main never holds a status, so the mark can't go along when the draft is applied. What should the apply dialog do with the marked objects?"
+
+- Options: "Offer a follow-up, mark ends (Recommended)": the dialog lists the marked objects, and for each one the person picks a checklist item ("Retire X", preselected), a proposed decision, or nothing; the mark ends with the draft · "Main holds it after all" · "Just say it is lost".
+- **Answer: "Offer a follow-up, mark ends (Recommended)".**
+
+**4. 38a, the walk.** "The wave asks for a walk through the running demo with pictures before anything is built. In Wave 32b you marked such pictures on a private page. How do you want to do it for the canvas?"
+
+- Options: "Build first, then you mark (Recommended)": before pictures are taken, all five items are built, and one private page shows before and after in both themes; the wave pauses once, before the merge · "You mark sketches first" · "No pause".
+- **Answer: "Build first, then you mark (Recommended)".**
+
+**The plan of 38a** was approved by the owner on 2026-12-29 with these choices of the assistant in it: the glow stops after at most 5 seconds; nothing fades with several boxes selected, for a box without lines, in a flow step, with an overlay's Focus or in System Testing; what a box leads to is also in the quick bar and in the right-click menu, and adds no Tab stop to each box; the tab stays while a person goes from box to box; a box that is Live has no pill, and a changed box counts as Live.
 
 ## Start prompt
 
