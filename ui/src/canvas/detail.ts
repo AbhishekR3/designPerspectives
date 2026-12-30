@@ -76,7 +76,7 @@ function fitName(name: string, least: number, most: number, h: number, widthAt: 
   };
   const kept = largest(first, false);
   const size = kept < WHOLE_FROM ? Math.max(kept, largest(Math.min(first, BROKEN_MAX), true)) : kept;
-  const whole = size > least || fits(least);
+  const whole = size > least || (least * LINE <= h && fits(least));
   // At its size of near it gets every line that ends inside the box, and all the room when it seems too long: the letters are estimated a little wide, and it can still fit.
   return { size, lines: linesAt(size, size > least ? h : h + EDGES), width: Math.ceil(whole ? wrap(size).widest : widthAt(size)), whole };
 }
