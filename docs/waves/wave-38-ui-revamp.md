@@ -89,7 +89,7 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ## Part 38a as built
 
-Built on `feat/w38a-canvas`. 38b and 38c are not built.
+Built on `feat/w38a-canvas` and merged with PR #133, merge commit `ba5efd27`, December 29, 2026. 38b and 38c are not built.
 
 ### What was built
 
