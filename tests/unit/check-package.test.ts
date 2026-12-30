@@ -11,6 +11,7 @@ const good = [
   "README.md",
   "LICENSE",
   "dist/cli.js",
+  "dist/export/exportProcess.js",
   "dist/help/corpus.json",
   "static/index.html",
   "static/assets/app.js",

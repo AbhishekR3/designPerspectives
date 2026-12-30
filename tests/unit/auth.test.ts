@@ -112,6 +112,7 @@ describe("sign-in", () => {
       reference: true,
       propose: false,
       openLocal: false,
+      exportHere: false,
     });
     expect(ds.drafts).toMatchObject([{ id, author: "Someone", canDiscard: true }]);
   });
@@ -673,6 +674,7 @@ describe("roles", () => {
         reference: true,
         propose: true,
         openLocal: false,
+        exportHere: false,
       },
       engineer: {
         editThis: false,
@@ -687,6 +689,7 @@ describe("roles", () => {
         reference: false,
         propose: true,
         openLocal: false,
+        exportHere: false,
       },
       viewer: {
         editThis: false,
@@ -701,6 +704,7 @@ describe("roles", () => {
         reference: false,
         propose: false,
         openLocal: false,
+        exportHere: false,
       },
     };
     for (const r of ROLES) {
@@ -734,6 +738,7 @@ describe("roles", () => {
           reference: r === "architect",
           propose: false, // a draft has its own rights
           openLocal: false,
+          exportHere: false,
         });
         expect(ds.readOnly).toBe(!discard);
       }
@@ -759,6 +764,7 @@ describe("roles", () => {
         reference: false,
         propose: false,
         openLocal: false,
+        exportHere: false,
       });
       const res = await s.as[r].patch("/api/elements/atm", { name: "X" });
       expect(res.status).toBe(403);
@@ -785,6 +791,7 @@ describe("roles", () => {
       reference: false,
       propose: false,
       openLocal: false,
+      exportHere: false,
     });
     expect((await c.post("/api/drafts", { title: "No" })).json().detail).toBe(READ_ONLY_SERVER);
   });

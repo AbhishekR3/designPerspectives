@@ -2438,6 +2438,16 @@
       "permission": "edit"
     },
     {
+      "method": "POST",
+      "path": "/api/export",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/file",
+      "permission": "open"
+    },
+    {
       "method": "GET",
       "path": "/api/find",
       "permission": "open"

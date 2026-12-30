@@ -26,6 +26,8 @@
  *   read-only server too: it changes nothing here. The route allows it only where dp runs on this computer (openLocal.ts).
  *   The project's added open types are `people.manage` (PUT /api/attachments/open-types), and so are the dot paths it adds to
  *   what dp may read here (PUT /api/code/dot-paths, SEC-02).
+ * - Making an export and downloading it (Wave 38b, PRO-18: POST /api/export, POST /api/export/file) is `open` for the same reason, for a person
+ *   who sees the whole project. The routes answer only where dp serves one project to this computer alone (routes/export.ts).
  * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
  * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
@@ -258,6 +260,10 @@ export const ROUTE_RULES: Record<string, Action> = {
   // opens are kept on this machine and changed by someone who manages the project.
   "POST /api/open-local": "open",
   "PUT /api/attachments/open-types": "people.manage",
+  // routes/export.ts (Wave 38b): makes a file for the person who asks and gives it to them. It changes nothing here, so it is `open`; the
+  // routes ask themselves where the request came from
+  "POST /api/export": "open",
+  "POST /api/export/file": "open",
   // ... and the files attached to an element, a relationship or a diagram: a change of the model (a draft: `draft.edit`);
   // attaching a stored file needs `attach` too (the route calls ctx.needAttach)
   "POST /api/elements/:id/attachments": "edit",
@@ -585,10 +591,10 @@ export function decideRoute(route: string, who: Who, ref: string, author?: strin
 }
 
 /**
- * What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. `openLocal`: whether this
- * request may open a file on this computer (openLocal.ts `canOpenHere`: dp runs here and the request came from here).
+ * What `who` may do on the version `ref`; `openDraftAuthor`: the author of the draft `ref` names. `here`: what this request may do on this
+ * computer (openLocal.ts `canOpenHere` and `canExportHere`: dp runs here and the request came from here).
  */
-export function permissions(who: Who, ref: string, openDraftAuthor: string | null = null, openLocal = false): Permissions {
+export function permissions(who: Who, ref: string, openDraftAuthor: string | null = null, here: Partial<Pick<Permissions, "openLocal" | "exportHere">> = {}): Permissions {
   const yes = (a: Action, r = ref, author?: string | null) => decide(a, who, r, author) === null;
   return {
     editThis: yes("edit", ref, openDraftAuthor),
@@ -602,7 +608,8 @@ export function permissions(who: Who, ref: string, openDraftAuthor: string | nul
     checklist: yes("checklist"),
     reference: yes("reference"),
     propose: yes("decision.propose"),
-    openLocal,
+    openLocal: here.openLocal ?? false,
+    exportHere: here.exportHere ?? false,
   };
 }
 

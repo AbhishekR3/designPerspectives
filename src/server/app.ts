@@ -32,6 +32,7 @@ import { registerDecisions } from "./routes/decisions.js";
 import { registerDigests } from "./routes/digests.js";
 import { registerDrafts } from "./routes/drafts.js";
 import { registerEdits } from "./routes/edits.js";
+import { registerExport } from "./routes/export.js";
 import { registerCredentials, registerHub, type HubCtx } from "./routes/hub.js";
 import { registerBmo } from "./routes/bmo.js";
 import { registerHelp } from "./routes/help.js";
@@ -140,6 +141,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerEdits(app, ctx); // a list of changes in one step (Wave 36)
   registerCommit(app, ctx); // the model folder to git (Wave 17a); an apply uses it too (drafts.ts)
   registerPush(app, ctx); // the repository's commits to its remote (Wave 17c)
+  registerExport(app, ctx); // the snapshot as one file, for a person at this computer (Wave 38b)
   registerImport(app, ctx); // before the model routes: its paths are under /api/import
   registerBmo(app, ctx); // before the model routes: its paths are under /api/bmo
   registerHelp(app, ctx, { hub: !!opts.hub }); // GET only: /api/help/search (a hub answers it itself), /api/find, /api/context, /api/bmo/command

@@ -4,7 +4,7 @@ import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatReport, readAnswers } from "../../src/export/exportReport.js";
+import { formatReport, leftOutLines, noteOf, readAnswers } from "../../src/export/exportReport.js";
 import { exemptLocalTargets, nameOnly } from "../../src/export/snapshot.js";
 import type { Decision, ReferenceEntry, ReferenceListResponse } from "../../src/shared/types.js";
 import { demoDir, ok } from "./helpers.js";
@@ -41,7 +41,7 @@ describe("the library (reference notes)", () => {
     expect([...after.keys()].filter((k) => k.startsWith("/reference"))).toEqual([]);
     expect(filesWith(without.files, "Entity Trap")).toEqual([]);
     expect(without.report.counts.referenceNotes).toBe(0);
-    expect(without.report.leftOut.byChoice.join("\n")).toContain("--without library: the library (the reference notes) left out");
+    expect(leftOutLines(without.report.leftOut).byChoice.join("\n")).toContain("--without library: the library (the reference notes) left out");
   });
 
   it("a project with no reference notes has no /reference answer (the page shows no Reference notes button)", async () => {
@@ -96,7 +96,7 @@ describe("the decisions' local links", () => {
     const local = heading(report, "Local paths");
     expect(local.count).toBe(2);
     expect(local.examples.join("\n")).toContain("~/specs/workshop.pdf");
-    expect(local.note).toContain("--without local-paths");
+    expect(noteOf(local)).toContain("--without local-paths");
   });
 
   it("--without local-paths keeps only the file name, marked, and the report says so", async () => {
@@ -114,7 +114,7 @@ describe("the decisions' local links", () => {
       { title: "Standard", kind: "web", target: "https://www.example.org/standard", note: "" },
     ]);
     expect(heading(report, "Local paths").count).toBe(0);
-    expect(report.leftOut.byChoice.join("\n")).toContain("--without local-paths: the folders in the path text of local file links (only the file names stay) left out");
+    expect(leftOutLines(report.leftOut).byChoice.join("\n")).toContain("--without local-paths: the folders in the path text of local file links (only the file names stay) left out");
     // Same input, same bytes.
     expect((await runExport(dir, { without: ["local-paths"] })).report.hash).toBe(report.hash);
   });

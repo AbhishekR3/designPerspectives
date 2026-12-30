@@ -12,7 +12,7 @@ import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { addSticky } from "../../src/core/stickies.js";
 import { ExportRefused, parseChoices } from "../../src/export/exportHtml.js";
-import { buildReport, formatReport, readAnswers } from "../../src/export/exportReport.js";
+import { buildReport, formatReport, leftOutLines, noteOf, readAnswers } from "../../src/export/exportReport.js";
 import { localAttachmentNameOnly, mapLocalAttachments, storedFilesNamed } from "../../src/export/snapshot.js";
 import type { AttachmentRef, CommentList, Decision, Diagram, FindingsResponse } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "./attachmentFiles.js";
@@ -75,12 +75,12 @@ describe("attached files in a static export", () => {
     expect(row.count).toBe(6);
     expect(row.examples[0]).toBe(`runbook.md (${Buffer.byteLength(TEXT)} bytes)`);
     expect(row.examples.join("\n")).toContain("sketch.pdf: on someone's computer, ~/specs/sketch.pdf");
-    expect(row.note).toContain("the files themselves are not in the export");
+    expect(noteOf(row)).toContain("the files themselves are not in the export");
     expect(heading(report, "Local paths").examples.join("\n")).toContain("Attached file sketch.pdf: ~/specs/sketch.pdf");
     expect(heading(report, "Local paths").count).toBe(5);
     const text = formatReport(report);
     expect(text).toContain("Attached files: 6 (listed by name; the files themselves are not in the export)");
-    expect(report.leftOut.byDefault.join("\n")).toContain("the attached files themselves: the page lists them by name only (add with --with attachments)");
+    expect(leftOutLines(report.leftOut).byDefault.join("\n")).toContain("the attached files themselves: the page lists them by name only (add with --with attachments)");
     expect(report.secrets.refused).toEqual([]);
   });
 
@@ -144,7 +144,7 @@ describe("attached files in a static export", () => {
     expect(report.counts.attachments).toBe(6);
     expect(report.counts.attachedFiles).toEqual({ held: 1, bytes: Buffer.byteLength(TEXT), missing: 0, changed: 0, local: 5 });
     expect(heading(report, "Attached files").examples).toContain(`runbook.md (${Buffer.byteLength(TEXT)} bytes): in the export`);
-    expect(report.leftOut.byDefault.join("\n")).not.toContain("attached files");
+    expect(leftOutLines(report.leftOut).byDefault.join("\n")).not.toContain("attached files");
   });
 
   it("--without comments leaves out the files attached to comments; --without notes keeps the files attached to objects, and the words say so", async () => {
@@ -152,11 +152,13 @@ describe("attached files in a static export", () => {
     const noComments = await runExport(p.dir, { without: ["comments"] });
     expect(dataFiles(noComments.files, "comment-spec.pdf")).toEqual([]);
     expect(noComments.report.counts.attachments).toBe(5);
-    expect(noComments.report.leftOut.byChoice.join("\n")).toContain("--without comments: comments, their authors and the files attached to them left out");
+    expect(leftOutLines(noComments.report.leftOut).byChoice.join("\n")).toContain("--without comments: comments, their authors and the files attached to them left out");
     const noNotes = await runExport(p.dir, { without: ["notes"] });
     expect(stateOf(noNotes.files).elements.find((e) => e.id === p.ids.web)!.attachments).toHaveLength(3);
     expect(noNotes.report.counts.attachments).toBe(6);
-    expect(noNotes.report.leftOut.byChoice.join("\n")).toContain("--without notes: notes on elements and relationships (the files attached to them stay listed: they are not notes) left out");
+    expect(leftOutLines(noNotes.report.leftOut).byChoice.join("\n")).toContain(
+      "--without notes: notes on elements and relationships (the files attached to them stay listed: they are not notes) left out",
+    );
   });
 
   it("a secret-looking file name or path is refused by the secret check, and the report never shows it", async () => {
@@ -241,7 +243,7 @@ describe("the attached files in an export", () => {
       const bytes = [...expected.values()].reduce((n, b) => n + b.length, 0);
       expect(r.report.counts.attachedFiles).toEqual({ held: 5, bytes, missing: 0, changed: 0, local: 0 });
       expect(formatReport(r.report)).toContain(`  Attached files: 5 (5 files in the export, ${bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`})\n`);
-      expect(heading(r.report, "Attached files").note).toContain("dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on.");
+      expect(noteOf(heading(r.report, "Attached files"))).toContain("dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on.");
     }
   });
 
@@ -520,7 +522,7 @@ describe("what an attached text file holds", () => {
     for (const [form, r] of await bothForms(dir)) {
       const local = heading(r.report, "Local paths");
       expect([...local.examples].sort(), form).toEqual(["Attached file log.txt: its text holds the path of the project folder", "Attached file notes.txt: its text holds the path of the home folder"]);
-      expect(local.note).toContain("--without local-paths; it does not change the text of an attached file.");
+      expect(noteOf(local)).toContain("--without local-paths; it does not change the text of an attached file.");
       expect(r.report.secrets.refused).toEqual([]);
       const said = formatReport(r.report);
       for (const p of [dir, real, "/Users/anna/"]) expect(said).not.toContain(p);

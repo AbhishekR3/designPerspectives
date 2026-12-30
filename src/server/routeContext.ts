@@ -41,7 +41,7 @@ import { actingAs, Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, pe
 import { AGENT_KEEPS_MAIN, AgentAuth, agentOptions, authFor, keepsHouse, type AgentIdentity } from "./agentAuth.js";
 import { audienceOf } from "./audience.js";
 import { TestSession } from "./testSession.js";
-import { canOpenHere, type Opener } from "./openLocal.js";
+import { canExportHere, canOpenHere, type Opener } from "./openLocal.js";
 import { TraceStore } from "../core/traces.js";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
@@ -196,8 +196,9 @@ export function state(
     checklist: !readOnly,
     reference: !readOnly,
     propose: !readOnly && (sel?.ref ?? "main") === "main",
-    // Opening a file on this computer is decided per request (the request's address): without one, never.
+    // Opening a file on this computer and making an export are decided per request (the request's address): without one, never.
     openLocal: false,
+    exportHere: false,
   };
   const draftList = drafts?.list(sight) ?? [];
   const ws = src.workspace;
@@ -743,9 +744,10 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
   };
 
   const opener = opts.opener ?? null;
+  const served = { projectId: opts.projectId ?? null, localAdmin: opts.localAdmin ?? false };
   const access = (c: Context): Access => {
     const w = who(c);
-    const { ref } = sel();
+    const { ref, sight } = sel();
     const authorOf = (id: string) => {
       try {
         return drafts.info(id).author ?? null;
@@ -757,7 +759,7 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
       me: w.user,
       agent: !!w.agent,
       loginRequired: w.loginRequired,
-      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, canOpenHere(opener, c)),
+      can: permissions(w, ref, ref.startsWith("draft:") ? authorOf(draftId(ref)) : null, { openLocal: canOpenHere(opener, c), exportHere: !sight && canExportHere(served, c) }),
       permissions: heldPermissions(w),
       defaultLens: defaultLensFor(w),
       canDiscard: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).discardDraft,
@@ -824,11 +826,11 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
     catalog: opts.agent ? () => null : (opts.catalog ?? (() => null)),
     credentials,
     fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
-    projectId: opts.projectId ?? null,
+    projectId: served.projectId,
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
     opener,
-    localAdmin: opts.localAdmin ?? false,
+    localAdmin: served.localAdmin,
     inRepository: opts.inRepository ?? null,
     ruleInHub: opts.ruleInHub ?? null,
     noCode: !!opts.noCode,

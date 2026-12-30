@@ -292,6 +292,7 @@ function refuseOver(bytes: number): void {
   if (bytes > MAX_ATTACHED_BYTES)
     throw new ExportRefused(
       `The attached files take ${sizeWords(bytes)} together, and an export holds at most ${sizeWords(MAX_ATTACHED_BYTES)} of them. Leave out --with attachments, or attach less. Nothing was written.`,
+      "attached-too-large",
     );
 }
 

@@ -4,7 +4,8 @@
  *
  * - The program is started from an argument list, never through a shell, with exactly the environment the caller gives.
  * - It runs in a process group (and session) of its own, so what it starts can be ended with it, and Ctrl+C at dp's terminal
- *   never reaches it: dp ends the live groups itself when it exits or gets SIGINT, SIGTERM or SIGHUP.
+ *   never reaches it: dp ends the live groups itself when it exits or gets SIGINT, SIGTERM or SIGHUP. What has to go with them, such as
+ *   the folder one of them writes to, is cleared right after that (`whenDpEnds`).
  * - Its output is capped, its time is limited, and the caller can stop it (`signal`).
  * - The run ends when the program exits, also when a helper it left holds its pipes open; what it left running is ended then.
  * - The caller can have a second way to talk to it (`line`): one more pipe, on descriptor 8, for what must be in no argument, no
@@ -109,9 +110,11 @@ function endGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
 
 // ------------------------------------------------------------------ the live process groups
 
-/** The groups running now, and how each is ended. The handlers are there while one runs and removed when none does. */
+/** The groups running now, and how each is ended. The handlers are there while one runs or other work waits for the end of dp, and removed when neither does. */
 const liveGroups = new Map<number, ChildCall["ending"]>();
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+/** What else is done when dp ends (`whenDpEnds`). */
+const lastWork = new Set<() => void>();
 
 /** dp ends: every group with it. A gentle one gets SIGTERM only, because dp is not there to wait for it. */
 function endLiveGroups(): void {
@@ -119,9 +122,22 @@ function endLiveGroups(): void {
   liveGroups.clear();
 }
 
+/** dp ends: the groups first, so that none of them writes on while the rest is cleared away. */
+function onEnd(): void {
+  endLiveGroups();
+  for (const work of lastWork) {
+    try {
+      work();
+    } catch {
+      // dp ends all the same, and nobody is there to be told
+    }
+  }
+  lastWork.clear();
+}
+
 /** On a stop signal: end the groups, then, when nothing else in dp handles the signal, end as the signal ends a process by default. */
 function onStopSignal(sig: NodeJS.Signals): void {
-  endLiveGroups();
+  onEnd();
   removeHandlers();
   if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
 }
@@ -132,14 +148,14 @@ let handlersOn = false;
 function installHandlers(): void {
   if (handlersOn) return;
   handlersOn = true;
-  process.on("exit", endLiveGroups);
+  process.on("exit", onEnd);
   for (const [sig, h] of signalHandlers) process.on(sig, h);
 }
 
 function removeHandlers(): void {
   if (!handlersOn) return;
   handlersOn = false;
-  process.off("exit", endLiveGroups);
+  process.off("exit", onEnd);
   for (const [sig, h] of signalHandlers) process.off(sig, h);
 }
 
@@ -150,7 +166,17 @@ function addLive(pid: number, ending: ChildCall["ending"]): void {
 
 function dropLive(pid: number): void {
   liveGroups.delete(pid);
-  if (!liveGroups.size) removeHandlers();
+  if (!liveGroups.size && !lastWork.size) removeHandlers();
+}
+
+/** Do `work`, which must not wait for anything, when dp exits or gets a stop signal: once, and after every live group was ended. The answer takes it back. */
+export function whenDpEnds(work: () => void): () => void {
+  lastWork.add(work);
+  installHandlers();
+  return () => {
+    lastWork.delete(work);
+    if (!liveGroups.size && !lastWork.size) removeHandlers();
+  };
 }
 
 /** End what a program that is over left running in its group, and forget the group. */

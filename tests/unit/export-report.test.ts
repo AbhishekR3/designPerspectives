@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { secretIn } from "../../src/assistant/redact.js";
-import { formatReport, readAnswers } from "../../src/export/exportReport.js";
+import { formatReport, leftOutLines, noteOf, readAnswers } from "../../src/export/exportReport.js";
 import type { FindingsResponse, MetricsResponse } from "../../src/shared/types.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
 import { client, ok, tmpDir } from "./helpers.js";
@@ -75,7 +75,7 @@ describe("--without", () => {
       for (const s of planted) expect(filesWith(before.files, s), s).not.toEqual([]); // the data is there by default
       const after = await runExport(dir, { without: [name] });
       for (const s of planted) expect(filesWith(after.files, s), s).toEqual([]);
-      expect(after.report.leftOut.byChoice.join("\n")).toContain(`--without ${name}`);
+      expect(leftOutLines(after.report.leftOut).byChoice.join("\n")).toContain(`--without ${name}`);
       expect(formatReport(after.report)).toContain("By your choice");
       if (headingName) expect(heading(after.report, headingName).count).toBe(0);
     });
@@ -129,11 +129,11 @@ describe("--with checklist", () => {
     const off = await runExport(dir);
     expect(filesWith(off.files, PLANT.checklist)).toEqual([]);
     expect(off.report.counts.checklistItems).toBeNull();
-    expect(off.report.leftOut.byDefault.join("\n")).toContain("the checklist");
+    expect(leftOutLines(off.report.leftOut).byDefault.join("\n")).toContain("the checklist");
     const on = await runExport(dir, { with: ["checklist"] });
     expect(filesWith(on.files, PLANT.checklist)).toContain("data/index.js");
     expect(on.report.counts.checklistItems).toBe(1);
-    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the checklist");
+    expect(leftOutLines(on.report.leftOut).byDefault.join("\n")).not.toContain("the checklist");
   });
 });
 
@@ -145,7 +145,7 @@ describe("--with metrics", () => {
     const off = await runExport(dir);
     expect(metricsOf(off.files)).toBeUndefined();
     expect(off.report.counts.measuredElements).toBeNull();
-    expect(off.report.leftOut.byDefault.join("\n")).toContain("the Metrics page");
+    expect(leftOutLines(off.report.leftOut).byDefault.join("\n")).toContain("the Metrics page");
     expect(formatReport(off.report)).not.toContain("Metrics: the figures of");
   });
 
@@ -159,7 +159,7 @@ describe("--with metrics", () => {
     // 1 system, 3 containers, 2 components; people have no figures.
     expect(on.report.counts.measuredElements).toBe(6);
     expect(formatReport(on.report)).toContain("Metrics: the figures of 6 elements");
-    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the Metrics page");
+    expect(leftOutLines(on.report.leftOut).byDefault.join("\n")).not.toContain("the Metrics page");
   });
 
   it("never holds the figures of the code scan, though the project has a scan", async () => {
@@ -280,7 +280,7 @@ describe("findings in an export", () => {
     const acks = heading(run.report, "Acknowledgements");
     expect(acks.count).toBe(1);
     expect(acks.examples[0]).toContain("Plantedreason");
-    expect(acks.note).toBe("Leave them out with --without findings.");
+    expect(noteOf(acks)).toBe("Leave them out with --without findings.");
     expect(run.report.secrets.refused).toEqual([]);
   });
 
@@ -329,7 +329,7 @@ describe("findings in an export", () => {
     expect(readAnswers(run.files).answers.has("/findings")).toBe(false);
     expect([...run.files.values()].some((b) => b.toString("utf8").includes(reason))).toBe(false);
     expect(heading(run.report, "Acknowledgements").count).toBe(0);
-    expect(run.report.leftOut.byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
+    expect(leftOutLines(run.report.leftOut).byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
   });
 });
 
