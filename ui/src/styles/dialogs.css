@@ -599,6 +599,166 @@ kbd {
   padding: 0 0 var(--space-2);
   font-weight: 600;
 }
+/* The pages with the other settings: a line for each, its words below its name. */
+.settings-pages {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.settings-pages h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+}
+.settings-pages ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.settings-pages a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+}
+.settings-pages li > .muted {
+  display: block;
+  padding-left: var(--space-6); /* in line with the name: the icon and its gap */
+}
+/* "Export the project as a page…". What is said stands at the top, and takes no room while there is nothing to say. */
+.export-said {
+  font-weight: 600;
+}
+.export-said:empty {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+.export-form,
+.export-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.export-form p,
+.export-report p {
+  margin: 0;
+}
+.export-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.export-fields .field > label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.export-choices {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.export-choices.many {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.export-choices legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
+}
+.export-folder > summary {
+  cursor: pointer;
+}
+.export-folder > p {
+  margin: var(--space-2) 0;
+}
+.export-command {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.export-command code {
+  flex: 1 1 320px;
+}
+.export-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.export-report h4 {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+}
+.export-report h5 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.export-report section ul {
+  margin: 0;
+  padding-left: var(--list-indent);
+  overflow-wrap: anywhere;
+}
+.export-secrets {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+.export-report .export-secrets ul {
+  list-style: none;
+  padding: 0;
+  margin-top: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+/* Which text it is, and its tick at the right; below it where both do not fit. */
+.export-secrets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+.export-secrets li > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.export-concerns + p {
+  margin-top: var(--space-3);
+}
+.export-concerns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--space-4);
+}
+.export-concern {
+  min-width: 0;
+}
+.export-concern.long {
+  grid-column: 1 / -1;
+}
+.export-concern-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+}
+.export-concern-head button {
+  flex: none;
+}
+/* What is said of the download stands beside its button. */
+.export-actions {
+  align-items: center;
+}
+.export-actions > p {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.export-actions > p:empty {
+  flex: none;
+}
 .dialog-message {
   margin: 0;
   color: var(--muted);

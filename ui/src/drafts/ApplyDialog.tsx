@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError, isStale } from "../api";
 import { useCodeOff } from "../common/codeOff";
+import { codeSpans } from "../common/codeSpans";
 import { permissionWords } from "../common/permissionText";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
@@ -509,12 +510,6 @@ const STATUS: Record<string, { icon: string; label: string; cls: string }> = {
   manual: { icon: "?", label: "Check by hand", cls: "manual" },
   unchecked: { icon: "·", label: "Not checked yet", cls: "unchecked" },
 };
-
-/** A line of the coding plan, which is Markdown too, or a sentence that names a command: what stands between backticks is code. A backtick without its pair stays as it is. */
-function codeSpans(line: string) {
-  const parts = line.split("`");
-  return parts.length % 2 ? parts.map((t, n) => (n % 2 ? <code key={n}>{t}</code> : t)) : line;
-}
 
 /** The draft's coding plan: what to build, and how much of it the code already does. */
 export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppState; draftId: string; onClose(): void; onSaved(): void }) {

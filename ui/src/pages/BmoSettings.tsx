@@ -5,9 +5,10 @@
  */
 
 import { UnsavedGuard } from "../common/UnsavedGuard";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { routeSaved } from "../common/bmoConnect";
+import { keptKey } from "../common/credentialText";
 import { errorMessage, notify } from "../common/notify";
 import { BmoRoute } from "./BmoRoute";
 import { chosenWindow, ContextWindowField, HandoffWindowField, OllamaStatus } from "./BmoRuntimeFields";
@@ -53,7 +54,17 @@ function hostOf(s: BmoSettingsData): string | null {
 /** The field of a server error pointer (`/pricePerMTok`, `/endpoint`). */
 const fieldOf = (pointer: string) => pointer.split("/")[1] ?? "";
 
-export function BmoSettings({ credentials, projects = [] }: { credentials: CredentialInfo[]; projects?: { id: string; name: string }[] }) {
+export function BmoSettings({
+  credentials,
+  projects = [],
+  asked,
+}: {
+  /** Null: this person does not see the credentials. The one that is set stays, and is named. */
+  credentials: CredentialInfo[] | null;
+  projects?: { id: string; name: string }[];
+  /** How often the address asked for this part of the page: each time its heading takes the focus. */
+  asked: number;
+}) {
   const [status, setStatus] = useState<BmoStatus | null>(null);
   const [form, setForm] = useState<BmoSettingsData | null>(null);
   const [saved, setSaved] = useState("");
@@ -85,6 +96,13 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
   useEffect(() => {
     api.bmoHub().then(adopt, (e) => setLoadError(errorMessage(e)));
   }, [adopt]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const loaded = form !== null;
+  useEffect(() => {
+    if (!asked || !loaded) return;
+    heading.current?.scrollIntoView({ block: "start" });
+    heading.current?.focus({ preventScroll: true });
+  }, [asked, loaded]);
 
   if (loadError)
     return (
@@ -130,7 +148,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
   const provider = form.provider;
   const defaultModel = provider ? status.defaultModels[provider] : null;
   const host = hostOf(form);
-  const keys = credentials.filter((c) => c.provider === provider);
+  const keys = credentials?.filter((c) => c.provider === provider) ?? [];
   const savedSettings = saved ? (JSON.parse(saved) as BmoSettingsData) : null;
   const ollama = direct && provider === "ollama";
   const compatible = provider === "openai-compatible";
@@ -234,7 +252,9 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
           }}
         />
         <div>
-          <h2>BMO</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            BMO
+          </h2>
           <p className="muted small">
             BMO is the assistant that explains diagrams, challenges them, proposes decisions and drafts a model from code or a description. Nothing is sent until you connect an LLM and confirm a
             preview. With &ldquo;Use an LLM&rdquo; off, no prompt is built, sent or written for your own agent; BMO&rsquo;s fixed commands still work. What it makes is always a proposal: a draft you
@@ -302,6 +322,9 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
                       delete next.credential;
                       delete next.endpoint;
                       delete next.allowCustomEndpoint;
+                      // Who does not see the credentials cannot choose this one again: back at the saved provider it is as saved.
+                      if (!credentials && v && v === savedSettings?.provider)
+                        return { ...next, ...Object.fromEntries((["credential", "endpoint", "allowCustomEndpoint"] as const).flatMap((k) => (k in savedSettings ? [[k, savedSettings[k]]] : []))) };
                       return next;
                     });
                   }}
@@ -383,6 +406,14 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
             )}
             {provider === "ollama" ? (
               <p className="muted small">Ollama needs no key.</p>
+            ) : !credentials ? (
+              <div className="field" role="group" aria-labelledby="bmo-credential-label">
+                <span id="bmo-credential-label">Key to use</span>
+                <p className="small bmo-kept-key" data-testid="bmo-credential-kept">
+                  {keptKey(form, savedSettings)}
+                </p>
+                {fieldError("credential")}
+              </div>
             ) : (
               <div className="field">
                 <label htmlFor="bmo-credential">Key to use</label>

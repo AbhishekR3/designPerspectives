@@ -107,7 +107,10 @@ import { SearchBox } from "./common/SearchBox";
 import { diagramNames } from "./common/diagramNames";
 import type { SearchTarget } from "./common/searchRows";
 import { PinSwitch } from "./panels/PinSwitch";
+import { ExportDialog } from "./common/ExportDialog";
+import type { ExportGo } from "./common/exportFields";
 import { Sidebar } from "./common/Sidebar";
+import { settingsLinks } from "./common/settingsText";
 import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
@@ -115,7 +118,8 @@ import { useLeadsTo } from "./hooks/useLeadsTo";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
-import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { hashFor, revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { useTellsLeft } from "./hooks/useArrival";
 import { useAppearsInFocus } from "./panels/AppearsInSection";
 import type { ElementTab } from "./panels/ElementPanel";
 import { useFocusKept } from "./hooks/useFocusKept";
@@ -161,6 +165,7 @@ type ModalState =
   | { type: "plan"; draftId: string }
   | { type: "draft"; mode: "new" }
   | { type: "draft"; mode: "rename" | "description"; draftId: string }
+  | { type: "export" }
   | null;
 
 /** A BMO run being shown (the sheet): what it is for, what it is asked, and what the result can do. */
@@ -223,6 +228,7 @@ export default function App({
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
   usePageFocus(page);
+  useTellsLeft();
   // Every move names the place it goes to (`Place`: version, diagram, page, selection); one rule in
   // unsavedRegistry says what it leaves (CAN-11). Moves the person starts go through `move` and ask about the unsaved
   // forms there; moves the app makes itself check `mayMove` and leave a part with unsaved work as it is.
@@ -1395,6 +1401,26 @@ export default function App({
     comments.show(id, inList, focus);
   };
 
+  /** Open what a text of an export is about: something of the version on screen. */
+  const goToExported = (at: ExportGo): void => {
+    switch (at.to) {
+      case "element":
+      case "line":
+        return void revealDetails(at.id);
+      case "diagram":
+        return void open(at.key);
+      case "decision":
+        return void openDecision(at.id);
+      case "reference":
+        return openReferenceNote(at.slug);
+      case "comment":
+        return void openThread(at.id, true);
+      default: {
+        const unknown: never = at;
+        return unknown;
+      }
+    }
+  };
   /** Open what the search found. It closes first: its focus goes back, so that a window that opens now gives the focus on from there. */
   const goToFound = (to: SearchTarget): void => {
     flushSync(() => setSearchOpen(false));
@@ -1885,7 +1911,7 @@ export default function App({
           onClick={() => setExportOpen(!exportOpen)}
           aria-haspopup="menu"
           aria-expanded={exportOpen}
-          title="Download the diagram"
+          title="Download"
           aria-label="Download"
           data-testid="export"
         >
@@ -1921,6 +1947,18 @@ export default function App({
             >
               Elements as CSV
             </button>
+            {state.can.exportHere && (
+              <button
+                role="menuitem"
+                data-testid="export-page-open"
+                onClick={() => {
+                  leaveExport();
+                  setModal({ type: "export" });
+                }}
+              >
+                Export the project as a page…
+              </button>
+            )}
           </div>
         )}
       </span>
@@ -1953,6 +1991,12 @@ export default function App({
               onEditCost={() => setModal({ type: "cost" })}
               homeLabel={hub?.mode === "hub" ? hub.name : "Home"}
               snapshot={exportView}
+              settings={hub && !exportView ? settingsLinks(hub, hashFor(key ?? "landscape", version.model, version.compare, rulesPage())) : []}
+              onSettings={(link) => {
+                // A page of this project; the others are pages of the server.
+                if (link.id === "rules") openRules();
+                return link.id === "rules";
+              }}
               draftsSection={
                 exportView ? null : (
                   <DraftList
@@ -3058,6 +3102,20 @@ export default function App({
               onSubmit={async ({ title, description }) => {
                 if (modal.mode === "new") return createDraft(title, description);
                 else await updateDraft(modal.draftId, modal.mode === "rename" ? { title } : { description });
+              }}
+            />
+          )}
+          {modal?.type === "export" && (
+            <ExportDialog
+              state={state}
+              project={project}
+              recent={recent}
+              threads={comments.threads}
+              onClose={() => setModal(null)}
+              onGo={(to) => {
+                // Closed first: its focus goes back, and what opens now takes it from there.
+                flushSync(() => setModal(null));
+                goToExported(to);
               }}
             />
           )}

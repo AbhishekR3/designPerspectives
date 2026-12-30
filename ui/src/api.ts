@@ -5,7 +5,10 @@ import type { RulesChange } from "../../src/shared/rules";
 import type { CodeFolderBody } from "./common/projectSettingsText";
 import type { NewProjectBody } from "./startChoice";
 import type {
+  ExportAsk,
   ExportedFile,
+  ExportFileAsk,
+  ExportMade,
   AttachmentChange,
   AttachmentsAnswer,
   CodeFile,
@@ -358,6 +361,19 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   return (await res.json()) as UploadAnswer;
 }
 
+/** The export that `made.hash` names, as a file (PRO-18): dp gives it once. A page can be tens of MB, so it comes as it is, not as JSON. */
+async function exportFile(body: ExportFileAsk, signal: AbortSignal): Promise<Blob> {
+  if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
+  const res = await fetch("/api/export/file", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { ...fileHeaders(), "X-DP-Model": "main", "Content-Type": "application/json", "X-DP-Local": "1" },
+    signal,
+  });
+  if (!res.ok) throw await failure(res, "POST");
+  return res.blob();
+}
+
 /** A stored file of an export, from the snapshot (`--with attachments`). Decoded here: the page's policy refuses a fetch of a data: address. */
 async function exportedBlob(hash: string): Promise<Blob> {
   const path = `/attachments/${hash}`;
@@ -481,6 +497,9 @@ export const api = {
   saveDotPaths: (added: string[], project: string | null) => request<DotPaths>("PUT", "/code/dot-paths", { added }, { project, main: true }),
   openTypes: () => request<OpenTypes>("GET", "/attachments/open-types", undefined, { main: true }),
   saveOpenTypes: (added: string[]) => request<OpenTypes>("PUT", "/attachments/open-types", { added }, { main: true }),
+  /** Make the export as one file, and say what is in it. It can take minutes; `signal` ends it. The model version is in `ask`, whatever is on screen. */
+  exportMake: (ask: ExportAsk, signal: AbortSignal) => request<ExportMade>("POST", "/export", ask, { main: true, signal, headers: { "X-DP-Local": "1" } }),
+  exportFile,
   attachmentUsage: () => request<AttachmentUsage>("GET", "/attachments", undefined, { main: true }),
   removeUnusedAttachments: () => request<RemoveUnusedAnswer>("POST", "/attachments/remove-unused", {}, { main: true }),
   setAttachments: (target: { type: "element" | "relationship" | "diagram"; id: string }, change: AttachmentChange) =>

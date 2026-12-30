@@ -1510,6 +1510,9 @@ ul.warn-note.stack {
 .bmo-settings {
   max-width: 900px;
 }
+.bmo-settings h2 {
+  scroll-margin-top: var(--space-5); /* Settings leads here: its box shows above it */
+}
 .bmo-settings > p {
   margin: 0;
 }
