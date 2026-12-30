@@ -1,7 +1,10 @@
 /** The technology field: a pick from the list of the browser is told apart from typing by the change event's input type, and what the list of dp's own offers, in which order. */
 
 import { describe, expect, it } from "vitest";
-import { LOGO_NAMES, logoOf, technologyKey } from "../../src/shared/logos.js";
+import { SUGGESTED_TECH } from "../../src/core/modelEdits.js";
+import { LOGO_ROWS } from "../../src/shared/logoTable.js";
+import { logoOf } from "../../src/shared/logos.js";
+import { OFFERED, SAME, technologyKey } from "../../src/shared/technologyNames.js";
 import { isPickedFromList, matching, offered } from "../../ui/src/panels/tagText.js";
 
 describe("a change of a field with a list", () => {
@@ -31,8 +34,9 @@ describe("the names that the list offers", () => {
 });
 
 describe("the technologies that the field offers", () => {
-  // As in every project: dP knows some names by itself, and people add theirs.
   const known = ["Kafka", "Azure Functions", "AWS S3", "Node.js", "GCP Cloud Run", "SQL Server", "Lambda of ours"];
+  /** What the page knows of a project: the names of its model, then the ones that dP offers in every project (`technologyCatalog`). */
+  const project = (...names: string[]) => [...new Set([...names, ...SUGGESTED_TECH])];
 
   it("are only the known ones while nothing is typed, without those that are chosen", () => {
     expect(offered(known, [], " ")).toEqual(known);
@@ -70,6 +74,41 @@ describe("the technologies that the field offers", () => {
       expect(offered(known, [], typed)[0], typed).toBe(name);
   });
 
+  it("are found by their full name where the common one is short, and by their other names", () => {
+    for (const [typed, name] of [
+      ["amazon sqs", "SQS"],
+      ["amazon sq", "SQS"],
+      ["apache kafka", "Kafka"],
+      ["microsoft sql server", "SQL Server"],
+      ["golang", "Go"],
+      ["golan", "Go"],
+      ["js", "JavaScript"],
+      ["k8s", "Kubernetes"],
+      ["amazon web", "AWS"],
+    ] as const)
+      expect(offered(project(), [], typed)[0], typed).toBe(name);
+    expect(offered(project(), [], "aws")).toEqual(expect.arrayContaining(["SQS", "SNS", "Kinesis", "DynamoDB"]));
+    expect(offered(project(), [], "apache")).toEqual(expect.arrayContaining(["Kafka", "Spark", "Airflow", "Flink", "Apache Cassandra"]));
+  });
+
+  it("have the name that the model uses, and not the common one beside it", () => {
+    expect(offered(project("Apache Kafka"), [], "kafka")).toEqual(["Apache Kafka"]);
+    expect(offered(project("Golang"), [], "go")).toContain("Golang");
+    expect(offered(project("Golang"), [], "go")).not.toContain("Go");
+    expect(offered(project("Apache Kafka", "Golang"), [], "")).not.toEqual(expect.arrayContaining(["Kafka"]));
+    for (const [chosen, typed, not] of [
+      ["Amazon Web Services", "aws", "AWS"],
+      ["React.js", "react", "React"],
+      ["Golang", "go", "Go"],
+      ["K8s", "kub", "Kubernetes"],
+      ["PostgreSQL Database", "postgres", "PostgreSQL"],
+    ] as const)
+      expect(offered(project(chosen), [chosen], typed), chosen).not.toContain(not);
+    // A part or an edition is another thing.
+    expect(offered(project(), ["React", "Spring"], "react")).toContain("React Native");
+    expect(offered(project(), ["Spring Framework"], "spring")).toEqual(expect.arrayContaining(["Spring Boot", "Spring MVC", "Spring Batch"]));
+  });
+
   it("never name one twice, in no spelling and not in short, and none that is chosen", () => {
     expect(offered(known, [], "kafka")).toEqual(["Kafka"]);
     expect(offered(known, ["Kafka"], "kafka")).toEqual([]);
@@ -92,7 +131,27 @@ describe("the technologies that the field offers", () => {
   });
 
   it("have a logo, each of them", () => {
-    expect(LOGO_NAMES.filter((n) => !logoOf(n))).toEqual([]);
-    expect(LOGO_NAMES.length).toBeGreaterThan(700);
+    expect(OFFERED.filter((n) => !logoOf(n.name))).toEqual([]);
+    expect(OFFERED.length).toBeGreaterThan(650);
+    // Each technology of the table is there, once, and by the name that its owner writes.
+    const names = OFFERED.map((n) => n.name);
+    expect(LOGO_ROWS.map(([name]) => name).filter((name) => !names.includes(name))).toEqual([]);
+    expect(new Set(OFFERED.map((n) => n.key)).size).toBe(OFFERED.length);
+  });
+
+  it("have other names that stand for the same logo, and each only once", () => {
+    const seen = new Set<string>();
+    for (const [name, others] of SAME) {
+      expect(
+        OFFERED.map((n) => n.name),
+        name,
+      ).toContain(name);
+      for (const other of others.split(", ")) {
+        expect(logoOf(other)?.id, other).toBe(logoOf(name)!.id);
+        expect(technologyKey(other), other).toBe(technologyKey(name));
+        expect(seen.has(other), other).toBe(false);
+        seen.add(other);
+      }
+    }
   });
 });

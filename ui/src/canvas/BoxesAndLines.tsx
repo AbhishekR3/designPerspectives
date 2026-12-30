@@ -228,6 +228,8 @@ function InlineName({ value, fontSize, onDone, onDouble }: { value: string; font
 
 /** Space between a box and the bar above (or below) it, and between the bar and the canvas edge. */
 const BAR_OFFSET = 14;
+/** A person less wide than this has no room for "leads to" beside the figure at the top: the mark is its icon. */
+const NARROW_PERSON = 200;
 const BAR_MARGIN = 8;
 
 /**
@@ -685,7 +687,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </Mark>
       )}
       {!el.drillKey && data.more && (
-        <Mark data={data} className="open-mark leads-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
+        <Mark data={data} className={`open-mark leads-mark${isPerson && w < NARROW_PERSON ? " brief" : ""}`} title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
           <Icon name="forward" size={11} /> leads to
         </Mark>
       )}

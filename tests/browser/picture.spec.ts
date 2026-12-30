@@ -239,6 +239,14 @@ test.describe("what belongs to the app", () => {
     await page.locator(".react-flow__controls-zoomin").click();
     expect(sameFile(await byKeyboard(() => node(page, "database").hover()), plain)).toBe(true);
     expect(sameFile(await byKeyboard(() => page.getByTestId(`edge-${LINE}`).hover()), plain)).toBe(true);
+    // On the screen the chip of an overlay gives way to "open".
+    await page.getByTestId("lens-select").selectOption("devops");
+    const chip = node(page, "database").locator(".ov-chip");
+    await expect(chip).toHaveText("Oracle Database Schema");
+    const [width, chips] = [await chip.evaluate((e) => e.getBoundingClientRect().width), await take(page, "svg")];
+    await node(page, "database").hover();
+    await expect.poll(() => chip.evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(width);
+    expect(sameFile(await byKeyboard(() => node(page, "database").hover()), chips)).toBe(true);
   });
 
   test("a breakpoint, an intercept point and a paused call of the testing mode are not in it", async ({ page, server }) => {

@@ -1307,6 +1307,8 @@ button.badge.contract-badge::after {
 /* As an icon: the words are moved out of sight, and are still there for a screen reader. */
 .c4-badges.on-edge .badge:not(.subtle, .cost),
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
+.open-mark.brief,
+.canvas[data-detail="middle"] .person-badge ~ .open-mark,
 .canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
   display: block;
   flex: none;
@@ -1324,6 +1326,8 @@ button.badge.contract-badge::after {
 }
 .c4-badges.on-edge .badge:not(.subtle, .cost) svg,
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
+.open-mark.brief svg,
+.canvas[data-detail="middle"] .person-badge ~ .open-mark svg,
 .canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
   position: absolute;
   inset: 0;
@@ -1363,8 +1367,18 @@ button.badge.contract-badge::after {
 .canvas[data-detail="far"] .open-mark:has(~ .comment-pin) {
   right: 64px;
 }
+/* Beside the figure of a person, where no chip stands. */
+.canvas[data-detail="far"] .person-badge ~ .open-mark:not(:has(~ .ov-chip)) {
+  right: auto;
+  left: 0;
+  transform-origin: left top;
+}
 .canvas[data-detail="far"] .c4-node:is(:hover, .selected):has(.open-mark) {
   --beside: calc(22px * var(--mark));
+}
+/* A picture has no such badge, wherever the pointer is. */
+.canvas[data-picture] .c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: 0px;
 }
 /* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected. */
 .canvas[data-detail="far"] .react-flow__node:not(:hover, :focus-within, .selected) .drill-mark {

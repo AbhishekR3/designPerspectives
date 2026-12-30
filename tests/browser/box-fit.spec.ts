@@ -83,7 +83,7 @@ const look = (page: Page, level: Level = "near"): Promise<Looked> =>
       words.selectNodeContents(name);
       const lines = [...words.getClientRects()].filter((r) => r.top < shown.bottom - 2 * zoom);
       if (level === "near") for (const icon of content.querySelectorAll(".c4-icon svg")) lines.push(icon.getBoundingClientRect() as DOMRect);
-      const marks = [level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge", ".drill-mark", ".status-pill", ".ov-chip", ".comment-pin", ".hidden-links"].join();
+      const marks = [level === "near" ? ".on-edge > .badge" : ".c4-badges > .badge", ".drill-mark", ".status-pill", ".ov-chip", ".comment-pin", ".hidden-links", ".person-badge"].join();
       for (const e of box.querySelectorAll(marks)) {
         const m = e.getBoundingClientRect();
         if (getComputedStyle(e).opacity === "0" || !m.width) continue;
@@ -202,7 +202,7 @@ test.describe("boxes made for it", () => {
     fs.writeFileSync(path.join(root, "api", "pay.json"), JSON.stringify({ openapi: "3.0.0", info: { title: "Pay", version: "1" }, paths: { "/pay": { post } } }));
   };
 
-  /** A box of each shape in each size, with one of the names and every mark that a box can have: its line to Payments uses a contract, and three parts use it. */
+  /** A box of each shape in each size, with one of the names and every mark that a box can have: its line to Payments uses a contract, and three parts use it. A decision is about each person. */
   async function shop(server: Server): Promise<string[]> {
     file(server.root, ["id", "total"]);
     const made: string[] = [];
@@ -255,6 +255,9 @@ test.describe("boxes made for it", () => {
         expect(r.ok, await r.text()).toBe(true);
       }
     file(server.root, ["id"]);
+    const affects = SIZES.map((_, j) => `customer-of-the-retail-branch-${j}`);
+    const r = await fetch(`${server.url}api/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Ask every customer once", affects }) });
+    expect(r.ok, await r.text()).toBe(true);
     return made;
   }
 
@@ -265,6 +268,7 @@ test.describe("boxes made for it", () => {
     await openDiagram(page, KEY);
     await expect(page.locator(".c4-node")).toHaveCount(LINES + 2 + SIZES.length);
     await expect(page.locator('[data-testid^="contract-node-"]')).toHaveCount(LINES);
+    await expect(page.locator('[data-testid^="leads-mark-customer-"]')).toHaveCount(SIZES.length);
     for (const level of ["near", "middle", "far"] as const) {
       const looked = await look(page, level);
       expect(looked.wrong, level).toEqual([]);
@@ -359,6 +363,7 @@ test.describe("boxes made for it", () => {
     await page.reload();
     await openDiagram(page, KEY);
     await expect(page.locator('[data-testid^="contract-node-"]')).toHaveCount(LINES);
+    await expect(page.locator('[data-testid^="leads-mark-customer-"]')).toHaveCount(SIZES.length);
     const svg = await readSvg(page, await take(page, "svg"));
     for (const id of made) {
       const marks = await node(page, id)

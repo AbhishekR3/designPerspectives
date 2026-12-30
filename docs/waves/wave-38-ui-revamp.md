@@ -194,6 +194,7 @@ Changed after the owner's marks ("Questions, options and answers", 25):
 - **Nothing in a box is cut through.** What fits is worked out from the texts and the shape of a box. What has no room is left out whole: first the second line of the description, then the marks that only tell more, which "+3" counts and names. Marks that warn always stay. The database and the cache of the demo lost the lower half of their last row before.
 - **The lights on the lines of a selected box** run for as long as it is selected, all at one pace. In 38a they ran twice. With reduced motion there are none.
 - **Far away a click on a name only selects** its box. F2 and the pencil in the bar still rename it.
+- **The badge "open" or "leads to"** stands on the upper edge of its box, because it lay over the name of a small one, and grows as you zoom out like the other marks. The chip of an overlay gives way to it.
 
 ### What is left out
 

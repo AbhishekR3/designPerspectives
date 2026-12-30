@@ -290,7 +290,7 @@ test.describe("the list below the Technology field", () => {
     const options = list(page).getByRole("option");
     // Those of dP and of this model, then the others with a logo.
     const names = await options.allTextContents();
-    expect(names.slice(0, 6)).toEqual(["Spring MVC", "Spring MVC Rest Controller", "Spring Bean", "Spring Boot", "Spring", "Spring Framework"]);
+    expect(names.slice(0, 6)).toEqual(["Spring MVC", "Spring MVC Rest Controller", "Spring Bean", "Spring Boot", "Spring", "Spring WebFlux"]);
     expect(names).toContain("Spring Cloud Gateway");
     expect(await logosIn(list(page))).toHaveLength(names.length);
     // The arrows go through the list, and from its ends back to the field.
