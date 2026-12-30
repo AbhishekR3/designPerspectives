@@ -178,65 +178,74 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       </header>
 
       <div className="home-grid">
-        <section className="home-projects" aria-label="Projects">
-          <div className="home-toolbar">
-            <h2>{home.mode === "hub" ? "Projects" : "Project"}</h2>
-            <span className="grow" />
-            {home.projects.length > 3 && <input type="search" placeholder="Find a project…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a project" />}
-            <div className="seg" role="group" aria-label="View">
-              <button className={`ghost icon${view === "grid" ? " on" : ""}`} onClick={() => setV("grid")} aria-pressed={view === "grid"} title="Cards" data-testid="view-grid">
-                <Icon name="layout" size={14} />
-              </button>
-              <button className={`ghost icon${view === "list" ? " on" : ""}`} onClick={() => setV("list")} aria-pressed={view === "list"} title="List" data-testid="view-list">
-                <Icon name="panel" size={14} />
-              </button>
-            </div>
-          </div>
-          {cards.length === 0 ? (
-            q ? (
-              <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
-            ) : (
-              <EmptyPage title="No projects yet" testId="home-empty">
-                {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
-              </EmptyPage>
-            )
-          ) : view === "grid" ? (
-            <div className="p-cards">
-              {cards.map((p) => (
-                <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} onSettings={setSettings} />
-              ))}
-            </div>
-          ) : (
-            <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
-          )}
-
+        <div>
           <LastOpened hub={hub} home={home} />
+          <section className="home-projects" aria-label="Projects">
+            <div className="home-toolbar">
+              <h2>{home.mode === "hub" ? "Projects" : "Project"}</h2>
+              <span className="grow" />
+              {home.projects.length > 3 && <input type="search" placeholder="Find a project…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a project" />}
+              <div className="seg" role="group" aria-label="View">
+                <button className={`ghost icon${view === "grid" ? " on" : ""}`} onClick={() => setV("grid")} aria-pressed={view === "grid"} title="Cards" data-testid="view-grid">
+                  <Icon name="layout" size={14} />
+                </button>
+                <button className={`ghost icon${view === "list" ? " on" : ""}`} onClick={() => setV("list")} aria-pressed={view === "list"} title="List" data-testid="view-list">
+                  <Icon name="panel" size={14} />
+                </button>
+              </div>
+            </div>
+            {cards.length === 0 ? (
+              q ? (
+                <EmptyNote testId="home-no-match">No project matches “{query.trim()}”.</EmptyNote>
+              ) : (
+                <EmptyPage title="No projects yet" testId="home-empty">
+                  {hub.canAdmin ? "Press New project to make the first one." : "None is here that you can open. Someone who runs the hub can add one, or give you a role in one."}
+                </EmptyPage>
+              )
+            ) : view === "grid" ? (
+              <div className="p-cards">
+                {cards.map((p) => (
+                  <ProjectTile
+                    key={p.id}
+                    p={p}
+                    hub={hub}
+                    newCount={newCounts[p.id] ?? 0}
+                    role={hub.projects.find((x) => x.id === p.id)?.role ?? null}
+                    onRemove={setRemoving}
+                    onSettings={setSettings}
+                  />
+                ))}
+              </div>
+            ) : (
+              <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
+            )}
 
-          {home.decisions.length > 0 && (
-            <>
-              <h2 className="home-h2">Latest decisions</h2>
-              <table className="home-table" data-testid="home-decisions">
-                <tbody>
-                  {home.decisions.slice(0, 10).map((d) => (
-                    <tr key={`${d.project}/${d.file}`}>
-                      <td className="muted nowrap">{d.date}</td>
-                      {hub.mode === "hub" && <td className="muted">{projectName(d.project)}</td>}
-                      <td>
-                        <a href={projectLink(hub.mode === "hub" ? d.project : null, { page: `decisions/${d.id}` })}>
-                          <span className="dec-num">{d.id}</span> {d.title}
-                        </a>
-                      </td>
-                      <td className="muted small nowrap">{DECISION_KIND_INFO[d.kind]?.label}</td>
-                      <td>
-                        <StatusBadge status={d.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </section>
+            {home.decisions.length > 0 && (
+              <>
+                <h2 className="home-h2">Latest decisions</h2>
+                <table className="home-table" data-testid="home-decisions">
+                  <tbody>
+                    {home.decisions.slice(0, 10).map((d) => (
+                      <tr key={`${d.project}/${d.file}`}>
+                        <td className="muted nowrap">{d.date}</td>
+                        {hub.mode === "hub" && <td className="muted">{projectName(d.project)}</td>}
+                        <td>
+                          <a href={projectLink(hub.mode === "hub" ? d.project : null, { page: `decisions/${d.id}` })}>
+                            <span className="dec-num">{d.id}</span> {d.title}
+                          </a>
+                        </td>
+                        <td className="muted small nowrap">{DECISION_KIND_INFO[d.kind]?.label}</td>
+                        <td>
+                          <StatusBadge status={d.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
+        </div>
 
         <aside className="home-side">
           <section className="home-box" data-testid="home-attention">

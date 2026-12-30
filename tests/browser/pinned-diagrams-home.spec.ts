@@ -164,7 +164,7 @@ test.describe("the home page of a hub", () => {
     await expect(page.getByTestId("last-opened-landscape")).toBeVisible();
   });
 
-  test("nothing above the row moves when it comes", async ({ page, hub }) => {
+  test("the row stands above the projects with its room kept free, and nothing on the page moves when it comes", async ({ page, hub }) => {
     await page.goto(`${hub.url}#/home`);
     await look(page, "payments", "landscape");
     let go!: () => void;
@@ -186,8 +186,9 @@ test.describe("the home page of a hub", () => {
       );
     const before = await places();
     expect(before.length).toBeGreaterThan(5);
+    await expect(lastOpened(page).locator("a")).toHaveCount(0);
     go();
-    await expect(lastOpened(page)).toBeVisible();
+    await expect(lastOpened(page).locator("a")).toHaveCount(1);
     expect(await places()).toEqual(before);
   });
 
