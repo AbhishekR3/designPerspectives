@@ -15,7 +15,8 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { boxFit, descSize, footOf, kindSize, roomIn, techWidth, type MarkId } from "./boxFit";
 import { canvasInsets } from "./coveredEdges";
 import { detailSizes } from "./detail";
@@ -506,6 +507,16 @@ function BoxMarks({ id, marks, left, rows, edge }: { id: string; marks: BoxMark[
   );
 }
 
+/**
+ * What holds the lights on the lines of the selected box (`edge-lights` in Canvas.tsx): one <svg> for all of them, which the browser keeps as a layer of
+ * its own, so that with each frame only the lights are drawn again, and no line and no box.
+ */
+export const EdgeLights = createContext<SVGSVGElement | null>(null);
+function EdgeLight({ path, stroke, back }: { path: string; stroke: string; back: boolean }) {
+  const lights = useContext(EdgeLights);
+  return lights && createPortal(<path d={path} className={back ? "edge-glow back" : "edge-glow"} style={{ stroke }} />, lights);
+}
+
 const OPEN_HINT = "Double-click to open the connector detail";
 /**
  * The label is not seen: the diagram is far (`DetailLevel` in Canvas.tsx), where only a few labels stay (canvas.css). Its place still takes a click, and
@@ -947,8 +958,6 @@ export type C4EdgeData = {
   dimmed: boolean;
   /** While one box is selected: the direction of this line, or "faded". The app's own mark: not in a picture. */
   focus?: LineFocus | null;
-  /** The selected box while the glow runs along its lines; the glow starts anew when it changes. */
-  glow?: string | null;
   testId: string;
   style: Style;
   layout: EdgeLayout;
@@ -1390,7 +1399,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   return (
     <>
       <BaseEdge id={id} path={path} className={cls} style={look} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
-      {data.glow && <path key={data.glow} d={path} pathLength={100} className={`edge-glow${data.style.arrow === "start" ? " back" : ""}`} style={{ stroke: look.stroke }} aria-hidden="true" />}
+      {data.focus && data.focus !== "faded" && <EdgeLight path={path} stroke={look.stroke} back={data.style.arrow === "start"} />}
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {

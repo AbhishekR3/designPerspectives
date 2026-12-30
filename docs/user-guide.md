@@ -1359,10 +1359,10 @@ diagram.
     screen reader reads the same at every zoom.
   - The larger labels of a selected box's lines can partly cover each other; point at one to bring it to the front.
 - **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
-  keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
-  for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
+  keep the colour of their kind, and lights run along them the way they point, for as long as the box is selected (not
+  when your computer asks for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
   screen reader.
-  Press Escape or the empty canvas to end it. The switch **Focus on the selected box** in the
+  Press Escape or the empty canvas to end it, and the lights with it. The switch **Focus on the selected box** in the
   [Key](#the-key-and-downloaded-pictures) turns it off; this browser remembers that. There is no focus with
   several boxes selected, on a box with no line, at a step of a flow, while an overlay's **Focus** is on, or in
   System Testing.

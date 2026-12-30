@@ -808,26 +808,49 @@ button.drill-mark:hover {
 .react-flow .react-flow__node:focus-visible .c4-node.faded {
   opacity: 1;
 }
-/* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
+/* Lights that run along each line of the selected box, the way it points, for as long as it is selected. They are the same distance apart on every line
+   and move by exactly that in each round: so they have one pace on a short line and on a long one, and no round is seen to begin. They are a layer of
+   their own (`will-change`), which makes them cheap: only that layer is painted again. A window that is not seen draws none. */
+.edge-lights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-lights);
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.edge-lights:not(:empty) {
+  will-change: opacity;
+}
 .edge-glow {
+  --light: 34px;
+  --apart: 260px;
   fill: none;
   stroke-width: 7;
-  stroke-dasharray: 14 200;
-  opacity: 0;
-  pointer-events: none;
-  animation: edge-glow 2.4s linear 2;
+  stroke-linecap: round;
+  stroke-dasharray: var(--light) calc(var(--apart) - var(--light));
+  animation: edge-glow 2.2s linear infinite;
+}
+/* Far, twice as large, so that they are seen there, and about as fast on the screen as near. */
+.canvas[data-detail="far"] .edge-glow {
+  --light: 68px;
+  --apart: 520px;
+  stroke-width: 14;
 }
 .edge-glow.back {
   animation-direction: reverse;
 }
 @keyframes edge-glow {
-  from {
-    stroke-dashoffset: 14;
-    opacity: 0.55;
-  }
   to {
-    stroke-dashoffset: -100;
-    opacity: 0.55;
+    stroke-dashoffset: calc(-1 * var(--apart));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-lights {
+    display: none;
   }
 }
 /* A picture has no focus, so nothing may still be on its way back from it. */
