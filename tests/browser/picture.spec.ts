@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import type { Page, Request } from "@playwright/test";
 import { api, callAs, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
-import { differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
+import { asNear, differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 const PAY = "components-payments-service";
@@ -111,18 +111,20 @@ test.describe("nothing in the file that the picture does not show", () => {
 
       const shown = svg.texts.join("\n");
       const inFile = (words: string[]) => words.filter((w) => !shown.includes(w) && [w, w.replace(/&/g, "&amp;")].some((x) => text.includes(x)));
-      const onScreen = await page.evaluate(() => {
-        const all = [...document.querySelectorAll<HTMLElement>(".react-flow__viewport *")];
-        const cut = (e: HTMLElement) => e.matches(".c4-name, .c4-desc") && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
-        return {
-          tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
-          whole: all.filter(cut).map((e) => e.textContent!),
-          // The marks that their box has no room for: all of them is below its edge.
-          noRoom: all
-            .filter((e) => e.matches(".c4-badges .badge") && e.getBoundingClientRect().top >= e.closest(".c4-content")!.getBoundingClientRect().bottom)
-            .map((e) => ({ box: e.closest(".react-flow__node")!.getAttribute("data-id")!, text: e.textContent! })),
-        };
-      });
+      const lookNow = () =>
+        page.evaluate(() => {
+          const all = [...document.querySelectorAll<HTMLElement>(".react-flow__viewport *")];
+          const cut = (e: HTMLElement) => e.matches(".c4-name, .c4-desc") && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+          return {
+            tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
+            whole: all.filter(cut).map((e) => e.textContent!),
+            // The marks that their box has no room for: all of them is below its edge.
+            noRoom: all
+              .filter((e) => e.matches(".c4-badges .badge") && e.getBoundingClientRect().top >= e.closest(".c4-content")!.getBoundingClientRect().bottom)
+              .map((e) => ({ box: e.closest(".react-flow__node")!.getAttribute("data-id")!, text: e.textContent! })),
+          };
+        });
+      const onScreen = await asNear(page, lookNow);
       expect(onScreen.tooltips.length).toBeGreaterThan(5);
       expect(inFile(onScreen.tooltips)).toEqual([]);
       // What is cut on the screen is cut in the file, and whole on the screen again.

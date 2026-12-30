@@ -1184,7 +1184,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   to it. It is shown only, never stored.
 - **Appears in**: the panel of an element or a line lists the diagrams that show it; each entry
   opens that diagram with the object selected.
-- **Used by**: a shared resource that three or more software elements use shows a "Used by N" badge, and its
+- **Used by**: a shared resource that three or more software elements use shows a "Used by N" badge close up, and its
   panel lists the users at the top of the Connections tab.
 - **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
   tooltip in the sidebar, the overlay dock and the panel's tag selects.
@@ -1230,7 +1230,7 @@ keys.
 A small badge on a box, such as the magnifier with "3", is a button. It opens the list of what the box leads to,
 each with a count: the diagram inside, the flows that pass it, their connectors, its code diagrams and the
 decisions about it. A box with no diagram inside that still leads somewhere gets the badge "leads to", shown
-when you point at the box or select it. When there is more
+when you point at the box or select it. [From far away](#editing-on-the-canvas) every badge of this kind shows only then. When there is more
 than the diagram inside, the same list is under **Leads to** in the bar above the selected box and in its
 right-click menu (Shift+F10 opens that menu). A double-click still opens the diagram inside. A read-only
 server and a [static export](#static-export) have the badge. System Testing has no such menu.
@@ -1340,7 +1340,21 @@ diagram.
 - **What is selected** has a firm outline in the accent colour, with a gap around the box. The step of a flow that plays has a
   soft glow instead, so you can tell the two apart, also when one box is both. Where the keyboard is, a ring stands around the outline. Orange
   is never a selection: it marks what needs a look, such as a warning, a question, or what changed in a draft.
-  <!-- 38c, boxes by zoom, to be written when it is built: what a box shows close up, in the middle and far away. -->
+- **A diagram that is zoomed out says less, and says it larger**, so that a large one can be read too. Boxes and lines keep their size and place.
+  - Close up (from 65%) you see everything.
+  - In the middle (from 40%) a box has its symbol, its name and its technology, or what kind of box it is where it has none. Lines keep their labels.
+  - From far away a box has only its name, as large as it fits, and lines have no labels.
+  - This goes by itself; there is no switch. How a diagram opens depends on its size and your window: a large one opens from far away, a small one
+    close up. To read more, zoom in: scroll, or press Ctrl/Cmd and plus.
+  - To read a label from far away, point at the middle of the line. Press there to select the line, or go to it with Tab, and its label shows. A double-click and the right-click
+    menu work there too. Select a box to see the labels of all its lines (while **Focus on the selected box** is on, see below). In a flow the label
+    of the step that plays shows, and the numbers of the other steps.
+  - What warns or tells a state stays at every zoom: the colour and the text badge of an overlay, the status in a draft, comments, "connects to parts you
+    cannot see", and, as an icon, sensitive data and a changed contract. Cost, driving characteristics, "Used by", notes, tradeoffs and code show close up only.
+  - From far away "3 inside" shows when you point at the box or select it.
+  - A downloaded picture and System Testing always show everything. The [Key](#the-key-and-downloaded-pictures) explains what the diagram shows close up. A
+    screen reader reads the same at every zoom.
+  - The larger labels of a selected box's lines can partly cover each other; point at one to bring it to the front.
 - **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
   keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
   for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
@@ -1465,7 +1479,7 @@ Marking also clears an acknowledgement of the same finding, so one or the other 
 
 **Where a change shows**
 
-- **The diagram**: a badge on the line ("Contract changed") and on the box that uses it ("Contract"). Point at a badge to read "Contract changed in a way that can break the one who uses it", or "Contract changed, impact unknown". Press the line's badge to open its **Contract** section. A lens without contracts and System Testing mode show no badges.
+- **The diagram**: a badge on the line ("Contract changed") and on the box that uses it ("Contract"). Point at a badge to read "Contract changed in a way that can break the one who uses it", or "Contract changed, impact unknown". When the diagram is [zoomed out](#editing-on-the-canvas), only the icon of a badge may show. Press the line's badge to open its **Contract** section. A lens without contracts and System Testing mode show no badges.
 - **Findings**: one finding per change, such as "What "Payments Service" sends (payment.outcomes) changed in a way that can break "Event Listener"". It has **Mark as checked** and, for a warning or a suggestion, **Acknowledge**; a role with a "Cannot see" list cannot acknowledge these findings. The rules are `contract/breaking`, `contract/changed` and `contract/unreadable` (warnings), and `contract/unchecked` and `contract/live-shape` (suggestions). They are dp's own rules: on in every project until someone switches one off on the [Rules page](#drafts-and-review).
 - **The home page**: the line about the project's findings, under **Needs a look**, says how many contracts changed in a way that can break a consumer.
 - **The bell**: with sign-in on, a change is in **Since you looked** for the owner of the part that uses it (the owner shown in its panel), or for everybody who may open the project when that part has no owner. With sign-in off it is there for everybody. It is no longer listed once the change is marked as checked, acknowledged, or its rule is switched off.
@@ -1575,7 +1589,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 - **Key** (bottom left) is the legend of the diagram you see. Every diagram has it, flows and the code level too. It
   explains the kinds of boxes, their symbols, the colours of the overlay, the lines with their colours, patterns and
   arrowheads, the steps of a flow, what a draft changes and the status of its boxes, why a box is faded, and the marks on boxes and lines, such as a
-  condition, sensitive data or cost. Only what is drawn now has a row. The number beside a kind of line, or beside a value
+  condition, sensitive data or cost. Only what the diagram draws has a row, and the rows are the same at every zoom. The number beside a kind of line, or beside a value
   of the overlay, says how many there are.
 - dp colours lines by their kind of connection, gives each pipeline a colour of its own and tints the boxes a little by
   their kind. The switch **Colour by kind**, in the key, turns that off and on. This browser remembers it. The key
@@ -1583,7 +1597,8 @@ the diagram starts with. Pick it at the top. Five are built in:
 - A colour, a border or a size that you set by hand is not in the key, because dp does not know what you mean by it. When
   a colour should mean something, use a tag instead: the values of a tag group are in the key while its overlay is on.
 - **Download** saves the diagram as **PNG** or **SVG**. It is in the toolbar, and in the menu of a right-click on empty
-  canvas. The picture has a title above the diagram and the key below it, so that people can read it without dp.
+  canvas. The picture has a title above the diagram and the key below it, so that people can read it without dp. It
+  shows everything, as close up, also when you download it [from far away](#editing-on-the-canvas).
 - The title says what kind of diagram it is and of what, for example "Container diagram of Internet Banking System". Under
   it stand the C4 level and the day of the download. Where they apply, it also says which draft or older version it is and
   what it is compared with, which step of a flow it shows, how many boxes or lines a filter hides, and "Visible parts only"

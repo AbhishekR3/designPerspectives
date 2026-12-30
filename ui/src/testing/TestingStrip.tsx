@@ -20,8 +20,11 @@ export function TestingStrip({
   onRefreshTraces,
   onOpenPoints,
   onExit,
+  pageOpen,
 }: {
   testing: TestingState | null;
+  /** A page lies over the diagram: the one filled button is the page's own then. */
+  pageOpen: boolean;
   denied: string | null;
   canTest: boolean;
   selectedCall: string | null;
@@ -72,7 +75,7 @@ export function TestingStrip({
           <>
             {/* Not `disabled`: they keep the keyboard when the call they were pressed for goes on. */}
             <button
-              className="small primary"
+              className={pageOpen ? "small" : "small primary"}
               aria-disabled={!target || undefined}
               onClick={() => target && void continueCall(target, actions)}
               title="Let the paused call go on (F8)"

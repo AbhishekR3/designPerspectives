@@ -458,6 +458,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-28 | Built (Wave 37): the legend "Colour" is the **Key**, on every diagram, with rows for the boxes, symbols, overlay values, lines, flow, changes and marks that the diagram draws; the switch is named "Colour by kind". What a downloaded picture shows is an entry of its own, PRO-25. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed (Wave 32b): the colours of boxes, lines and the key are one set for each theme (MOD-14). |
 | 2026-12-29 | Changed (Wave 38a): the key holds a second switch, Focus on the selected box, and has rows for the statuses of a draft. |
+| 2026-12-30 | Changed (Wave 38c): a diagram that is zoomed out no longer shows everything it holds (CAN-13); the key goes on saying what it draws close up. |
 
 ## CAN-01 - In-app dialogs replace browser prompt and confirm
 
@@ -506,6 +507,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: Alt+Left and Alt+Right (back and forward) also go first to the app while the tuning panel has the focus. |
 | 2026-12-26 | Changed (release walk of 0.12.0): the diagram is also fitted when another lens is chosen, because a lens can open the dock over the lowest boxes; a person who moved or zoomed the view keeps it. Fitting stops at 125%. |
 | 2026-12-29 | Changed (Wave 32b): `data-compact` applies below 1100 px, no longer at 1100; window rules that never applied are removed or work by the width of the canvas or the height of the window; Rules and the guided import go by the width of the canvas area too, as Decisions and Talk it through already did; a flow is fitted beside its card when that draws it larger. The Add list and the details panel start folded at every window size, until a person opens them with their own buttons, which is remembered (the owner's mark in the walk-through); before, both started open in a wide window. |
+| 2026-12-30 | Changed (Wave 38c): two limits more in `ui/src/layoutLimits.ts`, the zooms at which a diagram says less (0.65 and 0.40; CAN-13). They can be tried in the tuning panel; a person cannot set them. |
 
 ## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
 
@@ -1457,6 +1459,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-29 | Changed (Wave 32b): a picture takes the theme on screen. |
 | 2026-12-29 | Changed (Wave 38a): the focus on a selected box and the "leads to" badge stay out of a picture, and the status pills of a draft are in it. |
 | 2026-12-30 | Changed (Wave 38c): a picture holds the letters of dp's typeface that it needs; before, it was drawn in the typeface of whoever opened it. |
+| 2026-12-30 | Changed (Wave 38c): a picture is drawn as close up at every zoom, because the diagram on the screen now says less from far away (CAN-13). |
 
 ## Answered questions and where they went
 
@@ -1501,6 +1504,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of this day (word for word in the wave file): the fading happens on every selection, with a switch in the Key. |
 | 2026-12-29 | Built (Wave 38a): the focus on the selected box, the menu of what a box leads to, and the three tabs of the element panel. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks on the pictures (word for word in the wave file): the lines of a selected box keep the colour of their kind, so the colours for in and out are gone; the bar of quick edits can be moved and keeps its place; a neighbour says how many lines it has only from two on. Trade-off: the direction of a line is told by its arrowhead, the glow and the words, and no longer by a colour. |
+| 2026-12-30 | Changed (Wave 38c), from the owner's answer of this day (word for word in the [wave file](waves/wave-38-ui-revamp.md)): a diagram that is zoomed out says less and says it larger, in three levels and with no switch. Before, a box said the same at every zoom, only smaller. Trade-off: from far away the description, the technology and the labels of lines are not on the screen, and a person has to zoom in, point at a line or select a box. |
 
 ## DRF-08 - In a draft, each object says what becomes of it; main never holds a status
 

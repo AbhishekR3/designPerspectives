@@ -972,13 +972,14 @@ export default function App({
   }, [recentKey, diagramShown]);
   /** Opens a stored file that the search found. */
   const attached = useAttachmentOpener();
-  // The checklist card and the BMO chat take the same place: opening one closes the other.
+  // The checklist card, the BMO chat and the help card take the same place: opening the checklist or the chat closes the other two. Help opens over them.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
   /** Open the checklist card; it closes a page over the diagram, and Back returns to that page. */
   const openChecklist = () =>
     void move({ page: null }, () => {
       setChatOpen(false);
+      closeHelp();
       setPage(null);
       setChecklistOpen(true);
     });
@@ -990,6 +991,7 @@ export default function App({
     });
   const openChat = () => {
     setChecklistOpen(false);
+    closeHelp();
     setChatOpen(true);
   };
   // "By hand, with LLM help" in the New project dialog (HUB-01): the project just made opens with the chat.
@@ -2048,7 +2050,7 @@ export default function App({
               <div className="role-banner" data-testid="role-banner">
                 <Icon name="layers" size={14} />
                 <span>You are viewing the main model. Your role proposes changes in a draft.</span>
-                <button className="primary small" onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
+                <button className={pageOpen ? "small" : "primary small"} onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
                   Start a draft
                 </button>
               </div>
@@ -2057,6 +2059,7 @@ export default function App({
               <VersionStrip
                 state={state}
                 isDraft={!!draftId}
+                pageOpen={pageOpen}
                 showChanges={!!version.compare}
                 setShowChanges={(v) => switchTo(version.model, v ? "base" : null)}
                 onCompareWith={(against) => switchTo(version.model, against)}
@@ -2074,6 +2077,7 @@ export default function App({
             {testingOn && (
               <TestingStrip
                 testing={tx.state}
+                pageOpen={pageOpen}
                 denied={tx.denied}
                 canTest={canTest}
                 selectedCall={tx.selectedCall}
@@ -2406,7 +2410,6 @@ export default function App({
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} at="project" dp={state.dp} query={helpQuery} asked={helpAsked} project={project} state={state} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}
@@ -2436,6 +2439,8 @@ export default function App({
                   onClose={() => setChatOpen(false)}
                 />
               )}
+              {/* After the checklist and the chat, which stand in the same place: help that was asked for is in sight. */}
+              {helpOpen && <HelpCard onClose={closeHelp} at="project" dp={state.dp} query={helpQuery} asked={helpAsked} project={project} state={state} />}
 
               <div className="left-stack">
                 {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (

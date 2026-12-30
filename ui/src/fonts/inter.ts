@@ -62,6 +62,9 @@ function asBase64(file: Blob): Promise<string> {
   });
 }
 
+/** How long a picture waits for a part of the font: it is still made when the server does not answer. */
+const PART_MS = 3000;
+
 /** Each part that a picture took, so that the next one asks for nothing. */
 const taken = new Map<FontPart, Promise<string>>();
 function bytesOf(part: FontPart): Promise<string> {
@@ -70,7 +73,7 @@ function bytesOf(part: FontPart): Promise<string> {
   if (!bytes) {
     bytes = file.startsWith("data:")
       ? Promise.resolve(file.slice(file.indexOf(DATA) + DATA.length))
-      : fetch(file).then(async (r) => {
+      : fetch(file, { signal: AbortSignal.timeout(PART_MS) }).then(async (r) => {
           if (!r.ok) throw new Error("The font could not be read.");
           return asBase64(await r.blob());
         });
