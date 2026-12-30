@@ -181,7 +181,7 @@ test.describe("by keyboard alone", () => {
     expect(await page.getByTestId("search-results").evaluate((el) => el.scrollTop)).toBe(0);
   });
 
-  test("Home and End move in the text, Tab stays in the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
+  test("Home and End move in the text, Tab leads to the × and back to the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
     await openDiagram(page, "landscape");
     const button = page.getByTestId("search");
     await button.focus();
@@ -201,7 +201,10 @@ test.describe("by keyboard alone", () => {
     await page.keyboard.press("Home");
     await page.keyboard.press("End");
     expect(await current(page)).toBe(row);
+    // The only other stop is the button that closes it.
     for (const key of ["Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole("button", { name: "Close the search" })).toBeFocused();
       await page.keyboard.press(key);
       await expect(input(page)).toBeFocused();
     }

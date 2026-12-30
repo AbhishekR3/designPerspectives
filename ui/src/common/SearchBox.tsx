@@ -143,6 +143,9 @@ export function SearchBox({
             }}
             data-testid="search-input"
           />
+          <button type="button" className="icon ghost" onClick={onClose} aria-label="Close the search" title="Close the search (Esc)" data-testid="search-close">
+            <Icon name="close" size={14} />
+          </button>
         </div>
         {rows.length > 0 && (
           <div className="search-results" role="listbox" id={`${uid}list`} aria-label="Results" ref={list} data-testid="search-results">
