@@ -285,6 +285,27 @@ test.describe("boxes made for it", () => {
     );
   });
 
+  test("a mark with letters that are wider than dp thinks ends in dots, and pushes no mark that warns out of sight", async ({ page, server }) => {
+    let id = "";
+    new Project(server.root).edit((ws, sc) => {
+      createElement(ws, { kind: "softwareSystem", name: "Shop", description: "Sells things." });
+      id = createElement(ws, { kind: "container", parentId: "shop", name: "Ledger", description: "Keeps what was paid.", technology: "Go" });
+      const el = buildIndex(ws).elements.get(id)!;
+      // A dash as wide as three letters: every font that has it draws it wider than one.
+      setProp(el, "dp.characteristics", JSON.stringify([{ name: "Speed \u2e3b\u2e3b\u2e3b\u2e3b", rating: 4, driving: true }]));
+      setProp(el, "dp.sensitive", JSON.stringify([{ item: "Cards", level: "internal" }]));
+      (sc.layouts[KEY] ??= emptyLayout()).sizes[id] = { w: 225, h: 120 };
+    });
+    await page.reload();
+    await openDiagram(page, KEY);
+    const [mark, warns] = [node(page, id).locator(".c4-badges > .badge").first(), page.getByTestId(`sensitive-${id}`)];
+    await expect(mark).toHaveText(/^★ Speed/);
+    // Else the test shows nothing: the text needs more than the mark has.
+    expect(await mark.evaluate((m) => m.scrollWidth - m.clientWidth)).toBeGreaterThan(5);
+    expect(await warns.evaluate((w) => w.getBoundingClientRect().bottom - w.parentElement!.getBoundingClientRect().bottom)).toBeLessThan(1);
+    expect((await look(page)).wrong).toEqual([]);
+  });
+
   test("a downloaded picture has the same texts and marks, and no word of what has no room", async ({ page, server }) => {
     test.setTimeout(120_000);
     const made = await shop(server);

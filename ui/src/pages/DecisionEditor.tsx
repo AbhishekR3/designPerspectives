@@ -508,12 +508,19 @@ interface AlternativeRow extends Omit<DecisionAlternative, "wouldChooseIf"> {
 }
 const NO_ALTERNATIVE: AlternativeRow = { was: null, name: "", whyNot: "", conditions: "", notes: "" };
 
+/**
+ * The mark of a stored row, the one it has in the document: what leads to a text finds it while the form is open too. None once a row was typed in,
+ * moved or taken out: its place says nothing of the stored one then, and the whole form is shown.
+ */
+const rowMark = (part: "alternatives" | "links" | "triggers", i: number, stored: readonly unknown[], changed: boolean) => (changed || i >= stored.length ? undefined : `${part}:${i}`);
+
 export function AlternativesPart({ host, part }: PartProps) {
   const { d } = host;
   const [rows, setRows] = useState<AlternativeRow[]>(() =>
     d.alternatives.length ? d.alternatives.map(({ wouldChooseIf, ...a }) => ({ ...a, was: a.name, conditions: wouldChooseIf.join("\n") })) : [NO_ALTERNATIVE],
   );
   const [watch, setWatch] = useState(false);
+  const typed = useChanged(rows);
   const set = (i: number, patch: Partial<AlternativeRow>) => setRows(rows.map((a, j) => (j === i ? { ...a, ...patch } : a)));
   const alternatives = rows.filter((a) => a.name.trim()).map(({ was: _was, conditions, ...a }) => ({ ...a, wouldChooseIf: conditionLines(conditions) }));
   const names = new Map(rows.flatMap((a) => (a.was !== null && a.name.trim() && a.name.trim() !== a.was ? [[a.was, a.name.trim()] as const] : [])));
@@ -534,7 +541,14 @@ export function AlternativesPart({ host, part }: PartProps) {
     >
       <div className="dec-alts edit" ref={last}>
         {rows.map((a, i) => (
-          <div key={i} className="dec-alt" role="group" aria-label={`Alternative ${i + 1}${a.name ? `: ${a.name}` : ""}`} data-testid={`decision-alt-${i}`}>
+          <div
+            key={i}
+            className="dec-alt"
+            role="group"
+            aria-label={`Alternative ${i + 1}${a.name ? `: ${a.name}` : ""}`}
+            data-part={rowMark("alternatives", i, d.alternatives, typed)}
+            data-testid={`decision-alt-${i}`}
+          >
             <div className="row">
               <input
                 type="text"
@@ -744,6 +758,7 @@ const NO_LINK: DecisionLink = { title: "", kind: "web", target: "", note: "" };
 
 export function LinksPart({ host, part }: PartProps) {
   const [rows, setRows] = useState<DecisionLink[]>(() => (host.d.links.length ? structuredClone(host.d.links) : [NO_LINK]));
+  const changed = useChanged(rows);
   const set = (i: number, patch: Partial<DecisionLink>) => setRows(rows.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const box = useRef<HTMLDivElement>(null);
   const focus = (testId: string) => window.setTimeout(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus());
@@ -757,10 +772,17 @@ export function LinksPart({ host, part }: PartProps) {
     focus(`decision-link-${to}-${up ? "up" : "down"}`);
   };
   return (
-    <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ links: rows.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink) })}>
+    <PartForm host={host} part={part} changed={changed} texts={rows} make={() => ({ links: rows.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink) })}>
       <div className="dec-link-rows" ref={box}>
         {rows.map((l, i) => (
-          <div key={i} className="dec-link-row" role="group" aria-label={`Link ${i + 1}${l.title ? `: ${l.title}` : ""}`} data-testid={`decision-link-row-${i}`}>
+          <div
+            key={i}
+            className="dec-link-row"
+            role="group"
+            aria-label={`Link ${i + 1}${l.title ? `: ${l.title}` : ""}`}
+            data-part={rowMark("links", i, host.d.links, changed)}
+            data-testid={`decision-link-row-${i}`}
+          >
             <div className="row">
               <select value={l.kind} onChange={(e) => set(i, { kind: e.target.value as DecisionLinkKind })} aria-label="Kind of link" data-testid={`decision-link-${i}-kind`}>
                 {DECISION_LINK_KINDS.map((k) => (
@@ -795,6 +817,7 @@ export function LinksPart({ host, part }: PartProps) {
                 onChange={(e) => set(i, { target: e.target.value })}
                 placeholder={LINK_PLACEHOLDER[l.kind]}
                 aria-label="Link target"
+                data-part-focus
                 data-testid={`decision-link-${i}-target`}
               />
               {l.kind === "code" && (
@@ -887,16 +910,17 @@ const NO_TRIGGER: DecisionTrigger = { text: "", met: false, alternative: "" };
 export function TriggersPart({ host, part }: PartProps) {
   const { alternatives, triggers } = host.d;
   const [rows, setRows] = useState<DecisionTrigger[]>(() => (triggers.length ? triggers : [NO_TRIGGER]));
+  const changed = useChanged(rows);
   const set = (i: number, patch: Partial<DecisionTrigger>) => setRows(rows.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   const box = useRef<HTMLDivElement>(null);
   const focus = (testId: string) => window.setTimeout(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus());
   const toWatch = conditionTriggers(alternatives, rows);
   return (
-    <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ triggers: rows.filter((t) => t.text.trim()) })}>
+    <PartForm host={host} part={part} changed={changed} texts={rows} make={() => ({ triggers: rows.filter((t) => t.text.trim()) })}>
       <div ref={box}>
         <ul className="dec-triggers edit" role="list">
           {rows.map((t, i) => (
-            <li key={i}>
+            <li key={i} data-part={rowMark("triggers", i, triggers, changed)}>
               <input type="checkbox" checked={t.met} onChange={(e) => set(i, { met: e.target.checked })} aria-label={`Happened${t.text ? `: ${t.text}` : ""}`} title="It happened" />
               <input
                 type="text"
@@ -904,6 +928,7 @@ export function TriggersPart({ host, part }: PartProps) {
                 onChange={(e) => set(i, { text: e.target.value })}
                 placeholder="Something that would change the answer"
                 aria-label="Trigger"
+                data-part-focus
                 data-testid={`decision-trigger-${i}-text`}
               />
               <button

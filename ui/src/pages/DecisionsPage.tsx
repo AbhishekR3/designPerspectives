@@ -4,7 +4,7 @@
  * and edits the draft's decisions.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
@@ -65,9 +65,27 @@ interface Props {
   onOpenFindings?(): void;
   onOpenRule?(rule: string): void;
   onOpenDiagram(key: string): void;
+  /** A form that stands in the place of what this page shows is left, which asks first when something is typed in it. Set while the page is there; the answer: whether it is gone. */
+  leaveForm?: MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
-export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate, refresh, opening, onCheck, onAskFollowed, onOpenFindings, onOpenRule, onOpenDiagram }: Props) {
+export function DecisionsPage({
+  state,
+  selected,
+  onSelect,
+  onClose,
+  onReveal,
+  onOpenFile,
+  mutate,
+  refresh,
+  opening,
+  onCheck,
+  onAskFollowed,
+  onOpenFindings,
+  onOpenRule,
+  onOpenDiagram,
+  leaveForm,
+}: Props) {
   const [all, setAll] = useState<Decision[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -192,14 +210,23 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
     title.focus({ preventScroll: true });
   }, [place]);
 
-  /** A record that is picked is shown, in place of the New decision form, which asks first when a title is typed (as its Cancel does). */
-  const pick = async (id: string) => {
-    if (creating) {
-      if (!(await confirmScope("page:decisions"))) return;
-      flushSync(() => setCreating(false));
-    }
-    if (id !== selected) void onSelect(id);
+  /** The New decision form makes room for the record, and asks first when a title is typed (as its Cancel does). */
+  const leaveNew = async (): Promise<boolean> => {
+    if (!creating) return true;
+    if (!(await confirmScope("page:decisions"))) return false;
+    flushSync(() => setCreating(false));
+    return true;
   };
+  const pick = async (id: string) => {
+    if ((await leaveNew()) && id !== selected) void onSelect(id);
+  };
+  useEffect(() => {
+    if (!leaveForm) return;
+    leaveForm.current = leaveNew;
+    return () => void (leaveForm.current = null);
+  });
+  // A link, the search, Back or Forward: the address says what is shown, and that is not this form (one with a title was asked about).
+  useEffect(() => setCreating(false), [selected]);
 
   return (
     <div ref={root} className="page" data-testid="decisions-page">

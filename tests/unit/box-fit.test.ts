@@ -1,7 +1,7 @@
 /** What fits into a box close up (Wave 38c, ui/src/canvas/boxFit.ts): the room that each shape leaves, what gives way and in which order as a box gets lower or narrower, "+2" for the marks that are left out, warnings that never go, and nothing that needs more room than there is. */
 
 import { describe, expect, it } from "vitest";
-import { boxFit, cornerOf, descSize, kindSize, roomIn, techWidth, type BoxFit, type BoxRoom, type BoxTexts, type MarkId } from "../../ui/src/canvas/boxFit.js";
+import { boxFit, cornerOf, descSize, kindSize, mostOfMark, roomIn, techWidth, type BoxFit, type BoxRoom, type BoxTexts, type MarkId } from "../../ui/src/canvas/boxFit.js";
 import { markTextWidth, textWidth, wrapLines } from "../../ui/src/canvas/labelSize.js";
 
 const SHAPES = ["box", "person", "database", "cache", "storage", "queue", "pipeline", "document", "cloud"];
@@ -228,6 +228,12 @@ describe("what fits", () => {
     // The word "Container" has room beside a name, and not beside the same name with its logo.
     const w = (textWidth("Container · Kafka", 1) + 0.8) * kindSize(14);
     expect([fit({ technologies: ["Kafko"] }, w).kindWord, fit({ technologies: ["Kafka"] }, w).kindWord]).toEqual([true, false]);
+  });
+
+  it("a mark takes no more than the width that was counted for it where that is a guess, and where it is measured nothing holds it", () => {
+    expect(mostOfMark({ text: "★ 支払い" })).toBeCloseTo(markTextWidth("★ 支払い", 10) + 10.1, 5);
+    expect(mostOfMark({ text: "Ж", icon: true })).toBeCloseTo(markTextWidth("Ж", 10) + 23.1, 5);
+    for (const text of ["Sensitive: restricted", "$4,580/mo", "~!"]) expect(mostOfMark({ text }), text).toBeUndefined();
   });
 
   it("in a cloud a short name may stand higher than a wide one", () => {

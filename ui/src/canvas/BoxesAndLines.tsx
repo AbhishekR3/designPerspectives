@@ -17,7 +17,7 @@ import {
 } from "@xyflow/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { boxFit, cornerOf, descSize, footOf, kindSize, roomIn, techWidth, type MarkId } from "./boxFit";
+import { boxFit, cornerOf, descSize, footOf, kindSize, mostOfMark, roomIn, techWidth, type MarkId } from "./boxFit";
 import { canvasInsets } from "./coveredEdges";
 import { detailSizes } from "./detail";
 import { estimateLabelSize, textWidth } from "./labelSize";
@@ -494,10 +494,15 @@ function marksOf(data: C4NodeData): BoxMark[] {
 function BoxMarks({ id, marks, left, rows, edge }: { id: string; marks: BoxMark[]; left: BoxMark[]; rows: number; edge: boolean }) {
   if (!marks.length && !left.length) return null;
   const more = `${left.length} more: ${left.map((m) => m.said).join(", ")}`;
+  /** On the edge a mark is an icon, or stands beside the box. */
+  const most = (m: BoxMark): CSSProperties | undefined => {
+    const w = edge ? undefined : mostOfMark({ text: m.text, icon: m.icon?.always });
+    return w === undefined ? undefined : { maxWidth: `min(100%, ${w}px)` };
+  };
   return (
     <div className={edge ? "c4-badges on-edge" : "c4-badges"} style={edge ? undefined : ({ "--rows": rows } as CSSProperties)}>
       {marks.map((m) => (
-        <span key={m.id} className={`badge ${m.cls}`} {...m.attrs}>
+        <span key={m.id} className={`badge ${m.cls}`} style={most(m)} {...m.attrs}>
           {m.icon && <Icon name={m.icon.name} size={m.icon.size} className={m.icon.always || edge ? undefined : "mark-icon"} />}
           {m.icon?.always ? ` ${m.text}` : m.text}
         </span>

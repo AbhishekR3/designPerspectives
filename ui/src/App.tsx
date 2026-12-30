@@ -1069,6 +1069,8 @@ export default function App({
   const [shownAnyway, setShownAnyway] = useState<{ id: string; section?: Section; tagGroup?: string } | null>(null);
   /** The notice with the way back to the export, while it is there. */
   const backNotice = useRef("");
+  /** How the page that is open leaves a form that stands in place of its records (`leavePageForm`). */
+  const pageForm = useRef<(() => Promise<boolean>) | null>(null);
   /** What the export found that led here: the browser's history keeps the title of the page, which must not say a name that looks like a secret. */
   const [exportedFrom, setExportedFrom] = useState<ExportKnown | null>(null);
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
@@ -1454,6 +1456,8 @@ export default function App({
     return true;
   };
 
+  /** A page over the diagram can show a form in place of its records (a new decision, a note that is edited): it makes room first. */
+  const leavePageForm = async (): Promise<boolean> => (pageForm.current ? pageForm.current() : true);
   /**
    * How this page opens what a text of an export stands in (`exportPlaces.ts`); the answer of it is whether the person went. Null: it cannot, or only at
    * an address that holds an ID which may be a secret.
@@ -1495,9 +1499,9 @@ export default function App({
       case "sticky":
         return drawn(o.diagram) ? () => openSticky(o.diagram, o.id) : null;
       case "decision":
-        return () => openDecision(o.id);
+        return async () => (await leavePageForm()) && openDecision(o.id);
       case "reference":
-        return referenceShown && !tells(o.slug) ? () => openReferenceNote(o.slug) : null;
+        return referenceShown && !tells(o.slug) ? async () => (await leavePageForm()) && openReferenceNote(o.slug) : null;
       case "comment": {
         const t = comments.threads.find((x) => x.id === o.id);
         return t && !(t.target.type !== "hidden" && tells(t.target.id)) ? () => openThread(o.id, true) : null;
@@ -2659,7 +2663,15 @@ export default function App({
                 />
               )}
               {referenceOpen && (
-                <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} at={noteOpen ?? null} onAt={goToNote} onOpenRule={rulesShown ? openRule : undefined} />
+                <ReferencePage
+                  mode="project"
+                  onClose={closePage}
+                  readOnly={state.readOnlyServer}
+                  at={noteOpen ?? null}
+                  onAt={goToNote}
+                  onOpenRule={rulesShown ? openRule : undefined}
+                  leaveForm={pageForm}
+                />
               )}
               {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealDetails} />}
               {findingsOpen && (
@@ -2830,6 +2842,7 @@ export default function App({
                   onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
                   onOpenRule={rulesShown ? openRule : undefined}
                   onOpenDiagram={(k) => void open(k)}
+                  leaveForm={pageForm}
                 />
               )}
               {diagram && !diagramGone && diagram.nodes.length === 0 && (

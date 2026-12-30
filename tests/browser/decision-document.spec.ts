@@ -573,6 +573,30 @@ test.describe("while a part is open", () => {
     await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the reports");
   });
 
+  test("a decision that the search opens takes the place of the form for a new one, and a title that is typed there is asked about", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    const find = async (words: string, id: string) => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByTestId("search-input").fill(words);
+      await page.getByTestId(`result-decision-${id}`).click();
+    };
+    await page.getByTestId("decision-new").click();
+    await expect(page.getByTestId("decision-new-form")).toBeVisible();
+    await find("Mask personal data", "0006");
+    await expect(record(page).locator(".dec-num").first()).toHaveText("0006");
+    await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
+
+    await page.getByTestId("decision-new").click();
+    await page.getByTestId("decision-new-title").fill("Keep the reports");
+    await find("fraud scoring", "0004");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("decision-new-title")).toHaveValue("Keep the reports");
+    await find("fraud scoring", "0004");
+    await page.getByTestId("dialog-confirm").click();
+    await expect(record(page).locator(".dec-num").first()).toHaveText("0004");
+    await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
+  });
+
   test("another part is not opened for a decision that is gone, however slow the server is: what is typed there would go with it", async ({ page, server }) => {
     await showDecision(page, server, "0004");
     await openPart(page, "context");

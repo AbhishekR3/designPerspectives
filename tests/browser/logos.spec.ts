@@ -338,6 +338,26 @@ test.describe("the list below the Technology field", () => {
     await expect(input).toBeFocused();
   });
 
+  test("a press on its scroll bar or on the space around the names leaves the field as it is: nothing half typed is stored", async ({ page, server }) => {
+    await openDiagram(page, DIAGRAM);
+    await node(page, "session-cache").click();
+    const input = page.getByTestId("field-technology-input");
+    await input.pressSequentially("Kaf");
+    await expect(list(page).getByRole("option").first()).toBeVisible();
+    const [around, first] = [(await list(page).boundingBox())!, (await list(page).getByRole("option").first().boundingBox())!];
+    // Above the first name, inside the list.
+    const at = { x: around.x + around.width / 2, y: (around.y + first.y) / 2 };
+    expect(first.y - around.y).toBeGreaterThan(1);
+    await page.mouse.click(at.x, at.y);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("Kaf");
+    await expect(list(page)).toBeVisible();
+    expect(await technologies(server, "session-cache")).toEqual(["Redis"]);
+    await list(page).getByRole("option").first().click();
+    await expect.poll(() => technologies(server, "session-cache")).toHaveLength(2);
+    expect(await technologies(server, "session-cache")).not.toContain("Kaf");
+  });
+
   test("in a table it is not cut off, stays inside a small window, and its Escape leaves the page and the cell open", async ({ page, server }) => {
     await sizeTo(page, 1024, 700);
     await openPage(page, "model");

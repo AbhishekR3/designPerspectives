@@ -357,8 +357,9 @@ export function DecisionDocument(p: DocumentProps) {
           )}
         </div>
         {open === "kind" && form("kind")}
-        <div className="dec-title-row" onClick={pressed(doc, "title")}>
-          <h2 className={`dec-title${open === "title" ? " visually-hidden" : ""}`} data-part="title">
+        {/* While its form is open the title is there for a screen reader only: the row is what leads to it then. */}
+        <div className="dec-title-row" onClick={pressed(doc, "title")} data-part={open === "title" ? "title" : undefined}>
+          <h2 className={`dec-title${open === "title" ? " visually-hidden" : ""}`} data-part={open === "title" ? undefined : "title"}>
             {d.title}
           </h2>
           {open === "title" ? form("title") : <Pencil doc={doc} part="title" />}

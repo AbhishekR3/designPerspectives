@@ -17,7 +17,8 @@ import { acceptCommand } from "../../src/assistant/commandAccept.js";
 
 const made: string[] = [];
 afterEach(() => {
-  for (const d of made.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  // git can still be tidying up in a repository that a test made: a folder that gets a new file while it is emptied is emptied again.
+  for (const d of made.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 export function tmpDir(): string {

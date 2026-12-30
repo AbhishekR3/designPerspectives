@@ -143,18 +143,20 @@ export function TechnologyInput({
       />
       {shown && (
         // `data-menu`: a page around it leaves Escape to it.
-        <ul className="suggestions" role="listbox" id={`${id}list`} aria-label="Known technologies" ref={list} style={place ?? undefined} data-menu data-testid={testId && `${testId}-list`}>
+        <ul
+          className="suggestions"
+          role="listbox"
+          id={`${id}list`}
+          aria-label="Known technologies"
+          ref={list}
+          style={place ?? undefined}
+          // The field keeps the focus: leaving it would add what is typed. Also when it is the scroll bar that is pressed, or the space around the names.
+          onMouseDown={(e) => e.preventDefault()}
+          data-menu
+          data-testid={testId && `${testId}-list`}
+        >
           {names.map((name, i) => (
-            <li
-              key={name}
-              id={`${id}${i}`}
-              role="option"
-              aria-selected={i === on}
-              className={i === on ? "on" : undefined}
-              // The field keeps the focus: leaving it would add what is typed.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => add(name)}
-            >
+            <li key={name} id={`${id}${i}`} role="option" aria-selected={i === on} className={i === on ? "on" : undefined} onClick={() => add(name)}>
               <TechName name={name} />
             </li>
           ))}

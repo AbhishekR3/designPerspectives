@@ -159,6 +159,11 @@ export interface BoxFit {
 }
 
 const markWidth = (m: { text: string; icon?: boolean }): number => markTextWidth(m.text, MARK_SIZE) + MARK_FRAME + (m.icon ? MARK_ICON : 0);
+/**
+ * The most that a mark may take, for one with a letter whose width is only estimated (labelSize.ts): an emoji can be wider. Such a mark then ends in dots,
+ * and pushes none that warns into a row that is not there.
+ */
+export const mostOfMark = (m: { text: string; icon?: boolean }): number | undefined => (/^[ -~]*$/.test(m.text) ? undefined : markWidth(m));
 /** "+4": never more than one digit, and 4 is the widest. */
 const COUNT_W = markWidth({ text: "+4" });
 

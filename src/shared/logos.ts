@@ -45,17 +45,26 @@ const LONGEST = 80;
 const VERSION = /^(.+?)(?:\s*[@:]\s*|\s+)(?:v|version )?\d{1,4}(?:\.(?:\d{1,5}|x|\*)){0,3}(?:c|g|ai|\+)?(?: lts)?$/i;
 /** The same without a space: "Python3", "PHP8.3". Not for a short name, where the digits belong to it: "C4", "R2", "Go2". */
 const CLOSE_VERSION = /^(\D{3,}?)\d{1,4}(?:\.\d{1,5}){0,3}$/;
-/** Letters that are a name of their own in capitals: SWIFT is the network that banks send payments with. */
-const IN_CAPITALS: ReadonlySet<string> = new Set(["SWIFT"]);
+/** Letters that are a name of their own in capitals: the network that banks send payments with, what shares out the work in a Hadoop cluster, a standard of telephone networks. */
+const IN_CAPITALS: ReadonlySet<string> = new Set(["SWIFT", "YARN", "CAMEL"]);
+const inCapitals = (text: string): boolean => IN_CAPITALS.has(text.replace(/[^A-Za-z]+/g, ""));
+/** With these numbers the name before them is something else: Angular was AngularJS before 2, the shield is that of HTML 5, and JSON5 is a format of its own. */
+const OTHERS: readonly (readonly [text: RegExp, name: string | null])[] = [
+  [/^angular[\s@:_-]*(?:v|version )?1(?:\.(?:\d{1,5}|x|\*)){0,3}(?: lts)?$/i, "AngularJS"],
+  [/^html[\s@:_-]*(?:v|version )?[1-4](?:\.\d{1,2})?$/i, null],
+  [/^json[\s@:_-]*5$/i, null],
+];
 
 function find(text: string): Logo | null {
   const whole = text.trim().replace(/\s+/g, " ");
-  if (!whole || whole.length > LONGEST || IN_CAPITALS.has(whole)) return null;
+  if (!whole || whole.length > LONGEST || inCapitals(whole)) return null;
+  const other = OTHERS.find(([is]) => is.test(whole));
+  if (other) return other[1] === null ? null : (BY_KEY.get(nameKey(other[1])) ?? null);
   const known = BY_KEY.get(nameKey(whole));
   if (known) return known;
   const name = (VERSION.exec(whole) ?? CLOSE_VERSION.exec(whole))?.[1];
   // Of one letter only the whole tag counts: "C 4" is no version of C.
-  return name && name.length > 1 && !IN_CAPITALS.has(name) ? (BY_KEY.get(nameKey(name)) ?? null) : null;
+  return name && name.length > 1 ? (BY_KEY.get(nameKey(name)) ?? null) : null;
 }
 
 /** More different texts than this are not kept: the answers are then found anew. */

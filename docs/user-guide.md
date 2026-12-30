@@ -1633,7 +1633,8 @@ languages, frameworks, databases, queues, clouds and their services, tools to bu
 is nothing to switch on, and the name always stands beside the logo.
 
 - **The name decides**, and nothing else. `Postgres`, `PostgreSQL 16` and `postgresql` get the same logo, and so do `K8s` and `Kubernetes`, or `S3`,
-  `AWS S3` and `Amazon S3`. A technology has to be a tag of its own: write `Java` and `Spring Boot` as two tags, not as "Java with Spring Boot".
+  `AWS S3` and `Amazon S3`. A number counts only where it makes something else of the name: `Angular 1.8` has the logo of AngularJS. A technology
+  has to be a tag of its own: write `Java` and `Spring Boot` as two tags, not as "Java with Spring Boot".
 - **A name without a logo** is a normal one. dp has none for a protocol such as HTTPS or SFTP, for what your team made itself, and for some products.
   It has none either for a word that can mean something else, such as `Flux`; write `Flux CD`. No logo is better than a wrong one.
 - **A service of a cloud** has its own logo where there is one, such as Amazon S3 or BigQuery, else that of its cloud. Azure Functions, for example, has

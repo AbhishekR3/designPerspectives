@@ -32,8 +32,9 @@ describe("the logo of a technology", () => {
     ["Spring", "Spring", "Spring MVC", "Spring Framework 6.1", "Spring Data JPA"],
     ["Spring Boot", "Spring Boot", "SpringBoot", "Spring Boot 3.2.1", "spring-boot"],
     ["React", "React", "React.js", "ReactJS", "React 19", "React 18.2.0", "React Native"],
-    ["Angular", "Angular", "Angular 2", "Angular 17", "Angular v17+", "angular@17.1.0"],
-    ["AngularJS", "AngularJS", "Angular.js", "Angular 1", "Angular 1.x", "Angular 1.7", "Angular 1.8"],
+    ["Angular", "Angular", "Angular 2", "Angular 10", "Angular 17", "Angular v17+", "angular@17.1.0"],
+    ["AngularJS", "AngularJS", "Angular.js", "Angular 1", "Angular 1.x", "Angular 1.4", "Angular 1.8", "Angular 1.8.3", "Angular v1", "Angular v1.8", "angular@1.8.3", "Angular1", "AngularJS 1.8"],
+    ["HTML5", "HTML", "HTML5", "HTML 5", "HTML 5.2"],
     ["Java", "Java", "Java 8", "Java 21 LTS", "Java SE 17", "OpenJDK 21", "JDK 17"],
     ["JavaScript", "JavaScript", "JS", "js", "ES6", "Java Script"],
     ["TypeScript", "TypeScript", "TS", "TypeScript 5.4"],
@@ -95,8 +96,23 @@ describe("the logo of a technology", () => {
     expect(none.split("|").filter((text) => named(text))).toEqual([]);
   });
 
-  it("SWIFT in capitals is the network of the banks and no programming language", () => {
-    expect([named("SWIFT"), named("SWIFT 5"), named("SWIFT MT103")]).toEqual([null, null, null]);
+  it("SWIFT in capitals is the network of the banks and no programming language, and YARN and CAMEL are no names of software either", () => {
+    const none = ["SWIFT", "SWIFT 5", "SWIFT-5", "SWIFT_2024", "SWIFT MT103", "YARN", "YARN 3", "CAMEL"];
+    expect(none.filter((text) => named(text))).toEqual([]);
+    expect(["Yarn", "yarn", "Yarn 4", "Camel", "Apache CAMEL"].map(named)).toEqual(["Yarn", "Yarn", "Yarn", "Apache Camel", "Apache Camel"]);
+  });
+
+  it("what another product or an older form of it is also called has none", () => {
+    // Two clouds have load balancers of these names, and two databases are called DocumentDB.
+    const none = ["Application Load Balancer", "Network Load Balancer", "Load Balancer", "DocumentDB", "Akka.NET", "JSON5", "JSON 5", "HTML 4.01", "HTML4", "html 3.2"];
+    expect(none.filter((text) => named(text))).toEqual([]);
+    expect(["AWS Application Load Balancer", "Amazon DocumentDB", "AWS DocumentDB", "Akka", "JSON"].map(named)).toEqual([
+      "Elastic Load Balancing",
+      "Amazon DocumentDB",
+      "Amazon DocumentDB",
+      "Akka",
+      "JSON",
+    ]);
   });
 
   it("of one letter only the whole tag counts, and digits that belong to a name are no version", () => {
