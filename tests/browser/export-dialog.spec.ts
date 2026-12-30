@@ -1,4 +1,4 @@
-/** "Export the project as a page…" (Wave 38b, PRO-18): who has it, the way from the choices over the wait and the report to a file with the bytes of the command, texts that may be secrets, what ends the making, every refusal where it happened, and the keyboard in a small light window. */
+/** "Export the project as a page…" (Wave 38b, PRO-18): who has it, the way from the choices over the wait and the report to a file with the bytes of the command, the day that the page shows, texts that may be secrets, what ends the making, every refusal where it happened, and the keyboard in a small light window. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -315,6 +315,107 @@ test.describe("the whole way", () => {
   });
 });
 
+test.describe("the day that the page shows", () => {
+  const day = (page: Page): Locator => page.getByTestId("export-date");
+  const command = (page: Page): Locator => page.getByTestId("export-command");
+  const showCommand = (page: Page) => page.getByTestId("export-folder").locator("summary").click();
+  /** Today in this time zone: before and after `look`, should the day change meanwhile. */
+  async function todayIn(timeZone: string, look: () => Promise<string>): Promise<void> {
+    const now = () => new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date());
+    const before = now();
+    const seen = await look();
+    expect([before, now()], timeZone).toContain(seen);
+  }
+
+  // Their calendars are never on the same day, so one of them is on another day than this computer.
+  for (const timezoneId of ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
+    test.describe(`in ${timezoneId}`, () => {
+      test.use({ timezoneId });
+      test("is today by the calendar of the person, and stands in the command, in the request, in the report and in the file", async ({ page, server }) => {
+        await openDiagram(page, "landscape");
+        await todayIn(timezoneId, async () => {
+          await openExport(page);
+          return day(page).inputValue();
+        });
+        const date = await day(page).inputValue();
+        await showCommand(page);
+        await expect(command(page)).toContainText(` --date ${date}`);
+        const asked = page.waitForRequest("**/api/export");
+        await make(page);
+        expect((await asked).postDataJSON()).toEqual({ version: "main", date });
+        await expect(dialogOf(page)).toContainText(`The main model. The page shows the day ${date}.`);
+        const file = await download(page);
+        expect(path.basename(file)).toMatch(new RegExp(`-${date}\\.html$`));
+        same(file, await byCommand(server, { date }));
+      });
+    });
+
+  test("follows the version until the person changes it: today for the main model, none for a git version", async ({ page, server }) => {
+    commit(server, "2026-11-05T10:00:00Z");
+    execFileSync("git", ["tag", "v1"], { cwd: server.root });
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await openExport(page);
+    const today = await day(page).inputValue();
+    expect([today, isoDay()]).toEqual([expect.stringMatching(/^\d{4}-\d\d-\d\d$/), today]);
+    await showCommand(page);
+    const version = page.getByTestId("export-version");
+    await version.selectOption("ref:v1");
+    await expect(day(page)).toHaveValue("");
+    await expect(day(page)).toHaveAccessibleDescription("Empty: the day of the commit.");
+    await expect(command(page)).not.toContainText("--date");
+    await version.selectOption("main");
+    await expect(day(page)).toHaveValue(today);
+    await expect(command(page)).toContainText(` --date ${today}`);
+    // A version that is typed is one of git from the start.
+    await version.selectOption({ label: "Other…" });
+    await expect(day(page)).toHaveValue("");
+    await page.getByTestId("export-typed").fill("v1");
+    await expect(day(page)).toHaveValue("");
+    await version.selectOption("main");
+    await expect(day(page)).toHaveValue(today);
+    // Another choice does not touch it.
+    await page.getByTestId("export-without-costs").check();
+    await expect(day(page)).toHaveValue(today);
+    // From here on it is the person's own, whatever the version is.
+    await day(page).fill("2026-12-17");
+    for (const to of ["ref:v1", "main"]) {
+      await version.selectOption(to);
+      await expect(day(page), to).toHaveValue("2026-12-17");
+      await expect(command(page), to).toContainText(" --date 2026-12-17");
+    }
+  });
+
+  test("can be emptied by keyboard, and then stays empty: the page shows none, and no day is asked for", async ({ page, server }) => {
+    commit(server, "2026-11-05T10:00:00Z");
+    execFileSync("git", ["tag", "v1"], { cwd: server.root });
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await openExport(page);
+    await showCommand(page);
+    await day(page).focus();
+    for (let part = 0; part < 3; part++) {
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("ArrowRight");
+    }
+    await expect(day(page)).toHaveValue("");
+    await expect(day(page)).toHaveAccessibleDescription("Empty: it shows none.");
+    await expect(command(page)).not.toContainText("--date");
+    const version = page.getByTestId("export-version");
+    for (const to of ["ref:v1", "main"]) await version.selectOption(to);
+    await expect(day(page)).toHaveValue("");
+    const asked = page.waitForRequest("**/api/export");
+    await make(page);
+    expect((await asked).postDataJSON()).toEqual({ version: "main" });
+    await expect(dialogOf(page)).not.toContainText("The page shows the day");
+    // It is empty in the dialog also after the way back, and so in the next page.
+    await page.getByTestId("export-back").click();
+    await expect(day(page)).toHaveValue("");
+    await make(page);
+    same(await download(page), await byCommand(server, { date: undefined }));
+  });
+});
+
 test("Leave out in the report leads back with that choice set and the others kept, and the page made then does not hold it; Put it in does the same", async ({ page, server }) => {
   const cost = "Plantedcost of the hosting";
   await send(server, "PATCH", `/elements/${WEB}`, { cost: [{ item: cost, monthly: 120 }] });
@@ -493,17 +594,30 @@ test.describe("what ends the making", () => {
       expect([left.processes(), left.folders()]).toEqual([[], []]);
     });
 
-  test("Cancel and at once Make the page again, with Enter alone: dp takes the next one", async ({ page, left }) => {
+  test("Cancel and at once Make the page again, with Enter alone and three times in a row: dp takes the last one, and nothing of the others is left", async ({ page, left }) => {
     await openDiagram(page, "landscape");
     await openExport(page);
     await start(page, left);
     await expect(page.getByTestId("export-cancel")).toBeFocused();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter");
-    const refusal = page.getByTestId("export-refusal");
-    await expect(report(page).or(refusal)).toBeVisible({ timeout: 45_000 });
-    await expect(refusal).toHaveCount(0);
-    expect(left.folders()).toHaveLength(1);
+    // The first one takes a moment to end, so the next request is always here before it has. dp runs in this process.
+    const kill = process.kill.bind(process);
+    const late = (pid: number) => {
+      try {
+        kill(pid, "SIGKILL");
+      } catch {
+        // it has ended meanwhile
+      }
+    };
+    process.kill = (pid, signal) => (signal === "SIGKILL" ? !!setTimeout(late, 700, pid) : kill(pid, signal));
+    try {
+      for (let i = 0; i < 6; i++) await page.keyboard.press("Enter");
+      const refusal = page.getByTestId("export-refusal");
+      await expect(report(page).or(refusal)).toBeVisible({ timeout: 45_000 });
+      await expect(refusal).toHaveCount(0);
+      expect([left.processes().length, left.folders().length]).toEqual([0, 1]);
+    } finally {
+      process.kill = kill;
+    }
   });
 });
 

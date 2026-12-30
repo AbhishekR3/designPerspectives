@@ -17,6 +17,8 @@ import {
   countLines,
   draftNote,
   firstChoices,
+  firstDay,
+  folderCommand,
   missingIn,
   moreText,
   needsRole,
@@ -53,6 +55,17 @@ describe("what is asked of dp", () => {
     expect(plain).toEqual({ version: "main", typed: null, role: "", with: [], without: [], date: "" });
     expect(firstChoices("draft:later")).toEqual(plain);
     expect(firstChoices("ref:v1.0")).toEqual({ ...plain, version: "ref:v1.0" });
+  });
+
+  it("the day is today for the main model, also while a draft is on screen, and none for a git version, which has the day of its commit", () => {
+    const today = "2026-12-30";
+    for (const shown of ["main", "draft:later"]) expect(firstChoices(shown, today)).toEqual({ ...plain, date: today });
+    expect(firstChoices("ref:v1.0", today)).toEqual({ ...plain, version: "ref:v1.0" });
+    expect(["main", "ref:main", "ref:v1.0", "ref:"].map((version) => firstDay(version, today))).toEqual([today, "", "", ""]);
+    // It is asked for, and stands in the command.
+    expect(askOf(firstChoices("main", today), false)).toEqual({ version: "main", date: today });
+    expect(folderCommand("/p", firstChoices("main", today), false)).toMatch(/ --date 2026-12-30( |$)/);
+    expect(folderCommand("/p", firstChoices("ref:v1.0", today), false)).not.toContain("--date");
   });
 
   it("only what is not as it is anyway", () => {

@@ -1,4 +1,4 @@
-/** The search over everything in a project (Wave 38b, CAN-14): each kind of thing opens from it, by keyboard alone too; what comes from the server comes below what is there, and an old, slow or failed answer takes nothing away; what shows before anything is typed; characters that are being composed; and what a static export, a small window and a role that does not see everything make of it. */
+/** The search over everything in a project (Wave 38b, CAN-14): each kind of thing opens from it, by keyboard alone too; what comes from the server comes below what is there, but for something called exactly what was typed, which moves no row that a person went to; an old, slow or failed answer takes nothing away; what shows before anything is typed; characters that are being composed; and what a static export, a small window and a role that does not see everything make of it. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -245,6 +245,83 @@ test.describe("by keyboard alone", () => {
     await answered(page);
     const last = await rowIds(page);
     expect([await current(page), last.slice(0, then.length), await top()]).toEqual([row, then, place]);
+  });
+
+  /** The ways to the fourth row. */
+  const ways: Record<string, (page: Page) => Promise<void>> = {
+    "the arrow keys": async (page) => {
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    },
+    "the pointer": async (page) => {
+      const box = (await options(page).nth(3).boundingBox())!;
+      await page.mouse.move(box.x + 60, box.y + 8);
+      await page.mouse.move(box.x + 80, box.y + box.height / 2);
+    },
+  };
+  for (const [how, go] of Object.entries(ways))
+    test(`a person who went to a row with ${how} has it in the same place when something called exactly what was typed comes above it, and Enter opens it`, async ({ page, server }) => {
+      const { id } = await call(server.url, "POST", "/decisions", { title: "Payment", status: "accepted", context: "We need one." });
+      await page.reload();
+      await openDiagram(page, "landscape");
+      const asked = await holdFind(page);
+      await openSearch(page, "payment");
+      await go(page);
+      const [row, before] = [(await current(page))!, await rowIds(page)];
+      expect(row).toBe(before[3]);
+      const top = () => page.getByTestId(row).evaluate((el) => el.getBoundingClientRect().top);
+      const place = await top();
+      await expect.poll(() => asked.length).toBe(1);
+      await asked[0]!.end();
+      const exact = group(page, "exact").getByRole("option");
+      await expect(exact).toHaveCount(1);
+      // It is above all the others, which are there in their order.
+      expect((await rowIds(page)).slice(0, before.length + 1)).toEqual([`result-decision-${id}`, ...before]);
+      expect([await current(page), Math.abs((await top()) - place) < 1]).toEqual([row, true]);
+      await expect.poll(() => asked.length).toBe(2);
+      await asked[1]!.end();
+      await expect(group(page, "files")).toBeVisible();
+      expect([await current(page), Math.abs((await top()) - place) < 1]).toEqual([row, true]);
+      // The new row is one press above the first of the others.
+      for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
+      expect(await current(page)).toBe(`result-decision-${id}`);
+      await expect(group(page, "exact").getByText("Exactly this name")).toBeInViewport({ ratio: 1 });
+      for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+      const name = (await page.getByTestId(row).locator("span").first().innerText()).trim();
+      await page.keyboard.press("Enter");
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(page.getByTestId("field-name")).toHaveValue(name);
+    });
+
+  test("a person who only typed sees what comes above the rows: the list stays at its top, and Enter still opens the row that it opened before", async ({ page, server }) => {
+    await call(server.url, "POST", "/decisions", { title: "Payment", status: "accepted", context: "We need one." });
+    await page.reload();
+    await openDiagram(page, "landscape");
+    const asked = await holdFind(page);
+    await openSearch(page, "payment");
+    const first = await current(page);
+    await expect.poll(() => asked.length).toBe(1);
+    await asked[0]!.end();
+    await expect(group(page, "exact").getByRole("option")).toBeInViewport({ ratio: 1 });
+    expect([await current(page), await page.getByTestId("search-results").evaluate((el) => el.scrollTop)]).toEqual([first, 0]);
+  });
+
+  test("a group whose rows all moved up keeps its heading with how many more match, and the arrows go past it", async ({ page, server }) => {
+    for (const [i, from] of ["atm", "mainframe-banking-system", "e-mail-system", "event-stream", "database", "mobile-app", "web-application"].entries())
+      await call(server.url, "POST", "/relationships", { sourceId: from, destinationId: i ? "atm" : "database", description: "Zigzags" });
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await openSearch(page, "zigzags");
+    await answered(page);
+    await expect(group(page, "exact").getByRole("option")).toHaveCount(5);
+    await expect(group(page, "exact")).not.toContainText("more match");
+    await expect(group(page, "lines").getByRole("option")).toHaveCount(0);
+    await expect(group(page, "lines").getByText("Lines", { exact: true })).toBeVisible();
+    await expect(group(page, "lines").getByText("2 more match", { exact: true })).toBeVisible();
+    const rows = await rowIds(page);
+    for (const row of rows.slice(1)) {
+      await page.keyboard.press("ArrowDown");
+      expect(await current(page)).toBe(row);
+    }
   });
 
   test("the first row stays chosen too when the first answer is all there is, and a text that changes chooses the first row anew", async ({ page, server }) => {
@@ -599,19 +676,27 @@ test.describe("a role that does not see everything", () => {
     await tagHidden(server);
     await makePartner(server);
     const { page, context } = await openAs(browser, server, "pat");
+    /** Every answer passes through the test on its way to the page, so what the page has shown the test has read. */
     const answers: string[] = [];
-    page.on("response", (r) => {
-      if (FIND.test(r.url())) void r.text().then((t) => answers.push(t.replace(/"query":"[^"]*"/, "")));
+    await page.route(FIND, async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      answers.push(body.replace(/"query":"[^"]*"/, ""));
+      await route.fulfill({ response, body });
     });
     await openDiagram(page, KEY);
     await openSearch(page, HIDDEN.name.toLowerCase());
     await answered(page);
+    // What the model says and what the files say.
+    expect(answers).toHaveLength(2);
     // The words stand in texts that people wrote, and in dp's help; no row is the part, a line to it or a diagram of it.
     expect((await rowIds(page)).filter((id) => id.includes(HIDDEN.id))).toEqual([]);
     expect(answers.join("\n")).not.toContain(HIDDEN.id);
     await expect(page.getByTestId("search-visible-only")).toContainText("visible parts only");
     await input(page).fill("zzqqzz");
     await expect(page.getByTestId("search-empty")).toHaveText("Nothing that you can see matches “zzqqzz”.");
+    expect(answers).toHaveLength(4);
+    await page.unrouteAll({ behavior: "wait" });
     await context.close();
     const a = await openAs(browser, server, "architect");
     await openDiagram(a.page, KEY);

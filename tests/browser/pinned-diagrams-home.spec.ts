@@ -40,6 +40,47 @@ async function look(page: Page, project: string, key: string): Promise<void> {
   await expect(page.getByTestId("canvas")).toBeVisible();
 }
 
+/** The home page as it is painted from its first picture on: the top and the foot of "Last opened" and the top of the projects, counted from the foot of the page's head (null: the row is not there). */
+interface Painted {
+  row: [number, number] | null;
+  projects: number;
+}
+
+/** Write down every other picture of the home page from now on. `seen` gives the different ones, in their order. */
+async function watchHome(page: Page): Promise<{ seen: () => Promise<Painted[]> }> {
+  await page.evaluate(() => {
+    const all: string[] = ((window as unknown as { painted: string[] }).painted = []);
+    const look = () => {
+      const [head, tools, row] = [".home-head", ".home-toolbar", ".last-opened"].map((q) => document.querySelector(q)?.getBoundingClientRect());
+      if (head && tools) {
+        const now = JSON.stringify({ row: row ? [row.top - head.bottom, row.bottom - head.bottom] : null, projects: tools.top - head.bottom });
+        if (all.at(-1) !== now) all.push(now);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  return { seen: () => page.evaluate(() => (window as unknown as { painted: string[] }).painted.map((p) => JSON.parse(p) as Painted)) };
+}
+
+/** Hold back what the server says of the diagrams opened last, until `go`. */
+async function holdBack(page: Page): Promise<{ asked: Promise<unknown>; go: () => void }> {
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route("**/api/home/diagrams?*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  return { asked: page.waitForRequest("**/api/home/diagrams?*"), go };
+}
+
+/** How far the tops of these are apart, and how many there are. */
+const rowsOf = (page: Page, css: string) =>
+  page.locator(css).evaluateAll((all) => {
+    const tops = all.map((el) => el.getBoundingClientRect().top);
+    return { count: all.length, apart: Math.max(...tops) - Math.min(...tops) };
+  });
+
 test.describe("the home page of a hub", () => {
   test.describe("pictures of the pinned diagrams", () => {
     const PINS = ["landscape", "context-payments", "containers-payments"];
@@ -77,6 +118,11 @@ test.describe("the home page of a hub", () => {
       await page.goto(`${hub.url}#/home`);
       await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(3);
       await expect(page.getByText("3 more", { exact: true })).toBeVisible();
+      // Beside each other, however narrow the card is.
+      for (const width of [1600, 1280, 1024]) {
+        await sizeTo(page, width, 800);
+        expect(await rowsOf(page, '[data-testid="pins-payments"] .d-pic'), String(width)).toEqual({ count: 3, apart: 0 });
+      }
     });
   });
 
@@ -167,15 +213,10 @@ test.describe("the home page of a hub", () => {
   test("the row stands above the projects with its room kept free, and nothing on the page moves when it comes", async ({ page, hub }) => {
     await page.goto(`${hub.url}#/home`);
     await look(page, "payments", "landscape");
-    let go!: () => void;
-    const held = new Promise<void>((r) => (go = r));
-    await page.route("**/api/home/diagrams?*", async (route) => {
-      await held;
-      await route.continue();
-    });
-    const asked = page.waitForRequest("**/api/home/diagrams?*");
+    const answer = await holdBack(page);
+    const home = await watchHome(page);
     await openHome(page);
-    await asked;
+    await answer.asked;
     await expect(page.getByTestId("project-payments").locator("svg.thumb")).toBeVisible();
     const places = () =>
       page.evaluate(() =>
@@ -187,9 +228,86 @@ test.describe("the home page of a hub", () => {
     const before = await places();
     expect(before.length).toBeGreaterThan(5);
     await expect(lastOpened(page).locator("a")).toHaveCount(0);
-    go();
+    answer.go();
     await expect(lastOpened(page).locator("a")).toHaveCount(1);
     expect(await places()).toEqual(before);
+    // From the first picture of the page on, and not only since the server was asked.
+    await expect.poll(async () => (await home.seen()).length).toBeGreaterThan(0);
+    const seen = await home.seen();
+    expect(seen).toEqual([{ row: [expect.any(Number), expect.any(Number)], projects: expect.any(Number) }]);
+    const { row, projects } = seen[0]!;
+    expect(row![0]).toBeGreaterThanOrEqual(0);
+    expect(row![1] - row![0]).toBeGreaterThan(100);
+    expect(projects).toBeGreaterThanOrEqual(row![1]);
+  });
+
+  test("when none of the diagrams is there any more, their room closes once and with its heading: the projects stand where they do on a first visit", async ({ page, hub }) => {
+    await page.goto(`${hub.url}#/home`);
+    await expect(page.getByTestId("project-payments")).toBeVisible();
+    const first = await watchHome(page);
+    await expect.poll(first.seen).toHaveLength(1);
+    const bare = (await first.seen())[0]!;
+    expect(bare.row).toBeNull();
+    const ids: string[] = [];
+    for (const [project, name] of [
+      ["payments", "Short lived"],
+      ["onboarding", "Not for long"],
+    ] as const) {
+      const { id } = await call(hub.url, "POST", "/elements", { kind: "softwareSystem", name }, { "X-DP-Project": project });
+      await look(page, project, `context-${id}`);
+      ids.push(id as string);
+    }
+    for (const [i, project] of ["payments", "onboarding"].entries()) await call(hub.url, "DELETE", `/elements/${ids[i]}`, undefined, { "X-DP-Project": project });
+    const answer = await holdBack(page);
+    const home = await watchHome(page);
+    await openHome(page);
+    await answer.asked;
+    // Until the server says so nobody knows that they are gone.
+    await expect(lastOpened(page).getByRole("heading", { name: "Last opened" })).toBeVisible();
+    await expect.poll(home.seen).toHaveLength(1);
+    answer.go();
+    await expect(lastOpened(page)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Last opened" })).toHaveCount(0);
+    await expect.poll(async () => Object.values(await remembered(page)).flat()).toEqual([]);
+    await expect.poll(home.seen).toHaveLength(2);
+    const [open, closed] = (await home.seen()) as [Painted, Painted];
+    expect(open.row).not.toBeNull();
+    expect(open.projects).toBeGreaterThan(bare.projects + 100);
+    expect(closed).toEqual(bare);
+    await expect(page.locator(".toast.error, .toast.warn")).toHaveCount(0);
+  });
+
+  test("the row stays one row at every width: as many as stand beside each other, the newest first, and the same room before they come", async ({ page, hub }) => {
+    const keys = ["landscape", "context-payments", "containers-payments", "components-payments-api"];
+    await page.goto(`${hub.url}#/home`);
+    await look(page, "onboarding", "landscape");
+    await look(page, "onboarding", "context-onboarding");
+    await look(page, "onboarding", "containers-onboarding");
+    for (const key of keys) await look(page, "payments", key);
+    const newestFirst = [...keys].reverse().concat("containers-onboarding", "context-onboarding", "landscape");
+    const counts: number[] = [];
+    for (const width of [1720, 1280, 1024]) {
+      await page.evaluate(() => (window.location.hash = "#/catalog"));
+      await expect(page.getByTestId("home-page")).toHaveCount(0);
+      await sizeTo(page, width, 800);
+      const answer = await holdBack(page);
+      await openHome(page);
+      await answer.asked;
+      const room = await rowsOf(page, ".last-opened .d-pic");
+      expect(room.apart, String(width)).toBe(0);
+      const before = await lastOpened(page).boundingBox();
+      answer.go();
+      await expect(lastOpened(page).getByRole("link").first()).toBeVisible();
+      expect(await rowsOf(page, ".last-opened a.d-pic"), String(width)).toEqual(room);
+      expect(await lastOpened(page).boundingBox(), String(width)).toEqual(before);
+      expect(await openedKeys(page), String(width)).toEqual(newestFirst.slice(0, room.count));
+      counts.push(room.count);
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    // The widths are far enough apart to show different numbers, and the last one does not show all.
+    const [wide, , narrow] = counts as [number, number, number];
+    expect(wide).toBeGreaterThan(narrow);
+    expect(narrow).toBeGreaterThan(1);
   });
 
   test.describe("with people who sign in", () => {
