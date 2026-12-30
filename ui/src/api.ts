@@ -305,8 +305,8 @@ async function request<T>(
   Object.assign(headers, opts.headers);
   const sends = method !== "GET";
   if (sends) onTheirWay++;
-  // An export changes nothing, and a diagram that dp lays out by itself when it is opened says nothing new.
-  if (sends && path !== "/export" && !path.endsWith("?auto=true")) soFar++;
+  // An export changes nothing. A diagram that dp lays out by itself when it is opened does: its places are in the export too.
+  if (sends && path !== "/export") soFar++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,

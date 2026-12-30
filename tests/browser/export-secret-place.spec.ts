@@ -376,6 +376,16 @@ test.describe("“Show it” leads to the very text", () => {
     await expect(page.getByRole("dialog")).toHaveCount(1);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("dialog-input")).toHaveValue(`Big Bank ${key(6)}`);
+    // Another name that is typed there is asked about first, and stays with the answer "Cancel".
+    await page.getByTestId("dialog-input").fill("Bigger Bank");
+    await back(page).click();
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("dialog-input")).toHaveValue("Bigger Bank");
+    await back(page).click();
+    await confirmDialog(page);
+    await expect(report(page)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
   });
 });
 

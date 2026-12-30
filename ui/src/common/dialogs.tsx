@@ -19,6 +19,8 @@ export interface ConfirmOptions {
   lists?: { title: string; items: string[] }[];
   /** For something to read first: the focus starts on Cancel, and Enter confirms on the confirm button only. */
   startOnCancel?: boolean;
+  /** Asked before the question that is open, which comes back after it as it was. */
+  first?: boolean;
 }
 
 export interface PromptOptions {
@@ -31,7 +33,7 @@ export interface PromptOptions {
   validate?(value: string): string | null;
 }
 
-type Request = ({ kind: "confirm"; id: number; resolve(v: boolean): void } & ConfirmOptions) | ({ kind: "prompt"; id: number; resolve(v: string | null): void } & PromptOptions);
+type Request = ({ kind: "confirm"; id: number; resolve(v: boolean): void } & ConfirmOptions) | ({ kind: "prompt"; id: number; resolve(v: string | null): void; typed?: string } & PromptOptions);
 
 let queue: Request[] = [];
 let nextId = 1;
@@ -47,7 +49,8 @@ export const questionOpen = (): boolean => queue.length > 0;
 
 export function confirmDialog(o: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
-    queue = [...queue, { ...o, kind: "confirm", id: nextId++, resolve }];
+    const asked: Request = { ...o, kind: "confirm", id: nextId++, resolve };
+    queue = o.first ? [asked, ...queue] : [...queue, asked];
     emit();
   });
 }
@@ -58,6 +61,16 @@ export function promptDialog(o: PromptOptions): Promise<string | null> {
     queue = [...queue, { ...o, kind: "prompt", id: nextId++, resolve }];
     emit();
   });
+}
+
+/** What is typed stays with its question, which can give way to one that comes first. */
+const keepTyped = (r: Request, text: string): void => {
+  if (r.kind === "prompt") r.typed = text;
+};
+/** Whether the question for a text that is open holds another text than the one it came with. */
+export function promptTyped(): boolean {
+  const open = current();
+  return open?.kind === "prompt" && open.typed !== undefined && open.typed.trim() !== (open.initial ?? "").trim();
 }
 
 /** Close the question for a text that is open, as Cancel does: something else takes its place on the screen. */
@@ -75,7 +88,7 @@ export function DialogHost() {
 }
 
 function DialogView({ req }: { req: Request }) {
-  const [value, setValue] = useState(req.kind === "prompt" ? (req.initial ?? "") : "");
+  const [value, setValue] = useState(req.kind === "prompt" ? (req.typed ?? req.initial ?? "") : "");
   const trimmed = value.trim();
   const problem = req.kind === "prompt" && trimmed ? (req.validate?.(trimmed) ?? null) : null;
   const canConfirm = req.kind === "confirm" || (!!trimmed && !problem);
@@ -140,7 +153,10 @@ function DialogView({ req }: { req: Request }) {
             autoFocus
             value={value}
             placeholder={req.placeholder}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              keepTyped(req, e.target.value);
+              setValue(e.target.value);
+            }}
             onFocus={(e) => e.currentTarget.select()}
             aria-invalid={problem ? true : undefined}
             data-testid="dialog-input"

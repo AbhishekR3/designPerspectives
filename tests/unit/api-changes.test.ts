@@ -11,6 +11,7 @@ interface PageApi {
     updateElement(id: string, patch: { description: string }): Promise<unknown>;
     uploadAttachment(file: Blob, name: string): Promise<unknown>;
     exportMake(ask: { version: string }, signal: AbortSignal): Promise<unknown>;
+    positions(key: string, positions: Record<string, { x: number; y: number }>, auto: boolean): Promise<unknown>;
   };
 }
 // By a path held in a variable: the page's modules are not written for the typecheck of the tests.
@@ -31,7 +32,7 @@ function server(): { answer: (status?: number) => Promise<void> } {
   };
 }
 
-it("a change counts from the moment it is sent, also one that is refused later; what is only read, an export and a layout that dp makes by itself do not", async () => {
+it("a change counts from the moment it is sent, also one that is refused later and the places that dp saves by itself; what is only read and an export do not", async () => {
   const { answer } = server();
   const before = changesSoFar();
   const sent = api.updateElement("web", { description: "Another text" });
@@ -52,6 +53,12 @@ it("a change counts from the moment it is sent, also one that is refused later; 
   await answer();
   await made;
   expect(changesSoFar()).toBe(before + 2);
+
+  // The server writes them into the model, and gives no page that was made before.
+  const placed = api.positions("landscape", { web: { x: 1, y: 2 } }, true);
+  expect(changesSoFar()).toBe(before + 3);
+  await answer();
+  await placed;
 });
 
 it("one is on its way until the server answered it, and none is after that, however many there were, refused ones and files too", async () => {

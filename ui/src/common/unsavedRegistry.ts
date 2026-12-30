@@ -152,9 +152,9 @@ export function setPlaceSource(source: (() => Place) | null): void {
 const placeNow = (): Place => placeSource?.() ?? placeOf(window.location.href);
 
 let asking: Promise<boolean> | null = null;
-/** "Discard your unsaved changes?" One question at a time: a second asker while it is open gets the same answer. */
-export function askDiscard(message: string): Promise<boolean> {
-  asking ??= confirmDialog({ title: "Discard your unsaved changes?", message, confirmLabel: "Discard", danger: true }).finally(() => (asking = null));
+/** "Discard your unsaved changes?" One question at a time: a second asker while it is open gets the same answer. `first`: what is typed is in a question itself. */
+export function askDiscard(message: string, first = false): Promise<boolean> {
+  asking ??= confirmDialog({ title: "Discard your unsaved changes?", message, confirmLabel: "Discard", danger: true, first }).finally(() => (asking = null));
   return asking;
 }
 
