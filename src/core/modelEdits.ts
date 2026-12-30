@@ -1402,7 +1402,7 @@ export function technologyCatalog(idx: Index): string[] {
   for (const el of idx.elements.values()) for (const t of splitTech(el.technology)) seen.add(t);
   for (const r of idx.relationships.values()) {
     for (const t of splitTech(r.technology)) seen.add(t);
-    for (const st of getJson<Stage>(r, STAGES_KEY)) for (const t of st.technologies ?? []) seen.add(t);
+    for (const st of getJson<Stage | null>(r, STAGES_KEY)) for (const t of st?.technologies ?? []) seen.add(t); // a file edited by hand can have nothing in one place
   }
   for (const t of SUGGESTED_TECH) seen.add(t);
   return [...seen];

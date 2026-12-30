@@ -212,5 +212,9 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the Deprecated marks in `draft.json` and what is hidden of them: `draft-status.test.ts`; the follow-ups of an apply, and their undo and redo: `draft-follow-ups.test.ts`; what the page says of a status: `draft-status-ui.test.ts`.
 
   Browser tests: `browser/selection-focus.spec.ts`, `leads-to.spec.ts`, `element-tabs.spec.ts`, `flow-steps.spec.ts`, `quick-bar.spec.ts`, `draft-status.spec.ts` and `canvas-a11y.spec.ts` (where the keyboard goes, and what a screen reader is told). A test that reads a tab of the element panel opens it with `openTab` (`browser/fixtures.ts`).
+- **The pages, the search and pinned diagrams (Wave 38b).** Unit tests, in `unit/`:
+  - pinned diagrams: `pins-file.test.ts` (the list in `designperspectives.json`, old files, values typed by hand, the units), `pins-follow.test.ts` (a pin goes and comes back with its diagram: undo, drafts, Update from main), `pins-route.test.ts` (who may pin, the change in words, a line that lost one end), `pins-hidden.test.ts` (a role with a "Cannot see" list), `pins-agent.test.ts` (Take out and Put back);
+  - the home page and the search: `home-diagrams.test.ts` (pins and last opened diagrams as pictures), `find-without-files.test.ts` (`files=0`), `hub-can-set-bmo.test.ts`;
+  - the boxes with no line, for the page and for the rule: `connected.test.ts`.
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.

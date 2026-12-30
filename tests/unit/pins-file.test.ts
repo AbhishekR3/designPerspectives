@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { emptySidecar, parseSidecar, pinsData, readPins, setPins, sidecarData } from "../../src/core/designPerspectivesFile.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { setPinned, updateElement } from "../../src/core/modelEdits.js";
-import { flatten, pinnedOn, unflatten, unitLabel, type Units } from "../../src/core/modelUnits.js";
+import { flatten, pinnedOn, sameUnit, unflatten, unitLabel, type Units } from "../../src/core/modelUnits.js";
 import { merge3 } from "../../src/core/merge.js";
 import { Project } from "../../src/core/project.js";
 import { emptyWorkspace } from "../../src/core/workspace.js";
@@ -183,6 +183,15 @@ describe("a pin as a unit of the model", () => {
 
   it.each([undefined, ["a"], ["a", "b", 7, null], [7], { a: 1 }, 7, false])("%j comes back from its units as it was", (value) => {
     expect(back(unitsOf(value))).toEqual(value);
+  });
+
+  it("a pin beside what somebody typed in place of the list is one change, and no change of that", () => {
+    for (const odd of [{ a: 1 }, 7, false]) {
+      const [was, is] = [unitsOf(odd), unitsOf(pinsData({ keys: ["m"], other: odd }))].map((u) => u.get("sc:pinned"));
+      expect(is, JSON.stringify(odd)).toBeDefined();
+      expect(sameUnit(was, is), JSON.stringify(odd)).toBe(true);
+    }
+    expect(sameUnit(unitsOf({ a: 1 }).get("sc:pinned"), unitsOf({ a: 2 }).get("sc:pinned"))).toBe(false);
   });
 
   it("one text comes back as a list of one", () => {
