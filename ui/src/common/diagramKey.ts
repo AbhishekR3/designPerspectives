@@ -10,6 +10,7 @@ import { lineOffDiagram, onlyOffDiagram, REMOVED_OR_OFF } from "../drafts/ghostT
 import { autoLine, CONNECTION_LOOK, stageAccent, type AutoLine } from "../lineColours.js";
 import { conditionChipText, lineFilterKeeps, type LineFilter } from "../../../src/shared/conditions.js";
 import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords.js";
+import { logoOf } from "../../../src/shared/logos.js";
 import { FIGURES } from "../../../src/shared/metricFigures.js";
 import type { AppState, Diagram, DiagramEdge, DiagramNode, EdgeConditions, ExportMeta, Lens, NodeKind } from "../../../src/shared/types.js";
 import { badgeWords, STATE_ICON, type ContractMarkKind, type DiagramContractMarks } from "./contractsText.js";
@@ -251,7 +252,8 @@ function overlayRows({ overlay, drawn: { boxes }, state, diagram, colours }: Fac
     const n = byValue.get(it.key);
     if (!n) return [];
     const range = overlay.kind === "cost" ? `, ${bandRange(i, state.costSettings)}` : "";
-    return [{ id: `overlay-${it.key}`, group: "colours", label: `${what}: ${it.label}${range}`, sample: { type: "dot", color: it.color }, n }];
+    const logo = overlay.kind === "tech" && logoOf(it.key) ? { logo: it.key } : {};
+    return [{ id: `overlay-${it.key}`, group: "colours", label: `${what}: ${it.label}${range}`, sample: { type: "dot", color: it.color, ...logo }, n }];
   });
   if (none) rows.push({ id: `overlay-${NONE}`, group: "colours", label: `${what}: ${noValueLabel(overlay)} (faded)`, sample: { type: "dot", color: null }, n: none });
   return rows;

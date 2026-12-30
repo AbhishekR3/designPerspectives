@@ -35,7 +35,7 @@ async function zoomTo(page: Page, zoom: number, at?: Locator): Promise<void> {
   await expect.poll(async () => Math.abs((await zoomOf(page)) / zoom - 1)).toBeLessThan(0.002);
 }
 
-/** The texts of a part that a person sees: none that is cut to nothing, clear, or moved out of its mark or its line. */
+/** The texts of a part that a person sees: none that is cut to nothing, clear, or moved out of its mark or its line. The technologies of a box are one text. */
 const seen = (part: Locator): Promise<string[]> =>
   part.evaluate((root) => {
     const gone = (e: Element): boolean => {
@@ -44,15 +44,19 @@ const seen = (part: Locator): Promise<string[]> =>
     };
     const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const out: string[] = [];
+    let line: Element | null = null;
     while (words.nextNode()) {
       const around = words.currentNode.parentElement!;
       if (gone(around)) continue;
+      const before = line;
+      line = around.closest(".c4-tech");
       const range = document.createRange();
       range.selectNodeContents(words.currentNode);
       const { left, right, top, bottom } = around.getBoundingClientRect();
-      if ([...range.getClientRects()].some((r) => r.width && r.left < right && r.right > left && r.top < bottom && r.bottom > top)) out.push(words.currentNode.textContent!.trim());
+      if ([...range.getClientRects()].some((r) => r.width && r.left < right && r.right > left && r.top < bottom && r.bottom > top))
+        out.push((line && line === before ? out.pop() : "") + words.currentNode.textContent!);
     }
-    return out.filter(Boolean);
+    return out.map((t) => t.trim()).filter(Boolean);
   });
 const inBox = (page: Page, id: string) => seen(node(page, id).locator(".c4-content"));
 /** Every box with the texts in it that a person sees, by its ID. */
@@ -88,7 +92,7 @@ test.describe("the three levels", () => {
     await isAt(page, "near");
     const near = await size();
     expect((await inBox(page, "single-page-application")).join(" ")).toMatch(/^Single-Page Application Provides .* Container · JavaScript, Angular \$40\/mo ★ Scalability$/);
-    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* Sensitive: confidential Used hourly/);
+    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* \$1,210\/mo .* Sensitive: confidential \+3$/);
     expect(await seenLabels(page)).toHaveLength(await page.locator(".edge-label").count());
 
     await zoomTo(page, MIDDLE);
@@ -697,4 +701,52 @@ test("an exported page says as much at each level", async ({ page, site }) => {
   await isAt(page, "near");
   expect((await inBox(page, API)).join(" ")).toContain("Sensitive: confidential");
   expect(await seenLabels(page)).toContain(LINE);
+});
+
+test("far away a second click on the name of a box only selects it, and F2 and the pencil rename it; nearer the second click renames", async ({ page, server }) => {
+  await openDiagram(page, KEY);
+  await page.clock.install();
+  const name = node(page, API).locator(".c4-name");
+  const field = node(page, API).getByRole("textbox", { name: "Name" });
+  /** Two clicks far enough apart to be no double-click, and longer than the second one waits before it renames. */
+  const twice = async () => {
+    await name.click();
+    await expect(node(page, API)).toHaveClass(/selected/);
+    await page.clock.runFor(2000);
+    await expect(field).toHaveCount(0);
+    await name.click();
+    await page.clock.runFor(2000);
+  };
+  for (const [level, zoom] of LEVELS) {
+    await zoomTo(page, zoom, node(page, API));
+    await isAt(page, level);
+    await twice();
+    await expect(field, level).toHaveCount(level === "far" ? 0 : 1);
+    await expect(node(page, API)).toHaveClass(/selected/);
+    if (level !== "far") await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await page.keyboard.press("F2");
+    await expect(field, `F2, ${level}`).toBeFocused();
+    await field.press("Escape");
+    await page.getByTestId("qb-rename").click();
+    await expect(field, `the pencil, ${level}`).toBeFocused();
+    await field.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(node(page, API)).not.toHaveClass(/selected/);
+  }
+
+  // What the box says of it is true at every zoom.
+  await expect(node(page, API)).toHaveAttribute("data-tip", /select, then press F2 to rename$/);
+  await name.click();
+  await expect(node(page, API)).toHaveAttribute("data-tip", /Press F2 to rename, or click the name close up$/);
+
+  // A double-click does there what it does near: it opens a box with a diagram inside, and renames one that has none.
+  const empty = node(page, "personal-banking-customer");
+  await empty.locator(".c4-name").dblclick();
+  await expect(empty.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await page.keyboard.type("Private Customer");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => ((await api(server, "/state")).elements as { id: string; name: string }[]).some((e) => e.name === "Private Customer")).toBe(true);
+  await name.dblclick();
+  await expect(page).toHaveURL(new RegExp(`components-${API}`));
 });

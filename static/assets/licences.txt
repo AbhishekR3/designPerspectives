@@ -593,6 +593,84 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+=== The logos of technologies
+Licence: Of their owners
+Source: https://github.com/AbhishekR3/designPerspectives/issues
+
+All product names, logos and brands belong to their owners. dp shows them only to name the technologies a diagram uses. This does not mean that their owners support dp.
+
+Is one of them yours, and you want it changed or taken out of dp? Open an issue at https://github.com/AbhishekR3/designPerspectives/issues and say which one.
+
+Each logo has the shape and the colours that its owner gave it, as the collections named below have it: some are in one colour there. One that is black is drawn in white on a dark ground, and one that is white in black on a light ground; one that could not be seen there in another way stands on a tile.
+
+Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation. dp is not associated with the Kotlin Foundation.
+
+"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF). dp is not affiliated with the PSF.
+
+Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd.
+
+These logos come under a licence that asks to name its owner. They were made into smaller files, and otherwise are as they were:
+- Android: Google. The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. From https://developer.android.com/distribute/marketing-tools/brand-guidelines
+- Angular: the Angular team at Google. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://angular.dev/press-kit
+- Debian: Copyright (c) 1999 Software in the Public Interest, Inc. CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/. From https://www.debian.org/logos/
+- Git: Jason Long. CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. From https://git-scm.com/community/logos
+- Jenkins: the Jenkins project, https://jenkins.io/. CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/. From https://www.jenkins.io/artwork/
+- Let's Encrypt: the Internet Security Research Group. CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/. From https://letsencrypt.org/trademarks/
+- OpenTelemetry: the OpenTelemetry Authors. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://github.com/cncf/artwork
+- PHP: Colin Viebrock. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. From https://www.php.net/download-logos.php
+- R: Copyright (c) 2016 The R Foundation. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. From https://www.r-project.org/logo/
+- Ruby: Copyright (c) 2006 Yukihiro Matsumoto. CC BY-SA 2.5, https://creativecommons.org/licenses/by-sa/2.5/. From https://www.ruby-lang.org/en/about/logo/
+- Rust: the Rust Foundation. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://github.com/rust-lang/rust-artwork
+- Sass: the Sass team. CC BY-NC-SA 3.0, https://creativecommons.org/licenses/by-nc-sa/3.0/. From https://sass-lang.com/styleguide/brand
+- Sidekiq: Contributed Systems. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. From https://sidekiq.org
+- Solidity: the Solidity team. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://docs.soliditylang.org/en/latest/brand-guide.html
+- Vue.js: Evan You. CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/. From https://github.com/vuejs/art
+- Yarn: the Yarn contributors. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://github.com/yarnpkg/assets
+- Zig: the Zig Software Foundation. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. From https://github.com/ziglang/logo
+
+These come under the Apache License 2.0, whose text comes with dp in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: Apache Cordova, Apache Cassandra, Apache CouchDB, Apache HBase, Apache Solr, Apache Druid, Apache Kafka, Apache Pulsar, Apache Camel, Apache Spark, Apache Airflow, Apache Flink, Apache Hadoop, Apache Hive, Apache NiFi, Apache Superset, Apache HTTP Server, Apache Tomcat, Apache Maven, Fluentd, Salt Project. The names of the projects of the Apache Software Foundation and their logos are its trademarks.
+
+And these under the MIT licence:
+- Bootstrap: Copyright (c) 2011-2026 The Bootstrap Authors, from https://github.com/twbs/bootstrap
+- Deno: Copyright 2018-2026 the Deno authors, from https://github.com/denoland/docs
+- GitHub Copilot: Copyright (c) 2026 GitHub Inc., from https://github.com/primer/octicons
+- JavaScript: Copyright (c) 2011 Christopher Williams <chris@iterativedesigns.com>, from https://github.com/voodootikigod/logo.js
+- TypeORM: Copyright (c) 2015-2025 TypeORM. http://typeorm.github.io, from https://github.com/typeorm/typeorm
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+=== SVG Logos (drawings of logos)
+Licence: CC0-1.0
+Source: https://github.com/gilbarbara/logos
+
+267 of the logos that dp shows are drawn as in this collection, version 1.2.21. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+
+=== Simple Icons (drawings of logos)
+Licence: CC0-1.0
+Source: https://github.com/simple-icons/simple-icons
+
+113 of the logos that dp shows are drawn as in this collection, version 16.42.0. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+
+=== Devicon (drawings of logos)
+Licence: MIT
+Source: https://github.com/devicons/devicon
+
+62 of the logos that dp shows are drawn as in this collection, version 1.2.96.
+
+The MIT License (MIT)
+
+Copyright (c) 2015 konpa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 === The demo model
 Licence: Apache-2.0
 Source: https://github.com/structurizr/structurizr

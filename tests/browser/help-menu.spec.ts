@@ -62,6 +62,14 @@ test.describe("in a project", () => {
     await page.keyboard.press("Escape");
     await expect(licence).toBeFocused();
     await expect(heading(page)).toHaveText("Licences");
+    // The logos: whose they are, and where an owner says that one should go.
+    await page
+      .getByTestId("help-licences")
+      .getByRole("button", { name: /^The logos of technologies/ })
+      .press("Enter");
+    await expect(page.getByTestId("help-licence-text")).toContainText("All product names, logos and brands belong to their owners.");
+    await expect(card(page).getByRole("link", { name: "Open an issue" })).toHaveAttribute("href", "https://github.com/AbhishekR3/designPerspectives/issues");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(entry(page, "licences")).toBeFocused();
     await page.keyboard.press("Escape");
@@ -532,6 +540,8 @@ test.describe("in a static export", () => {
     const seen = watch(page);
     await openSite(page, site);
     await page.getByTestId("canvas").waitFor();
+    // The logos of the diagram come after it, in a file of the export.
+    await expect(page.locator("img.tech-logo").first()).toBeAttached();
     await button(page).press("Enter");
     expect(await ids(page)).toEqual(["work", "keys", "licences"]);
     await expect(page.getByTestId("help-search")).toHaveCount(0);
@@ -544,7 +554,7 @@ test.describe("in a static export", () => {
     await entry(page, "licences").press("Enter");
     const list = page.getByTestId("help-licences").getByRole("button");
     expect(await list.count()).toBeGreaterThan(10);
-    for (const name of [/^designPerspectives/, /^elkjs/, /^Inter/]) await expect(list.filter({ hasText: name })).toHaveCount(1);
+    for (const name of [/^designPerspectives/, /^elkjs/, /^Inter/, /^The logos of technologies/]) await expect(list.filter({ hasText: name })).toHaveCount(1);
     await list.filter({ hasText: /^elkjs/ }).press("Enter");
     await expect(page.getByTestId("help-licence-text")).toContainText("Eclipse Public License");
     for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");

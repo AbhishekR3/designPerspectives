@@ -237,7 +237,8 @@ describe("layout limits: the CSS", () => {
 
   test("the only @media rules left are prefers-reduced-motion, and there is no @container", () => {
     const media = [...allSource.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]?.trim());
-    expect(media).toEqual(["(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)"]);
+    // Two in base.css (all motion, the tooltip) and one in canvas.css: the lights on lines are not drawn, as they would stand still.
+    expect(media).toEqual(["(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)"]);
     expect(allSource).not.toContain("@container");
   });
 
@@ -320,11 +321,11 @@ describe("layout limits: the built bundles", () => {
   const dirs = ["static/assets", "static-export/assets"];
   const markers = ["dp-layout-tuner", "dp.dev.layoutLimits", "Layout limits (development only)"];
 
-  test.each(dirs)("%s holds exactly app.css, app.js, diagram-layout.js and the licences, and the app the files of its typeface", (dir) => {
-    // An export has the font in app.js: it is copied as these three files (ASSET_FILES).
+  test.each(dirs)("%s holds exactly app.css, app.js, diagram-layout.js and the licences, and the app the files of its typeface and the drawings of the logos", (dir) => {
+    // An export has the font in app.js, and of the logos those that its model names, in its data: it is copied as these three files (ASSET_FILES).
     const font = fs.readdirSync(path.join(ROOT, "ui/src/fonts")).filter((f) => f.endsWith(".woff2"));
     expect(font).toHaveLength(7);
-    expect(fs.readdirSync(path.join(ROOT, dir)).sort()).toEqual(["app.css", "app.js", "diagram-layout.js", "licences.txt", ...(dir === "static/assets" ? font : [])].sort());
+    expect(fs.readdirSync(path.join(ROOT, dir)).sort()).toEqual(["app.css", "app.js", "diagram-layout.js", "licences.txt", ...(dir === "static/assets" ? ["logos.json", ...font] : [])].sort());
   });
 
   test("the tuner's markers are in its source and in no bundle", () => {

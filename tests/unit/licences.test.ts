@@ -1,10 +1,12 @@
-/** The licences of what is in dp's page (Wave 38c, PRO-01): every package of the page has its text with a copyright line, a build with one that is missing stops, the package ships the list, and the card shows the same words that the file has (`scripts/licences.ts`, `licencesText.ts`). */
+/** The licences of what is in dp's page (Wave 38c, PRO-01), and what is said about the logos of technologies (MOD-23): every package of the page has its text with a copyright line, a build with one that is missing stops, the package ships the list, and the card shows the same words that the file has (`scripts/licences.ts`, `licencesText.ts`). */
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { REQUIRED_FILES } from "../../scripts/check-package.js";
 import { LICENCES_FILE, licencesPlugin, licencesText, packageFolder, packagesIn, sourceOf } from "../../scripts/licences.js";
+import { logoEntries, NAMED_LOGOS } from "../../scripts/logoLicences.js";
+import { LOGO_ROWS } from "../../src/shared/logoTable.js";
 import { REPOSITORY } from "../../src/shared/repository.js";
 import { flowing, licenceEntries, licenceTitle, type LicenceEntry } from "../../ui/src/common/licencesText.js";
 import { tmpDir } from "./helpers.js";
@@ -13,6 +15,8 @@ const file = fs.readFileSync(LICENCES_FILE, "utf-8");
 const entries = licenceEntries(file);
 /** The entry of a part, by its name without the version. */
 const entryOf = (name: string): LicenceEntry | undefined => entries.find((e) => e.names.some((n) => n === name || n.replace(/ \d\S*$/, "") === name));
+/** The entries about the logos of technologies, which are no code. */
+const ofLogos = (e: LicenceEntry): boolean => /logos/.test(e.names[0]!);
 const words = (text: string) => text.split(/\s+/).filter(Boolean);
 /** Line breaks, with the spaces beside them, as one space: what `flowing` may change. */
 const asOneLine = (text: string) => text.replace(/[^\S\n]*\n\s*/g, " ").trim();
@@ -41,7 +45,7 @@ describe("the list of licences", () => {
   });
 
   it("gives each one its text with a copyright line, a short name of the licence and where its source is", () => {
-    for (const e of entries) {
+    for (const e of entries.filter((e) => !ofLogos(e))) {
       const name = e.names.join(", ");
       expect(e.licence, name).toMatch(/^(MIT|ISC|BSD-3-Clause|EPL-2\.0|OFL-1\.1|Apache-2\.0)$/);
       expect(e.source, name).toMatch(/^https:\/\/github\.com\/[\w.-]+(\/[\w.-]+)?$/);
@@ -81,6 +85,57 @@ describe("the list of licences", () => {
       const script = fs.readFileSync(`${at}/app.js`, "utf-8");
       for (const e of entries) expect(script.includes(`=== ${e.names.join(", ")}`), `${at}: ${e.names[0]}`).toBe(true);
     }
+  });
+});
+
+describe("the logos of technologies (MOD-23)", () => {
+  const { devDependencies } = JSON.parse(fs.readFileSync("package.json", "utf-8")) as { devDependencies: Record<string, string> };
+  const [logos, ...collections] = entries.filter(ofLogos);
+
+  it("says whose they are and why dp shows them, and how an owner has one taken out", () => {
+    expect(logos).toMatchObject({ names: ["The logos of technologies"], licence: "Of their owners", source: `${REPOSITORY}/issues` });
+    expect(logos!.text).toMatch(
+      /^All product names, logos and brands belong to their owners\. dp shows them only to name the technologies a diagram uses\. This does not mean that their owners support dp\.\n/,
+    );
+    expect(logos!.text).toContain(`Open an issue at ${REPOSITORY}/issues and say which one.`);
+  });
+
+  it("names the owner and the licence of each logo that comes under one that asks for it, and has what an owner wants to be said", () => {
+    for (const line of [
+      "- Angular: the Angular team at Google. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://angular.dev/press-kit",
+      "- Ruby: Copyright (c) 2006 Yukihiro Matsumoto. CC BY-SA 2.5, https://creativecommons.org/licenses/by-sa/2.5/.",
+      "- JavaScript: Copyright (c) 2011 Christopher Williams",
+      "Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation.",
+      '"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF).',
+      "Redis is a registered trademark of Redis Ltd.",
+      "Apache Kafka, ",
+      "Permission is hereby granted, free of charge,",
+    ])
+      expect(logos!.text).toContain(line);
+    // A name that is spelled in another way than in the table would be left out without a word.
+    const names = new Set(LOGO_ROWS.map(([name]) => name));
+    expect(NAMED_LOGOS.filter((n) => !names.has(n))).toEqual([]);
+  });
+
+  it("names the three collections with their licence and the version that the drawings are from, and counts every logo", () => {
+    expect(collections.map((e) => [e.names[0], e.licence])).toEqual([
+      ["SVG Logos (drawings of logos)", "CC0-1.0"],
+      ["Simple Icons (drawings of logos)", "CC0-1.0"],
+      ["Devicon (drawings of logos)", "MIT"],
+    ]);
+    ["@iconify-json/logos", "simple-icons", "@iconify-json/devicon"].forEach((name, i) => expect(collections[i]!.text).toContain(`version ${devDependencies[name]}.`));
+    expect(collections.reduce((sum, e) => sum + Number(/^\d+/.exec(e.text)![0]), 0)).toBe(LOGO_ROWS.length);
+    expect(collections[2]!.text).toContain("Copyright (c) 2015 konpa");
+  });
+
+  it("goes with the table: a logo that is taken out is not named here any more", () => {
+    const [without] = logoEntries(
+      devDependencies,
+      LOGO_ROWS.filter(([name]) => !["Angular", "Python", "Deno", "Apache Kafka", "Fluentd"].includes(name)),
+    );
+    expect(without!.text).not.toMatch(/Angular|Python|Deno|Kafka|Fluentd/);
+    expect(without!.text).toMatch(/- Git: .*\n[^]*Apache Pulsar, [^]*- JavaScript: /);
+    expect(() => logoEntries({})).toThrow("package.json has no @iconify-json/logos");
   });
 });
 

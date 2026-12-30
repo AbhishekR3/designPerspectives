@@ -14,6 +14,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences: Engineer, Architect, DevOps, Security, Business, or one of your own.
 - **[A key on every diagram](#the-key-and-downloaded-pictures)** says what its boxes, symbols, colours and lines mean. A picture that you download has a title and that key, so people can read it without dp.
+- **[Logos](#logos-of-technologies).** PostgreSQL, Python, Azure, AWS, Databricks and more than 430 others show their logo before their name: in the boxes, on the lines and in the lists.
 - **[A page for people without dp](#static-export).** Make one file of the whole project from the **Download** menu, or a folder for a web server with a command. It opens in any browser, to look at only. You see what is in it before you pass it on.
 - **[The model as tables](#the-model-as-tables).** Every element, line, technology and flow in one place, to sort, to filter (what has no description?) and to fill in, cell by cell. For one part, [a page of its own](#dependencies-of-one-element) says what uses it and what it uses.
 - **[One search](#search)** (Ctrl/Cmd+K) over all of a project: elements, lines, diagrams, flows, pages, notes, decisions, comments, dp's own help and the files.
@@ -1188,7 +1189,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   panel lists the users at the top of the Connections tab.
 - **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
   tooltip in the sidebar, the overlay dock and the panel's tag selects.
-- Technology as tags (suggestions from the model), **symbols** per architecture type (database, queue,
+- Technology as tags (with suggestions: those of the model and some common ones), with the [logo](#logos-of-technologies) of each well-known one, **symbols** per architecture type (database, queue,
   pipeline, web, mobile, cache, storage, cloud, document, service), **notes**, **tradeoffs**, **usage**
   (who, how often), and **sensitive** labels (public to restricted) on objects.
 - **Data access letters**: a line can say what it does with each data item it touches: **C** creates,
@@ -1282,9 +1283,10 @@ technology of a line, in the table.
 
 1. Press the cell, or go to it with Tab and press Enter. A name and a label are links: press the
    small pencil that shows beside them when you point at the row.
-2. Type. Suggestions for a technology are the ones the model has.
+2. Type. For a technology a list shows the ones the model has and some common ones: press one, or go to it with the arrow keys and press Enter.
 3. Press Enter, Tab, or anywhere else to save. In a description, Shift+Enter starts a new line. For a technology, Enter adds what you typed, and
-   Enter with nothing typed closes the cell. Escape leaves the cell and drops what you typed (a technology that you added with Enter stays).
+   Enter with nothing typed closes the cell. Escape leaves the cell and drops what you typed (a technology that you added with Enter stays). While the list of
+   technologies is open, the first Escape closes the list.
 
 One save is one step for undo. dp refuses what the panel refuses too, such as a name that is already used there, and then offers to copy what
 you typed. A row stays at its place while you work, also when it no longer fits the filter or the order. An owner "from" another
@@ -1331,8 +1333,9 @@ diagram.
 - Connect to empty space: drag from a box's dot to an empty part of the diagram to add a new box there,
   already connected. A person or software system added on a context, container or component diagram
   comes with its line. Dragging a line onto empty canvas offers the kinds the diagram can add.
-- Rename: select a box, then click its name (or press F2). The bar above a selected box changes its
-  symbol, opens what is inside, duplicates or deletes it.
+- Rename: select a box, then press F2 or the pencil in the bar above it, or click its name. From far away a click only
+  selects the box, because the name fills it there. The bar also changes the symbol of the box, opens what is inside,
+  duplicates or deletes it.
 - Move that bar when it is in the way: drag it by the grip at its left end, or press Tab to the grip and use the
   arrow keys (Shift for larger steps). It stays at that place for every box, also after a reload. The button beside
   the grip puts it back beside the box. While something else, such as the Add list, covers its grip, the bar stands
@@ -1341,8 +1344,11 @@ diagram.
   soft glow instead, so you can tell the two apart, also when one box is both. Where the keyboard is, a ring stands around the outline. Orange
   is never a selection: it marks what needs a look, such as a warning, a question, or what changed in a draft.
 - **A diagram that is zoomed out says less, and says it larger**, so that a large one can be read too. Boxes and lines keep their size and place.
-  - Close up (from 65%) you see everything.
-  - In the middle (from 40%) a box has its symbol, its name and its technology, or what kind of box it is where it has none. Lines keep their labels.
+  - Close up (from 65%) you see everything that its box has room for. Nothing is cut through: when a box is too small, the second line of the
+    description goes first, then the marks that only tell more, such as notes and cost, then the rest of the description. The name, the technology and
+    the marks that warn stay as long as they can. **+2** at the end of the marks counts the ones that are left out: point at it to read them, or
+    make the box larger. In a very small box the marks stand on its lower edge, and those that warn are icons there. The panel always has everything.
+  - In the middle (from 40%) a box has its symbol, its name and its technology with its [logo](#logos-of-technologies), or what kind of box it is where it has none. Lines keep their labels.
   - From far away a box has only its name, as large as it fits, and lines have no labels.
   - This goes by itself; there is no switch. How a diagram opens depends on its size and your window: a large one opens from far away, a small one
     close up. To read more, zoom in: scroll, or press Ctrl/Cmd and plus.
@@ -1352,14 +1358,14 @@ diagram.
   - What warns or tells a state stays at every zoom: the colour and the text badge of an overlay, the status in a draft, comments, "connects to parts you
     cannot see", and, as an icon, sensitive data and a changed contract. Cost, driving characteristics, "Used by", notes, tradeoffs and code show close up only.
   - From far away "3 inside" shows when you point at the box or select it.
-  - A downloaded picture and System Testing always show everything. The [Key](#the-key-and-downloaded-pictures) explains what the diagram shows close up. A
+  - A downloaded picture and System Testing always show what you see close up. The [Key](#the-key-and-downloaded-pictures) explains what the diagram shows close up. A
     screen reader reads the same at every zoom.
   - The larger labels of a selected box's lines can partly cover each other; point at one to bring it to the front.
 - **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
-  keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
-  for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
+  keep the colour of their kind, and lights run along them the way they point, for as long as the box is selected (not
+  when your computer asks for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
   screen reader.
-  Press Escape or the empty canvas to end it. The switch **Focus on the selected box** in the
+  Press Escape or the empty canvas to end it, and the lights with it. The switch **Focus on the selected box** in the
   [Key](#the-key-and-downloaded-pictures) turns it off; this browser remembers that. There is no focus with
   several boxes selected, on a box with no line, at a step of a flow, while an overlay's **Focus** is on, or in
   System Testing.
@@ -1598,7 +1604,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   a colour should mean something, use a tag instead: the values of a tag group are in the key while its overlay is on.
 - **Download** saves the diagram as **PNG** or **SVG**. It is in the toolbar, and in the menu of a right-click on empty
   canvas. The picture has a title above the diagram and the key below it, so that people can read it without dp. It
-  shows everything, as close up, also when you download it [from far away](#editing-on-the-canvas).
+  shows what the diagram shows close up, also when you download it [from far away](#editing-on-the-canvas).
 - The title says what kind of diagram it is and of what, for example "Container diagram of Internet Banking System". Under
   it stand the C4 level and the day of the download. Where they apply, it also says which draft or older version it is and
   what it is compared with, which step of a flow it shows, how many boxes or lines a filter hides, and "Visible parts only"
@@ -1608,6 +1614,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   day is in it.
 - These stay out of the picture: comments, sticky notes, "3 inside", "open" and "leads to" on a box, the frame and the
   focus of a selected box, and the marks of System Testing. The status marks of a draft are in it.
+- The [logos of technologies](#logos-of-technologies) are in the picture. They belong to their owners, also there.
 - An SVG is sharp at any size, and its texts stay texts. Its diagram holds only the texts you see: no tooltips, no code paths,
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
@@ -1617,6 +1624,31 @@ the diagram starts with. Pick it at the top. Five are built in:
 - Your browser makes the picture, and nothing is sent anywhere. A [static export](#static-export) has the key and the
   downloads too. There the title also says that it comes from a read-only snapshot, with the commit, the date and the role
   where there are any.
+
+### Logos of technologies
+
+dp shows the logo of a well-known technology before its name, in the colours of its owner: in a box, on a line, in the Technology field and its
+suggestions, in the tables of [**Model**](#the-model-as-tables), in the overlay **Technology** with its key, and in the search. There are 442 of them:
+languages, frameworks, databases, queues, clouds and their services, tools to build and to watch, and AI services. They come by themselves, there
+is nothing to switch on, and the name always stands beside the logo.
+
+- **The name decides**, and nothing else. `Postgres`, `PostgreSQL 16` and `postgresql` get the same logo, and so do `K8s` and `Kubernetes`, or `S3`,
+  `AWS S3` and `Amazon S3`. A technology has to be a tag of its own: write `Java` and `Spring Boot` as two tags, not as "Java with Spring Boot".
+- **A name without a logo** is a normal one. dp has none for a protocol such as HTTPS or SFTP, for what your team made itself, and for some products.
+  It has none either for a word that can mean something else, such as `Flux`; write `Flux CD`. No logo is better than a wrong one.
+- **A service of a cloud** has its own logo where there is one, such as Amazon S3 or BigQuery, else that of its cloud. Azure Functions, for example, has
+  the logo of Azure.
+- **In both themes** you can see each logo. One that is black is white in the dark theme, and some stand on a small light or dark tile. On a colour
+  of an overlay, or one that you set yourself, every logo has a tile.
+- **From far away** a box has only its name, so its logos show from the middle on, [like the technology itself](#editing-on-the-canvas).
+- **In what you pass on**: a [downloaded picture](#the-key-and-downloaded-pictures) has the logos that you see close up, and a [static export](#static-export)
+  those of the technologies in its model. A CSV file, the commands, BMO and a coding agent get the names only.
+
+**Whose they are.** All product names, logos and brands belong to their owners. dp shows them only to name the technologies a diagram uses. This does
+not mean that their owners support dp. Some owners ask for permission before somebody uses their logo, and dp has not asked. **Licences** in the
+[help](#help) names the licences of the drawings and of the logos that have one: a few are for non-commercial use only. Read it before you use a picture with
+logos in something that you sell or in advertising. Is one of the logos yours, and you want it changed or taken out? Open an issue on dp's
+[page](https://github.com/AbhishekR3/designPerspectives/issues) and say which one. The decision behind it is MOD-23 in [docs/decisions.md](decisions.md).
 
 ### Code level
 
@@ -2351,7 +2383,7 @@ Type into its field to search dp's help, or choose:
 - **Take the tour**: the command that starts the demo, a made-up bank, in a folder of its own. In the demo itself: the first stops of its tour.
 - **Keys**: every keyboard shortcut.
 - **What is new in** your version: what was added, fixed and changed.
-- **Licences**: dp's own, and those of the typeface, the packages and the example that dp is built with. Press one to read it.
+- **Licences**: dp's own, those of the typeface, the packages and the example that dp is built with, and whose the [logos of technologies](#logos-of-technologies) are. Press one to read it.
 - **Report a problem**: a link to a new issue on GitHub, for which you need an account there. dp's version and the kind of browser and system, such as
   "Chrome on macOS", are filled in, and you see both before you press. You write the rest and send it yourself; dp sends nothing. Everybody can read an
   issue, so leave out names, passwords and what your diagrams say. A security problem goes through a link of its own, which only the people of the

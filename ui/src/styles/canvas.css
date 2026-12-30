@@ -17,23 +17,25 @@
   overflow: visible;
   filter: drop-shadow(0 2px 6px var(--symbol-shade));
 }
+/* What fits into a box is worked out from its texts (boxFit.ts, which has the heights of the lines here and the gap). Should a text still be longer than
+   estimated, the last row does not fit into the column and goes to a second one beside the box, out of sight: it is gone whole and never cut through. */
 .c4-content {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* "safe": when the text is taller than the box it starts at the top instead of being cut off at both ends */
+  flex-flow: column wrap;
+  align-content: flex-start;
   justify-content: safe center;
-  gap: 4px;
+  gap: 4px 100%;
   overflow: hidden;
   min-width: 0;
 }
 .c4-title {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  max-width: 100%;
+  width: 100%;
   min-width: 0;
   flex: none;
 }
@@ -44,16 +46,23 @@
   font-weight: 600;
   line-height: 1.2;
   min-width: 0;
+  max-width: calc(var(--width-near, 100%) + 1em);
   overflow: hidden;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: var(--lines-near, 3);
   -webkit-box-orient: vertical;
+}
+/* The browser centers what is left of a text that is cut and puts the dots behind it: they reach over the end of a full line by half their width. */
+.c4-name,
+.c4-desc {
+  margin-inline: -0.5em;
+  padding-inline: 0.5em;
 }
 .c4-desc {
   line-height: 1.3;
   color: var(--on-fill, var(--box-desc)); /* --on-fill: on a fill set by hand or coloured by an overlay (`quiet` in looks.ts) */
-  max-width: 100%;
+  width: calc(100% + 1em);
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -61,10 +70,19 @@
   overflow: hidden;
   flex: none;
 }
+.c4-type,
+.edge-tech,
+.ov-chip {
+  --logo: 1.35em; /* LOGO_WIDTH in labelSize.ts: with the space behind it */
+}
 .c4-type {
+  flex: none;
+  width: 100%;
+  margin-block: -1px; /* A logo is a little higher than the line, which takes no more room for it. */
+  padding-block: 1px;
   font-size: 10px;
+  line-height: 1.25;
   color: var(--on-fill, var(--muted));
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,16 +105,46 @@
   gap: 4px;
   flex-wrap: wrap;
   justify-content: center;
-  max-width: 100%;
+  width: 100%;
+  max-height: calc(var(--rows) * 18px - 4px); /* Whole rows only. */
+  overflow: hidden;
   flex: none;
 }
 .c4-badges .badge {
   max-width: 100%;
+  line-height: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.c4-badges:empty {
-  display: none;
+/* In a box too small for a row of marks they stand on its lower edge, those that warn as their icon, as they do where the diagram is zoomed out (below). */
+.c4-badges.on-edge {
+  position: absolute;
+  right: 8px;
+  bottom: var(--foot, 0px);
+  z-index: var(--z-ov-chip);
+  flex-wrap: nowrap;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  translate: 0 85%;
+}
+.hidden-links ~ .c4-badges.on-edge {
+  right: 31px;
+}
+.c4-badges.on-edge .badge.subtle {
+  flex: none;
+  line-height: 16px;
+  background: var(--tag-bg);
+}
+/* What has no room close up is cut to nothing and not taken away: a screen reader still says it. */
+.canvas:not([data-detail="middle"], [data-detail="far"]) .no-room {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .person-badge {
   position: absolute;
@@ -169,6 +217,10 @@ button.drill-mark:hover {
   max-width: calc(100% - 16px);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.ov-chip .truncate {
+  margin-block: -2px; /* Its logo is higher than its words. */
+  padding-block: 2px;
 }
 /* Beside the pin of comments, which has the corner. */
 .comment-pin ~ .ov-chip {
@@ -468,6 +520,8 @@ button.drill-mark:hover {
   overflow-wrap: anywhere;
 }
 .edge-label .edge-text {
+  margin-inline: -2px; /* The last letter leans over the end of its line in a label in italics, and is not cut there. */
+  padding-inline: 2px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -688,6 +742,7 @@ button.drill-mark:hover {
   color: var(--danger) !important;
 }
 .inline-name {
+  margin: -2px 0; /* As high as the name it stands for: what is below it stays where it is. */
   font-weight: 600;
   text-align: center;
   background: var(--well);
@@ -700,6 +755,10 @@ button.drill-mark:hover {
 }
 .c4-node .c4-name {
   cursor: text;
+}
+/* Far, a click on the name only selects the box. */
+.canvas[data-detail="far"] .c4-name {
+  cursor: inherit;
 }
 .react-flow__pane.dragging,
 .react-flow.dragover {
@@ -766,26 +825,49 @@ button.drill-mark:hover {
 .react-flow .react-flow__node:focus-visible .c4-node.faded {
   opacity: 1;
 }
-/* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
+/* Lights that run along each line of the selected box, the way it points, for as long as it is selected. They are the same distance apart on every line
+   and move by exactly that in each round: so they have one pace on a short line and on a long one, and no round is seen to begin. They are a layer of
+   their own (`will-change`), which makes them cheap: only that layer is painted again. A window that is not seen draws none. */
+.edge-lights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-lights);
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.edge-lights:not(:empty) {
+  will-change: opacity;
+}
 .edge-glow {
+  --light: 34px;
+  --apart: 260px;
   fill: none;
   stroke-width: 7;
-  stroke-dasharray: 14 200;
-  opacity: 0;
-  pointer-events: none;
-  animation: edge-glow 2.4s linear 2;
+  stroke-linecap: round;
+  stroke-dasharray: var(--light) calc(var(--apart) - var(--light));
+  animation: edge-glow 2.2s linear infinite;
+}
+/* Far, twice as large, so that they are seen there, and about as fast on the screen as near. */
+.canvas[data-detail="far"] .edge-glow {
+  --light: 68px;
+  --apart: 520px;
+  stroke-width: 14;
 }
 .edge-glow.back {
   animation-direction: reverse;
 }
 @keyframes edge-glow {
-  from {
-    stroke-dashoffset: 14;
-    opacity: 0.55;
-  }
   to {
-    stroke-dashoffset: -100;
-    opacity: 0.55;
+    stroke-dashoffset: calc(-1 * var(--apart));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-lights {
+    display: none;
   }
 }
 /* A picture has no focus, so nothing may still be on its way back from it. */
@@ -1138,13 +1220,16 @@ button.badge.contract-badge::after {
   font-size: var(--name) !important;
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-name {
+  max-width: calc(100% + 1em);
   line-height: 1.15; /* LINE in detail.ts */
   -webkit-line-clamp: var(--lines);
 }
 .canvas[data-detail="middle"] .c4-name {
-  max-width: var(--width-middle);
+  max-width: calc(var(--width-middle) + 1em);
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-content {
+  flex-wrap: nowrap;
+  justify-content: center;
   overflow: visible; /* What is left ends inside the box (detail.ts), and the marks stand on its edge. */
 }
 .canvas[data-detail="middle"] .c4-icon svg {
@@ -1177,11 +1262,11 @@ button.badge.contract-badge::after {
   height: 1em;
 }
 
-/* The marks: larger, and more of them outside the box than in it, so that they leave the name its room. */
+/* The marks: larger, and nearly whole outside the box: 5px of them are in it, which no name reaches in a small box either (`spare` in boxFit.ts). */
 .canvas:is([data-detail="middle"], [data-detail="far"]) :is(.status-pill, .hidden-links, .c4-badges) {
-  bottom: 0;
+  bottom: var(--foot, 0px);
   scale: var(--mark);
-  translate: 0 calc(65% * var(--mark));
+  translate: 0 calc(100% * var(--mark) - 5px);
   transform-origin: right bottom;
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .status-pill {
@@ -1191,11 +1276,16 @@ button.badge.contract-badge::after {
   position: absolute;
   right: 8px;
   flex-wrap: nowrap;
+  width: auto;
+  max-height: none;
+  overflow: visible;
 }
-.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-content .c4-badges {
+.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-content .c4-badges,
+.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-badges {
   right: calc(8px + 23px * var(--mark));
 }
 /* As an icon: the words are moved out of sight, and are still there for a screen reader. */
+.c4-badges.on-edge .badge:not(.subtle, .cost),
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
 .canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
   display: block;
@@ -1207,10 +1297,12 @@ button.badge.contract-badge::after {
   text-indent: 24px;
   white-space: nowrap;
 }
+.c4-badges.on-edge .badge,
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge,
 .canvas[data-detail="far"] .edge-badges .badge {
   position: relative;
 }
+.c4-badges.on-edge .badge:not(.subtle, .cost) svg,
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
 .canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
   position: absolute;
@@ -1222,14 +1314,14 @@ button.badge.contract-badge::after {
   top: 0;
   right: 0;
   scale: var(--mark);
-  translate: 40% calc(-65% * var(--mark));
+  translate: 40% calc(5px - 100% * var(--mark));
   transform-origin: right top;
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .ov-chip {
   top: 0;
   max-width: calc((100% - 16px) / var(--mark));
   scale: var(--mark);
-  translate: 0 calc(-65% * var(--mark));
+  translate: 0 calc(5px - 100% * var(--mark));
   transform-origin: right top;
 }
 .canvas[data-detail="middle"] .comment-pin ~ .ov-chip {

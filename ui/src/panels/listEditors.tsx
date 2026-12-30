@@ -428,7 +428,14 @@ export function ConnectionRow({
         <div className="connection-edit">
           <TextField label="Description" value={r.description} onCommit={(v) => void save({ description: v })} testId={`connection-description-${r.id}`} />
           {showTechnology && (
-            <TagInput label="Technology / protocol" value={r.technologies} suggestions={state.technologies} onChange={(v) => void save({ technology: v })} testId={`connection-technology-${r.id}`} />
+            <TagInput
+              technologies
+              label="Technology / protocol"
+              value={r.technologies}
+              suggestions={state.technologies}
+              onChange={(v) => void save({ technology: v })}
+              testId={`connection-technology-${r.id}`}
+            />
           )}
           {via && <div className="muted small">via {via}</div>}
           <button className="ghost small" onClick={() => setEditing(false)} data-testid={`connection-done-${r.id}`}>

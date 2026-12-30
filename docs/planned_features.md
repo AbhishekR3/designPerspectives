@@ -898,19 +898,18 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ---
 
-# A50 - Signs of dp's own for technologies
+# A50 - Signs of dp's own for technologies without a logo
 
 ## A50 - 01
 
 - Status: Proposed, no release version
-- Feature Information: A small sign beside each technology, on a box and in the table **Technologies** of the page Model. dp draws the signs itself, one for each kind of technology: a database, a cache, a queue or stream, a language, a web framework, a protocol, a cloud service and so on. Two databases have the same sign, and the name always stands beside it.
-- Feature Value to this tool: On a diagram with many boxes, or in a long table, a person sees which technologies are databases and which are languages before reading a name. It helps most those who do not know every product by its name.
-- Current Implementation: A technology is free text, and nothing is drawn for it. A box has a symbol for what kind of box it is (`ARCH_TYPES` in `src/core/modelEdits.ts`, `iconFor` in `ui/src/common/icons.tsx`), whatever its technology says. The page Model counts how many elements and lines have each technology (MOD-22). Three places know some names: which kind of line a technology means (`src/shared/lineKinds.ts`), the languages of files (`src/core/fileTypes.ts`) and the products that the scan recognises (`src/import/knownServices.ts`). No table says of a technology what kind it is.
-  Why not the logos of the technologies: Wave 38c planned them, small and in one colour. Of the 26 logos that were looked at on December 30, 2026, the terms of 7 allow that: JavaScript, OpenJDK, Angular, C, Kotlin, Python and Rust. The owners of the other 19 ask for permission first, forbid another colour, or allow only the name.
-- Proposal: [interpretation] One table in `src/shared/` from the name of a technology, with its other spellings, to its kind. Only an exact name counts, without regard to capital letters, so that a sign is never a guess; a technology that is not in the table has no sign. About ten signs in `ui/src/common/icons.tsx`, in the colour of the text, so that both themes need nothing more. On a box they stand beside the technology, so they come and go with it (CAN-13). They get rows in the Key and are in a downloaded picture. Validate with the technologies of the demo, a box that has three, one that is in no table, both themes, a picture, and a screen reader, which hears the name and not the sign.
+- Feature Information: A small sign before the name of a technology that has no logo in dp: a protocol such as HTTPS or SFTP, a format such as JSON, a well-known product whose logo dp does not have, or a kind of thing such as "message queue". dp draws the signs itself, one for each kind of technology. Two protocols have the same sign, and the name always stands beside it.
+- Feature Value to this tool: Most well-known technologies have their logo (MOD-23). Beside them a name with nothing before it can look as if something is missing, and a person does not see at once that SFTP is a protocol and not a product.
+- Current Implementation: `logoOf` in `src/shared/logos.ts` gives the logo of a technology or nothing, and `ui/src/common/TechLogo.tsx` draws it at every place where a technology stands, so a sign would have one place to go. A box has a symbol for what kind of box it is (`ARCH_TYPES` in `src/core/modelEdits.ts`, `iconFor` in `ui/src/common/icons.tsx`), whatever its technology says. Which kind of line a technology means is known for some names (`src/shared/lineKinds.ts`). No table says of a technology what kind it is.
+- Proposal: [interpretation] A second table beside `src/shared/logoTable.ts`, from a name with its other spellings to its kind. Only an exact name counts, as for a logo, so that a sign is never a guess; a name that is in neither table has nothing before it. About five signs in `ui/src/common/icons.tsx` (protocol, format, database, queue or stream, service), in the colour of the text, so that both themes need nothing more. They take the room that a logo has, and come and go with it. Validate with the technologies of the demo that have no logo (HTTPS, SQL/TCP, SMTP, SFTP, ISO 20022 and others), both themes, a picture, and a screen reader, which hears the name and not the sign.
 - Technical Notes:
   - Size: S.
-  - Trade-off: a sign for a kind says less than a logo that a person knows. For a box that is drawn as a database already, the sign of its technology says the same thing twice.
-  - Open, and to be decided first: whether the owner wants these signs, the 7 logos that are allowed, or names only, as today; whether a sign is left out where the symbol of the box says the same; how many signs a box with several technologies has.
-  - Links: MOD-15, MOD-22, CAN-13, PRO-01, PRO-25.
-- Non-Technical Notes: Comes from Wave 38c, which left the logos out ([wave file](waves/wave-38-ui-revamp.md)). The owner has not decided yet. Nothing is added to the model: a technology stays the text that people type.
+  - Trade-off: a sign for a kind says less than a logo, and on a line it can say what the colour of the line says already (MOD-15).
+  - Open, and to be decided first: whether these signs are wanted at all, now that the logos are there; and whether a name that is in no table gets a plain sign, so that all names of a list stand in one column.
+  - Links: MOD-15, MOD-22, MOD-23, CAN-13, PRO-25.
+- Non-Technical Notes: Comes from Wave 38c, where the logos were built. Before that, this entry was about signs for all technologies in place of the logos. Nothing is added to the model: a technology stays the text that people type.

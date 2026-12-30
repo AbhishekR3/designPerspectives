@@ -1,8 +1,10 @@
-/** Selecting one box (Wave 38a): what it is joined to stays and the rest fades, its lines keep the colour of their kind and say in or out by word, the glow ends, and there is no focus where it would say two things at once; the switch in the Key, also in an export. */
+/** Selecting one box (Wave 38a): what it is joined to stays and the rest fades, its lines keep the colour of their kind and say in or out by word, lights run along them for as long as it is selected, and there is no focus where it would say two things at once; the switch in the Key, also in an export. */
 
+import fs from "node:fs";
 import { mergeTests, type Page } from "@playwright/test";
 import { clickEmptyCanvas, expect, node, openDiagram, test as served } from "./fixtures.js";
 import { openSite, test as exported, watch } from "./exportSite.js";
+import { take } from "./pictureHelpers.js";
 
 const test = mergeTests(served, exported);
 
@@ -82,21 +84,63 @@ test("a selected box keeps its neighbours and fades the rest, its lines keep the
   await isOff(page);
 });
 
-test("the glow is over within 5 seconds and does not start again while the box stays selected", async ({ page }) => {
+/** The lights on the lines, asked of the browser: how long a round takes, how far they go in one and how far apart they are, which way, and whether they still run. */
+const lights = (page: Page) =>
+  page.locator(".edge-glow").evaluateAll((all) =>
+    all.map((e) => {
+      const [run] = e.getAnimations();
+      const s = getComputedStyle(e);
+      const frames = (run!.effect as KeyframeEffect).getKeyframes();
+      return {
+        line: e.getAttribute("d")!,
+        long: (e as SVGPathElement).getTotalLength(),
+        running: run!.playState,
+        rounds: run!.effect!.getComputedTiming().iterations,
+        ms: run!.effect!.getComputedTiming().duration,
+        back: s.animationDirection === "reverse",
+        apart: s.strokeDasharray.split(",").reduce((sum, part) => sum + parseFloat(part), 0),
+        // In a round the pattern moves by exactly its own length: the end of one looks like the start of the next.
+        moves: [Math.min(...frames.map((f) => parseFloat(String(f.strokeDashoffset)))), Math.max(...frames.map((f) => parseFloat(String(f.strokeDashoffset))))],
+      };
+    }),
+  );
+
+test("the lights run for as long as the box is selected: evenly, at one pace on a short and a long line, each the way its line points", async ({ page, server }) => {
+  const turned = IN[0]!;
+  const styled = await fetch(`${server.url}api/styles/${encodeURIComponent(turned)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ arrow: "start" }) });
+  expect(styled.ok, await styled.text()).toBe(true);
+  await page.reload();
+  await openDiagram(page, KEY);
+  await page.clock.install();
+  await node(page, API).click();
+  await expect(page.locator(".edge-glow")).toHaveCount(IN.length + OUT.length);
+  // Long after they once went out.
+  await page.clock.runFor(10 * 60_000);
+  await isOn(page);
+  const all = await lights(page);
+  expect(all).toHaveLength(IN.length + OUT.length);
+  expect(Math.max(...all.map((l) => l.long))).toBeGreaterThan(4 * Math.min(...all.map((l) => l.long)));
+  for (const l of all) expect(l).toMatchObject({ running: "running", rounds: Infinity, ms: all[0]!.ms, apart: all[0]!.apart, moves: [-l.apart, 0] });
+  // Every line of the box has them, and only one goes against the way its line is drawn: that points at where it begins.
+  const drawn = await Promise.all([...IN, ...OUT].map((id) => path(page, id).evaluate((e) => [e.getAttribute("d"), !e.getAttribute("marker-end") && !!e.getAttribute("marker-start")] as const)));
+  expect(all.map((l) => [l.line, l.back]).sort()).toEqual(drawn.map((d) => [...d]).sort());
+  expect(all.filter((l) => l.back)).toHaveLength(1);
+
+  // The place of the lights is under the lines, the boxes and the labels, and they never take a click.
+  expect(await page.locator(".edge-lights").evaluate((e) => [getComputedStyle(e).pointerEvents, Number(getComputedStyle(e).zIndex) < 0])).toEqual(["none", true]);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".edge-glow")).toHaveCount(0);
+});
+
+test("a downloaded picture has no light, and they run on after it", async ({ page }) => {
   await openDiagram(page, KEY);
   await node(page, API).click();
-  const glow = page.locator(".edge-glow");
-  await expect(glow.first()).toBeAttached();
-  const runs = await glow.first().evaluate((e) => {
-    const s = getComputedStyle(e);
-    return { name: s.animationName, seconds: parseFloat(s.animationDuration) * Number(s.animationIterationCount) };
-  });
-  expect(runs.name).toBe("edge-glow");
-  expect(runs.seconds).toBeLessThanOrEqual(5);
-  await expect(glow).toHaveCount(0, { timeout: 8000 });
-  await isOn(page);
-  await node(page, API).click();
-  await expect(glow).toHaveCount(0);
+  await expect(page.locator(".edge-glow")).toHaveCount(IN.length + OUT.length);
+  const text = fs.readFileSync(await take(page, "svg"), "utf-8");
+  expect(text).toContain("API Application");
+  expect(text).not.toMatch(/stroke-dashoffset: ?-|edge-(glow|lights)|will-change: ?opacity/);
+  expect((text.match(/<path/g) ?? []).length).toBeGreaterThan(20);
+  await expect(page.locator(".edge-glow")).toHaveCount(IN.length + OUT.length);
 });
 
 test("with reduced motion no light runs, and the fading is there all the same", async ({ page }) => {
@@ -105,8 +149,8 @@ test("with reduced motion no light runs, and the fading is there all the same", 
   await node(page, API).click();
   await isOn(page);
   expect(await opacityOf(page, "web-application")).toBe("0.3");
-  // Whatever is drawn for the glow cannot be seen and does not move.
-  expect(await page.locator(".edge-glow").evaluateAll((all) => all.filter((e) => getComputedStyle(e).animationName !== "none" || getComputedStyle(e).opacity !== "0").length)).toBe(0);
+  // Whatever is there for the lights is not drawn and does not move.
+  expect(await page.locator(".edge-glow").evaluateAll((all) => all.filter((e) => getComputedStyle(e).animationName !== "none" || e.getClientRects().length > 0).length)).toBe(0);
 });
 
 test("the focus waits while the box is dragged or renamed, and comes back", async ({ page }) => {

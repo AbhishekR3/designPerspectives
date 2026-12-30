@@ -12,8 +12,9 @@ const stateOf = async (dir?: string): Promise<AppState> => ({ ...((await ok(clie
 const indexOf = (state: AppState): SearchIndex => searchIndex(state, (kind) => `icon-${kind}`);
 const at = (index: SearchIndex, typed: string, hidePages: string[] = []): SearchGroup[] => instantGroups(index, typed, hidePages).groups;
 const ids = (groups: readonly SearchGroup[], group: string): string[] => groups.find((g) => g.id === group)?.rows.map((r) => r.id) ?? [];
-/** Each row as a reader has it: the group, the name, where it is, what it is. */
-const said = (groups: readonly SearchGroup[]): string[] => groups.flatMap((g) => g.rows.map((r) => [g.title, r.label, r.where, r.kind].join(" | ")));
+/** Each row as a reader has it: the group, the name, where it is, what it is and is made with. */
+const said = (groups: readonly SearchGroup[]): string[] =>
+  groups.flatMap((g) => g.rows.map((r) => [g.title, r.label, r.where, r.technologies?.length ? `${r.kind} · ${r.technologies.join(", ")}` : r.kind].join(" | ")));
 
 let demo: AppState;
 let small: AppState;

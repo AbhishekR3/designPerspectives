@@ -72,7 +72,7 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-rename",
     needs: "edit",
-    text: "Rename on the canvas: select a box, then click its name (or press F2). The bar above a selected box also changes its symbol, opens it, duplicates or deletes it.",
+    text: "Rename on the canvas: select a box, then press F2 or the pencil in the bar above it, or click its name (from far away a click only selects). The bar also changes its symbol, opens it, duplicates or deletes it.",
   },
   { id: "hint-resize-and-bend", needs: "edit", text: "Select a box to resize it; select a line to drag its ends, bend it, or slide its label along it." },
   { id: "hint-open-connector", text: "Double-click a line to open the connector behind it." },

@@ -360,6 +360,8 @@ function cleanAttribute(tag: string, whole: string, name: string, value: string)
     const own = value.split(" ").filter((c) => GENERATED_CLASS.test(c));
     return own.length ? ` class="${own.join(" ")}"` : "";
   }
+  // The logo of a technology, whose address holds its whole drawing (common/logoPicture.ts), and that it is no more than its name says. No other address stays.
+  if (tag === "img" && ((name === "src" && value.startsWith("data:image/svg+xml,")) || (name === "alt" && value === ""))) return whole;
   return LOOKS.has(name) || (name === "id" && REFERRED_TO.has(tag)) ? whole : "";
 }
 

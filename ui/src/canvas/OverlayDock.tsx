@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../common/icons";
+import { TechName } from "../common/TechLogo";
 import {
   NONE,
   bandRange,
@@ -218,7 +219,7 @@ export function Dock({
           data-testid={`chip-${key}`}
         >
           {color ? <span className="dot" style={{ background: shownColour(color, colours, colours.externalCard, 3.1) }} /> : <span className="dot none" />}
-          {label}
+          {active?.kind === "tech" && key !== NONE ? <TechName name={label} onFill /> : label}
           <span className="n">{n}</span>
           {f && <Icon name={f.mode === "focus" ? "focus" : "eyeOff"} size={11} />}
         </button>

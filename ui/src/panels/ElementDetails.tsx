@@ -62,6 +62,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
         )}
         {hasTech && has("technology") && (
           <TagInput
+            technologies
             label="Technology"
             value={element.technologies}
             suggestions={state.technologies}

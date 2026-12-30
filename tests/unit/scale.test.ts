@@ -89,6 +89,7 @@ import { elementFilters, elementRows, flowRows, found, lineFilters, lineRows, or
 import { neighboursOf, sidesOf } from "../../ui/src/common/neighbours.js";
 import { instantGroups, laterGroups, searchIndex } from "../../ui/src/common/searchRows.js";
 import { sortedBy } from "../../ui/src/common/tableSort.js";
+import { boxFit, roomIn, techWidth } from "../../ui/src/canvas/boxFit.js";
 import { detailSizes } from "../../ui/src/canvas/detail.js";
 import { selectionFocus } from "../../ui/src/canvas/selectionFocus.js";
 import { COLOURS } from "../../ui/src/colours.js";
@@ -246,7 +247,7 @@ const BASE_BUDGET = {
   dependencies: 250, // measured 24 to 25 ms: the two sides of the page Dependencies for each of the 10 systems; floor
   searchTyped: 250, // measured 57 to 66 ms: the rows of the search for each letter of "operation", and those of the server's answer; floor
   searchFind: 360, // measured 115 to 118 ms: GET /api/find as the search asks (168 to 173 ms when every word of the model was indexed, not only those searched)
-  boxTexts: 250, // measured 29 to 32 ms: the sizes of the texts of 5,020 boxes for the levels of a diagram far out; floor
+  boxTexts: 250, // measured 85 to 95 ms: what fits into 5,020 boxes, and the sizes of their texts for the levels of a diagram far out; floor
   homeDiagrams: 280, // measured 91 to 96 ms: GET /api/home/diagrams with 8 diagrams (343 to 360 ms when each one went through the whole model again)
   homePins: 620, // measured 200 to 212 ms: the first GET /api/home of an app, which opens the model, with 6 pins, of which a card draws 3
   pin: 420, // measured 134 to 140 ms: PUT /api/diagrams/:key/pin
@@ -955,12 +956,18 @@ describe.skipIf(!RUN_L)("the page Model, Dependencies, the search and the home p
     expect(rows.length).toBeGreaterThan(0);
   });
 
-  it("works out the texts of every box for the middle and the far level", { timeout: TIMEOUT }, async () => {
+  it("works out the texts of every box: what fits close up, and the sizes for the middle and the far level", { timeout: TIMEOUT }, async () => {
     const names = state.elements.map((e) => `${e.name} of the long names that a real model has`);
-    const sizes = await timedBest("L sizes of the texts of 5,020 boxes", BUDGET.boxTexts, () =>
-      names.map((name) => detailSizes({ name, second: "Container: Node.js", size: 14, symbol: true, w: 176, h: 96 })),
+    const technologies = ["Node.js", "PostgreSQL"];
+    const marks = (["cost", "characteristics", "sensitive", "usage", "usedBy", "notes", "tradeoffs", "contract", "code"] as const).map((id) => ({ id, text: "Used by 12 elements" }));
+    const sizes = await timedBest("L texts of 5,020 boxes", BUDGET.boxTexts, () =>
+      names.map((name, i) => {
+        const room = roomIn(["box", "database", "cloud"][i % 3]!, 225, 120);
+        const texts = { name, size: 14, symbol: true, description: `${name}, and what it does for the people who use it.`, more: false, kind: "Container", technologies, marks };
+        return { fit: boxFit(texts, room), ...detailSizes({ ...texts, second: techWidth(technologies), w: room.w, h: room.h, spare: room.spare * 2 }) };
+      }),
     );
-    expect(sizes.every((s) => s.far.size >= 14)).toBe(true);
+    expect(sizes.every((s) => s.far.size >= 14 && s.fit.marks.length + s.fit.left.length === 9)).toBe(true);
   });
 
   it("draws the pictures of the home page", { timeout: TIMEOUT }, async () => {

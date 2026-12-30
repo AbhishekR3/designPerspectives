@@ -24,6 +24,8 @@ export default defineConfig({
       },
     },
   ],
+  // Not the drawings of all logos (ui/public): an export has those of the technologies that its model names (src/export/snapshot.ts).
+  publicDir: false,
   define: { __DP_EXPORT_BUILD__: "true", "process.env.NODE_ENV": '"production"' },
   build: {
     outDir: "../static-export",

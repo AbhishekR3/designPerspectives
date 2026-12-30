@@ -40,6 +40,8 @@ test:
     - '[ "$NODE" != "22" ] || npm run format:check'
     - npm test
     - '[ "$NODE" != "22" ] || npm run test:list -- --check'
+    # Logos of technologies are up to date
+    - '[ "$NODE" != "22" ] || { npm run make-logos && git diff --exit-code --stat ui/public/ && test -z "$(git status --porcelain ui/public/)"; }'
     # Build UI
     - npm --prefix ui ci --prefer-offline
     - npm --prefix ui run build
