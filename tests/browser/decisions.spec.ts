@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { api, expect, node, openDiagram, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, openTab, test } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -59,6 +59,7 @@ test.describe("decisions", () => {
     await page.getByTestId("decision-about-session-cache").click();
     await expect(page.getByTestId("decisions-page")).toHaveCount(0);
     await expect(node(page, "session-cache")).toBeVisible();
+    await openTab(page, "appears-in");
     await page.getByTestId(`panel-decision-${made.id}`).click();
     await expect(page.getByTestId("decision-record")).toContainText("Keep the session cache single-region");
 

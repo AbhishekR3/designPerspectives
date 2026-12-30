@@ -1487,3 +1487,50 @@ button.change-item:disabled {
 .consumers-to-tell button.link {
   min-height: 24px;
 }
+
+/* The tabs of the element panel (the bar is `.tabbar`, pages.css). In a narrow panel a tab goes to the next line: its name is never cut. */
+.tab-group,
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.tab-panel[hidden] {
+  display: none;
+}
+.tab-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.tab-panel > p {
+  margin: 0;
+}
+.panel-body .tabbar {
+  flex-wrap: wrap;
+}
+.panel-body .tabbar .tab {
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+.panel-body .tabbar .count {
+  margin-left: var(--space-1);
+}
+.neighbour-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+.connections .neighbour-lines {
+  padding-left: var(--space-4);
+}
+.connection-way {
+  flex: 1;
+}
+.neighbour-add {
+  display: flex;
+  flex-direction: column;
+}
+.pointing h4 {
+  margin-top: 0;
+}

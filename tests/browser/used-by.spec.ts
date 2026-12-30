@@ -1,7 +1,7 @@
-/** Used by (MOD-02): a shared resource, with three or more users, wears a "Used by N" badge on its box (under the lens's usage section) and lists its users as buttons above Incoming in its panel; one or two users show nothing. */
+/** Used by (MOD-02): a shared resource, with three or more users, wears a "Used by N" badge on its box (under the lens's usage section) and lists its users as buttons above the neighbours on the Connections tab of its panel; one or two users show nothing. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, openTab, test } from "./fixtures.js";
 
 const TIP = (n: number) => `Used by ${n} elements: a shared resource (a library or a service)`;
 
@@ -26,19 +26,20 @@ test("on the landscape the Mainframe Banking System shows Used by 6, the E-mail 
   expect((await api(server, "/state")).elements.length).toBeGreaterThan(50);
 });
 
-test("the panel lists the users above Incoming as buttons; one selects that element", async ({ page }) => {
+test("the panel lists the users above its neighbours as buttons; one selects that element", async ({ page }) => {
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, "mainframe-banking-system").click();
+  await openTab(page, "connections");
   const list = page.getByTestId("used-by-list");
   await expect(list).toContainText("Used by 6");
   for (const id of ["atm", "internet-banking-system", "payment-network", "mainframe-banking-system-facade", "payment-orchestrator", "payment-validator"])
     await expect(page.getByTestId(`used-by-user-${id}`)).toBeVisible();
   await expect(page.locator("[data-testid^=used-by-user-]")).toHaveCount(6);
-  // Above the Incoming list.
+  // Above the list of neighbours.
   const above = await page.evaluate(() => {
     const l = document.querySelector('[data-testid="used-by-list"]')!;
-    const inc = [...document.querySelectorAll('[data-testid="object-panel"] h4')].find((n) => n.textContent?.trim().startsWith("Incoming"));
+    const inc = document.querySelector('[data-testid="object-panel"] .neighbours');
     return !!inc && !!(l.compareDocumentPosition(inc) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(above).toBe(true);
@@ -52,6 +53,7 @@ test("a user is reached and pressed by keyboard", async ({ page }) => {
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, "e-mail-system").click();
+  await openTab(page, "connections");
   await expect(page.locator("[data-testid^=used-by-user-]")).toHaveCount(3);
   const first = page.locator("[data-testid^=used-by-user-]").first();
   await first.focus();
@@ -65,6 +67,7 @@ test("an element with fewer than three users has no badge and no list", async ({
   await useLens(page, "architect");
   await node(page, "payment-network").click();
   await expect(page.getByTestId("object-panel")).toBeVisible();
+  await openTab(page, "connections");
   await expect(page.getByTestId("used-by-list")).toHaveCount(0);
   await expect(page.getByTestId("used-by-payment-network")).toHaveCount(0);
 });
