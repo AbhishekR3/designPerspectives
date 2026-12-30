@@ -519,7 +519,8 @@ button.link.tree-link .tree-mark {
 }
 .breadcrumb .crumb:not(.last) {
   min-width: 3.4em;
-  flex-shrink: 20;
+  /* So much more than the current crumb that this one does not lose even a part of a pixel, which would cut its last letters. */
+  flex-shrink: 10000;
 }
 .breadcrumb .crumb.last {
   flex-shrink: 1;

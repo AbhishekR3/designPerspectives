@@ -143,6 +143,20 @@ test("the path at the top says the name of the diagram on screen at every width,
   expect(cut).toEqual([]);
 });
 
+test("the names before it in the path are cut first, and the name of the diagram on screen only when they are as short as they get", async ({ page }) => {
+  await openDiagram(page, "components-api-application");
+  const labels = byId(page, "breadcrumb").locator(".crumb-label");
+  await expect(labels).toHaveCount(4);
+  const seen: string[] = [];
+  for (let width = 1100; width <= 1500; width += 25) {
+    await sizeTo(page, width, 800);
+    // A few pixels of the whole path missing: the names before it give way, not a letter of the last one.
+    const [first, last] = await labels.evaluateAll((all) => [all[0], all[3]].map((e) => ({ cut: e.clientWidth < e.scrollWidth, width: e.clientWidth })));
+    if (last.cut && first.width > 60) seen.push(`${width}`);
+  }
+  expect(seen).toEqual([]);
+});
+
 test("the tools stay in one place through the steps of a flow, beside its card", async ({ page }) => {
   for (const width of [1280, 1440, 1700]) {
     await sizeTo(page, width, 900);
