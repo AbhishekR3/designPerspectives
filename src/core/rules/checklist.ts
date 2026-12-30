@@ -21,7 +21,7 @@ import { decisionsUnlisted } from "../decisions.js";
 import type { Sidecar } from "../designPerspectivesFile.js";
 import { DECISIONS_UNLISTED, hidesIn, inGroup, linesOf, notRun, withIndex, type Check, type Found, type Hides, type LineGroup, type ProducerResult } from "../findings.js";
 import { listFlows } from "../flows.js";
-import { buildIndex, CODE_KEY, getJson, type Index } from "../modelEdits.js";
+import { buildIndex, storedCodePaths, type Index } from "../modelEdits.js";
 import { errors as modelErrors } from "../validate.js";
 import type { HiddenSet } from "../visibility.js";
 import type { Kind, Workspace } from "../workspace.js";
@@ -98,7 +98,7 @@ const ON_MODEL = {
   },
 
   "code-paths": (idx) => {
-    const missing = [...idx.elements.keys()].filter((id) => needsCode(idx.kindOf(id), idx.isExternal(id)) && !getJson<string>(idx.el(id), CODE_KEY).length);
+    const missing = [...idx.elements.keys()].filter((id) => needsCode(idx.kindOf(id), idx.isExternal(id)) && !storedCodePaths(idx.el(id)).length);
     return missing.length
       ? fail(missing.length, `${plural(missing.length, "container or component", "containers and components")} not mapped to code: ${namesOf(idx, missing)}.`, missing)
       : pass("Every container and component of yours is mapped to code.");

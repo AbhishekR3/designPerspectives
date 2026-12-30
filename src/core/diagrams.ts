@@ -204,7 +204,7 @@ export function compute(idx: Index, r: DiagramRef, lines: Iterable<Relationship>
       id: rel.id,
       source: rel.sourceId,
       target: rel.destinationId,
-      description: rel.description || "",
+      description: summ.description,
       technology: summ.technology,
       technologies: summ.technologies,
       kind: summ.kind,

@@ -259,23 +259,32 @@ interface Slot {
 export interface Order {
   of: string;
   slots: readonly Slot[];
-  /** Every part there was then, shown or not. */
+  /** Every part there was at the last look, shown or not. */
   known: ReadonlySet<string>;
+  /** Worked out while a save was on its way: a press that leaves a field saves it and sorts in one go. Worked out once more when the save is in. */
+  early: boolean;
 }
 
-export const orderOf = (of: string, shown: readonly { id: string }[], all: readonly { id: string }[]): Order => ({
+export const orderOf = (of: string, shown: readonly { id: string }[], all: readonly { id: string }[], early = false): Order => ({
   of,
   slots: shown.map(({ id }) => ({ key: id, id })),
   known: new Set(all.map((r) => r.id)),
+  early,
 });
 
-/** The same order after a change of the model. One part gone and one new at once is the same part: the first name of a new box makes its ID readable. */
+/**
+ * The same order after a change of the model. One part gone and one new in the same change is the same part: the first name of a new box
+ * makes its ID readable. The place of a part that is gone is kept for an undo.
+ */
 export function followed(order: Order, rows: readonly { id: string }[]): Order {
-  const fresh = rows.filter((r) => !order.known.has(r.id));
-  if (!fresh.length) return order;
   const now = new Set(rows.map((r) => r.id));
-  const gone = order.slots.filter((s) => !now.has(s.id));
-  const slots = gone.length === 1 && fresh.length === 1 ? order.slots.map((s) => (s === gone[0] ? { ...s, id: fresh[0]!.id } : s)) : order.slots;
+  const fresh = rows.filter((r) => !order.known.has(r.id));
+  const gone = [...order.known].filter((id) => !now.has(id));
+  if (!fresh.length && !gone.length) return order;
+  const same = fresh.length === 1 && gone.length === 1 ? order.slots.find((s) => s.id === gone[0]) : undefined;
+  const id = fresh[0]?.id;
+  // A part that went before can have had this ID: its place goes, so that no part has two.
+  const slots = same ? order.slots.flatMap((s) => (s === same ? [{ ...s, id: id! }] : s.id === id ? [] : [s])) : order.slots;
   return { ...order, slots, known: now };
 }
 
@@ -283,12 +292,20 @@ export function followed(order: Order, rows: readonly { id: string }[]): Order {
 export function placed<Row extends { id: string }>(order: Order, rows: readonly Row[], keeps: (row: Row) => boolean): { key: string; row: Row }[] {
   const at = new Map(rows.map((r) => [r.id, r]));
   const held = new Set(order.slots.map((s) => s.id));
+  // A part that got another ID keeps its key, so a new part with its old ID needs one of its own.
+  const keys = new Set(order.slots.map((s) => s.key));
+  const keyOf = (id: string): string => {
+    let key = id;
+    while (keys.has(key)) key += "+";
+    keys.add(key);
+    return key;
+  };
   return [
     ...order.slots.flatMap(({ key, id }) => {
       const row = at.get(id);
       return row ? [{ key, row }] : [];
     }),
-    ...rows.filter((r) => !held.has(r.id) && keeps(r)).map((row) => ({ key: row.id, row })),
+    ...rows.filter((r) => !held.has(r.id) && keeps(r)).map((row) => ({ key: keyOf(row.id), row })),
   ];
 }
 

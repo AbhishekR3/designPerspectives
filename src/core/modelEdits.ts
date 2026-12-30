@@ -1335,7 +1335,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     id: el.id,
     kind: idx.kindOf(el.id),
     name: el.name,
-    description: el.description || "",
+    description: str(el.description), // a file edited by hand can have a number there
     technology: techs.join(", "),
     technologies: techs,
     url: el.url || "",
@@ -1375,7 +1375,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     id: r.id,
     sourceId: r.sourceId,
     destinationId: r.destinationId,
-    description: r.description || "",
+    description: str(r.description),
     technology: techs.join(", "),
     technologies: techs,
     kind: props[KIND_KEY] ?? "",
