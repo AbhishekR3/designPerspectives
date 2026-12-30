@@ -11,7 +11,7 @@ import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
-import { COLOUR_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
+import { COLOUR_KEY, FOCUS_KEY, PALETTE_KEY, PICTURE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
 import { api, ApiError } from "./api";
 import { exportMeta, inSnapshot, isExport } from "./exportMode";
@@ -459,6 +459,11 @@ export default function App({
   const setColourful = (v: boolean) => {
     storage.set(COLOUR_KEY, v ? "on" : "off");
     setColourfulState(v);
+  };
+  const [focusOn, setFocusOnState] = useState(() => storage.get(FOCUS_KEY) !== "off");
+  const setFocusOn = (v: boolean) => {
+    storage.set(FOCUS_KEY, v ? "on" : "off");
+    setFocusOnState(v);
   };
   const [pictureKey, setPictureKeyState] = useState(() => storage.get(PICTURE_KEY) !== "off");
   const setPictureKey = (v: boolean) => {
@@ -1938,6 +1943,7 @@ export default function App({
                   <Canvas
                     diagram={diagram}
                     colourful={colourful}
+                    focusOn={focusOn}
                     relKinds={relKinds}
                     lens={lens}
                     usedBy={usedBy}
@@ -2266,7 +2272,7 @@ export default function App({
                     metrics={metrics.shown ? { marks: figureMarks, data: metrics.data, error: metrics.error, onOpen: () => openMetrics(), onTab: setCouplingTab } : undefined}
                   />
                 )}
-                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} />}
+                {diagram && !diagramGone && <DiagramKey rows={keyRows} colourful={colourful} setColourful={setColourful} focusOn={focusOn} setFocusOn={setFocusOn} />}
               </div>
 
               {/* Messages are a layer of their own, above the pages and dialogs: inside the top bar a page would cover them. */}

@@ -673,6 +673,49 @@
   text-decoration: line-through;
 }
 
+/* The focus of a selection (selectionFocus.ts), after the looks above so that it wins over them: what is not joined to the selected box fades,
+   and what is joined stands at full strength, also where an overlay has no value for it (an unchanged box in a draft). */
+.c4-node,
+.edge-label,
+.react-flow__edge-path.c4-edge {
+  transition: opacity 0.15s;
+}
+.react-flow .c4-node.near:not(.ghost) {
+  opacity: 1;
+}
+.react-flow .c4-node.faded,
+.edge-label.faded {
+  opacity: 0.3;
+}
+/* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
+.edge-glow {
+  fill: none;
+  stroke-width: 7;
+  stroke-dasharray: 14 200;
+  opacity: 0;
+  pointer-events: none;
+  animation: edge-glow 2.4s linear 2;
+}
+.edge-glow.back {
+  animation-direction: reverse;
+}
+@keyframes edge-glow {
+  from {
+    stroke-dashoffset: 14;
+    opacity: 0.55;
+  }
+  to {
+    stroke-dashoffset: -100;
+    opacity: 0.55;
+  }
+}
+/* A picture has no focus, so nothing may still be on its way back from it. */
+.canvas[data-picture] .c4-node,
+.canvas[data-picture] .edge-label,
+.canvas[data-picture] .react-flow__edge-path.c4-edge {
+  transition: none;
+}
+
 /* Shift+drag selects several boxes; they are moved, nudged and deleted together (no frame of its own). */
 .react-flow__nodesselection {
   display: none;

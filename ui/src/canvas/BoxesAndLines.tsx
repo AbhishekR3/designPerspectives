@@ -43,6 +43,7 @@ import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
 import { useColours } from "../hooks/useTheme";
 import { boxLook, colourOf, lineLook, type Accent } from "./looks";
+import type { LineFocus } from "./selectionFocus";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
@@ -127,6 +128,8 @@ export type C4NodeData = {
   sections: Section[];
   flowActive: boolean; // element takes part in the current flow step
   dimmed: boolean;
+  /** While one box is selected (selectionFocus.ts): that box or a neighbour of it ("near"), or any other box. The app's own mark: not in a picture. */
+  focus?: "near" | "faded" | null;
   focused: boolean; // matches an active Focus filter
   editable: boolean;
   costLabel: string | null;
@@ -147,6 +150,8 @@ export type C4NodeData = {
   multi: boolean;
   renameNow: boolean; // start inline rename (new box, or F2)
   onRenameStarted(): void;
+  /** The name field of the box opened or closed. */
+  onNaming(id: string, on: boolean): void;
   /** `from`: the box as it was when the resize began. */
   onResize(id: string, r: Rect4, from: Rect4): void;
   onResizeEnd(id: string, r: Rect4, from: Rect4): void;
@@ -267,6 +272,12 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   useEffect(() => {
     if (!selected || data.multi || dragging) window.clearTimeout(renameTimer.current);
   }, [selected, data.multi, dragging]);
+  const { onNaming } = data;
+  useEffect(() => {
+    if (!renaming) return;
+    onNaming(el.id, true);
+    return () => onNaming(el.id, false);
+  }, [renaming, onNaming, el.id]);
   const isModel = MODEL_KINDS.has(el.kind);
   const act = isModel && data.editable ? data.actions : null;
   // Start renaming once when asked (a new box, or F2); later re-renders must not reopen it.
@@ -317,6 +328,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     selected ? "selected" : "",
     data.flowActive ? "flow-active" : "",
     data.dimmed ? "dimmed" : "",
+    data.focus ?? "",
     data.focused ? "focused" : "",
     overlay && !overlay.color ? "no-value" : "",
     el.external ? "external" : "",
@@ -654,6 +666,9 @@ function project(pts: Poly, q: Pt): { t: number; dist: number } {
   return { t: best.t, dist: best.dist };
 }
 
+/** What the title of a line, and its name for a screen reader, begin with while its box is selected. */
+export const FOCUS_WORDS: Record<LineFocus, string> = { in: "In: ", out: "Out: ", both: "In and out: ", faded: "" };
+
 export type C4EdgeData = {
   label: string;
   technologies: string[];
@@ -670,6 +685,10 @@ export type C4EdgeData = {
   highlight: "current" | "past" | null;
   response: boolean;
   dimmed: boolean;
+  /** While one box is selected: the direction of this line, or "faded". The app's own mark: not in a picture. */
+  focus?: LineFocus | null;
+  /** The selected box while the glow runs along its lines; the glow starts anew when it changes. */
+  glow?: string | null;
   testId: string;
   style: Style;
   layout: EdgeLayout;
@@ -899,6 +918,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     selected ? "selected" : "",
     data.highlight ?? "",
     data.dimmed ? "dimmed" : "",
+    data.focus ? (data.focus === "faded" ? "faded" : `focus-${data.focus}`) : "",
     data.ghost ? "ghost" : "",
     data.variantOnly ? "variant-only" : "",
   ]
@@ -1078,6 +1098,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     if (JSON.stringify(next) !== JSON.stringify(data.layout)) data.onGeom(id, next);
   };
   const editing = !!selected && data.editable && !data.highlight;
+  const look = lineLook(data, colours, !!selected);
+  const way = data.focus ? FOCUS_WORDS[data.focus] : "";
   const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
@@ -1096,7 +1118,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
 
   return (
     <>
-      <BaseEdge id={id} path={path} className={cls} style={lineLook(data, colours, !!selected)} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      <BaseEdge id={id} path={path} className={cls} style={look} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
+      {data.glow && <path key={data.glow} d={path} pathLength={100} className={`edge-glow${data.style.arrow === "start" ? " back" : ""}`} style={{ stroke: look.stroke }} aria-hidden="true" />}
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1138,13 +1161,14 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
+          data-focus={data.focus ?? undefined}
           ref={measureLabel}
           onPointerDown={begin("label")}
           onClick={() => data.onSelect(id)}
           onDoubleClick={() => data.onOpen(id)}
           {...grab}
           title={
-            [data.label.length > 40 ? data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
+            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
               .filter(Boolean)
               .join("\n") || undefined
           }
