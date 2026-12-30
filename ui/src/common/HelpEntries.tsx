@@ -184,7 +184,7 @@ export function Licences({ entries, onOpen }: { entries: readonly LicenceEntry[]
   return (
     <>
       <p>dp is free to use, to change and to pass on under the MIT licence. Its page is built with other people's work, which has licences of its own.</p>
-      <ul className="help-entries" data-testid="help-licences">
+      <ul className="help-entries" role="list" data-testid="help-licences">
         {entries.map((e, i) => (
           <li key={e.names[0]}>
             <button type="button" className="ghost" onClick={() => onOpen(i)} data-back={`licence-${i}`}>
@@ -223,7 +223,7 @@ export function Report({ dp }: { dp?: string }) {
         Problems with dp are collected as issues on GitHub. The link opens a new one there, for which you need an account. You write it and send it yourself. The headings of a report are filled in,
         and of your computer only these two lines:
       </p>
-      <ul className="help-lines" data-testid="help-report-lines">
+      <ul className="help-lines" role="list" data-testid="help-report-lines">
         <li>{lines.version}</li>
         <li>{lines.environment}</li>
       </ul>

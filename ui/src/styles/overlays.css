@@ -201,7 +201,8 @@
   color: var(--muted);
   font-size: 11px;
 }
-.dock-group.on {
+.dock-group.on,
+.dock-group.on:hover {
   color: var(--accent);
   background: var(--accent-bg);
   border-color: var(--accent-line);

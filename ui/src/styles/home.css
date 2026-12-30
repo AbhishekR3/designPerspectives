@@ -560,9 +560,11 @@ a.home-link:hover {
   grid-template-columns: 1fr;
   grid-template-rows: auto minmax(0, 1fr);
 }
+/* Across the top: clear of the bell and the help in the corner, as the page header is. */
 :where(:root[data-narrow]) .hub-rail {
   flex-direction: row;
   flex-wrap: wrap;
+  padding-right: 88px;
   border-right: none;
   border-bottom: 1px solid var(--line);
   position: relative;
@@ -665,7 +667,7 @@ a.home-link:hover {
   color: inherit;
   font-weight: 500;
   text-decoration: underline;
-  text-decoration-color: var(--line-strong);
+  text-decoration-color: var(--muted); /* the line says that the name is a link, so it has to be seen */
   text-underline-offset: 3px;
 }
 .hist-says a:hover {
@@ -674,6 +676,7 @@ a.home-link:hover {
 }
 .hist-rest {
   min-height: 24px;
+  scroll-margin: var(--space-4); /* room for the focus ring when the button is brought back into sight */
 }
 .hist-open {
   display: inline-block;

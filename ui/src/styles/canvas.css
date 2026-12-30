@@ -902,7 +902,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-note:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-note-head {
@@ -996,7 +996,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-sticky:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-sticky-head {

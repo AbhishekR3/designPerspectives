@@ -160,6 +160,12 @@ select:focus,
 textarea:focus {
   border-color: var(--primary);
 }
+/* What is chosen or switched on. The line is seen only where the system sets the colours (forced colours): no ground and no shadow is drawn there,
+   and a transparent line gets a colour. */
+:where([aria-pressed="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"])) {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
 /* One focus ring for every control, native or custom (tree rows, chips, palette items, menu rows). */
 :focus-visible {
   outline: 2px solid var(--accent);

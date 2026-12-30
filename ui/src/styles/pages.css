@@ -571,6 +571,9 @@
   display: grid;
   gap: var(--space-2);
 }
+.dec-history .add {
+  scroll-margin: var(--space-4); /* as .hist-rest in home.css */
+}
 .dec-history li {
   line-height: 1.45;
   overflow-wrap: anywhere;

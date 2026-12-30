@@ -1,13 +1,12 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState } from "react";
 import { keyDots } from "../common/diagramKey";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyRow } from "../common/keyTypes";
+import { keepArrows } from "../common/menuArrows";
 import { othersOpen, useDismiss } from "../common/useDismiss";
 import { typingNow } from "../panels/formParts";
 import { useColours } from "../hooks/useTheme";
 import { KeySample } from "./KeySample";
 
-/** The keys that scroll the rows. They stay here: a selected box would move with the arrows. */
-const SCROLLS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 /** What the number beside a row counts, for one and for more: said to a screen reader. */
 const COUNTED: Partial<Record<KeyGroup, [string, string]>> = { colours: ["box", "boxes"], lines: ["line", "lines"], changes: ["box or line", "boxes and lines"] };
 
@@ -56,9 +55,6 @@ export function DiagramKey({
   const colours = useColours();
   const dots = colourful ? keyDots(rows, colours).slice(0, 4) : [];
   const groups = KEY_GROUPS.map((g) => ({ g, rows: rows.filter((r) => r.group === g) })).filter((x) => x.rows.length > 0);
-  const keepArrows = (e: KeyboardEvent) => {
-    if (SCROLLS.has(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) e.stopPropagation();
-  };
   return (
     <div className="diagram-key" ref={ref} data-testid="diagram-key" data-occludes="bottom">
       <button

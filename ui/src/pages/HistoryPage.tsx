@@ -4,7 +4,7 @@
  * a person asks it to (DRF-07, `CommitPanel.tsx`, `PushPanel.tsx`, `RemoteDialog.tsx`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/commitText";
 import { layoutLine, moreThan, pageDoes, seenInPart, SENTENCES_FIRST, sentenceOf, type SentenceLink } from "../common/historyText";
@@ -51,6 +51,11 @@ const CHANGE_ICON = { added: "plus", changed: "edit", removed: "minus" } as cons
 function Sentences({ ch, sha, project, inPart }: { ch: HistoryChange; sha: string; project: string | null; inPart: boolean }) {
   const colours = useColours();
   const [all, setAll] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  // The button stands below the list and keeps the focus: a longer list would take it out of the sight of a person with a keyboard.
+  useLayoutEffect(() => {
+    if (more.current?.matches(":focus-visible")) more.current.scrollIntoView({ block: "nearest" });
+  }, [all]);
   const shown = all ? ch.items : ch.items.slice(0, SENTENCES_FIRST);
   const layout = layoutLine(ch);
   const rest = moreThan(ch, SENTENCES_FIRST);
@@ -58,7 +63,7 @@ function Sentences({ ch, sha, project, inPart }: { ch: HistoryChange; sha: strin
   const address = ({ version, ...to }: SentenceLink) => projectLink(project, { ...to, model: `ref:${version === "before" && ch.parent ? ch.parent : sha}` });
   if (!ch.items.length && !layout) return <p className="muted small">{inPart ? "No change in the parts you can see." : "No change to the main model (drafts or other files)."}</p>;
   return (
-    <ul className="hist-says">
+    <ul className="hist-says" role="list">
       {shown.map((it, i) => {
         const { change, before, name, after, kind, to } = sentenceOf(it);
         return (
@@ -84,7 +89,7 @@ function Sentences({ ch, sha, project, inPart }: { ch: HistoryChange; sha: strin
       {rest > 0 && (
         <li>
           <span className="hist-mark" />
-          <button type="button" className="link small hist-rest" onClick={() => setAll(!all)} aria-expanded={all} data-testid={`history-rest-${ch.project}`}>
+          <button ref={more} type="button" className="link small hist-rest" onClick={() => setAll(!all)} aria-expanded={all} data-testid={`history-rest-${ch.project}`}>
             {all ? "Show fewer" : `${rest} more`}
           </button>
         </li>
@@ -168,11 +173,11 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
       </header>
       {isHub && (
         <div className="dec-chips" role="group" aria-label="Project">
-          <button className={`tiny${only === null ? " on" : ""}`} onClick={() => setOnly(null)}>
+          <button className={`tiny${only === null ? " on" : ""}`} aria-pressed={only === null} onClick={() => setOnly(null)}>
             Every project
           </button>
           {hub.projects.map((p) => (
-            <button key={p.id} className={`tiny${only === p.id ? " on" : ""}`} onClick={() => setOnly(p.id)} data-testid={`history-filter-${p.id}`}>
+            <button key={p.id} className={`tiny${only === p.id ? " on" : ""}`} aria-pressed={only === p.id} onClick={() => setOnly(p.id)} data-testid={`history-filter-${p.id}`}>
               {p.name}
             </button>
           ))}
@@ -264,7 +269,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             </p>
           )}
           {data.commits.length === 0 && data.projects.some((p) => p.git) && <EmptyNote>No commit has changed the model yet.</EmptyNote>}
-          <ol className="hist" data-testid="history-list">
+          <ol className="hist" role="list" data-testid="history-list">
             {data.commits.map((c) => (
               <li key={c.sha} className="hist-item" data-testid={`commit-${c.sha.slice(0, 7)}`}>
                 <div className="hist-head">

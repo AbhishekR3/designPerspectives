@@ -531,7 +531,7 @@ export function AlternativesPart({ host, part }: PartProps) {
     >
       <div className="dec-alts edit" ref={last}>
         {rows.map((a, i) => (
-          <div key={i} className="dec-alt" data-testid={`decision-alt-${i}`}>
+          <div key={i} className="dec-alt" role="group" aria-label={`Alternative ${i + 1}${a.name ? `: ${a.name}` : ""}`} data-testid={`decision-alt-${i}`}>
             <div className="row">
               <input
                 type="text"
@@ -640,6 +640,7 @@ export function AssumptionsPart({ host, part }: PartProps) {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const adding = useRef<Promise<string | null> | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   /** The typed assumption becomes an item of the checklist: its ID, or null when it could not (the reason stands under the field). */
   const add = (): Promise<string | null> => {
     const text = typed.trim();
@@ -682,6 +683,7 @@ export function AssumptionsPart({ host, part }: PartProps) {
       {host.state.can?.checklist && (
         <div className="row">
           <input
+            ref={field}
             type="text"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -695,7 +697,17 @@ export function AssumptionsPart({ host, part }: PartProps) {
             aria-label="Add as assumption"
             data-testid="decision-assumption-new"
           />
-          <button type="button" className="add" disabled={!typed.trim()} onClick={() => void add()} data-testid="decision-assumption-new-add">
+          <button
+            type="button"
+            className="add"
+            disabled={!typed.trim()}
+            onClick={() => {
+              // The button is off once the field is empty again.
+              field.current?.focus();
+              void add();
+            }}
+            data-testid="decision-assumption-new-add"
+          >
             + Add
           </button>
         </div>
@@ -720,14 +732,18 @@ export function LinksPart({ host, part }: PartProps) {
   const focus = (testId: string) => window.setTimeout(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus());
   const swap = (i: number, by: number) => {
     const next = [...rows];
-    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    const to = i + by;
+    [next[i], next[to]] = [next[to]!, next[i]!];
     setRows(next);
+    // The focus goes with the link that moved: to the other button at an end of the list, where the pressed one is off.
+    const up = to === 0 ? false : to === rows.length - 1 ? true : by < 0;
+    focus(`decision-link-${to}-${up ? "up" : "down"}`);
   };
   return (
     <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ links: rows.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink) })}>
       <div className="dec-link-rows" ref={box}>
         {rows.map((l, i) => (
-          <div key={i} className="dec-link-row" data-testid={`decision-link-row-${i}`}>
+          <div key={i} className="dec-link-row" role="group" aria-label={`Link ${i + 1}${l.title ? `: ${l.title}` : ""}`} data-testid={`decision-link-row-${i}`}>
             <div className="row">
               <select value={l.kind} onChange={(e) => set(i, { kind: e.target.value as DecisionLinkKind })} aria-label="Kind of link" data-testid={`decision-link-${i}-kind`}>
                 {DECISION_LINK_KINDS.map((k) => (
@@ -737,10 +753,10 @@ export function LinksPart({ host, part }: PartProps) {
                 ))}
               </select>
               <input type="text" value={l.title} onChange={(e) => set(i, { title: e.target.value })} placeholder="Title" aria-label="Link title" data-testid={`decision-link-${i}-title`} />
-              <button type="button" className="ghost icon" aria-label="Move this link up" disabled={i === 0} onClick={() => swap(i, -1)}>
+              <button type="button" className="ghost icon" aria-label="Move this link up" disabled={i === 0} onClick={() => swap(i, -1)} data-testid={`decision-link-${i}-up`}>
                 ↑
               </button>
-              <button type="button" className="ghost icon" aria-label="Move this link down" disabled={i === rows.length - 1} onClick={() => swap(i, 1)}>
+              <button type="button" className="ghost icon" aria-label="Move this link down" disabled={i === rows.length - 1} onClick={() => swap(i, 1)} data-testid={`decision-link-${i}-down`}>
                 ↓
               </button>
               <button
@@ -861,10 +877,10 @@ export function TriggersPart({ host, part }: PartProps) {
   return (
     <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ triggers: rows.filter((t) => t.text.trim()) })}>
       <div ref={box}>
-        <ul className="dec-triggers edit">
+        <ul className="dec-triggers edit" role="list">
           {rows.map((t, i) => (
             <li key={i}>
-              <input type="checkbox" checked={t.met} onChange={(e) => set(i, { met: e.target.checked })} aria-label="Happened" title="It happened" />
+              <input type="checkbox" checked={t.met} onChange={(e) => set(i, { met: e.target.checked })} aria-label={`Happened${t.text ? `: ${t.text}` : ""}`} title="It happened" />
               <input
                 type="text"
                 value={t.text}
@@ -885,7 +901,12 @@ export function TriggersPart({ host, part }: PartProps) {
                 ×
               </button>
               {(alternatives.length > 0 || t.alternative) && (
-                <select value={t.alternative} onChange={(e) => set(i, { alternative: e.target.value })} aria-label="Would favour" data-testid={`decision-trigger-${i}-alternative`}>
+                <select
+                  value={t.alternative}
+                  onChange={(e) => set(i, { alternative: e.target.value })}
+                  aria-label={`Would favour${t.text ? `, if ${t.text}` : ""}`}
+                  data-testid={`decision-trigger-${i}-alternative`}
+                >
                   <option value="">No alternative in particular</option>
                   {[...new Set([...alternatives.map((a) => a.name), t.alternative])].filter(Boolean).map((name) => (
                     <option key={name} value={name}>

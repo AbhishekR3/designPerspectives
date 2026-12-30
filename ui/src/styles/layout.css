@@ -418,7 +418,8 @@ button.link.tree-link .tree-mark {
   box-shadow: var(--shadow);
   font-weight: 500;
 }
-.float-btn.on {
+.float-btn.on,
+.float-btn.on:hover {
   border-color: var(--accent-line);
   background: var(--accent-bg);
 }

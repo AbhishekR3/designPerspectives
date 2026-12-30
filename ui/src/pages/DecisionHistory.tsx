@@ -4,7 +4,7 @@
  * outside a git repository, and a static export does not ask.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { COMMITS_FIRST, commitWords } from "../common/decisionText";
 import { timeAgo } from "../common/timeAgo";
@@ -18,6 +18,11 @@ export function DecisionHistory({ d, state, opening }: { d: Decision; state: App
   const ask = useCallback(() => api.decisionHistory(d.id), [d.id]);
   const { data, error } = useVersionAnswer(state, `/decisions/${d.id}/history`, ask, true, opening);
   const [whole, setWhole] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // As on the History page: the button stays in sight of a person with a keyboard when the list above it grows.
+  useLayoutEffect(() => {
+    if (button.current?.matches(":focus-visible")) button.current.scrollIntoView({ block: "nearest" });
+  }, [whole]);
   const said = error ? `The history could not be read: ${error}` : data?.problem;
   if (!said && !(data?.git && (data.commits.length || data.uncommitted || data.partial))) return null;
   const commits = data?.commits ?? [];
@@ -36,7 +41,7 @@ export function DecisionHistory({ d, state, opening }: { d: Decision; state: App
       ) : (
         <>
           {(commits.length > 0 || data?.uncommitted) && (
-            <ul>
+            <ul role="list">
               {data?.uncommitted && <li data-testid="decision-uncommitted">{data.uncommitted === "new" ? "Not committed yet" : "Changed since the last commit"}</li>}
               {(whole ? commits : commits.slice(0, COMMITS_FIRST)).map((c) => (
                 <li key={c.sha} data-testid="decision-commit">
@@ -56,7 +61,7 @@ export function DecisionHistory({ d, state, opening }: { d: Decision; state: App
             </ul>
           )}
           {more > 0 && (
-            <button type="button" className="add" aria-expanded={whole} onClick={() => setWhole(!whole)} data-testid="decision-history-more">
+            <button ref={button} type="button" className="add" aria-expanded={whole} onClick={() => setWhole(!whole)} data-testid="decision-history-more">
               {whole ? "Show fewer" : `${more} more`}
             </button>
           )}
