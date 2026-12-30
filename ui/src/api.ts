@@ -31,6 +31,7 @@ import type {
   CredentialTestAnswer,
   Decision,
   DecisionComplianceResponse,
+  DecisionHistory,
   DecisionInput,
   DecisionStatus,
   HistoryList,
@@ -569,6 +570,10 @@ export const api = {
   /** What a draft changes, whatever version is shown. */
   draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),
+  /** One decision as it is stored now, in the version a change is made in. */
+  decision: (id: string, at?: MadeIn) => request<Decision>("GET", `/decisions/${enc(id)}`, undefined, { at }),
+  /** The commits that changed it. Never asked in a static export. */
+  decisionHistory: (id: string) => request<DecisionHistory>("GET", `/decisions/${enc(id)}/history`),
   /** What dp's checks find for the accepted decisions that name a rule. Never asked in a static export. */
   decisionCompliance: () => request<DecisionComplianceResponse>("GET", "/decisions/compliance"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
@@ -652,8 +657,8 @@ export const api = {
   /** Wave 20b: adds a text after what an element's or a line's note holds, in the version shown. */
   addNote: (target: { type: "element" | "relationship"; id: string }, text: string) => request("POST", "/notes", { target, text }),
   createDecision: (body: DecisionInput & { attachments?: AttachmentChange }) => request<{ id: string }>("POST", "/decisions", body),
-  updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }) => request("PUT", `/decisions/${enc(id)}`, body),
-  setDecisionStatus: (id: string, status: DecisionStatus) => request("PATCH", `/decisions/${enc(id)}/status`, { status }),
+  updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }, at?: MadeIn) => request("PUT", `/decisions/${enc(id)}`, body, { at }),
+  setDecisionStatus: (id: string, status: DecisionStatus, at?: MadeIn) => request("PATCH", `/decisions/${enc(id)}/status`, { status }, { at }),
   deleteDecision: (id: string) => request("DELETE", `/decisions/${enc(id)}`),
   createDraft: (body: { title: string; description?: string }) => request<{ id: string }>("POST", "/drafts", body),
   updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string; deprecated?: DeprecatedChange }) => request("PATCH", `/drafts/${enc(id)}`, body),

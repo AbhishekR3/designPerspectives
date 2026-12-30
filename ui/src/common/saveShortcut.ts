@@ -1,6 +1,6 @@
 import { saveByLeaving } from "./leaveField";
 import { notify } from "./notify";
-import { revealUnsaved, unsavedFix, unsavedMessages } from "./unsavedRegistry";
+import { revealUnsaved, unsavedFix, unsavedMessages, unsavedSave } from "./unsavedRegistry";
 import { isExport } from "../exportMode";
 
 /**
@@ -10,8 +10,11 @@ import { isExport } from "../exportMode";
  *
  * The listener runs in the capture phase, so a component that keeps its keys to itself (the right-click menu, the in-place
  * rename of a box) cannot let the browser's Save dialog through. An element that saves with the key itself is marked
- * `data-own-save` and left alone: the code editor, which saves to the draft (its handler calls `preventDefault`).
+ * `data-own-save` and left alone: the code editor, which saves to the draft, and the open part of a decision (their handlers call
+ * `preventDefault`).
  */
+
+export const NOTHING_TO_SAVE = "Everything is saved; nothing to do";
 
 /** What Ctrl/Cmd+S does: the rules in order (see the Wave 27 file, item 7). `fix`: what to do about the first message, when it is no Save button. Pure. */
 export function saveShortcutAction(s: { fieldUnsaved: boolean; dirtyMessages: string[]; fix?: string; isExport: boolean }): { kind: "save-field" } | { kind: "info" | "success"; message: string } {
@@ -21,7 +24,7 @@ export function saveShortcutAction(s: { fieldUnsaved: boolean; dirtyMessages: st
     return { kind: "info", message: `${s.dirtyMessages[0]} ${s.fix ?? "Use its Save button."}${more > 0 ? ` (and ${more} more)` : ""}` };
   }
   if (s.isExport) return { kind: "info", message: "Nothing to save: this is a read-only snapshot." };
-  return { kind: "success", message: "Everything is saved; nothing to do" };
+  return { kind: "success", message: NOTHING_TO_SAVE };
 }
 
 /** Input types that take no typed text: leaving them saves nothing. */
@@ -58,6 +61,8 @@ export function installSaveShortcut(): void {
       });
       if (entry) saveByLeaving(entry);
       if (action.kind === "save-field") return;
+      const save = action.kind === "info" && !stars && unsavedSave();
+      if (save) return save();
       // What the message is about may be on a tab that is not shown.
       if (action.kind === "info" && !stars) revealUnsaved();
       if (action.kind === "info") notify.info(action.message);

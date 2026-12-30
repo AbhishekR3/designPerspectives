@@ -140,9 +140,6 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-.dec-flags.big {
-  margin: 0 0 var(--space-4);
-}
 .dec-flag {
   display: inline-flex;
   align-items: center;
@@ -174,12 +171,6 @@
   flex-wrap: wrap;
   margin-bottom: var(--space-3);
 }
-/* The buttons of a decision stay together: in a narrow page all of them move to a row of their own. */
-.dec-record-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
 .dec-title {
   font-size: 20px;
   line-height: 1.3;
@@ -210,12 +201,6 @@
 }
 .dec-ref {
   display: inline;
-}
-.dec-about {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
 .chip.link-chip {
   border: none;
@@ -286,15 +271,20 @@
 }
 .dec-triggers.edit li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 180px) auto;
-  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
   align-items: center;
 }
+.dec-triggers.edit select {
+  grid-column: 2;
+  min-width: 0;
+}
 .dec-file {
-  margin-top: var(--space-5);
+  margin: 0;
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  overflow-wrap: anywhere;
 }
 .dec-editor,
 .dec-new {
@@ -322,11 +312,267 @@
 .dec-hint {
   margin: calc(-1 * var(--space-1)) 0 0;
 }
-.dec-editor .chips select.chip-input {
+.dec-fields .chips select.chip-input {
   flex: 1;
   min-width: 160px;
   border: none;
   background: transparent;
+}
+
+/* A decision as a document: the text in one column of about 70 characters, its facts and its history beside it, or below it where there is no room. */
+.dec-doc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5) calc(2 * var(--space-5));
+  max-width: 600px;
+}
+:where(.canvas-wrap[data-cw="lg"]) .dec-doc {
+  grid-template-columns: minmax(0, 600px) minmax(200px, 1fr);
+  max-width: none;
+}
+.dec-doc .dec-record-top {
+  gap: var(--space-2);
+  min-height: 28px;
+  margin-bottom: 0;
+}
+.dec-title-row {
+  position: relative;
+  padding-right: var(--space-6);
+}
+.dec-doc .dec-title {
+  display: inline;
+  font-size: 26px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dec-title-row .dec-pencil {
+  position: absolute;
+  top: var(--space-1);
+  right: 0;
+}
+.dec-fields .dec-title-field {
+  min-height: 0;
+  resize: none;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.dec-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 0;
+}
+.dec-state .dec-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-3);
+  font-size: 12px;
+}
+.dec-status-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.dec-status-wrap .pop-menu {
+  top: 100%;
+  left: 0;
+  min-width: 200px;
+}
+.dec-status-wrap .dec-status:hover:not(:disabled) {
+  background: var(--raise);
+}
+.dec-status-wrap .dec-status:is(.s-superseded, .s-deprecated) {
+  text-decoration: none;
+}
+.dec-status:is(.s-superseded, .s-deprecated) .dec-status-word {
+  text-decoration: line-through;
+}
+.dec-text {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+.dec-doc h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.dec-doc .dec-prose {
+  font-size: 14px;
+  line-height: 1.65;
+}
+.dec-part-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+/* What a person may change is text. Its ground reaches past it when it is pointed at, so that the text keeps its place. */
+.dec-part.can .dec-part-text {
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  cursor: text;
+}
+.dec-part-text > p {
+  margin: 0;
+}
+.dec-part.can .dec-part-text:hover {
+  background: var(--raise);
+}
+.dec-pencil {
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+  opacity: 0;
+}
+.dec-part:hover .dec-pencil,
+.dec-title-row:hover .dec-pencil,
+.dec-fact:hover .dec-pencil,
+.dec-pencil:focus-visible,
+:where(:root[data-no-hover]) .dec-pencil {
+  opacity: 1;
+}
+.dec-value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+  border: none;
+  background: none;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.dec-value:hover:not(:disabled) {
+  background: var(--raise);
+}
+.dec-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dec-main > .dec-fields {
+  margin: var(--space-2) 0 var(--space-4);
+}
+.dec-fields :is(textarea, input[type="text"]) {
+  width: 100%;
+}
+.dec-fields .row > :is(select, button) {
+  flex: none;
+}
+.dec-fields textarea {
+  field-sizing: content;
+  min-height: 4em;
+  max-height: 60vh;
+}
+.dec-fields .dec-long {
+  min-height: 7em;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.dec-tick {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.dec-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+.dec-offers .add,
+.dec-part .add,
+.dec-fact .add {
+  min-height: 24px;
+}
+.dec-side {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-4);
+}
+:where(.canvas-wrap[data-cw="lg"]) .dec-side {
+  max-width: 280px;
+  border-top: none;
+  padding-top: 0;
+}
+.dec-facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.dec-fact {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.dec-fact dt {
+  color: var(--muted);
+  line-height: 24px;
+}
+.dec-fact dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 24px;
+  margin: 0;
+  position: relative;
+}
+/* Beside links, never in a line of its own, which would leave a gap below them. At the side it stands in the margin of the page. */
+.dec-fact dd:has(> .dec-pencil) {
+  padding-right: calc(var(--space-6) + var(--space-1));
+}
+.dec-fact .dec-pencil {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+:where(.canvas-wrap[data-cw="lg"]) .dec-fact dd:has(> .dec-pencil) {
+  padding-right: 0;
+}
+:where(.canvas-wrap[data-cw="lg"]) .dec-fact .dec-pencil {
+  right: auto;
+  left: 100%;
+}
+/* The fields of a fact take the whole width of the side. */
+.dec-fact:has(.dec-fields) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-bottom: var(--space-2);
+}
+.dec-fact .dec-fields {
+  width: 100%;
+}
+.dec-fact .dec-fields input[type="date"] {
+  max-width: 220px;
+}
+.dec-history ul {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.dec-history li {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .dec-kinds {
   display: grid;

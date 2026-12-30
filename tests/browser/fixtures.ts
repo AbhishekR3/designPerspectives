@@ -248,6 +248,20 @@ export async function openDiagram(page: Page, key: string): Promise<void> {
 
 export const node = (page: Page, id: string) => page.getByTestId(`node-${id}`);
 
+/** Open the fields of one part of the decision on screen, or add the part where it is empty ("context", "alternatives", "tags", as in `DECISION_PARTS`). */
+export async function openPart(page: Page, part: string): Promise<void> {
+  await page
+    .getByTestId(`decision-change-${part}`)
+    .or(page.getByTestId(`decision-add-${part}`))
+    .click();
+  await expect(page.getByTestId("decision-editor")).toBeVisible();
+}
+/** Save the part that is open with its button. */
+export async function savePart(page: Page): Promise<void> {
+  await page.getByTestId("decision-save").click();
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+}
+
 /** Show a tab of the element panel. It is kept from box to box, so only the first element needs it. */
 export async function openTab(page: Page, tab: "details" | "connections" | "appears-in"): Promise<void> {
   await page.getByTestId(`tab-${tab}`).click();

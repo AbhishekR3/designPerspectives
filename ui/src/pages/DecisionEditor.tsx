@@ -1,14 +1,22 @@
-/** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
+/**
+ * The fields of a decision (REC-04), one part at a time: each opens where its text stands (`DecisionDocument.tsx`), and a save sends that part
+ * alone. A long text and what has several fields have Save and Cancel; a part of one line is saved when it is left, as a cell of the Model
+ * page is.
+ */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { api } from "../api";
 import { ReferenceLocalButton } from "../common/LocalFiles";
 import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
-import { errorMessage } from "../common/notify";
-import { TagInput } from "../panels/formParts";
+import { errorMessage, notify } from "../common/notify";
+import { confirmDialog } from "../common/dialogs";
+import { conditionLines, conditionTriggers, DECISION_PARTS, looksSecret, partWhat, renamedIn, SECRET_WARNING, type DecisionPartId } from "../common/decisionText";
+import { saveByLeaving } from "../common/leaveField";
+import { NOTHING_TO_SAVE } from "../common/saveShortcut";
+import { dialogOpen, TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
-import { impactItems, impactProblem, impactRows, untouched } from "../common/impactText";
+import { impactItems, impactProblem, impactRows, newImpactRow, untouched } from "../common/impactText";
 import { ImpactFields } from "./ImpactFields";
 import { objectName } from "../common/objectName";
 import { namedRules, withRule } from "../common/followText";
@@ -18,23 +26,17 @@ import { isRuleId, RULE_CATEGORY_LABEL, ruleDef, type RuleId } from "../../../sr
 import {
   DECISION_KIND_INFO,
   DECISION_KINDS,
-  DECISION_STATUS_LABEL,
-  DECISION_STATUSES,
   type AppState,
   type AttachmentChange,
   type Decision,
   DECISION_LINK_KINDS,
   type ChecklistItem,
   type DecisionAlternative,
+  type DecisionKind,
   type DecisionLink,
   type DecisionLinkKind,
-  type DecisionKind,
-  type DecisionStatus,
   type DecisionTrigger,
 } from "../types";
-
-/** Text that looks like a credential. Decision records are committed to git, so they must not hold one. */
-const SECRET_TEXT = /\b(pass(word|wd)?|secret|token|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|\b(sk|pk|ghp|gho|xox[abp]|AKIA)[-_]?[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/i;
 
 const LINK_LABEL: Record<DecisionLinkKind, string> = { web: "Web page", code: "File in the repository", local: "File on this computer" };
 const LINK_PLACEHOLDER: Record<DecisionLinkKind, string> = { web: "https://…", code: "src/payments/api.ts", local: "~/specs/design.pdf" };
@@ -45,11 +47,879 @@ const cleanLink = (l: DecisionLink): DecisionLink => {
   return out;
 };
 
-const lines = (s: string) =>
-  s
-    .split("\n")
-    .map((x) => x.trim())
-    .filter(Boolean);
+/** What a save sends: the fields of one part, and the attachments as a change (never the list itself). */
+export type DecisionBody = Partial<Omit<Decision, "attachments">> & { attachments?: AttachmentChange };
+
+/** The document around an open part. */
+export interface PartHost {
+  d: Decision;
+  state: AppState;
+  all: Decision[];
+  /** The checklist's items (the assumptions can be cited). */
+  items: ChecklistItem[];
+  onChecklistChanged(): void;
+  /**
+   * Save fields of the decision. `base`: the decision as the person knew it when they changed them. False when it was refused, or when somebody
+   * else changed the same meanwhile and the person goes back to the field: then `base` is what is there now.
+   */
+  save(base: RefObject<Decision>, body: DecisionBody): Promise<boolean>;
+  /** The part is done. `back`: the focus goes to the button that opened it. */
+  close(part: DecisionPartId, back: boolean): void;
+  /** Set to what Escape does in the open part. */
+  escapeRef: RefObject<(() => void) | null>;
+  /** The save that runs, if one does: whether the part is done after it. Another part opens only then. */
+  pending: RefObject<Promise<boolean> | null>;
+}
+interface PartProps {
+  host: PartHost;
+  part: DecisionPartId;
+}
+
+/** Runs `fn` when no pointer is down: a field that goes while a button below it is pressed would move the button away from under the pointer. */
+function useAfterPress(): (fn: () => void) => void {
+  const pressed = useRef(false);
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const down = () => void (pressed.current = true);
+    const up = () => {
+      pressed.current = false;
+      const fn = waiting.current;
+      waiting.current = null;
+      if (fn) window.setTimeout(fn);
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  return (fn) => (pressed.current ? void (waiting.current = fn) : fn());
+}
+
+/**
+ * The form of one part. `line`: it is saved when it is left, and with Enter; Escape brings the old text back. Else it has Save and Cancel, and
+ * leaving it does nothing. `make` gives what is sent, or in words why it cannot be (null: its fields say so themselves).
+ */
+function PartForm({
+  host,
+  part,
+  line = false,
+  changed,
+  texts,
+  typed,
+  make,
+  children,
+}: PartProps & {
+  line?: boolean;
+  changed: boolean;
+  /** All that was typed, for the warning about a text that looks like a secret. */
+  texts: unknown;
+  /** The one text of a line: it can be copied when it could not be saved and its field is gone. */
+  typed?: string;
+  make(): DecisionBody | string | null | Promise<DecisionBody | string | null>;
+  children: ReactNode;
+}) {
+  const base = useRef(host.d);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const box = useRef<HTMLFormElement>(null);
+  const running = useRef(false);
+  const afterPress = useAfterPress();
+  // A tag that was half typed is added as its field is left: what is saved is what is there after that.
+  const live = useRef({ changed, make });
+  live.current = { changed, make };
+  const confirmLeave = useUnsavedGuard(changed && !busy, {
+    scope: "page:decisions",
+    message: "This decision has changes that are not saved.",
+    save: () => submit(true),
+    onDiscard: () => host.close(part, false),
+  });
+  const cancel = async () => (line || (await confirmLeave())) && host.close(part, true);
+  useEffect(() => {
+    const { escapeRef } = host;
+    escapeRef.current = () => void cancel();
+    return () => void (escapeRef.current = null);
+  });
+  const focusField = useCallback(() => {
+    // The first that takes it: the field for a file is there and not shown. A button that removes something only when there is no field.
+    const all = (what: string) => [...(box.current?.querySelectorAll<HTMLElement>(what) ?? [])];
+    const at = [...all('textarea, input:not([type="checkbox"]), select'), ...all("button")].find((x) => (x.focus(), document.activeElement === x));
+    // A long text goes on at its end; a short one is mostly written anew.
+    if (at instanceof HTMLTextAreaElement && !line) at.setSelectionRange(at.value.length, at.value.length);
+    else if (at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && at.type === "text")) at.select();
+  }, [line]);
+  useLayoutEffect(focusField, [focusField]);
+
+  const send = async (back: boolean): Promise<boolean> => {
+    const body = await live.current.make();
+    setProblem(typeof body === "string" ? body : null);
+    if (typeof body === "string") focusField();
+    if (body === null || typeof body === "string") return false;
+    // A line has no Save button for the warning to stand beside: it comes as a question.
+    const warn = line && looksSecret(body);
+    if (warn && !(await confirmDialog({ title: "Save this text?", message: SECRET_WARNING, confirmLabel: "Save all the same", cancelLabel: "Go back", startOnCancel: true }))) {
+      focusField();
+      if (!box.current) notify.error("This text was not saved.");
+    } else if (await host.save(base, body)) {
+      if (back) host.close(part, true);
+      else afterPress(() => host.close(part, false));
+      return true;
+    }
+    if (!box.current && typed?.trim()) notify.offerTyped(typed);
+    return false;
+  };
+  const submit = (back: boolean) => {
+    if (running.current) return;
+    if (!live.current.changed) return back ? host.close(part, true) : afterPress(() => host.close(part, false));
+    running.current = true;
+    setBusy(true);
+    host.pending.current = send(back).finally(() => {
+      running.current = false;
+      host.pending.current = null;
+      setBusy(false);
+    });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+    const t = e.target as HTMLElement;
+    if (e.nativeEvent.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (t.closest('[aria-modal="true"]')) return;
+      saveByLeaving(t);
+      // After what leaving the field added is there.
+      window.setTimeout(() => (live.current.changed ? submit(true) : notify.success(NOTHING_TO_SAVE)));
+    } else if (e.key === "Enter" && line && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && (!t.closest(".chips") || !t.value.trim())) {
+      e.preventDefault();
+      submit(true);
+    }
+  };
+
+  return (
+    <form
+      ref={box}
+      className={`dec-fields${line ? " line" : ""}`}
+      aria-label={`${DECISION_PARTS[part].what[0]!.toUpperCase()}${partWhat(part, host.d).slice(1)}`}
+      data-own-save
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!dialogOpen()) submit(true);
+      }}
+      onKeyDown={onKeyDown}
+      // The "×" of a tag leaves the focus where it is, also in a browser that gives a pressed button none.
+      onMouseDown={(e) => line && e.target instanceof Element && e.target.closest("button") && e.preventDefault()}
+      onBlur={(e) => {
+        if (!line || e.currentTarget.contains(e.relatedTarget)) return;
+        // Ctrl/Cmd+S leaves the field and enters it again in one go (`saveByLeaving`): a microtask runs after both.
+        queueMicrotask(() => {
+          if (box.current && !box.current.contains(document.activeElement) && !dialogOpen()) submit(false);
+        });
+      }}
+      data-testid="decision-editor"
+    >
+      {children}
+      {problem && (
+        <p className="field-error" role="alert">
+          {problem}
+        </p>
+      )}
+      {!line && looksSecret(texts) && (
+        <p className="warn-note" role="status" data-testid="decision-secret-warning">
+          <Icon name="warning" size={14} /> {SECRET_WARNING}
+        </p>
+      )}
+      {!line && (
+        <div className="row end">
+          <button type="button" className="ghost" onClick={() => void cancel()} data-testid="decision-cancel">
+            Cancel
+          </button>
+          {/* Not disabled while it saves: a disabled button would lose the focus. */}
+          <button type="submit" aria-disabled={busy || undefined} data-testid="decision-save">
+            Save
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ one text
+
+/** The height of a long text, for a browser that does not fit the field to it by itself. */
+const rowsFor = (text: string) =>
+  Math.min(
+    20,
+    Math.max(
+      4,
+      text.split("\n").reduce((n, l) => n + 1 + Math.floor(l.length / 72), 0),
+    ),
+  );
+
+/** A long text: the context, the decision, the consequences, the compliance. */
+export function TextPart({ host, part, field, label, placeholder }: PartProps & { field: "context" | "decision" | "consequences" | "compliance"; label: string; placeholder: string }) {
+  const [text, setText] = useState(host.d[field]);
+  return (
+    <PartForm host={host} part={part} changed={useChanged(text)} texts={text} make={() => ({ [field]: text })}>
+      <label className="field">
+        <span className="visually-hidden">{label}</span>
+        <textarea className="dec-long" rows={rowsFor(text)} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} data-testid={`decision-${part}`} />
+      </label>
+      {field === "compliance" && <AddRule text={text} onAdd={(rule) => setText(withRule(text, rule))} />}
+    </PartForm>
+  );
+}
+
+/** One line of text, or a day. */
+export function LinePart({
+  host,
+  part,
+  field,
+  label,
+  date = false,
+  placeholder,
+}: PartProps & { field: "title" | "appliesTo" | "date" | "reviewBy" | "decideBy" | "expires"; label: string; date?: boolean; placeholder?: string }) {
+  const [text, setText] = useState(host.d[field]);
+  const changed = useChanged(text);
+  const at = { value: text, "data-unsaved": changed ? "true" : undefined, "data-testid": `decision-${part}` };
+  return (
+    <PartForm
+      host={host}
+      part={part}
+      line
+      changed={changed}
+      texts={text}
+      typed={date ? undefined : text}
+      make={() => (field === "title" && !text.trim() ? "A decision needs a title." : { [field]: text })}
+    >
+      <label className="field">
+        <span className="visually-hidden">{label}</span>
+        {field === "title" ? (
+          // One line of text, on as many lines as it needs at that size: Enter saves it, and a line break that is pasted is a space.
+          <textarea {...at} className="dec-title-field" rows={Math.ceil((text.length + 1) / 38)} onChange={(e) => setText(e.target.value.replace(/\n/g, " "))} />
+        ) : (
+          <input {...at} type={date ? "date" : "text"} onChange={(e) => setText(e.target.value)} placeholder={placeholder} />
+        )}
+      </label>
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ chips
+
+export function TagsPart({ host, part, field, label, placeholder }: PartProps & { field: "deciders" | "tags"; label: string; placeholder: string }) {
+  const [value, setValue] = useState(host.d[field]);
+  return (
+    <PartForm host={host} part={part} line changed={useChanged(value)} texts={value} make={() => ({ [field]: value })}>
+      <TagInput label={label} hideLabel value={value} suggestions={[...new Set(host.all.flatMap((x) => x[field]))]} onChange={setValue} placeholder={placeholder} testId={`decision-${part}`} />
+    </PartForm>
+  );
+}
+
+interface Choice {
+  id: string;
+  label: string;
+}
+
+/** Things chosen from a list, as chips. */
+function Chips({
+  value,
+  choices,
+  name,
+  label,
+  offer,
+  onChange,
+  testId,
+}: {
+  value: string[];
+  choices: Choice[];
+  /** One of the chosen, also when it is not in the list any more. */
+  name(id: string): string;
+  label: string;
+  offer: string;
+  onChange(value: string[]): void;
+  testId: string;
+}) {
+  const select = useRef<HTMLSelectElement>(null);
+  return (
+    <div className="chips">
+      {value.map((id) => (
+        <span className="chip" key={id}>
+          {name(id)}
+          <button
+            type="button"
+            className="icon"
+            aria-label={`Remove ${name(id)}`}
+            title={`Remove ${name(id)}`}
+            onClick={() => {
+              onChange(value.filter((x) => x !== id));
+              // The button goes with its chip, and the focus stays in the part.
+              select.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      <select ref={select} value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])} aria-label={label} className="chip-input" data-testid={testId}>
+        <option value="">{offer}</option>
+        {choices
+          .filter((o) => !value.includes(o.id))
+          .map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+      </select>
+    </div>
+  );
+}
+
+export function AboutPart({ host, part }: PartProps) {
+  const { state } = host;
+  const [value, setValue] = useState(host.d.affects);
+  const objects = [...state.elements.map((e) => ({ id: e.id, label: e.name })), ...state.relationships.map((r) => ({ id: r.id, label: objectName(state, r.id) ?? r.id }))];
+  return (
+    <PartForm host={host} part={part} line changed={useChanged(value)} texts={null} make={() => ({ affects: value })}>
+      <Chips
+        value={value}
+        choices={objects}
+        name={(id) => objectName(state, id) ?? `${id} (removed)`}
+        label="Add an element or relationship"
+        offer="Add an element or relationship…"
+        onChange={setValue}
+        testId="decision-affects-add"
+      />
+    </PartForm>
+  );
+}
+
+function ReplacesChips({ host, value, onChange }: { host: PartHost; value: string[]; onChange(value: string[]): void }) {
+  const others = host.all.filter((x) => x.id !== host.d.id && !x.error);
+  return (
+    <>
+      <Chips
+        value={value}
+        choices={others.map((o) => ({ id: o.id, label: `${o.id} ${o.title}` }))}
+        name={(id) => `${id} ${host.all.find((x) => x.id === id)?.title ?? ""}`.trim()}
+        label="Replaces decision"
+        offer="Add a decision this replaces…"
+        onChange={onChange}
+        testId="decision-supersedes-add"
+      />
+      <span className="muted small">When this decision is accepted, the ones it replaces are marked superseded.</span>
+    </>
+  );
+}
+
+export function ReplacesPart({ host, part }: PartProps) {
+  const [value, setValue] = useState(host.d.supersedes);
+  return (
+    <PartForm host={host} part={part} line changed={useChanged(value)} texts={null} make={() => ({ supersedes: value })}>
+      <ReplacesChips host={host} value={value} onChange={setValue} />
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ the kind, with the field it brings
+
+export function KindPart({ host, part }: PartProps) {
+  const { d } = host;
+  const [kind, setKind] = useState<DecisionKind>(d.kind);
+  const [own, setOwn] = useState({ decideBy: d.decideBy, expires: d.expires, appliesTo: d.appliesTo, supersedes: d.supersedes });
+  const set = (patch: Partial<typeof own>) => setOwn({ ...own, ...patch });
+  /** Only the field of the chosen kind is here and is sent; the others stay as they are. */
+  const brings = (): DecisionBody =>
+    kind === "deferred"
+      ? { decideBy: own.decideBy }
+      : kind === "time-boxed"
+        ? { expires: own.expires }
+        : kind === "policy"
+          ? { appliesTo: own.appliesTo }
+          : kind === "reversal"
+            ? { supersedes: own.supersedes }
+            : {};
+  return (
+    <PartForm host={host} part={part} changed={useChanged([kind, brings()])} texts={brings()} make={() => ({ kind, ...brings() })}>
+      <div className="dec-grid">
+        <label className="field">
+          <span>Kind</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value as DecisionKind)} data-testid="decision-kind">
+            {DECISION_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {DECISION_KIND_INFO[k].label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {kind === "deferred" && (
+          <label className="field">
+            <span>Decide by</span>
+            <input type="date" value={own.decideBy} onChange={(e) => set({ decideBy: e.target.value })} data-testid="decision-decide-by" />
+          </label>
+        )}
+        {kind === "time-boxed" && (
+          <label className="field">
+            <span>Expires</span>
+            <input type="date" value={own.expires} onChange={(e) => set({ expires: e.target.value })} data-testid="decision-expires" />
+          </label>
+        )}
+      </div>
+      <p className="muted small dec-hint" role="status">
+        {DECISION_KIND_INFO[kind].hint}
+      </p>
+      {kind === "policy" && (
+        <label className="field">
+          <span>Applies to</span>
+          <input type="text" value={own.appliesTo} onChange={(e) => set({ appliesTo: e.target.value })} placeholder="e.g. every service that stores personal data" data-testid="decision-applies-to" />
+        </label>
+      )}
+      {kind === "reversal" && (
+        <div className="field">
+          <span>Replaces</span>
+          <ReplacesChips host={host} value={own.supersedes} onChange={(supersedes) => set({ supersedes })} />
+        </div>
+      )}
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ alternatives
+
+interface AlternativeRow extends Omit<DecisionAlternative, "wouldChooseIf"> {
+  /** Its name when the part was opened; null for one that was added. */
+  was: string | null;
+  /** One condition in each line. */
+  conditions: string;
+}
+const NO_ALTERNATIVE: AlternativeRow = { was: null, name: "", whyNot: "", conditions: "", notes: "" };
+
+export function AlternativesPart({ host, part }: PartProps) {
+  const { d } = host;
+  const [rows, setRows] = useState<AlternativeRow[]>(() =>
+    d.alternatives.length ? d.alternatives.map(({ wouldChooseIf, ...a }) => ({ ...a, was: a.name, conditions: wouldChooseIf.join("\n") })) : [NO_ALTERNATIVE],
+  );
+  const [watch, setWatch] = useState(false);
+  const set = (i: number, patch: Partial<AlternativeRow>) => setRows(rows.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const alternatives = rows.filter((a) => a.name.trim()).map(({ was: _was, conditions, ...a }) => ({ ...a, wouldChooseIf: conditionLines(conditions) }));
+  const names = new Map(rows.flatMap((a) => (a.was !== null && a.name.trim() && a.name.trim() !== a.was ? [[a.was, a.name.trim()] as const] : [])));
+  const triggers = renamedIn(d.triggers, names);
+  const toWatch = conditionTriggers(alternatives, triggers);
+  const last = useRef<HTMLDivElement>(null);
+  return (
+    <PartForm
+      host={host}
+      part={part}
+      changed={useChanged([rows, watch])}
+      texts={rows}
+      make={() => {
+        if (rows.some((a) => !a.name.trim() && (a.whyNot.trim() || a.conditions.trim() || a.notes.trim()))) return "Give each alternative a name, or remove it.";
+        const next = watch ? [...triggers, ...toWatch] : triggers;
+        return { alternatives, ...(JSON.stringify(next) === JSON.stringify(d.triggers) ? {} : { triggers: next }) };
+      }}
+    >
+      <div className="dec-alts edit" ref={last}>
+        {rows.map((a, i) => (
+          <div key={i} className="dec-alt" data-testid={`decision-alt-${i}`}>
+            <div className="row">
+              <input
+                type="text"
+                value={a.name}
+                onChange={(e) => set(i, { name: e.target.value })}
+                placeholder="Option, e.g. Streaming pipeline"
+                aria-label="Alternative"
+                data-testid={`decision-alt-${i}-name`}
+              />
+              <button
+                type="button"
+                className="ghost icon"
+                aria-label={`Remove this alternative${a.name ? `: ${a.name}` : ""}`}
+                title="Remove this alternative"
+                onClick={() => {
+                  setRows(rows.filter((_, j) => j !== i));
+                  last.current?.querySelector<HTMLElement>('[data-testid="decision-alt-add"]')?.focus();
+                }}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+            <label className="field">
+              <span>Why not now</span>
+              <textarea rows={2} value={a.whyNot} onChange={(e) => set(i, { whyNot: e.target.value })} data-testid={`decision-alt-${i}-why`} />
+            </label>
+            <label className="field">
+              <span>We would choose it if… (one condition per line)</span>
+              <textarea rows={2} value={a.conditions} onChange={(e) => set(i, { conditions: e.target.value })} placeholder="we had a platform team on call" data-testid={`decision-alt-${i}-if`} />
+            </label>
+            {(a.notes || d.alternatives[i]?.notes) && (
+              <label className="field">
+                <span>Notes</span>
+                <textarea rows={2} value={a.notes} onChange={(e) => set(i, { notes: e.target.value })} />
+              </label>
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          className="add"
+          onClick={() => {
+            setRows([...rows, NO_ALTERNATIVE]);
+            window.setTimeout(() => last.current?.querySelector<HTMLElement>(`[data-testid="decision-alt-${rows.length}-name"]`)?.focus());
+          }}
+          data-testid="decision-alt-add"
+        >
+          + Add an alternative
+        </button>
+      </div>
+      {(toWatch.length > 0 || watch) && (
+        <label className="dec-tick">
+          <input type="checkbox" checked={watch} onChange={(e) => setWatch(e.target.checked)} data-testid="decision-watch-conditions" />
+          <span>Watch these conditions under “Revisit when” too</span>
+        </label>
+      )}
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ expected impact
+
+export function ImpactsPart({ host, part }: PartProps) {
+  const { d } = host;
+  const characteristics = host.state.characteristics.map((c) => c.name);
+  const [impacts, setImpacts] = useState(() => (d.impacts.length || d.impactsRaw !== undefined ? impactRows(d.impacts, characteristics) : [newImpactRow([])]));
+  // A stored `impacts:` that is no list, which the person chose to replace.
+  const [replaced, setReplaced] = useState(false);
+  const [tried, setTried] = useState(0);
+  // Sent only when it was changed: any `impacts` in a request replaces a hand-written line that is no list.
+  const other = replaced || (d.impactsRaw === undefined && JSON.stringify(impactItems(impacts)) !== JSON.stringify(d.impacts));
+  return (
+    <PartForm
+      host={host}
+      part={part}
+      changed={useChanged([impacts, replaced])}
+      texts={null}
+      make={() => {
+        // A row with nothing in it is nothing, but not in place of a line that is replaced: that would delete the line without a word.
+        if (!other || !impacts.some((r) => (replaced || !untouched(r)) && impactProblem(r, impacts))) return other ? { impacts: impactItems(impacts) } : {};
+        setTried((n) => n + 1);
+        return null;
+      }}
+    >
+      <ImpactFields
+        rows={impacts}
+        names={characteristics}
+        unread={d.impactsRaw}
+        replaced={replaced}
+        tried={tried}
+        onRows={setImpacts}
+        onReplace={(on) => {
+          setReplaced(on);
+          if (!on) setImpacts([]);
+        }}
+      />
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ assumptions
+
+export function AssumptionsPart({ host, part }: PartProps) {
+  const { items } = host;
+  const [value, setValue] = useState(host.d.assumptions);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const adding = useRef<Promise<string | null> | null>(null);
+  /** The typed assumption becomes an item of the checklist: its ID, or null when it could not (the reason stands under the field). */
+  const add = (): Promise<string | null> => {
+    const text = typed.trim();
+    const run = async () => {
+      try {
+        const { id } = await api.checklistAdd({ text, kind: "assumption" });
+        setValue((x) => [...x, id]);
+        setTyped("");
+        setError(null);
+        host.onChecklistChanged();
+        return id;
+      } catch (e) {
+        setError(errorMessage(e));
+        return null;
+      }
+    };
+    return (adding.current ??= run().finally(() => (adding.current = null)));
+  };
+  return (
+    <PartForm
+      host={host}
+      part={part}
+      changed={useChanged([value, typed.trim()])}
+      texts={typed}
+      make={async () => {
+        // An assumption that is typed and not added yet belongs to the decision that is saved.
+        const id = typed.trim() ? await add() : undefined;
+        return id === null ? null : { assumptions: id ? [...value, id] : value };
+      }}
+    >
+      <Chips
+        value={value}
+        choices={items.filter((x) => x.kind === "assumption").map((x) => ({ id: x.id, label: x.text }))}
+        name={(id) => items.find((x) => x.id === id)?.text ?? "Not in the checklist"}
+        label="Cite an assumption from the checklist"
+        offer="Cite an assumption from the checklist…"
+        onChange={setValue}
+        testId="decision-assumption-add"
+      />
+      {host.state.can?.checklist && (
+        <div className="row">
+          <input
+            type="text"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (typed.trim()) void add();
+              }
+            }}
+            placeholder="Add as assumption… (a new checklist item)"
+            aria-label="Add as assumption"
+            data-testid="decision-assumption-new"
+          />
+          <button type="button" className="add" disabled={!typed.trim()} onClick={() => void add()} data-testid="decision-assumption-new-add">
+            + Add
+          </button>
+        </div>
+      )}
+      {error && (
+        <span className="danger-text small" role="alert">
+          {error}
+        </span>
+      )}
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ links
+
+const NO_LINK: DecisionLink = { title: "", kind: "web", target: "", note: "" };
+
+export function LinksPart({ host, part }: PartProps) {
+  const [rows, setRows] = useState<DecisionLink[]>(() => (host.d.links.length ? structuredClone(host.d.links) : [NO_LINK]));
+  const set = (i: number, patch: Partial<DecisionLink>) => setRows(rows.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const box = useRef<HTMLDivElement>(null);
+  const focus = (testId: string) => window.setTimeout(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus());
+  const swap = (i: number, by: number) => {
+    const next = [...rows];
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    setRows(next);
+  };
+  return (
+    <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ links: rows.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink) })}>
+      <div className="dec-link-rows" ref={box}>
+        {rows.map((l, i) => (
+          <div key={i} className="dec-link-row" data-testid={`decision-link-row-${i}`}>
+            <div className="row">
+              <select value={l.kind} onChange={(e) => set(i, { kind: e.target.value as DecisionLinkKind })} aria-label="Kind of link" data-testid={`decision-link-${i}-kind`}>
+                {DECISION_LINK_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {LINK_LABEL[k]}
+                  </option>
+                ))}
+              </select>
+              <input type="text" value={l.title} onChange={(e) => set(i, { title: e.target.value })} placeholder="Title" aria-label="Link title" data-testid={`decision-link-${i}-title`} />
+              <button type="button" className="ghost icon" aria-label="Move this link up" disabled={i === 0} onClick={() => swap(i, -1)}>
+                ↑
+              </button>
+              <button type="button" className="ghost icon" aria-label="Move this link down" disabled={i === rows.length - 1} onClick={() => swap(i, 1)}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className="ghost icon"
+                aria-label="Remove this link"
+                onClick={() => {
+                  setRows(rows.filter((_, j) => j !== i));
+                  focus("decision-link-add");
+                }}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                value={l.target}
+                onChange={(e) => set(i, { target: e.target.value })}
+                placeholder={LINK_PLACEHOLDER[l.kind]}
+                aria-label="Link target"
+                data-testid={`decision-link-${i}-target`}
+              />
+              {l.kind === "code" && (
+                <>
+                  <input
+                    type="number"
+                    min={1}
+                    className="dec-line-no"
+                    value={l.lines?.from ?? ""}
+                    onChange={(e) => {
+                      const from = Number(e.target.value);
+                      set(i, { lines: from > 0 ? { from, to: Math.max(from, l.lines?.to ?? from) } : undefined });
+                    }}
+                    placeholder="From line"
+                    aria-label="From line"
+                    data-testid={`decision-link-${i}-from`}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    className="dec-line-no"
+                    value={l.lines?.to ?? ""}
+                    disabled={!l.lines}
+                    onChange={(e) => l.lines && set(i, { lines: { from: l.lines.from, to: Math.max(l.lines.from, Number(e.target.value) || l.lines.from) } })}
+                    placeholder="To line"
+                    aria-label="To line"
+                    data-testid={`decision-link-${i}-to`}
+                  />
+                </>
+              )}
+            </div>
+            {l.kind === "local" && <span className="muted small">dp stores only the path. Teammates see it but may not have the file.</span>}
+            <input type="text" value={l.note} onChange={(e) => set(i, { note: e.target.value })} placeholder="Note (optional)" aria-label="Link note" data-testid={`decision-link-${i}-note`} />
+          </div>
+        ))}
+        <button
+          type="button"
+          className="add"
+          onClick={() => {
+            setRows([...rows, NO_LINK]);
+            focus(`decision-link-${rows.length}-title`);
+          }}
+          data-testid="decision-link-add"
+        >
+          + Add a link
+        </button>
+      </div>
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ attachments
+
+export function AttachmentsPart({ host, part }: PartProps) {
+  const stored = host.d.attachments ?? [];
+  const [before] = useState(stored);
+  const [files, setFiles] = useState(stored);
+  /** What was attached and taken off here, against the files as the part was opened. */
+  const change = (): AttachmentChange => {
+    const [had, have] = [new Set(before.map(attachmentKey)), new Set(files.map(attachmentKey))];
+    const add = files.filter((a) => !had.has(attachmentKey(a))).map((a) => ("hash" in a ? { hash: a.hash, name: a.name } : { local: a.local, name: a.name }));
+    const remove = [...had].filter((k) => !have.has(k));
+    return { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) };
+  };
+  const changed = Object.keys(change()).length > 0;
+  return (
+    <PartForm host={host} part={part} changed={changed} texts={change()} make={() => ({ attachments: change() })}>
+      <div className="field" data-testid="decision-attachments">
+        <div className="row">
+          {host.state.can.attach && (
+            <AttachButton
+              onUploaded={(done: Uploaded[]) =>
+                // Added to the list as it is when the upload ends: a file removed while it uploaded stays removed.
+                setFiles((now) => [...now, ...done.filter((u) => !now.some((a) => attachmentKey(a) === u.hash)).map(uploadedAsRef)])
+              }
+            />
+          )}
+          <ReferenceLocalButton onAdd={(l) => setFiles((now) => (now.some((a) => attachmentKey(a) === l.local) ? now : [...now, uploadedAsRef({ hash: "", type: "text", size: 0, ...l })]))} />
+        </div>
+        <AttachmentStrip noOpen items={files} onRemove={(a) => setFiles((now) => now.filter((x) => attachmentKey(x) !== attachmentKey(a)))} />
+      </div>
+    </PartForm>
+  );
+}
+
+// ------------------------------------------------------------------ revisit when
+
+const NO_TRIGGER: DecisionTrigger = { text: "", met: false, alternative: "" };
+
+export function TriggersPart({ host, part }: PartProps) {
+  const { alternatives, triggers } = host.d;
+  const [rows, setRows] = useState<DecisionTrigger[]>(() => (triggers.length ? triggers : [NO_TRIGGER]));
+  const set = (i: number, patch: Partial<DecisionTrigger>) => setRows(rows.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const box = useRef<HTMLDivElement>(null);
+  const focus = (testId: string) => window.setTimeout(() => box.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus());
+  const toWatch = conditionTriggers(alternatives, rows);
+  return (
+    <PartForm host={host} part={part} changed={useChanged(rows)} texts={rows} make={() => ({ triggers: rows.filter((t) => t.text.trim()) })}>
+      <div ref={box}>
+        <ul className="dec-triggers edit">
+          {rows.map((t, i) => (
+            <li key={i}>
+              <input type="checkbox" checked={t.met} onChange={(e) => set(i, { met: e.target.checked })} aria-label="Happened" title="It happened" />
+              <input
+                type="text"
+                value={t.text}
+                onChange={(e) => set(i, { text: e.target.value })}
+                placeholder="Something that would change the answer"
+                aria-label="Trigger"
+                data-testid={`decision-trigger-${i}-text`}
+              />
+              <button
+                type="button"
+                className="ghost icon"
+                aria-label={`Remove this trigger${t.text ? `: ${t.text}` : ""}`}
+                onClick={() => {
+                  setRows(rows.filter((_, j) => j !== i));
+                  focus("decision-trigger-add");
+                }}
+              >
+                ×
+              </button>
+              {(alternatives.length > 0 || t.alternative) && (
+                <select value={t.alternative} onChange={(e) => set(i, { alternative: e.target.value })} aria-label="Would favour" data-testid={`decision-trigger-${i}-alternative`}>
+                  <option value="">No alternative in particular</option>
+                  {[...new Set([...alternatives.map((a) => a.name), t.alternative])].filter(Boolean).map((name) => (
+                    <option key={name} value={name}>
+                      → {name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button
+            type="button"
+            className="add"
+            onClick={() => {
+              setRows([...rows, NO_TRIGGER]);
+              focus(`decision-trigger-${rows.length}-text`);
+            }}
+            data-testid="decision-trigger-add"
+          >
+            + Add a trigger
+          </button>
+          {toWatch.length > 0 && (
+            <button
+              type="button"
+              className="add"
+              onClick={() => {
+                // The button goes with what it did.
+                focus("decision-trigger-add");
+                setRows([...rows.filter((t) => t.text.trim()), ...toWatch]);
+              }}
+              title="Each condition under the alternatives becomes a trigger to watch"
+              data-testid="decision-copy-conditions"
+            >
+              + Watch the alternatives' conditions
+            </button>
+          )}
+        </div>
+      </div>
+    </PartForm>
+  );
+}
 
 /** Puts a rule at the end of the Compliance text, and says which rules dp reads there, so that a typed ID is confirmed. */
 function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
@@ -116,664 +986,5 @@ function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
         {named.length ? `dp checks: ${named.map(ruleTitle).join(", ")}` : text.trim() ? "dp finds no rule in this text." : ""}
       </span>
     </div>
-  );
-}
-
-/** What a save sends: the decision's fields, and the attachments as a change (never the list itself). */
-export type DecisionBody = Partial<Omit<Decision, "attachments">> & { attachments?: AttachmentChange };
-
-interface Props {
-  d: Decision;
-  state: AppState;
-  all: Decision[];
-  /** The checklist's items (the assumptions can be cited). */
-  items: ChecklistItem[];
-  /** The person may add checklist items. */
-  canChecklist: boolean;
-  onChecklistChanged(): void;
-  onCancel(): void;
-  onSave(body: DecisionBody): Promise<boolean>;
-  /** The changes were discarded to move elsewhere in the app: close the editor. */
-  onDiscard(): void;
-  /** Set to what Escape does in the editor: its Cancel. */
-  escapeRef: React.RefObject<(() => void) | null>;
-}
-
-export function DecisionEditor({ d, state, all, items, canChecklist, onChecklistChanged, onCancel, onSave, onDiscard, escapeRef }: Props) {
-  const [f, setF] = useState<Decision>(() => structuredClone(d));
-  // Conditions are edited as one line each.
-  const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
-  const [busy, setBusy] = useState(false);
-  const [newAssumption, setNewAssumption] = useState("");
-  const [addError, setAddError] = useState<string | null>(null);
-  const characteristics = state.characteristics.map((c) => c.name);
-  const [impacts, setImpacts] = useState(() => impactRows(d.impacts, characteristics));
-  // A stored `impacts:` that is no list, which the person chose to replace.
-  const [replaced, setReplaced] = useState(false);
-  const [tried, setTried] = useState(0);
-  const confirmLeave = useUnsavedGuard(useChanged([f, conds, impacts, replaced, newAssumption.trim()]), {
-    scope: "page:decisions",
-    message: "This decision has changes that are not saved.",
-    onDiscard,
-  });
-  const cancel = async () => (await confirmLeave()) && onCancel();
-  useEffect(() => {
-    escapeRef.current = () => void cancel();
-    return () => void (escapeRef.current = null);
-  });
-  const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
-  const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
-    set(
-      "alternatives",
-      f.alternatives.map((a, j) => (j === i ? { ...a, ...patch } : a)),
-    );
-  const setTrigger = (i: number, patch: Partial<DecisionTrigger>) =>
-    set(
-      "triggers",
-      f.triggers.map((t, j) => (j === i ? { ...t, ...patch } : t)),
-    );
-  const setLink = (i: number, patch: Partial<DecisionLink>) =>
-    set(
-      "links",
-      f.links.map((l, j) => (j === i ? { ...l, ...patch } : l)),
-    );
-  const moveLink = (i: number, by: number) => {
-    const j = i + by;
-    if (j < 0 || j >= f.links.length) return;
-    const next = [...f.links];
-    [next[i], next[j]] = [next[j], next[i]];
-    set("links", next);
-  };
-  const assumptionItems = items.filter((x) => x.kind === "assumption");
-  const adding = useRef<Promise<string | null> | null>(null);
-  /** The typed assumption becomes an item of the checklist: its ID, or null when it could not (the reason stands under the field). */
-  const addAssumption = (): Promise<string | null> => {
-    const text = newAssumption.trim();
-    const add = async () => {
-      try {
-        const { id } = await api.checklistAdd({ text, kind: "assumption" });
-        setF((x) => ({ ...x, assumptions: [...x.assumptions, id] }));
-        setNewAssumption("");
-        setAddError(null);
-        onChecklistChanged();
-        return id;
-      } catch (e) {
-        setAddError(errorMessage(e));
-        return null;
-      }
-    };
-    return (adding.current ??= add().finally(() => (adding.current = null)));
-  };
-  const kind = f.kind;
-  const hint = DECISION_KIND_INFO[kind].hint;
-
-  const alternatives = () => f.alternatives.map((a, i) => ({ ...a, wouldChooseIf: lines(conds[i] ?? "") }));
-  /** What was attached and taken off in this edit, against the record as it was opened. */
-  const attachmentChange = (): AttachmentChange | undefined => {
-    const before = new Set((d.attachments ?? []).map(attachmentKey));
-    const now = new Set((f.attachments ?? []).map(attachmentKey));
-    const add = (f.attachments ?? []).filter((a) => !before.has(attachmentKey(a))).map((a) => ("hash" in a ? { hash: a.hash, name: a.name } : { local: a.local, name: a.name }));
-    const remove = [...before].filter((k) => !now.has(k));
-    return add.length || remove.length ? { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) } : undefined;
-  };
-  // Sent only when it was changed: any `impacts` in a request replaces a hand-written line that is no list.
-  const impactsChanged = replaced || (d.impactsRaw === undefined && JSON.stringify(impactItems(impacts)) !== JSON.stringify(d.impacts));
-  const body = (): DecisionBody => ({
-    title: f.title,
-    status: f.status,
-    kind: f.kind,
-    date: f.date,
-    deciders: f.deciders,
-    affects: f.affects,
-    supersedes: f.supersedes,
-    tags: f.tags,
-    reviewBy: f.reviewBy,
-    decideBy: f.decideBy,
-    expires: f.expires,
-    appliesTo: f.appliesTo,
-    context: f.context,
-    decision: f.decision,
-    alternatives: alternatives().filter((a) => a.name.trim()),
-    consequences: f.consequences,
-    compliance: f.compliance,
-    links: f.links.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink),
-    assumptions: f.assumptions,
-    triggers: f.triggers.filter((t) => t.text.trim()),
-    ...(impactsChanged ? { impacts: impactItems(impacts) } : {}),
-    ...(attachmentChange() ? { attachments: attachmentChange() } : {}),
-  });
-  const secret = SECRET_TEXT.test(JSON.stringify(body()));
-
-  /** Every condition of every alternative becomes a revisit trigger (once). */
-  const copyConditions = () => {
-    const have = new Set(f.triggers.map((t) => t.text));
-    const add: DecisionTrigger[] = [];
-    alternatives().forEach((a) => a.wouldChooseIf.forEach((c) => !have.has(c) && (have.add(c), add.push({ text: c, met: false, alternative: a.name }))));
-    set("triggers", [...f.triggers, ...add]);
-  };
-  const anyConditions = conds.some((c) => lines(c).length);
-
-  const objects = [...state.elements.map((e) => ({ id: e.id, label: e.name })), ...state.relationships.map((r) => ({ id: r.id, label: objectName(state, r.id) ?? r.id }))];
-  const others = all.filter((x) => x.id !== d.id && !x.error);
-
-  return (
-    <form
-      className="dec-editor"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (busy) return;
-        // A row with nothing in it is nothing, but not in place of a line that is replaced: that would delete the line without a word.
-        if (impactsChanged && impacts.some((r) => (replaced || !untouched(r)) && impactProblem(r, impacts))) return setTried((n) => n + 1);
-        setBusy(true);
-        void (async () => {
-          // An assumption that is typed and not added yet belongs to the decision that is saved.
-          const typed = newAssumption.trim() ? await addAssumption() : undefined;
-          if (typed !== null) await onSave(typed ? { ...body(), assumptions: [...f.assumptions, typed] } : body());
-        })().finally(() => setBusy(false));
-      }}
-      data-testid="decision-editor"
-    >
-      <div className="dec-record-top">
-        <span className="dec-num">{d.id}</span>
-        <span className="muted">Editing</span>
-        <span className="grow" />
-        <button type="button" className="ghost" onClick={() => void cancel()} data-testid="decision-cancel">
-          Cancel
-        </button>
-        <button type="submit" className="primary" disabled={busy || !f.title.trim()} data-testid="decision-save">
-          Save
-        </button>
-      </div>
-
-      <label className="field">
-        <span>Title</span>
-        <input value={f.title} onChange={(e) => set("title", e.target.value)} data-testid="decision-title" />
-      </label>
-      <div className="dec-grid">
-        <label className="field">
-          <span>Kind</span>
-          <select value={kind} onChange={(e) => set("kind", e.target.value as DecisionKind)} data-testid="decision-kind">
-            {DECISION_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {DECISION_KIND_INFO[k].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Status</span>
-          <select value={f.status} onChange={(e) => set("status", e.target.value as DecisionStatus)} data-testid="decision-status">
-            {DECISION_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {DECISION_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Date</span>
-          <input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Review by</span>
-          <input type="date" value={f.reviewBy} onChange={(e) => set("reviewBy", e.target.value)} data-testid="decision-review-by" />
-        </label>
-        {(kind === "deferred" || f.decideBy) && (
-          <label className="field">
-            <span>Decide by</span>
-            <input type="date" value={f.decideBy} onChange={(e) => set("decideBy", e.target.value)} data-testid="decision-decide-by" />
-          </label>
-        )}
-        {(kind === "time-boxed" || f.expires) && (
-          <label className="field">
-            <span>Expires</span>
-            <input type="date" value={f.expires} onChange={(e) => set("expires", e.target.value)} data-testid="decision-expires" />
-          </label>
-        )}
-      </div>
-      <p className="muted small dec-hint">
-        <strong>{DECISION_KIND_INFO[kind].label}:</strong> {hint}
-      </p>
-      {(kind === "policy" || f.appliesTo) && (
-        <label className="field">
-          <span>Applies to</span>
-          <input value={f.appliesTo} onChange={(e) => set("appliesTo", e.target.value)} placeholder="e.g. every service that stores personal data" data-testid="decision-applies-to" />
-        </label>
-      )}
-      <TagInput label="Decided by" value={f.deciders} suggestions={[...new Set(all.flatMap((x) => x.deciders))]} onChange={(v) => set("deciders", v)} placeholder="Add a person or team…" />
-      <div className="field">
-        <span>About</span>
-        <div className="chips">
-          {f.affects.map((id) => (
-            <span className="chip" key={id}>
-              {objectName(state, id) ?? `${id} (removed)`}
-              <button
-                type="button"
-                className="icon"
-                aria-label="Remove"
-                onClick={() =>
-                  set(
-                    "affects",
-                    f.affects.filter((x) => x !== id),
-                  )
-                }
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          <select
-            value=""
-            onChange={(e) => e.target.value && set("affects", [...f.affects, e.target.value])}
-            aria-label="Add an element or relationship"
-            className="chip-input"
-            data-testid="decision-affects-add"
-          >
-            <option value="">Add an element or relationship…</option>
-            {objects
-              .filter((o) => !f.affects.includes(o.id))
-              .map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-          </select>
-        </div>
-      </div>
-      {(kind === "reversal" || f.supersedes.length > 0) && (
-        <div className="field">
-          <span>Replaces</span>
-          <div className="chips">
-            {f.supersedes.map((id) => (
-              <span className="chip" key={id}>
-                {id} {all.find((x) => x.id === id)?.title}
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label="Remove"
-                  onClick={() =>
-                    set(
-                      "supersedes",
-                      f.supersedes.filter((x) => x !== id),
-                    )
-                  }
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-            <select
-              value=""
-              onChange={(e) => e.target.value && set("supersedes", [...f.supersedes, e.target.value])}
-              aria-label="Replaces decision"
-              className="chip-input"
-              data-testid="decision-supersedes-add"
-            >
-              <option value="">Add a decision this replaces…</option>
-              {others
-                .filter((o) => !f.supersedes.includes(o.id))
-                .map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.id} {o.title}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <span className="muted small">When this decision is accepted, the ones it replaces are marked superseded.</span>
-        </div>
-      )}
-      <TagInput label="Tags" value={f.tags} suggestions={[...new Set(all.flatMap((x) => x.tags))]} onChange={(v) => set("tags", v)} placeholder="Add a tag…" />
-
-      <label className="field">
-        <span>Context</span>
-        <textarea rows={4} value={f.context} onChange={(e) => set("context", e.target.value)} placeholder="What is the situation, and what forces are at play?" data-testid="decision-context" />
-      </label>
-      <label className="field">
-        <span>{kind === "deferred" ? "Where it stands" : "Decision"}</span>
-        <textarea
-          rows={4}
-          value={f.decision}
-          onChange={(e) => set("decision", e.target.value)}
-          placeholder={kind === "deferred" ? "What is missing before this can be decided, and the current thinking." : kind === "policy" ? "The rule." : "What we chose."}
-          data-testid="decision-decision"
-        />
-      </label>
-
-      <div className="field">
-        <span>{kind === "conditional" ? "What we would choose instead, and when" : "Alternatives considered"}</span>
-        <div className="dec-alts edit">
-          {f.alternatives.map((a, i) => (
-            <div key={i} className="dec-alt" data-testid={`decision-alt-${i}`}>
-              <div className="row">
-                <input
-                  value={a.name}
-                  onChange={(e) => setAlt(i, { name: e.target.value })}
-                  placeholder="Option, e.g. Streaming pipeline"
-                  aria-label="Alternative"
-                  data-testid={`decision-alt-${i}-name`}
-                />
-                <button
-                  type="button"
-                  className="ghost icon"
-                  aria-label="Remove this alternative"
-                  title="Remove this alternative"
-                  onClick={() => {
-                    set(
-                      "alternatives",
-                      f.alternatives.filter((_, j) => j !== i),
-                    );
-                    setConds(conds.filter((_, j) => j !== i));
-                  }}
-                >
-                  <Icon name="trash" size={14} />
-                </button>
-              </div>
-              <label className="field">
-                <span>Why not now</span>
-                <textarea rows={2} value={a.whyNot} onChange={(e) => setAlt(i, { whyNot: e.target.value })} data-testid={`decision-alt-${i}-why`} />
-              </label>
-              <label className="field">
-                <span>We would choose it if… (one condition per line)</span>
-                <textarea
-                  rows={2}
-                  value={conds[i] ?? ""}
-                  onChange={(e) => setConds(Object.assign([...conds], { [i]: e.target.value }))}
-                  placeholder="we had a platform team on call"
-                  data-testid={`decision-alt-${i}-if`}
-                />
-              </label>
-              {a.notes && (
-                <label className="field">
-                  <span>Notes</span>
-                  <textarea rows={2} value={a.notes} onChange={(e) => setAlt(i, { notes: e.target.value })} />
-                </label>
-              )}
-            </div>
-          ))}
-          <button
-            type="button"
-            className="add"
-            onClick={() => {
-              set("alternatives", [...f.alternatives, { name: "", whyNot: "", wouldChooseIf: [], notes: "" }]);
-              setConds([...conds, ""]);
-            }}
-            data-testid="decision-alt-add"
-          >
-            + Add an alternative
-          </button>
-        </div>
-      </div>
-
-      <ImpactFields
-        rows={impacts}
-        names={characteristics}
-        unread={d.impactsRaw}
-        replaced={replaced}
-        tried={tried}
-        onRows={setImpacts}
-        onReplace={(on) => {
-          setReplaced(on);
-          if (!on) setImpacts([]);
-        }}
-      />
-
-      <label className="field">
-        <span>Compliance</span>
-        <textarea
-          rows={2}
-          value={f.compliance}
-          onChange={(e) => set("compliance", e.target.value)}
-          placeholder="How is this decision checked? By hand or by a test; it can name a rule later."
-          data-testid="decision-compliance"
-        />
-      </label>
-      <AddRule text={f.compliance} onAdd={(rule) => set("compliance", withRule(f.compliance, rule))} />
-
-      <div className="field">
-        <span>Assumptions</span>
-        <div className="chips">
-          {f.assumptions.map((id) => {
-            const item = items.find((x) => x.id === id);
-            return (
-              <span className="chip" key={id}>
-                {item ? item.text : "Not in the checklist"}
-                <button
-                  type="button"
-                  className="icon"
-                  aria-label="Remove"
-                  onClick={() =>
-                    set(
-                      "assumptions",
-                      f.assumptions.filter((x) => x !== id),
-                    )
-                  }
-                >
-                  ×
-                </button>
-              </span>
-            );
-          })}
-          <select
-            value=""
-            onChange={(e) => e.target.value && set("assumptions", [...f.assumptions, e.target.value])}
-            aria-label="Cite an assumption from the checklist"
-            className="chip-input"
-            data-testid="decision-assumption-add"
-          >
-            <option value="">Cite an assumption from the checklist…</option>
-            {assumptionItems
-              .filter((x) => !f.assumptions.includes(x.id))
-              .map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.text}
-                </option>
-              ))}
-          </select>
-        </div>
-        {canChecklist && (
-          <div className="row">
-            <input
-              value={newAssumption}
-              onChange={(e) => setNewAssumption(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (newAssumption.trim()) void addAssumption();
-                }
-              }}
-              placeholder="Add as assumption… (a new checklist item)"
-              aria-label="Add as assumption"
-              data-testid="decision-assumption-new"
-            />
-            <button type="button" className="add" disabled={!newAssumption.trim()} onClick={() => void addAssumption()} data-testid="decision-assumption-new-add">
-              + Add
-            </button>
-          </div>
-        )}
-        {addError && (
-          <span className="danger-text small" role="alert">
-            {addError}
-          </span>
-        )}
-      </div>
-
-      <div className="field">
-        <span>Links</span>
-        <div className="dec-link-rows">
-          {f.links.map((l, i) => (
-            <div key={i} className="dec-link-row" data-testid={`decision-link-row-${i}`}>
-              <div className="row">
-                <select value={l.kind} onChange={(e) => setLink(i, { kind: e.target.value as DecisionLinkKind })} aria-label="Kind of link" data-testid={`decision-link-${i}-kind`}>
-                  {DECISION_LINK_KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {LINK_LABEL[k]}
-                    </option>
-                  ))}
-                </select>
-                <input value={l.title} onChange={(e) => setLink(i, { title: e.target.value })} placeholder="Title" aria-label="Link title" data-testid={`decision-link-${i}-title`} />
-                <button type="button" className="ghost icon" aria-label="Move this link up" disabled={i === 0} onClick={() => moveLink(i, -1)}>
-                  ↑
-                </button>
-                <button type="button" className="ghost icon" aria-label="Move this link down" disabled={i === f.links.length - 1} onClick={() => moveLink(i, 1)}>
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className="ghost icon"
-                  aria-label="Remove this link"
-                  onClick={() =>
-                    set(
-                      "links",
-                      f.links.filter((_, j) => j !== i),
-                    )
-                  }
-                >
-                  <Icon name="trash" size={14} />
-                </button>
-              </div>
-              <div className="row">
-                <input
-                  value={l.target}
-                  onChange={(e) => setLink(i, { target: e.target.value })}
-                  placeholder={LINK_PLACEHOLDER[l.kind]}
-                  aria-label="Link target"
-                  data-testid={`decision-link-${i}-target`}
-                />
-                {l.kind === "code" && (
-                  <>
-                    <input
-                      type="number"
-                      min={1}
-                      className="dec-line-no"
-                      value={l.lines?.from ?? ""}
-                      onChange={(e) => {
-                        const from = Number(e.target.value);
-                        setLink(i, { lines: from > 0 ? { from, to: Math.max(from, l.lines?.to ?? from) } : undefined });
-                      }}
-                      placeholder="From line"
-                      aria-label="From line"
-                      data-testid={`decision-link-${i}-from`}
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      className="dec-line-no"
-                      value={l.lines?.to ?? ""}
-                      disabled={!l.lines}
-                      onChange={(e) => l.lines && setLink(i, { lines: { from: l.lines.from, to: Math.max(l.lines.from, Number(e.target.value) || l.lines.from) } })}
-                      placeholder="To line"
-                      aria-label="To line"
-                      data-testid={`decision-link-${i}-to`}
-                    />
-                  </>
-                )}
-              </div>
-              {l.kind === "local" && <span className="muted small">dp stores only the path. Teammates see it but may not have the file.</span>}
-              <input value={l.note} onChange={(e) => setLink(i, { note: e.target.value })} placeholder="Note (optional)" aria-label="Link note" data-testid={`decision-link-${i}-note`} />
-            </div>
-          ))}
-          <button type="button" className="add" onClick={() => set("links", [...f.links, { title: "", kind: "web", target: "", note: "" }])} data-testid="decision-link-add">
-            + Add a link
-          </button>
-        </div>
-      </div>
-
-      <div className="field" data-testid="decision-attachments">
-        <span>Attachments</span>
-        <AttachmentStrip
-          noOpen
-          items={f.attachments}
-          onRemove={(a) =>
-            set(
-              "attachments",
-              (f.attachments ?? []).filter((x) => attachmentKey(x) !== attachmentKey(a)),
-            )
-          }
-        />
-        <div className="row">
-          {state.can.attach && (
-            <AttachButton
-              onUploaded={(files: Uploaded[]) =>
-                // Added to the list as it is when the upload ends: a file removed while it uploaded stays removed.
-                setF((x) => {
-                  const now = x.attachments ?? [];
-                  return { ...x, attachments: [...now, ...files.filter((u) => !now.some((a) => attachmentKey(a) === u.hash)).map(uploadedAsRef)] };
-                })
-              }
-            />
-          )}
-          <ReferenceLocalButton
-            onAdd={(l) =>
-              setF((x) => {
-                const now = x.attachments ?? [];
-                return now.some((a) => attachmentKey(a) === l.local) ? x : { ...x, attachments: [...now, uploadedAsRef({ hash: "", type: "text", size: 0, ...l })] };
-              })
-            }
-          />
-        </div>
-      </div>
-
-      <label className="field">
-        <span>Consequences</span>
-        <textarea rows={3} value={f.consequences} onChange={(e) => set("consequences", e.target.value)} placeholder="What becomes easier or harder because of this." />
-      </label>
-
-      <div className="field">
-        <span>Revisit when</span>
-        <ul className="dec-triggers edit">
-          {f.triggers.map((t, i) => (
-            <li key={i}>
-              <input type="checkbox" checked={t.met} onChange={(e) => setTrigger(i, { met: e.target.checked })} aria-label="Happened" title="It happened" />
-              <input
-                value={t.text}
-                onChange={(e) => setTrigger(i, { text: e.target.value })}
-                placeholder="Something that would change the answer"
-                aria-label="Trigger"
-                data-testid={`decision-trigger-${i}-text`}
-              />
-              <select value={t.alternative} onChange={(e) => setTrigger(i, { alternative: e.target.value })} aria-label="Would favour">
-                <option value="">—</option>
-                {f.alternatives
-                  .filter((a) => a.name.trim())
-                  .map((a) => (
-                    <option key={a.name} value={a.name}>
-                      → {a.name}
-                    </option>
-                  ))}
-              </select>
-              <button
-                type="button"
-                className="ghost icon"
-                aria-label="Remove this trigger"
-                onClick={() =>
-                  set(
-                    "triggers",
-                    f.triggers.filter((_, j) => j !== i),
-                  )
-                }
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="row">
-          <button type="button" className="add" onClick={() => set("triggers", [...f.triggers, { text: "", met: false, alternative: "" }])} data-testid="decision-trigger-add">
-            + Add a trigger
-          </button>
-          {anyConditions && (
-            <button type="button" className="add" onClick={copyConditions} title="Each condition under the alternatives becomes a trigger to watch" data-testid="decision-copy-conditions">
-              + Watch the alternatives' conditions
-            </button>
-          )}
-        </div>
-      </div>
-
-      {secret && (
-        <p className="warn-note" data-testid="decision-secret-warning">
-          <Icon name="warning" size={14} /> This text looks like it contains a password or key. Decision records are committed to git: remove it before saving.
-        </p>
-      )}
-    </form>
   );
 }
