@@ -80,7 +80,7 @@ New: CAN-13 and DRF-08 (38a), MOD-22 and CAN-14 (38b), MOD-23 (38c). Edited: MOD
 
 ## How it was checked
 
-**The whole CI.** 38a on `ac21c1cf`. 38b on `bb27f109`, 15,859 tests: in the one run of everything together three of them failed, because the computer was busy (two were over their time limit, and one waited 7 seconds for the page). Run again by themselves all three pass, the last one 360 times out of 360. Every other test and step passed at once. 38c on `@@CIC@@`: @@CICNUM@@.
+**The whole CI.** 38a on `ac21c1cf`. 38b on `bb27f109`, 15,859 tests: in the one run of everything together three of them failed, because the computer was busy (two were over their time limit, and one waited 7 seconds for the page). Run again by themselves all three pass, the last one 360 times out of 360. Every other test and step passed at once. 38c on `c7436d29`, 16,475 tests: every test and step passed.
 
 **Tests.** The list holds 12,532 tests; it held 11,192 after Wave 32b. The tests of an item were not written by who built it; those of the last repairs were. Each new test was seen to fail without its code.
 
