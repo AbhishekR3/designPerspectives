@@ -21,6 +21,7 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     sub: "Elements, lines, technologies and flows as tables",
     keywords: ["model", "table", "tables", "list", "elements", "lines", "technologies", "flows", "no description", "no technology"],
   },
+  { page: "dependencies", label: "Dependencies", sub: "What uses an element, and what it uses", keywords: ["dependencies", "dependency", "depends on", "used by", "impact"] },
   { page: "notes", label: "Notes", sub: "Every note and sticky note", keywords: ["notes", "stickies", "sticky"] },
   {
     page: "access",
@@ -389,6 +390,10 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
   return [...of("others"), ...of("notes"), ...of("decisions"), ...of("comments"), ...of("reference"), ...of("roles"), ...of("help"), ...group("files", answer.files.map(fileRow), answer.files.length)];
 }
 
-/** Why there is no row. `partial`: the role of the person has a "Cannot see" list, so dp does not say that there is nothing. */
-export const noRows = (typed: string, partial: boolean): string =>
-  typed.trim() ? `Nothing ${partial ? "that you can see " : ""}matches “${typed.trim()}”.` : partial ? "There is nothing in this model that you can see." : "This model is empty.";
+/** Why there is no row. `partial`: the role of the person has a "Cannot see" list, so dp does not say that there is nothing. `exported`: a static export asks no server. */
+export const noRows = (typed: string, partial: boolean, exported = false): string =>
+  typed.trim()
+    ? `Nothing ${partial ? "that you can see " : ""}matches “${typed.trim()}”.${exported ? " In an export the search looks at elements, lines, diagrams, flows and pages, not in notes, decisions or files." : ""}`
+    : partial
+      ? "There is nothing in this model that you can see."
+      : "This model is empty.";

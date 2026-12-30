@@ -4,8 +4,9 @@
  * alone (common/modelTables.ts), so it asks the server for nothing. Each table has its own address: `p=model`, `p=model/lines`, ...
  */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { needsTechnology } from "../../../src/shared/emptyFields";
+import { SettledContext } from "../common/chosen";
 import { Nothing, TagsCell, TextCell } from "../common/EditCell";
 import { EmptyNote, EmptyPage } from "../common/Empty";
 import { Icon } from "../common/icons";
@@ -233,8 +234,10 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
 
   // The order is worked out when the table is sorted, searched or filtered. A save moves no row and takes none away.
   const of = JSON.stringify([query, sort, on, technology]);
-  const [order, setOrder] = useState(() => orderOf(of, sorted().filter(keeps), rows));
-  const now = order.of === of ? followed(order, rows) : orderOf(of, sorted().filter(keeps), rows);
+  const settled = useContext(SettledContext);
+  const fresh = () => orderOf(of, sorted().filter(keeps), rows, !settled);
+  const [order, setOrder] = useState(fresh);
+  const now = order.of === of && !(order.early && settled) ? followed(order, rows) : fresh();
   if (now !== order) setOrder(now);
   const list = placed(now, rows, keeps);
   const shown = all ? list : list.slice(0, SHOWN);

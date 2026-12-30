@@ -81,7 +81,7 @@ export function DependenciesPage({ state, elementId, onElement, onModel, onClose
               </button>
             </section>
             {(["in", "out"] as const).map((side) => (
-              <Side key={`${side} ${element.id}`} side={side} neighbours={sides[side]} elements={elements} partial={!!state.partial} onElement={onElement} onReveal={onReveal} />
+              <Side key={`${side} ${element.id}`} side={side} middle={element.name} neighbours={sides[side]} elements={elements} partial={!!state.partial} onElement={onElement} onReveal={onReveal} />
             ))}
           </div>
         ) : (
@@ -104,6 +104,8 @@ export function DependenciesPage({ state, elementId, onElement, onModel, onClose
 
 interface SideProps {
   side: "in" | "out";
+  /** The name of the element in the middle. */
+  middle: string;
   neighbours: readonly Neighbour[];
   elements: ReadonlyMap<string, ElementSummary>;
   partial: boolean;
@@ -111,7 +113,7 @@ interface SideProps {
   onReveal(id: string): void;
 }
 
-function Side({ side, neighbours, elements, partial, onElement, onReveal }: SideProps) {
+function Side({ side, middle, neighbours, elements, partial, onElement, onReveal }: SideProps) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   // "Show all" goes away when pressed: the focus moves to the first one it brought.
@@ -129,7 +131,7 @@ function Side({ side, neighbours, elements, partial, onElement, onReveal }: Side
       ) : (
         <ul ref={list}>
           {shown.map((n) => (
-            <Row key={n.id} side={side} neighbour={n} elements={elements} onElement={onElement} onReveal={onReveal} />
+            <Row key={n.id} side={side} middle={middle} neighbour={n} elements={elements} onElement={onElement} onReveal={onReveal} />
           ))}
         </ul>
       )}
@@ -143,7 +145,7 @@ function Side({ side, neighbours, elements, partial, onElement, onReveal }: Side
 }
 
 /** One neighbour: its name puts it in the middle, and a small button opens the lines of this side. */
-function Row({ side, neighbour: n, elements, onElement, onReveal }: Pick<SideProps, "side" | "elements" | "onElement" | "onReveal"> & { neighbour: Neighbour }) {
+function Row({ side, middle, neighbour: n, elements, onElement, onReveal }: Pick<SideProps, "side" | "middle" | "elements" | "onElement" | "onReveal"> & { neighbour: Neighbour }) {
   const [open, setOpen] = useState(false);
   const other = elements.get(n.id);
   const inside = other?.parentId ? elements.get(other.parentId)?.name : undefined;
@@ -160,7 +162,7 @@ function Row({ side, neighbour: n, elements, onElement, onReveal }: Pick<SidePro
       <button className="deps-lines small" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="chevron" size={11} />
         <span className="visually-hidden">{n.name}, </span>
-        {sideLinesSaid(side, n)}
+        {sideLinesSaid(side, n, middle)}
       </button>
       {open && (
         <ul className="deps-open">

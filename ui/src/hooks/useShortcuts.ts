@@ -184,7 +184,7 @@ export function useShortcuts(p: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen() || isTyping(e.target)) return;
+      if (dialogOpen() || (isTyping(e.target) && !plainInput(e.target))) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen(true);

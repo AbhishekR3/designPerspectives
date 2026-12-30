@@ -60,10 +60,17 @@ function Cell({ what, children, beside = false, testId, field }: CellProps) {
   useEffect(() => {
     if (!open) return;
     left.current = false;
-    const down = () => void (pressed.current = true);
+    const field = box.current;
+    // A tag that is half typed is added as the field is left, which can make it higher: it keeps its size too until the press has ended.
+    const hold = (height: string) => field && Object.assign(field.style, { height, overflow: height && "hidden" });
+    const down = (e: PointerEvent) => {
+      pressed.current = true;
+      if (field && !(e.target instanceof Node && field.contains(e.target))) hold(`${field.offsetHeight}px`);
+    };
     const up = () => {
       pressed.current = false;
       if (left.current) window.setTimeout(() => setOpen(false));
+      else hold("");
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);

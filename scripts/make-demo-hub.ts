@@ -169,6 +169,8 @@ export function buildPayments(catalog: Workspace): Built {
     decision: "The Ledger Worker updates accounts directly. No other project writes it.",
     consequences: "Schema changes to accounts need the payments team's review until the ledger has its own store.",
   });
+  // One project of the hub has a pin and the other has none, so the home page shows both kinds of card.
+  ops.setPinned(m.sc, "containers-payments", true);
   return done(m);
 }
 

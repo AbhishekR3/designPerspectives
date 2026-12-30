@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13 and DRF-08 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22 and CAN-14 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -277,6 +277,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Changed (Wave 27): two additive sidecar keys, a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`); an older dp keeps them. |
 | 2026-12-24 | Changed (Wave 8a): a third additive sidecar key, `rules`, the rules settings of MOD-20, written only when a project changed something; an older dp keeps it. |
 | 2026-12-24 | Changed (Wave 9): `target`, `by` and `date` of a rating row and `category` and `measure` of an entry of the characteristics list are additive. |
+| 2026-12-29 | Changed (Wave 38b): a fourth additive sidecar key, `pinned`, the pinned diagrams of HUB-03, written only when there is one; an older dp keeps it. |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 
@@ -577,6 +578,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-29 | Changed (Wave 36): every save takes the project's lock, so two dp processes lose nothing of each other. An apply is refused when main or the draft is not what its preview showed. The view that dp stores when somebody first opens a diagram is no conflict any more. |
 | 2026-12-29 | Changed (Wave 32b): Undo and Redo of an apply are not offered to a person without `draft.apply`, and say why. |
 | 2026-12-29 | Changed (Wave 38a): an apply can make follow-ups for what the draft marks Deprecated, its undo takes them back, and what a preview showed includes the marks. |
+| 2026-12-29 | Changed (Wave 38b): a pinned diagram is a merge unit of its own (HUB-03). |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -873,6 +875,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): that item leaves out the empty fields and counts the findings of a rule the project made a problem, as the bell does (CAN-11); a card is worked out again when the files of the code import change too. |
 | 2026-12-26 | Changed (Wave 19): each card, number and list is made of what the person's role sees in that project; such a card says "visible parts only". |
 | 2026-12-27 | Changed (Wave 13): the home page reads the contract files of each project (MOD-21) and is worked out again when one of them changes; before, it opened no code file. |
+| 2026-12-29 | Changed (Wave 38b): the page shows the pinned diagrams, which are stored with the model, and the diagrams that this browser opened last. The owner's answer of this day (word for word in the wave file): a pin goes into the version shown, like a lens. Settled in the code: a card shows the first 6 pins, the table of projects none, and the pin of a code diagram without code paths stays in the file and is not shown. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -1490,6 +1493,20 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Decided, not built (Wave 38a), from the owner's answers of 2026-12-19 (a status in a draft only) and of this day (at apply, a follow-up is offered for each object marked Deprecated, and the mark ends with the draft). |
 | 2026-12-29 | Built (Wave 38a): the four statuses of a draft, the mark Deprecated on elements and the follow-ups at apply. The row under "Decided, not built" is gone. |
 | 2026-12-29 | Changed before the merge (Wave 38a), from the owner's marks: with the Changes overlay on, a box marked Deprecated stays at full strength. |
+
+## MOD-22 - The model as tables, and what one element depends on
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Added as a new entry (Wave 38b), from the owner's answers of this day (word for word in the wave file): one cell at a time is edited; "No line" and "In no flow" take the place of a filter "in no diagram", which would never find anything; Dependencies looks one step far. |
+| 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: the lines have a filter "No label" and can be edited too (label and technology); "In no flow" is not offered in a model with no flow; each filter for an empty field is one function with the rule that looks for the same; the name, description and technology of a linked copy stay text. |
+
+## CAN-14 - One search finds everything, and shows what was opened last
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
+| 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
 
 ## Old DEC numbers
 
