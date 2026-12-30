@@ -212,5 +212,12 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the Deprecated marks in `draft.json` and what is hidden of them: `draft-status.test.ts`; the follow-ups of an apply, and their undo and redo: `draft-follow-ups.test.ts`; what the page says of a status: `draft-status-ui.test.ts`.
 
   Browser tests: `browser/selection-focus.spec.ts`, `leads-to.spec.ts`, `element-tabs.spec.ts`, `flow-steps.spec.ts`, `quick-bar.spec.ts`, `draft-status.spec.ts` and `canvas-a11y.spec.ts` (where the keyboard goes, and what a screen reader is told). A test that reads a tab of the element panel opens it with `openTab` (`browser/fixtures.ts`).
+- **The pages Model and Dependencies (Wave 38b).** Unit tests, in `unit/`:
+  - the rows of the four tables, the search and the order while somebody edits: `model-tables.test.ts` (each count against a second, slow count, on the demo and on random models);
+  - the filters: `model-filters.test.ts` ("No line", "No description" and the others against what dp's own rules find, in a hub, for a role that does not see everything, and "Changed" between two versions);
+  - how a table sorts, on these pages and on Metrics and Characteristics: `table-sort.test.ts`;
+  - the two sides of an element on the page Dependencies, and their words: `dependencies-sides.test.ts`.
+
+  Fixture: `modelTablesFixture.ts` (the state of a page as the server sends it, parts and lines by hand, the slow counts, random models from a seed). Browser tests: `browser/model-page.spec.ts` (the ways in, sorting and filters, editing in a cell, who gets no field, what a name leads to, a large model, the exported page, a narrow window) and `browser/dependencies-page.spec.ts` (picking an element, its neighbours, the way back), with helpers in `tablesHelpers.ts`.
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.
