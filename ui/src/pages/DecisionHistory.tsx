@@ -11,6 +11,7 @@ import { timeAgo } from "../common/timeAgo";
 import { VisibleOnly } from "../common/Visibility";
 import { hashFor, keyFromHash } from "../hooks/useNavigation";
 import { useVersionAnswer } from "../hooks/useVersionAnswer";
+import { HISTORY_ENDS } from "../../../src/shared/hidingWords";
 import type { AppState, Decision, DecisionCommit } from "../types";
 
 export function DecisionHistory({ d, state, opening }: { d: Decision; state: AppState; opening: boolean }) {
@@ -34,30 +35,33 @@ export function DecisionHistory({ d, state, opening }: { d: Decision; state: App
         <p className="muted small">{said}</p>
       ) : (
         <>
-          <ul>
-            {data?.uncommitted && <li data-testid="decision-uncommitted">{data.uncommitted === "new" ? "Not committed yet" : "Changed since the last commit"}</li>}
-            {(whole ? commits : commits.slice(0, COMMITS_FIRST)).map((c) => (
-              <li key={c.sha} data-testid="decision-commit">
-                {here(c) ? (
-                  <span>{commitWords(c)}</span>
-                ) : (
-                  <a href={hashFor(keyFromHash() ?? "landscape", `ref:${c.sha}`, null, `decisions/${d.id}`)} title="Show the decision as this commit left it">
-                    {commitWords(c)}
-                  </a>
-                )}
-                <span className="muted small">
-                  {" "}
-                  · <time dateTime={c.date}>{timeAgo(c.date)}</time> · {c.author}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {(commits.length > 0 || data?.uncommitted) && (
+            <ul>
+              {data?.uncommitted && <li data-testid="decision-uncommitted">{data.uncommitted === "new" ? "Not committed yet" : "Changed since the last commit"}</li>}
+              {(whole ? commits : commits.slice(0, COMMITS_FIRST)).map((c) => (
+                <li key={c.sha} data-testid="decision-commit">
+                  {here(c) ? (
+                    <span>{commitWords(c)}</span>
+                  ) : (
+                    <a href={hashFor(keyFromHash() ?? "landscape", `ref:${c.sha}`, null, `decisions/${d.id}`)} title="Show the decision as this commit left it">
+                      {commitWords(c)}
+                    </a>
+                  )}
+                  <span className="muted small">
+                    {" "}
+                    · <time dateTime={c.date}>{timeAgo(c.date)}</time> · {c.author}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           {more > 0 && (
             <button type="button" className="add" aria-expanded={whole} onClick={() => setWhole(!whole)} data-testid="decision-history-more">
               {whole ? "Show fewer" : `${more} more`}
             </button>
           )}
           {data?.more && (whole || more <= 0) && <p className="muted small">Older ones are in git.</p>}
+          {data?.partial && <p className="muted small">{HISTORY_ENDS}</p>}
         </>
       )}
     </section>

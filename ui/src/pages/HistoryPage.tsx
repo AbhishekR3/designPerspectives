@@ -56,7 +56,7 @@ function Sentences({ ch, sha, project, inPart }: { ch: HistoryChange; sha: strin
   const rest = moreThan(ch, SENTENCES_FIRST);
   const beyond = moreThan(ch, ch.items.length);
   const address = ({ version, ...to }: SentenceLink) => projectLink(project, { ...to, model: `ref:${version === "before" && ch.parent ? ch.parent : sha}` });
-  if (!ch.items.length && !layout) return <p className="muted small">{inPart ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}</p>;
+  if (!ch.items.length && !layout) return <p className="muted small">{inPart ? "No change in the parts you can see." : "No change to the main model (drafts or other files)."}</p>;
   return (
     <ul className="hist-says">
       {shown.map((it, i) => {

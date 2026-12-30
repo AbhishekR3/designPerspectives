@@ -33,7 +33,7 @@ import { HIDDEN_COMMIT } from "../shared/hidingWords.js";
 import type { RoleDef } from "../shared/permissions.js";
 import { HISTORY_ITEMS_MAX, type ChangeSummary, type DecisionStatus, type HistoryChange, type HistoryEntry, type HistoryItem, type ObjectChange } from "../shared/types.js";
 
-/** The commits whose changes are remembered. */
+/** The commits whose changes are remembered, the ones asked for last. */
 const CHANGES_KEPT = 500;
 const cache = new Map<string, HistoryChange>();
 const empty = (): Snapshot => ({ workspace: emptyWorkspace("(none)"), sidecar: emptySidecar(), decisions: [], roles: null });
@@ -44,7 +44,11 @@ export function commitChange(project: string, models: GitModels, sha: string, si
   if (sight) seenChanges.set(sight, kept);
   const key = `${models.modelDir}|${sha}${sight ? `|${hiddenNow(sight).key}` : ""}`;
   const hit = kept.get(key);
-  if (hit) return { ...hit, project };
+  if (hit) {
+    kept.delete(key);
+    kept.set(key, hit);
+    return { ...hit, project };
+  }
   const repo = models.need();
   const parent = parentOf(repo.cwd, sha);
   const at = models.at(sha);
@@ -75,7 +79,8 @@ function itemOf(c: ObjectChange): HistoryItem {
     kind: c.kind,
     name: c.name,
     change: c.change,
-    fields: c.change === "changed" ? [...new Set(c.fields.map((f) => f.label))] : [],
+    // A limit of a rule has a label for the form it is set in ("Boxes that depend on it, from"), which says nothing in a sentence.
+    fields: c.change === "changed" ? [...new Set(c.fields.map((f) => (c.kind === "rules" && f.field.startsWith("param:") ? "Its limits" : f.label)))] : [],
     homeKey: c.homeKey,
     ...(status ? { status: status.after as DecisionStatus } : {}),
     ...(now && now !== word(off.before) ? { switched: now } : {}),

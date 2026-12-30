@@ -5,7 +5,8 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { api } from "../api";
+import { flushSync } from "react-dom";
+import { api, type MadeIn } from "../api";
 import { ReferenceLocalButton } from "../common/LocalFiles";
 import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
 import { errorMessage, notify } from "../common/notify";
@@ -58,11 +59,13 @@ export interface PartHost {
   /** The checklist's items (the assumptions can be cited). */
   items: ChecklistItem[];
   onChecklistChanged(): void;
+  /** The project and the version shown now: a save asks for them before its first wait. */
+  at(): MadeIn;
   /**
-   * Save fields of the decision. `base`: the decision as the person knew it when they changed them. False when it was refused, or when somebody
+   * Save fields of the decision, where `at` says. `base`: the decision as the person knew it when they changed them. False when it was refused, or when somebody
    * else changed the same meanwhile and the person goes back to the field: then `base` is what is there now.
    */
-  save(base: RefObject<Decision>, body: DecisionBody): Promise<boolean>;
+  save(at: MadeIn, base: RefObject<Decision>, body: DecisionBody): Promise<boolean>;
   /** The part is done. `back`: the focus goes to the button that opened it. */
   close(part: DecisionPartId, back: boolean): void;
   /** Set to what Escape does in the open part. */
@@ -117,13 +120,15 @@ function PartForm({
   changed: boolean;
   /** All that was typed, for the warning about a text that looks like a secret. */
   texts: unknown;
-  /** The one text of a line: it can be copied when it could not be saved and its field is gone. */
+  /** The one text of the part: it can be copied when it could not be saved and its field is gone. */
   typed?: string;
   make(): DecisionBody | string | null | Promise<DecisionBody | string | null>;
   children: ReactNode;
 }) {
   const base = useRef(host.d);
   const [busy, setBusy] = useState(false);
+  /** It is stored: the part closes, but not under a pointer that is down (`useAfterPress`). */
+  const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const box = useRef<HTMLFormElement>(null);
   const running = useRef(false);
@@ -131,7 +136,8 @@ function PartForm({
   // A tag that was half typed is added as its field is left: what is saved is what is there after that.
   const live = useRef({ changed, make });
   live.current = { changed, make };
-  const confirmLeave = useUnsavedGuard(changed && !busy, {
+  // A line is saved by leaving it, so its save asks nothing. A longer text counts as unsaved until it is stored: its save can still fail.
+  const confirmLeave = useUnsavedGuard(changed && !saved && !(line && busy), {
     scope: "page:decisions",
     message: "This decision has changes that are not saved.",
     save: () => submit(true),
@@ -154,6 +160,7 @@ function PartForm({
   useLayoutEffect(focusField, [focusField]);
 
   const send = async (back: boolean): Promise<boolean> => {
+    const at = host.at();
     const body = await live.current.make();
     setProblem(typeof body === "string" ? body : null);
     if (typeof body === "string") focusField();
@@ -163,7 +170,9 @@ function PartForm({
     if (warn && !(await confirmDialog({ title: "Save this text?", message: SECRET_WARNING, confirmLabel: "Save all the same", cancelLabel: "Go back", startOnCancel: true }))) {
       focusField();
       if (!box.current) notify.error("This text was not saved.");
-    } else if (await host.save(base, body)) {
+    } else if (await host.save(at, base, body)) {
+      // At once: whoever waited for this save looks right after it whether something is unsaved.
+      flushSync(() => setSaved(true));
       if (back) host.close(part, true);
       else afterPress(() => host.close(part, false));
       return true;
@@ -262,7 +271,7 @@ const rowsFor = (text: string) =>
 export function TextPart({ host, part, field, label, placeholder }: PartProps & { field: "context" | "decision" | "consequences" | "compliance"; label: string; placeholder: string }) {
   const [text, setText] = useState(host.d[field]);
   return (
-    <PartForm host={host} part={part} changed={useChanged(text)} texts={text} make={() => ({ [field]: text })}>
+    <PartForm host={host} part={part} changed={useChanged(text)} texts={text} typed={text} make={() => ({ [field]: text })}>
       <label className="field">
         <span className="visually-hidden">{label}</span>
         <textarea className="dec-long" rows={rowsFor(text)} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} data-testid={`decision-${part}`} />

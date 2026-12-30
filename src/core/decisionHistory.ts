@@ -13,7 +13,7 @@
 
 import { DECISIONS_DIR, parseDecision, serializeDecision } from "./decisions.js";
 import { decisionFieldLabels, type Snapshot } from "./diff.js";
-import { fileCommits, fileTexts, resolveRef, slowGit, type FileCommit, type GitModels } from "./git.js";
+import { fileCommits, fileTexts, isShallow, resolveRef, slowGit, type FileCommit, type GitModels } from "./git.js";
 import { GitTimeout } from "./gitRun.js";
 import { hiddenNow, seenSnapshot } from "./history.js";
 import { NotFound, type ModelSource } from "./project.js";
@@ -68,8 +68,10 @@ function wholeHistory(models: GitModels, file: string, from: string, now: ModelS
 
   const commits: DecisionCommit[] = [];
   let whole = false;
+  // In a clone without the older commits the oldest one here has a parent that is not here: what the file was before it is not known.
+  const cut = shown.some((c) => c.parent === null) && isShallow(repo.cwd);
   for (const { sha, parent, date, author } of shown) {
-    const [before, after] = [parent === null ? null : read.get(parent), read.get(sha)];
+    const [before, after] = [parent === null ? (cut ? undefined : null) : read.get(parent), read.get(sha)];
     const added = before === null && after !== null;
     const fields = before && after && before.error === undefined && after.error === undefined ? decisionFieldLabels(before, after).filter((f) => f !== "Status") : [];
     commits.push({ sha, date, author, ...statusOf(before, after), ...(added ? { added } : {}), ...(fields.length ? { fields } : {}) });
@@ -79,7 +81,7 @@ function wholeHistory(models: GitModels, file: string, from: string, now: ModelS
   const main = now?.decisions.find((d) => d.file === file);
   const last = read.get(from);
   const uncommitted = !main || last === undefined ? undefined : last === null ? ("new" as const) : same(last, main) ? undefined : ("changed" as const);
-  return { ...(uncommitted ? { uncommitted } : {}), commits, ...(!whole && log.length > shown.length ? { more: true } : {}) };
+  return { ...(uncommitted ? { uncommitted } : {}), commits, ...(!whole && (cut || log.length > shown.length) ? { more: true } : {}) };
 }
 
 /** What a commit is to a person with a rule. `commit`: null when it changed nothing they can see; `last`: the list ends here, after it. */

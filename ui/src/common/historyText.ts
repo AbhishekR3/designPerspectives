@@ -37,6 +37,10 @@ const IN_A_SENTENCE: Readonly<Record<string, string>> = {
   External: "whether it is external",
   "Leaves from file": "file it starts in",
   "Arrives at file": "file it ends in",
+  "On or off": "whether it is on",
+  "How serious": "how serious it is",
+  "Stuck to": "what it is stuck to",
+  By: "who said so",
 };
 const small = (label: string): string => IN_A_SENTENCE[label] ?? (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label);
 

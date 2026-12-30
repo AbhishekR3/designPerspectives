@@ -5,7 +5,7 @@
  */
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { api, madeIn } from "../api";
+import { api, madeIn, type MadeIn } from "../api";
 import { AttachmentStrip } from "../common/Attachments";
 import { CopyButton } from "../common/CopyButton";
 import { DECISION_PARTS, changedMeanwhile, nextStatuses, partWhat, standsThere, willReplace, type DecisionPartId } from "../common/decisionText";
@@ -131,10 +131,11 @@ export function DecisionDocument(p: DocumentProps) {
   };
 
   const nameOf = (id: string) => items?.find((x) => x.id === id)?.text ?? objectName(state, id) ?? id;
+  // A change belongs to the project and the version it was begun in: `at` is taken before the first wait, never after one.
   /** Reads the decision again before a change, and asks when somebody else changed the same meanwhile. */
-  const mayWrite = async (base: Decision, body: object, what: string, goOn: string): Promise<{ yes: boolean; now: Decision | null }> => {
+  const mayWrite = async (at: MadeIn, base: Decision, body: object, what: string, goOn: string): Promise<{ yes: boolean; now: Decision | null }> => {
     // Not to be read: then the save says why.
-    const now = await api.decision(d.id, madeIn(state.model.ref)).catch(() => null);
+    const now = await api.decision(d.id, at).catch(() => null);
     const changed = now ? changedMeanwhile(base, now, body) : [];
     if (!now || !changed.length) return { yes: true, now };
     const yes = await confirmDialog({
@@ -147,23 +148,22 @@ export function DecisionDocument(p: DocumentProps) {
     });
     return { yes, now };
   };
-  /** Sends a change to the version it was made in, and shows what is stored then. */
-  const write = async (fn: (at: ReturnType<typeof madeIn>) => Promise<unknown>): Promise<boolean> => {
-    const at = madeIn(state.model.ref);
-    if (!(await mutate(() => fn(at)))) return false;
+  /** Sends a change, and shows what is stored then. */
+  const write = async (at: MadeIn, fn: () => Promise<unknown>): Promise<boolean> => {
+    if (!(await mutate(fn))) return false;
     // The list of the page is asked again too, and may come later: the old text would show in between.
     const now = await api.decision(d.id, at).catch(() => null);
     if (now && alive.current) p.onFresh(now);
     return true;
   };
-  const save = async (part: DecisionPartId, base: RefObject<Decision>, body: DecisionBody): Promise<boolean> => {
-    const { yes, now } = await mayWrite(base.current, body, partWhat(part, d), "Go on editing");
+  const save = async (at: MadeIn, part: DecisionPartId, base: RefObject<Decision>, body: DecisionBody): Promise<boolean> => {
+    const { yes, now } = await mayWrite(at, base.current, body, partWhat(part, d), "Go on editing");
     if (!yes) {
       if (now) base.current = now;
       if (!alive.current) notify.error(`${capital(partWhat(part, d))} of decision ${d.id} was not saved.`);
       return false;
     }
-    return write((at) => api.updateDecision(d.id, body, at));
+    return write(at, () => api.updateDecision(d.id, body, at));
   };
   // Accept and Reject go away with the status they are for: the focus goes to the status.
   const pressedStatus = useRef(false);
@@ -172,18 +172,20 @@ export function DecisionDocument(p: DocumentProps) {
     pressedStatus.current = false;
   }, [d.status]);
   const setStatus = async (status: DecisionStatus) => {
-    const { yes, now } = await mayWrite(d, { status }, "the status", "Leave it");
+    const at = madeIn(state.model.ref);
+    const { yes, now } = await mayWrite(at, d, { status }, "the status", "Leave it");
     if (yes) {
       pressedStatus.current = true;
-      await write((at) => api.setDecisionStatus(d.id, status, at));
+      await write(at, () => api.setDecisionStatus(d.id, status, at));
     } else if (now && alive.current) p.onFresh(now);
   };
   // One tick after another, each on the list as it is stored then: a trigger that somebody else added meanwhile stays.
   const ticks = useRef<Promise<unknown>>(Promise.resolve());
   const tick = (i: number) => {
     const { text, alternative, met } = d.triggers[i]!;
+    const made = madeIn(state.model.ref);
     ticks.current = ticks.current.then(async () => {
-      const now = await api.decision(d.id, madeIn(state.model.ref)).catch(() => d);
+      const now = await api.decision(d.id, made).catch(() => d);
       const same = (t: Decision["triggers"][number] | undefined) => t?.text === text && t.alternative === alternative;
       const at = same(now.triggers[i]) ? i : now.triggers.findIndex(same);
       if (at < 0) {
@@ -191,12 +193,23 @@ export function DecisionDocument(p: DocumentProps) {
         return notify.error(`Somebody else changed when to revisit decision ${d.id} meanwhile: “${text}” is not there any more.`);
       }
       if (now.triggers[at]!.met !== met) return alive.current && p.onFresh(now);
-      await write((v) => api.updateDecision(d.id, { triggers: now.triggers.map((t, j) => (j === at ? { ...t, met: !met } : t)) }, v));
+      await write(made, () => api.updateDecision(d.id, { triggers: now.triggers.map((t, j) => (j === at ? { ...t, met: !met } : t)) }, made));
     });
   };
 
   const form = (part: DecisionPartId): ReactNode => {
-    const host: PartHost = { d, state, all, items: items ?? [], onChecklistChanged: p.onChecklistChanged, close, escapeRef: p.escapeRef, pending, save: (base, body) => save(part, base, body) };
+    const host: PartHost = {
+      d,
+      state,
+      all,
+      items: items ?? [],
+      onChecklistChanged: p.onChecklistChanged,
+      close,
+      escapeRef: p.escapeRef,
+      pending,
+      at: () => madeIn(state.model.ref),
+      save: (at, base, body) => save(at, part, base, body),
+    };
     const at = { host, part };
     switch (part) {
       case "title":
@@ -239,7 +252,7 @@ export function DecisionDocument(p: DocumentProps) {
       case "impacts":
         return <ImpactsPart {...at} />;
       case "compliance":
-        return <TextPart {...at} field="compliance" label="Compliance" placeholder="How is this decision checked? By hand or by a test; it can name a rule later." />;
+        return <TextPart {...at} field="compliance" label="Compliance" placeholder="How is this decision checked? By hand, by a test, or by a rule of dp." />;
       case "assumptions":
         return <AssumptionsPart {...at} />;
       case "links":

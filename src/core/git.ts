@@ -506,6 +506,9 @@ export function fileCommits(repo: Repo, rel: string, limit: number, from: string
     });
 }
 
+/** Whether this clone holds only the newest part of its history: its oldest commits then look as if they had no parent. Throws when git fails. */
+export const isShallow = (cwd: string): boolean => git(cwd, ["rev-parse", "--is-shallow-repository"]).trim() === "true";
+
 /** The text of one file of the model folder in each of these commits, read at once: null where it is not there, undefined where it is and its content is not in this clone. A link is read as the path that it holds, never followed. Throws when git fails. */
 export function fileTexts(repo: Repo, rel: string, shas: readonly string[]): (string | null | undefined)[] {
   const found = blobsNamed(
