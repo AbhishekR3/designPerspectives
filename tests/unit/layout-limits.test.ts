@@ -237,7 +237,8 @@ describe("layout limits: the CSS", () => {
 
   test("the only @media rules left are prefers-reduced-motion, and there is no @container", () => {
     const media = [...allSource.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]?.trim());
-    expect(media).toEqual(["(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)"]);
+    // Two in base.css (all motion, the tooltip) and one in canvas.css: the lights on lines are not drawn, as they would stand still.
+    expect(media).toEqual(["(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)"]);
     expect(allSource).not.toContain("@container");
   });
 
