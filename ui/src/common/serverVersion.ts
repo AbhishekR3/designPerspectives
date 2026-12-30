@@ -5,6 +5,7 @@
 
 import { changesOnTheirWay } from "../api";
 import { isExport } from "../exportMode";
+import { questionOpen } from "./dialogs";
 import { saveByLeaving } from "./leaveField";
 import { notify } from "./notify";
 import { confirmReload } from "./unsavedRegistry";
@@ -44,8 +45,14 @@ export function holdsText(holds: () => boolean): () => void {
 async function reload(): Promise<void> {
   const field = document.activeElement;
   if (field instanceof HTMLElement && field.dataset.unsaved === "true") saveByLeaving(field);
-  // A save that is on its way would be cut off, so it has two seconds.
-  for (let i = 0; i < 40 && (changesOnTheirWay() || document.querySelector('[data-unsaved="true"]')); i++) await new Promise((done) => setTimeout(done, 50));
+  // A save that is on its way would be cut off, so it has two seconds, and longer where it asks something itself. Between two steps of one save, as a
+  // file that is stored and then attached, nothing is on its way for a moment: so it has to be quiet twice.
+  for (let i = 0, quiet = 0; i < 40 && quiet < 2;) {
+    await new Promise((done) => setTimeout(done, 50));
+    if (questionOpen()) continue;
+    i++;
+    quiet = changesOnTheirWay() || document.querySelector('[data-unsaved="true"]') ? 0 : quiet + 1;
+  }
   // A save that the server refused leaves no mark on its field, only the offer to copy what was typed, which would go with the page.
   const typed = changesOnTheirWay() || document.querySelector(TYPED) || notify.typedOffer() || [...holders].some((holds) => holds());
   if (await confirmReload(typed ? "A text on this page is not saved." : undefined)) window.location.reload();

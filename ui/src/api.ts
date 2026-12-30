@@ -362,13 +362,17 @@ async function failure(res: Response, method: string): Promise<ApiError> {
 async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer> {
   if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
   changes++;
-  const res = await fetch("/api/attachments", {
-    method: "POST",
-    body: file,
-    headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
-  }).finally(() => changes--);
-  if (!res.ok) throw await failure(res, "POST");
-  return (await res.json()) as UploadAnswer;
+  try {
+    const res = await fetch("/api/attachments", {
+      method: "POST",
+      body: file,
+      headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
+    });
+    if (!res.ok) throw await failure(res, "POST");
+    return (await res.json()) as UploadAnswer;
+  } finally {
+    changes--;
+  }
 }
 
 /** The export that `made.hash` names, as a file (PRO-18): dp gives it once. A page can be tens of MB, so it comes as it is, not as JSON. */

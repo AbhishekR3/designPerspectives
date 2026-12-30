@@ -222,7 +222,9 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
     setProblems(null);
     try {
       const { task, level, container } = request;
-      onDraft(await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined));
+      const made = await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined);
+      setPasted("");
+      onDraft(made);
     } catch (e) {
       setProblems(problemsOf(e));
     } finally {

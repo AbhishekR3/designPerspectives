@@ -5,7 +5,7 @@
  */
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { api, madeIn, type MadeIn } from "../api";
+import { api, ApiError, madeIn, type MadeIn } from "../api";
 import { AttachmentStrip } from "../common/Attachments";
 import { CopyButton } from "../common/CopyButton";
 import { DECISION_PARTS, changedMeanwhile, nextStatuses, partWhat, standsThere, willReplace, type DecisionPartId } from "../common/decisionText";
@@ -132,10 +132,19 @@ export function DecisionDocument(p: DocumentProps) {
 
   const nameOf = (id: string) => items?.find((x) => x.id === id)?.text ?? objectName(state, id) ?? id;
   // A change belongs to the project and the version it was begun in: `at` is taken before the first wait, never after one.
+  /** The decision as it is stored now; null when that cannot be asked (the save says why). One that is gone or cannot be read takes no change (false): a
+   *  refused save would load the page again, and what is typed would go with it. */
+  const stored = async (at: MadeIn, what: string): Promise<Decision | null | false> => {
+    const now = await api.decision(d.id, at).catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? false : null));
+    if (now && now.error === undefined) return now;
+    if (now === null) return null;
+    notify.error(`${now ? `The file of decision ${d.id} cannot be read now: ${now.error}` : `Decision ${d.id} is not there any more`}. ${capital(what)} was not saved.`);
+    return false;
+  };
   /** Reads the decision again before a change, and asks when somebody else changed the same meanwhile. */
   const mayWrite = async (at: MadeIn, base: Decision, body: object, what: string, goOn: string): Promise<{ yes: boolean; now: Decision | null }> => {
-    // Not to be read: then the save says why.
-    const now = await api.decision(d.id, at).catch(() => null);
+    const now = await stored(at, what);
+    if (now === false) return { yes: false, now: null };
     const changed = now ? changedMeanwhile(base, now, body) : [];
     if (!now || !changed.length) return { yes: true, now };
     const yes = await confirmDialog({
@@ -186,7 +195,8 @@ export function DecisionDocument(p: DocumentProps) {
     const { text, alternative, met } = d.triggers[i]!;
     const made = madeIn(state.model.ref);
     ticks.current = ticks.current.then(async () => {
-      const now = await api.decision(d.id, made).catch(() => d);
+      const now = (await stored(made, "the tick")) ?? d;
+      if (!now) return;
       const same = (t: Decision["triggers"][number] | undefined) => t?.text === text && t.alternative === alternative;
       const at = same(now.triggers[i]) ? i : now.triggers.findIndex(same);
       if (at < 0) {

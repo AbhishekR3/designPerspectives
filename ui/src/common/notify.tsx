@@ -98,14 +98,15 @@ export const notify = {
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text); // there is no clipboard over plain http to another computer
-        typedOffer = null; // the button stays, and the text is not lost any more
+        if (typedOffer === offer) typedOffer = null; // the button stays, and the text is not lost any more
         notify.success("Copied what you typed");
       } catch {
         notify.report(`Copying is not allowed here. What you typed:\n${text}`);
       }
     };
-    typedOffer = { label: "Copy what you typed", run: () => void copy() };
-    set({ errorAction: typedOffer });
+    const offer: ErrorAction = { label: "Copy what you typed", run: () => void copy() };
+    typedOffer = offer;
+    set({ errorAction: offer });
   },
   /** That button, while it is on screen: for a second message about the same loss. */
   typedOffer: (): ErrorAction | null => (typedOffer && snap.errorAction === typedOffer ? typedOffer : null),

@@ -521,6 +521,47 @@ test.describe("while a part is open", () => {
     const kept = (await field(page, "context").count()) ? await field(page, "context").inputValue() : "";
     if (kept !== "Typed for nothing") await expect(page.getByTestId("error-action")).toHaveText("Copy what you typed");
   });
+
+  test("a part with several fields keeps them all when the decision is gone at the save, and a second save says the same", async ({ page, server }) => {
+    await showDecision(page, server, "0004");
+    await openPart(page, "alternatives");
+    await page.getByTestId("decision-alt-0-name").fill("Another provider");
+    await page.getByTestId("decision-alt-0-if").fill("They sign");
+    await call(server, "DELETE", "/decisions/0004");
+    for (let i = 0; i < 2; i++) {
+      await page.getByTestId("decision-save").click();
+      await expect(page.getByTestId("error")).toContainText("Decision 0004 is not there any more.");
+      await expect(page.getByTestId("decision-alt-0-name")).toHaveValue("Another provider");
+      await expect(page.getByTestId("decision-alt-0-if")).toHaveValue("They sign");
+      await page.waitForTimeout(300);
+    }
+    await expect(editor(page)).toBeVisible();
+  });
+
+  test("a decision whose file cannot be read meanwhile keeps what is typed, at the save and as the window comes back, until the file is mended", async ({ page, server }) => {
+    const dir = path.join(server.root, "architecture/decisions");
+    const file = path.join(
+      dir,
+      fs.readdirSync(dir).find((f) => f.startsWith("0002"))!,
+    );
+    const whole = fs.readFileSync(file, "utf-8");
+    await showDecision(page, server, "0002");
+    await openPart(page, "context");
+    await field(page, "context").fill("Typed here");
+    fs.writeFileSync(file, whole.replace(/^---\n/, "---\n<<<<<<< ours\n"));
+    await page.getByTestId("decision-save").click();
+    await expect(page.getByTestId("error")).toContainText("The file of decision 0002 cannot be read now");
+    await expect(field(page, "context")).toHaveValue("Typed here");
+    await page.getByTestId("decision-0002").focus();
+    const asked = page.waitForResponse((r) => r.url().endsWith("/api/state"));
+    await comeBack(page);
+    await asked;
+    await expect(page.getByTestId("error")).toContainText("What you typed is still here.");
+    await expect(field(page, "context")).toHaveValue("Typed here");
+    fs.writeFileSync(file, whole);
+    await savePart(page);
+    expect(await stored(server, "0002")).toMatchObject({ context: "Typed here" });
+  });
 });
 
 test("a text that looks like a key is asked about in one line, and Go back keeps the old one", async ({ page, server }) => {

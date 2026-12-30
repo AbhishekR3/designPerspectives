@@ -522,7 +522,14 @@ export function AddConnection({ direction, self, state, mutate }: { direction: "
       </label>
       <label className="field">
         <span>Description</span>
-        <input type="text" value={description} placeholder="Uses" onChange={(e) => setDescription(e.target.value)} data-testid={`add-${direction}-description`} />
+        <input
+          type="text"
+          value={description}
+          placeholder="Uses"
+          onChange={(e) => setDescription(e.target.value)}
+          data-typed={description.trim() ? "true" : undefined}
+          data-testid={`add-${direction}-description`}
+        />
       </label>
       <div className="row">
         <button className="small" disabled={!chosen || busy} aria-busy={busy} onClick={submit} data-testid={`add-${direction}-submit`}>

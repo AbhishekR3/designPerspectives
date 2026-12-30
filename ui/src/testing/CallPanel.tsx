@@ -161,7 +161,7 @@ export function CallPanel({
   const acts = actLines(call);
 
   return (
-    <div className="panel-body call-panel" data-typed={held && (hasReq || hasRes || mine.body.trim()) ? "true" : undefined} data-testid="call-panel">
+    <div className="panel-body call-panel" data-typed={(held || again) && (hasReq || hasRes || mine.body.trim()) ? "true" : undefined} data-testid="call-panel">
       <div className="row between">
         <div className="panel-kind">Call #{call.seq}</div>
         <button className="small ghost" onClick={onClose} data-testid="call-close">

@@ -200,6 +200,14 @@ test.describe("Reload with something typed", () => {
         await page.getByTestId("bmo-chat-input").fill("Why does the web application need the API?");
       },
     ],
+    [
+      "a link of a part that was not added",
+      async (page: Page) => {
+        await node(page, BOX).click();
+        await page.locator(".p-section-head", { hasText: "Links" }).click();
+        await page.getByPlaceholder("https://").last().fill("https://example.com/runbook");
+      },
+    ],
     ["what a person writes about the system, also when its page is closed", (page: Page) => describe(page, "Shops order, a warehouse sends")],
   ] as const)
     test(`${what} asks`, async ({ page }) => {
@@ -226,6 +234,21 @@ test.describe("Reload with something typed", () => {
     expect(await isSame(page)).toBe(true);
     await expect(page.getByTestId("project-new-name")).toHaveValue("Cards");
     await page.close();
+  });
+
+  test("a save that asks a question itself is waited for, however long the answer takes, and then nothing is asked", async ({ page, server }) => {
+    await withNotice(page);
+    await page.evaluate(() => (window.location.hash += "?p=decisions/0002"));
+    await page.getByTestId("decision-change-title").click();
+    await page.getByTestId("decision-title").fill("Mine");
+    const other = await fetch(`${server.url}api/decisions/0002`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Theirs" }) });
+    expect(other.ok).toBe(true);
+    await reload(page).click();
+    await expect(page.getByTestId("dialog")).toContainText("Save over another change?");
+    await page.waitForTimeout(2600);
+    await page.getByTestId("dialog-confirm").click();
+    await reloaded(page);
+    expect(((await api(server, "/decisions/0002")) as { title: string }).title).toBe("Mine");
   });
 
   test("a save that the server refuses is not lost without a word: Reload asks", async ({ page, server }) => {

@@ -224,6 +224,25 @@ test.describe("in a project", () => {
     }
   });
 
+  test("over a decision it is the same with an entry of the card open and the keyboard in an open part, which keeps its text", async ({ page, server }) => {
+    await openDiagram(page, "landscape");
+    await page.goto(`${server.url}#/d/landscape?p=decisions/0002`);
+    await expect(page.locator(".page h1")).toBeFocused();
+    await page.keyboard.press("?");
+    await entry(page, "keys").press("Enter");
+    await page.getByTestId("decision-change-context").press("Enter");
+    const text = page.getByTestId("decision-context");
+    await text.fill("Another context");
+    for (const open of ["one step back", "closed"]) {
+      await page.keyboard.press("Escape");
+      await expect(text, open).toHaveValue("Another context");
+      await expect(page.getByTestId("dialog"), open).toHaveCount(0);
+      await text.focus();
+    }
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator(".page")).toBeVisible();
+  });
+
   test("over the checklist its key shows the checklist again, and the next press closes it", async ({ page }) => {
     await openDiagram(page, "landscape");
     const checklist = page.getByTestId("checklist-card");

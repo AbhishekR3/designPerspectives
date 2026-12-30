@@ -98,6 +98,7 @@ export function ReferenceLocalButton({
             <input
               type="text"
               value={path}
+              data-typed={path.trim() ? "true" : undefined}
               placeholder="~/Documents/report.pdf"
               autoFocus
               onChange={(e) => {

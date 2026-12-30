@@ -112,12 +112,12 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
 
   // Escape, taken on the way down and only for the page's own focus (as on the Findings page). It cancels the part that is
   // open, which asks first when a text with a Save button was changed; else it closes the page, but never from a field, the
-  // New decision form or an open menu.
+  // New decision form or an open menu. The help card lies over the page, so it is closed first.
   const root = useRef<HTMLDivElement>(null);
   const partEscape = useRef<(() => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen()) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen() || document.querySelector(".help-card")) return;
       const t = e.target instanceof Element ? e.target : null;
       if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="open-decisions"]')) return;
       if (creating || root.current?.querySelector('[role="menu"]')) return;
