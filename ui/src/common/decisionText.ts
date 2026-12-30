@@ -3,7 +3,16 @@
  * changed meanwhile, and its history.
  */
 
-import { DECISION_STATUS_LABEL, DECISION_STATUSES, type Decision, type DecisionAlternative, type DecisionCommit, type DecisionStatus, type DecisionTrigger } from "../../../src/shared/types.js";
+import {
+  DECISION_KIND_INFO,
+  DECISION_STATUS_LABEL,
+  DECISION_STATUSES,
+  type Decision,
+  type DecisionAlternative,
+  type DecisionCommit,
+  type DecisionStatus,
+  type DecisionTrigger,
+} from "../../../src/shared/types.js";
 import { changedFields } from "./historyText.js";
 import { impactWords } from "./impactText.js";
 
@@ -71,9 +80,10 @@ export function changedMeanwhile(opened: Decision, now: Decision, sent: object):
 export function standsThere(d: Decision, fields: readonly (keyof Decision)[], name: (id: string) => string): string[] {
   const lines = fields.flatMap((k): string[] => {
     if (k === "status") return [DECISION_STATUS_LABEL[d.status]];
+    if (k === "kind") return [DECISION_KIND_INFO[d.kind].label];
     if (k === "impactsRaw") return d.impactsRaw === undefined ? [] : [d.impactsRaw];
     if (k === "impacts") return d.impacts.length ? [impactWords(d.impacts)] : [];
-    if (k === "alternatives") return d.alternatives.map((a) => [a.name, a.whyNot, ...a.wouldChooseIf].filter(Boolean).join("; "));
+    if (k === "alternatives") return d.alternatives.map((a) => [a.name, a.whyNot, ...a.wouldChooseIf, a.notes].filter(Boolean).join("; "));
     if (k === "triggers") return d.triggers.map((t) => `${t.text}${t.met ? " (happened)" : ""}`);
     if (k === "links") return d.links.map((l) => [l.title, l.target].filter(Boolean).join(": "));
     const v = d[k];

@@ -656,7 +656,7 @@
 }
 :where(:root[data-narrow]) .dec-layout,
 :where(.canvas-wrap[data-cw="xs"]) .dec-layout {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
 }
 :where(:root[data-narrow]) .dec-list,
@@ -2840,6 +2840,15 @@ span.bmo-cite {
   display: grid;
   gap: var(--space-2);
 }
+.dec-links,
+.dec-alt,
+.dec-triggers {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.dec-links button.link {
+  white-space: normal;
+}
 .dec-link-path {
   overflow-wrap: anywhere;
 }
@@ -4485,6 +4494,8 @@ tr:hover .stars-clear,
 }
 .dec-add-rule select {
   max-width: 100%;
+  min-width: 0;
+  width: 100%;
 }
 .dec-followed ul {
   margin: var(--space-1) 0;
