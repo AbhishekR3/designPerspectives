@@ -5938,6 +5938,12 @@ export interface NotesResponse {
 /** What a search result is: a box or line of the model, a sticky note, a decision, a comment thread, a role of the project, a reference note, or a section of dp's own docs. In the order of a tie. */
 export const FIND_KINDS = ["element", "relationship", "sticky", "decision", "comment", "role", "reference", "doc"] as const;
 export type FindKind = (typeof FIND_KINDS)[number];
+/** The most hits that `GET /api/find` gives: of all kinds together, and when it is asked for one kind alone. And the most files with `files=all`. */
+export const FIND_MAX = 50;
+export const FIND_KIND_MAX = 1000;
+export const FIND_FILES_MAX = 200;
+/** How many hits there are of each kind that was looked for, with those that the limit left out. A kind with none is not in it. */
+export type FindCounts = Partial<Record<FindKind, number>>;
 
 /** One search result (`dp find`, `GET /api/find`, the chat's `find`). Ranked by score, ties by kind then id. */
 export interface BmoFindHit {
@@ -5970,11 +5976,15 @@ export interface FindFile {
   text: string;
   /** The words of the search that are in the piece or in the file's name, in small letters. */
   words: string[];
+  /** In how many places of this file the words are, when that is more than are listed. */
+  places?: number;
 }
 
 /** The files behind a `find`, best first: pieces of the code folder, then attached files. */
 export interface FindFiles {
   files: FindFile[];
+  /** How many files match, of those that were gone through, when that is more than are listed. */
+  total?: number;
   /** Why not every file was gone through, in words; null when all were. Files too large to index, minified and binary ones count as gone through. */
   cut: string | null;
   /** Why the code folder, or the attached files, could not be searched, in words. */
@@ -6041,6 +6051,7 @@ export interface HelpSearchHit {
 export interface FindResponse {
   query: string;
   hits: BmoFindHit[];
+  counts: FindCounts;
   /** Wave 14b: pieces of the code and the docs in the code folder, and attached files. */
   files: FindFiles;
 }

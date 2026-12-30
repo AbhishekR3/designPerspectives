@@ -1,4 +1,4 @@
-/** The search of the page asked for in two halves (Wave 38b, CAN-14): `GET /api/find?files=0` answers from the model alone, at once and with the same hits, and reads no file; every other value searches the files as before. */
+/** The search of the page asked for in two halves (Wave 38b, CAN-14): `GET /api/find?files=0` answers from the model alone, at once and with the same hits, and reads no file; every other value but `all` (find-all-of-a-kind.test.ts) searches the files as before. */
 
 import fs from "node:fs";
 import path from "node:path";

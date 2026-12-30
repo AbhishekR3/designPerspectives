@@ -4,13 +4,18 @@
  *
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
- *   GET /api/find?q=[&kinds=][&limit=][&files=0][&docs=use]
+ *   GET /api/find?q=[&kinds=][&limit=][&files=0|all][&docs=use]
  *                                          ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
  *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/);
  *                                          with `files=0` they are not searched, and `files` is null (Wave 38b).
  *                                          `docs=use`: of the docs only what a person who uses dp reads (`helpForUse`: no decisions, changelog or contributing).
- *                                          `kinds`: only these, FIND_KINDS with a comma between; `limit`: at most this many hits, 1 to 50 (default 20)
+ *                                          `kinds`: only these, FIND_KINDS with a comma between; `limit`: at most this many hits, 1 to 50 (default 20),
+ *                                          and up to 1,000 with exactly one kind: a page can show all of a kind. A higher limit costs only the bytes
+ *                                          of the answer (about 280 KB for 1,000), because every search ranks all there is.
+ *                                          `counts`: how many hits there are of each kind, with those that `limit` left out.
+ *                                          `files=all`: of the files the best 200, each once and with at most 5 of its places, in place of the best 10 pieces;
+ *                                          `total` and `places` say what is not listed. The time that the search may take is the same.
  *   GET /api/context?target=[&for=explain|review|code|agent][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
  *   GET /api/context[?format=json]         no target and no file: the overview of the version shown, for a coding agent (Wave 36)
@@ -46,7 +51,9 @@ import { tokenize } from "../../core/wordIndex.js";
 import { boundedText, helpExcerpt } from "../../shared/helpText.js";
 import {
   BMO_ASK_LIMITS,
+  FIND_KIND_MAX,
   FIND_KINDS,
+  FIND_MAX,
   type BmoCommandResult,
   type ContextFileResponse,
   type ContextOverviewResponse,
@@ -82,17 +89,17 @@ function queryOf(c: Context, name = "q", max = QUERY_CHARS): string {
   return q;
 }
 
-/** The most hits that `GET /api/find` gives when it is asked for a number of them. */
-const FIND_MAX = 50;
-
 /** Which hits `GET /api/find` gives; undefined and null: as without the parameter. */
 function hitsOf(c: Context): { limit: number | undefined; kinds: ReadonlySet<FindKind> | null } {
+  const list = c.req.query("kinds")?.split(",");
+  const named = list?.map((kind) => kind.trim());
+  if (named && !named.every(isFindKind)) throw new HttpError(422, `"kinds" must be one or more of ${FIND_KINDS.join(", ")}, with a comma between them.`);
+  const kinds = named ? new Set(named) : null;
   const n = c.req.query("limit");
-  if (n !== undefined && !(/^\d{1,2}$/.test(n) && Number(n) >= 1 && Number(n) <= FIND_MAX)) throw new HttpError(422, `"limit" must be a whole number from 1 to ${FIND_MAX}.`);
-  const list = c.req.query("kinds");
-  const kinds = list?.split(",").map((kind) => kind.trim());
-  if (kinds && !kinds.every(isFindKind)) throw new HttpError(422, `"kinds" must be one or more of ${FIND_KINDS.join(", ")}, with a comma between them.`);
-  return { limit: n === undefined ? undefined : Number(n), kinds: kinds ? new Set(kinds) : null };
+  const most = kinds?.size === 1 ? FIND_KIND_MAX : FIND_MAX;
+  if (n !== undefined && !(/^\d{1,4}$/.test(n) && Number(n) >= 1 && Number(n) <= most))
+    throw new HttpError(422, `"limit" must be a whole number from 1 to ${most}${most === FIND_MAX ? `, or to ${FIND_KIND_MAX} with exactly one of "kinds"` : ""}.`);
+  return { limit: n === undefined ? undefined : Number(n), kinds };
 }
 
 /** `GET /api/help/search`: needs no project, so a hub registers it too. */
@@ -192,6 +199,7 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
       source: s.code,
       gate: () => searchGate({ project, view: { code: s.code, src: s.src } }),
       attached: attached(),
+      all: c.req.query("files") === "all",
       signal: c.req.raw.signal,
     });
   };
@@ -203,7 +211,7 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     // `files=0`: the search of the page asks for the files by themselves, because searching them takes longer (CAN-14).
     const files = c.req.query("files") === "0" ? null : await inFiles(c, q);
     const context = { ...commandContext(), corpus, forAgent: ctx.who(c).agent !== undefined };
-    return c.json({ query: q, hits: findAll(context, q, limit, kinds), files } satisfies FindResponse | FindResponseNoFiles);
+    return c.json({ query: q, ...findAll(context, q, limit, kinds), files } satisfies FindResponse | FindResponseNoFiles);
   });
 
   /** What the person sees, asked again after something waited: 409 when it is something else by now. */
