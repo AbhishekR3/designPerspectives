@@ -291,13 +291,24 @@ export async function readPng(page: Page, file: string, areas: readonly Area[] =
   );
 }
 
-/** The logos inside `of`, once they are drawn: which technology each stands before, by the word behind it. */
+/** The logos inside `of`, once they are drawn: which technology each stands before, by the word behind it, and what is wrong with it. A logo of which no part shows may be cut off with its name. */
 export async function logosIn(of: Locator): Promise<string[]> {
   await expect(of.locator(".tech-logo").first()).toBeAttached();
   await expect(of.locator("span.tech-logo")).toHaveCount(0);
   return of.locator("img.tech-logo").evaluateAll(async (all) => {
     await Promise.all((all as HTMLImageElement[]).map((i) => i.decode()));
-    return (all as HTMLImageElement[]).map((i) => `${i.parentElement!.textContent}${i.alt === "" && i.naturalWidth > 0 ? "" : " (not drawn, or named)"}`);
+    return (all as HTMLImageElement[]).map((i) => {
+      const { left, right, top, bottom, height } = i.getBoundingClientRect();
+      const cut = (e: Element | null): boolean => {
+        if (!e) return false;
+        const r = e.getBoundingClientRect();
+        // Below or beside what is seen of a list that can be scrolled: that is no cut.
+        const scrolls = /auto|scroll/.test(getComputedStyle(e).overflowY);
+        const part = left < r.right && right > r.left && (top < r.top - height * 0.03 || bottom > r.bottom + height * 0.03);
+        return (getComputedStyle(e).overflowY !== "visible" && !scrolls && part) || cut(e.parentElement);
+      };
+      return `${i.parentElement!.textContent}${i.alt === "" && i.naturalWidth > 0 ? "" : " (not drawn, or named)"}${cut(i.parentElement) ? " (cut through)" : ""}`;
+    });
   });
 }
 

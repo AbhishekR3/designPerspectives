@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { detailAt, detailSizes, type Detail, type NameSize } from "../../ui/src/canvas/detail.js";
+import { roomIn } from "../../ui/src/canvas/boxFit.js";
+import { detailAt, detailSizes, type BoxText, type Detail, type NameSize } from "../../ui/src/canvas/detail.js";
 import { textWidth, wrapLines } from "../../ui/src/canvas/labelSize.js";
 import { LAYOUT_LIMITS as L } from "../../ui/src/layoutLimits.js";
 
@@ -48,27 +49,29 @@ describe("the level at a zoom", () => {
   });
 });
 
-/**
- * The room that a box of the usual size, 225 x 120 (`NODE_W` and `NODE_H` in ui/src/canvas/layout.ts), leaves for its texts: without the insets of its
- * shape (`shapeInset` in typeSymbols.tsx) and, for a person, of the badge (`PERSON_TOP` in BoxesAndLines.tsx).
- */
+/** The room that a box of the usual size, 225 x 120 (`NODE_W` and `NODE_H` in ui/src/canvas/layout.ts), leaves for its texts, as BoxesAndLines.tsx asks for it. */
+const roomOf = (type: string) => {
+  const { w, h, spare } = roomIn(type, 225, 120);
+  const air = type === "person" ? 0 : 4;
+  return { w, h: h - air, spare: spare * 2 + air };
+};
 const ROOMS = {
-  box: { w: 201, h: 100 },
-  person: { w: 201, h: 88 },
-  database: { w: 201, h: 68.4 },
-  queue: { w: 165, h: 100 },
-  web: { w: 201, h: 80 },
-  mobile: { w: 185, h: 70 },
-  pipeline: { w: 175, h: 100 },
-  document: { w: 185, h: 96 },
-  service: { w: 189, h: 100 },
-  cloud: { w: 162, h: 76.8 },
+  box: roomOf("box"),
+  person: roomOf("person"),
+  database: roomOf("database"),
+  cache: roomOf("cache"),
+  storage: roomOf("storage"),
+  queue: roomOf("queue"),
+  pipeline: roomOf("pipeline"),
+  document: roomOf("document"),
+  cloud: roomOf("cloud"),
 };
 type Shape = keyof typeof ROOMS;
 const SHAPES = Object.keys(ROOMS) as Shape[];
 const BOX = ROOMS.box;
 const NEAR = 14;
-const sizes = (name: string, o: Partial<Parameters<typeof detailSizes>[0]> = {}) => detailSizes({ name, second: "Container", size: NEAR, symbol: true, ...BOX, ...o });
+const sizes = (name: string, { second = "Container", ...o }: Partial<Omit<BoxText, "second"> & { second: string }> = {}) =>
+  detailSizes({ name, second: textWidth(second, 1), size: NEAR, symbol: true, ...BOX, ...o });
 
 /** In canvas.css: the height of a line of a name. A name is drawn a little bolder than the widths were measured. */
 const LINE = 1.15;
@@ -151,8 +154,8 @@ describe("the size of a name", () => {
   it("a box with less room has a smaller name: a person, a database, a queue, a cloud", () => {
     const far = (name: string, shape: Shape) => sizes(name, ROOMS[shape]).far.size;
     for (const [name, smaller] of [
-      ["Personal Banking Customer", ["person", "database", "mobile", "cloud"]],
-      ["Payment Event Store", ["queue", "database", "mobile", "cloud"]],
+      ["Personal Banking Customer", ["person", "database", "cache", "storage", "cloud"]],
+      ["Payment Event Store", ["queue", "cache", "storage", "cloud"]],
     ] as const)
       for (const shape of smaller) expect(far(name, shape), `${name}, ${shape}`).toBeLessThan(far(name, "box"));
     // Less room makes a name smaller step by step, never larger.
@@ -195,13 +198,12 @@ describe("the size of a name", () => {
       { size: 40, lines: 2 },
       { size: 40, lines: 2 },
     ]);
-    // 10 above and 10 below the room for texts are still in a box.
     for (const shape of SHAPES)
       for (let size = 14; size <= 40; size++)
         for (const name of ["Internet Banking System", ...LONGER]) {
-          const { h } = ROOMS[shape];
+          const { h, spare } = ROOMS[shape];
           for (const at of Object.values(sizes(name, { ...ROOMS[shape], size })).filter((v) => typeof v === "object" && v !== null))
-            if (at.lines > 1) expect(at.lines * at.size * LINE, `${name}, ${shape}, ${size}`).toBeLessThanOrEqual(h + 20);
+            if (at.lines > 1) expect(at.lines * at.size * LINE, `${name}, ${shape}, ${size}`).toBeLessThanOrEqual(h + spare);
         }
   });
 
@@ -217,7 +219,7 @@ describe("the size of a name", () => {
         for (let size = 8; size <= 40; size++)
           for (let w = 1; w <= 120; w++) {
             const { lines, widest } = wrapLines(name, size, w);
-            const s = detailSizes({ name, second: "Container", size, symbol: true, w, h: 100 });
+            const s = detailSizes({ name, second: 5, size, symbol: true, w, h: 100, spare: 14 });
             const all = [lines, widest, s.middle.width, s.middle.lines, s.far.width, s.far.lines];
             tried++;
             if (!all.every((v) => Number.isFinite(v) && v > 0)) wrong.push([name, size, w, all]);

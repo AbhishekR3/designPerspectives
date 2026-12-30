@@ -297,7 +297,7 @@ test.describe("an exported page", () => {
     // A box with no room for its kind and its marks: their sizes are held while a picture is taken, and let go after it.
     const inside = page.getByTestId("node-api-application").locator(".c4-content");
     await inside.evaluate((e) => (e.style.bottom = "65%"));
-    const noRoom = () => inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom));
+    const noRoom = () => inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().left >= e.getBoundingClientRect().right));
     expect(await asNear(page, noRoom)).toBe(true);
     const before = await inside.evaluate((e) => e.outerHTML);
     const cut = await readSvg(page, await take(page, "svg"));

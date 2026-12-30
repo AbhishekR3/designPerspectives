@@ -15,9 +15,9 @@ const LINE = 13.65; // 10.5px at line-height 1.3
 const TECH_FONT = 9.5;
 const TECH_H = 12.4;
 const TECH_ICON = 13; // icon 10px + gap 3px
-/** Stands for the logo before a name: `.tech-logo` in a diagram is 1.3 times as wide as the font is high, and has 0.3 behind it. A character that no text has. */
+/** Stands for the logo before a name: `.tech-logo` in a diagram is 1.35 times as wide as the font is high, and has 0.3 behind it. A character that no text has. */
 const LOGO = "\ue000";
-const LOGO_WIDTH = 1.6;
+const LOGO_WIDTH = 1.65;
 const BADGE_FONT = 10;
 const BADGE_FRAME = 12; // padding 5 + 5, border 1 + 1
 const BADGE_ROW = 15;

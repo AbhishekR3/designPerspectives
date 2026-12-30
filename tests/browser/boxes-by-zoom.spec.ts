@@ -35,7 +35,7 @@ async function zoomTo(page: Page, zoom: number, at?: Locator): Promise<void> {
   await expect.poll(async () => Math.abs((await zoomOf(page)) / zoom - 1)).toBeLessThan(0.002);
 }
 
-/** The texts of a part that a person sees: none that is cut to nothing, clear, or moved out of its mark or its line. */
+/** The texts of a part that a person sees: none that is cut to nothing, clear, or moved out of its mark or its line. The technologies of a box are one text. */
 const seen = (part: Locator): Promise<string[]> =>
   part.evaluate((root) => {
     const gone = (e: Element): boolean => {
@@ -44,15 +44,19 @@ const seen = (part: Locator): Promise<string[]> =>
     };
     const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const out: string[] = [];
+    let line: Element | null = null;
     while (words.nextNode()) {
       const around = words.currentNode.parentElement!;
       if (gone(around)) continue;
+      const before = line;
+      line = around.closest(".c4-tech");
       const range = document.createRange();
       range.selectNodeContents(words.currentNode);
       const { left, right, top, bottom } = around.getBoundingClientRect();
-      if ([...range.getClientRects()].some((r) => r.width && r.left < right && r.right > left && r.top < bottom && r.bottom > top)) out.push(words.currentNode.textContent!.trim());
+      if ([...range.getClientRects()].some((r) => r.width && r.left < right && r.right > left && r.top < bottom && r.bottom > top))
+        out.push((line && line === before ? out.pop() : "") + words.currentNode.textContent!);
     }
-    return out.filter(Boolean);
+    return out.map((t) => t.trim()).filter(Boolean);
   });
 const inBox = (page: Page, id: string) => seen(node(page, id).locator(".c4-content"));
 /** Every box with the texts in it that a person sees, by its ID. */
@@ -88,7 +92,7 @@ test.describe("the three levels", () => {
     await isAt(page, "near");
     const near = await size();
     expect((await inBox(page, "single-page-application")).join(" ")).toMatch(/^Single-Page Application Provides .* Container · JavaScript, Angular \$40\/mo ★ Scalability$/);
-    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* Sensitive: confidential Used hourly/);
+    expect((await inBox(page, API)).join(" ")).toMatch(/^API Application Provides .* \$1,210\/mo .* Sensitive: confidential \+3$/);
     expect(await seenLabels(page)).toHaveLength(await page.locator(".edge-label").count());
 
     await zoomTo(page, MIDDLE);

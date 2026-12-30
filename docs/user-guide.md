@@ -1341,7 +1341,10 @@ diagram.
   soft glow instead, so you can tell the two apart, also when one box is both. Where the keyboard is, a ring stands around the outline. Orange
   is never a selection: it marks what needs a look, such as a warning, a question, or what changed in a draft.
 - **A diagram that is zoomed out says less, and says it larger**, so that a large one can be read too. Boxes and lines keep their size and place.
-  - Close up (from 65%) you see everything.
+  - Close up (from 65%) you see everything that its box has room for. Nothing is cut through: when a box is too small, the second line of the
+    description goes first, then the marks that only tell more, such as notes and cost, then the rest of the description. The name, the technology and
+    the marks that warn stay as long as they can. **+2** at the end of the marks counts the ones that are left out: point at it to read them, or
+    make the box larger. In a very small box the marks stand on its lower edge, and those that warn are icons there. The panel always has everything.
   - In the middle (from 40%) a box has its symbol, its name and its technology, or what kind of box it is where it has none. Lines keep their labels.
   - From far away a box has only its name, as large as it fits, and lines have no labels.
   - This goes by itself; there is no switch. How a diagram opens depends on its size and your window: a large one opens from far away, a small one
@@ -1352,14 +1355,14 @@ diagram.
   - What warns or tells a state stays at every zoom: the colour and the text badge of an overlay, the status in a draft, comments, "connects to parts you
     cannot see", and, as an icon, sensitive data and a changed contract. Cost, driving characteristics, "Used by", notes, tradeoffs and code show close up only.
   - From far away "3 inside" shows when you point at the box or select it.
-  - A downloaded picture and System Testing always show everything. The [Key](#the-key-and-downloaded-pictures) explains what the diagram shows close up. A
+  - A downloaded picture and System Testing always show what you see close up. The [Key](#the-key-and-downloaded-pictures) explains what the diagram shows close up. A
     screen reader reads the same at every zoom.
   - The larger labels of a selected box's lines can partly cover each other; point at one to bring it to the front.
 - **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Its lines
-  keep the colour of their kind, and a short glow runs along them the way they point (not when your computer asks
-  for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
+  keep the colour of their kind, and lights run along them the way they point, for as long as the box is selected (not
+  when your computer asks for less motion). Point at the label of a line: it says "In", "Out" or "In and out", as does its name for a
   screen reader.
-  Press Escape or the empty canvas to end it. The switch **Focus on the selected box** in the
+  Press Escape or the empty canvas to end it, and the lights with it. The switch **Focus on the selected box** in the
   [Key](#the-key-and-downloaded-pictures) turns it off; this browser remembers that. There is no focus with
   several boxes selected, on a box with no line, at a step of a flow, while an overlay's **Focus** is on, or in
   System Testing.
@@ -1598,7 +1601,7 @@ the diagram starts with. Pick it at the top. Five are built in:
   a colour should mean something, use a tag instead: the values of a tag group are in the key while its overlay is on.
 - **Download** saves the diagram as **PNG** or **SVG**. It is in the toolbar, and in the menu of a right-click on empty
   canvas. The picture has a title above the diagram and the key below it, so that people can read it without dp. It
-  shows everything, as close up, also when you download it [from far away](#editing-on-the-canvas).
+  shows what the diagram shows close up, also when you download it [from far away](#editing-on-the-canvas).
 - The title says what kind of diagram it is and of what, for example "Container diagram of Internet Banking System". Under
   it stand the C4 level and the day of the download. Where they apply, it also says which draft or older version it is and
   what it is compared with, which step of a flow it shows, how many boxes or lines a filter hides, and "Visible parts only"

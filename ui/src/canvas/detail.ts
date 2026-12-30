@@ -21,8 +21,6 @@ export function detailAt(zoom: number, was: Detail, l: Pick<LayoutLimits, "nearF
 /** The height of a line of a name, as a share of its size: `.c4-name` in canvas.css has the same at these levels. */
 const LINE = 1.15;
 const MOST_LINES = 3;
-/** How far a name at its size of near may reach over the room for texts, above and below together: the space between that room and the edge of a box. */
-const EDGES = 16;
 /** A name is a little bolder than the texts that the widths of the letters were measured with. */
 const BOLD = 1.02;
 /** The largest a name gets, so that a short one does not shout beside the others. */
@@ -49,19 +47,20 @@ export interface NameSize {
 
 export interface BoxText {
   name: string;
-  /** What stands under the name in the middle: the technology, or what kind of box it is. */
-  second: string;
+  /** How wide the line under the name in the middle is, for letters of size 1: the technologies (`techWidth` in boxFit.ts), or what kind of box it is. */
+  second: number;
   /** The size of the name near. It is never smaller at another level, so a name that fits near is never cut. */
   size: number;
   /** A symbol stands before the name (in the middle; far there is none). */
   symbol: boolean;
-  /** The room for text in the box. */
+  /** The room for text in the box, and how far a name at its size of near may reach over it, above and below together (boxFit.ts). */
   w: number;
   h: number;
+  spare: number;
 }
 
-/** The largest size, from `least` to `most`, at which a name fits into `h` and the width that a size leaves it. */
-function fitName(name: string, least: number, most: number, h: number, widthAt: (size: number) => number): NameSize & { whole: boolean } {
+/** The largest size, from that of near to `most`, at which the name fits into `h` and the width that a size leaves it. */
+function fitName({ name, size: least, spare }: BoxText, most: number, h: number, widthAt: (size: number) => number): NameSize & { whole: boolean } {
   const linesAt = (size: number, room = h) => Math.max(1, Math.min(MOST_LINES, Math.floor(room / (size * LINE))));
   // A line can end after a hyphen too.
   const words = name.replace(/-(?=\S)/g, "- ");
@@ -78,14 +77,14 @@ function fitName(name: string, least: number, most: number, h: number, widthAt: 
   const size = kept < WHOLE_FROM ? Math.max(kept, largest(Math.min(first, BROKEN_MAX), true)) : kept;
   const whole = size > least || (least * LINE <= h && fits(least));
   // At its size of near it gets every line that ends inside the box, and all the room when it seems too long: the letters are estimated a little wide, and it can still fit.
-  return { size, lines: linesAt(size, size > least ? h : h + EDGES), width: Math.ceil(whole ? wrap(size).widest : widthAt(size)), whole };
+  return { size, lines: linesAt(size, size > least ? h : h + spare), width: Math.ceil(whole ? wrap(size).widest : widthAt(size)), whole };
 }
 
 /** The sizes of the texts of a box in the middle and far. `second` is null where a second line has no room beside the name: then the symbol goes too. */
 export function detailSizes(t: BoxText): { middle: NameSize; second: number | null; far: NameSize } {
-  const second = Math.max(SECOND_MIN, Math.min(SECOND_MAX, Math.floor(t.w / Math.max(1, textWidth(t.second, 1)))));
+  const second = Math.max(SECOND_MIN, Math.min(SECOND_MAX, Math.floor(t.w / Math.max(1, t.second))));
   const beside = (size: number) => Math.max(1, t.w - (t.symbol ? size * SYMBOL + SYMBOL_GAP : 0));
-  const both = fitName(t.name, t.size, Math.max(t.size, MIDDLE_MAX), t.h - second * SECOND_LINE - SECOND_GAP, beside);
-  const alone = (most: number) => fitName(t.name, t.size, Math.max(t.size, most), t.h, () => Math.max(1, t.w));
+  const both = fitName(t, Math.max(t.size, MIDDLE_MAX), t.h - second * SECOND_LINE - SECOND_GAP, beside);
+  const alone = (most: number) => fitName(t, Math.max(t.size, most), t.h, () => Math.max(1, t.w));
   return { middle: both.whole ? both : alone(MIDDLE_MAX), second: both.whole ? second : null, far: alone(FAR_MAX) };
 }

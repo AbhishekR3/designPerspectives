@@ -160,6 +160,7 @@
   --layout-right-default: clamp(320px, 25vw, 320px);
   --layout-resizer: 5px;
   /* z-index scale */
+  --z-lights: -1; /* the lights on the lines of the selected box: over the frames, under every line, label and box */
   --z-panel-sticky: 1; /* what stays in place in a panel that scrolls */
   --z-person-badge: 2;
   --z-drill-mark: 2;

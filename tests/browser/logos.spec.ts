@@ -123,6 +123,50 @@ test("a logo stands before each technology that has one: on a line, in the overl
   await expect(names.filter({ hasText: "ISO 20022" }).locator(".tech-logo")).toHaveCount(0);
 });
 
+test("in a box the logos stand before the technologies near and in the middle, larger there, and far there is only the name", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const line = node(page, "single-page-application").locator(".c4-type");
+  const at = async (level: string) => {
+    await page.locator(".canvas[data-detail]").evaluate((e: HTMLElement, level) => (e.dataset.detail = level), level);
+    return line.evaluate((e) => {
+      const zoom = e.getBoundingClientRect().height / (e as HTMLElement).offsetHeight;
+      const of = (part: Element) => part.getBoundingClientRect().height / zoom;
+      return { logos: [...e.querySelectorAll("img")].map(of), letters: parseFloat(getComputedStyle(e).fontSize), clipped: getComputedStyle(e).clipPath !== "none" };
+    });
+  };
+  const near = await at("near");
+  expect(await logosIn(line)).toEqual(["JavaScript", "Angular"]);
+  await expect(line).toHaveText("Container · JavaScript, Angular");
+  const middle = await at("middle");
+  expect(await logosIn(line)).toEqual(["JavaScript", "Angular"]);
+  for (const { logos, letters } of [near, middle]) for (const h of logos) expect(h / letters).toBeCloseTo(1.35, 1);
+  expect(near.logos[0]).toBeGreaterThan(11.5);
+  expect(near.logos[0]).toBeLessThan(14.5);
+  expect(middle.logos[0]).toBeGreaterThan(near.logos[0]!);
+  expect((await at("far")).clipped).toBe(true);
+});
+
+test("a box with more technologies than it has room for: the names end in dots, and no logo is cut through", async ({ page, server }) => {
+  await send(server, "PATCH", "/elements/session-cache", { technology: ["Redis", "PostgreSQL", "Kubernetes", "Terraform", "Snowflake", "Databricks", "Elasticsearch"] });
+  await page.reload();
+  await openDiagram(page, "containers-internet-banking-system");
+  const line = node(page, "session-cache").locator(".c4-type");
+  for (const level of ["near", "middle"]) {
+    await page.locator(".canvas[data-detail]").evaluate((e: HTMLElement, level) => (e.dataset.detail = level), level);
+    expect(await logosIn(line)).toEqual(["Redis", "PostgreSQL", "Kubernetes", "Terraform", "Snowflake", "Databricks", "Elasticsearch"]);
+    expect(await line.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+    // Left out by the browser with the names behind the dots, or whole: what is at the right end of each logo that begins inside is the logo itself.
+    const halves = await line.evaluate((e) => {
+      const end = e.getBoundingClientRect().right;
+      return [...e.querySelectorAll("img")].filter((i) => {
+        const r = i.getBoundingClientRect();
+        return r.left < end && r.right > end && document.elementFromPoint((r.left + end) / 2, (r.top + r.bottom) / 2) === i;
+      }).length;
+    });
+    expect(halves, level).toBe(0);
+  }
+});
+
 test("a technology that is typed gets its logo at once, also with a version behind it, and several selected boxes have them too", async ({ page }) => {
   await openDiagram(page, DIAGRAM);
   await node(page, "session-cache").click();
@@ -155,6 +199,27 @@ test("on a colour that an overlay gives, and in a tag, a logo stands on a tile; 
   expect(white).not.toBe(black);
   expect(white).toContain('fill="#fff"');
   expect(await src(inTag)).toContain(`fill="${TILE.dark}"`);
+});
+
+test("in a box a logo stands on the box, and on a tile where an overlay or a person gave it a colour", async ({ page, server }) => {
+  await openDiagram(page, PAY);
+  const line = node(page, "single-page-application").locator(".c4-type");
+  const tiles = async () => {
+    await logosIn(line);
+    return line.locator("img").evaluateAll((all, tile) => all.map((i) => decodeURIComponent(i.getAttribute("src")!).includes(`fill="${tile}"`)), TILE.dark);
+  };
+  expect(await tiles()).toEqual([false, false]);
+  await page.getByTestId("dock-tech").click();
+  await page.getByTestId("overlay-@tech").click();
+  await expect(page.getByTestId("badge-single-page-application")).toBeVisible();
+  expect(await tiles()).toEqual([true, true]);
+  await page.getByTestId("overlay-@tech").click();
+  await expect(page.getByTestId("badge-single-page-application")).toHaveCount(0);
+  expect(await tiles()).toEqual([false, false]);
+  await send(server, "PUT", "/styles/single-page-application", { fill: "#ffcc00" });
+  await page.reload();
+  await openDiagram(page, PAY);
+  expect(await tiles()).toEqual([true, true]);
 });
 
 // ---------------------------------------------------------------- nothing moves
