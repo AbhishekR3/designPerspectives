@@ -33,7 +33,9 @@ export interface PromptOptions {
   validate?(value: string): string | null;
 }
 
-type Request = ({ kind: "confirm"; id: number; resolve(v: boolean): void } & ConfirmOptions) | ({ kind: "prompt"; id: number; resolve(v: string | null): void; typed?: string } & PromptOptions);
+/** What had the focus before the question came up for the first time: it can give way to another one and come back. */
+type Opened = { id: number; opener?: Element | null };
+type Request = (Opened & { kind: "confirm"; resolve(v: boolean): void } & ConfirmOptions) | (Opened & { kind: "prompt"; resolve(v: string | null): void; typed?: string } & PromptOptions);
 
 let queue: Request[] = [];
 let nextId = 1;
@@ -65,6 +67,7 @@ export function promptDialog(o: PromptOptions): Promise<string | null> {
 const keepTyped = (r: Request, text: string): void => {
   if (r.kind === "prompt") r.typed = text;
 };
+const openerOf = (r: Request): Element | null => (r.opener === undefined ? (r.opener = document.activeElement) : r.opener);
 /** Whether the question for a text that is open holds another text than the one it came with. */
 export function promptTyped(): boolean {
   const open = current();
@@ -87,6 +90,8 @@ export function DialogHost() {
 
 function DialogView({ req }: { req: Request }) {
   const [value, setValue] = useState(req.kind === "prompt" ? (req.typed ?? req.initial ?? "") : "");
+  // Read while rendering, before the field takes the focus.
+  const [opener] = useState(() => openerOf(req));
   const trimmed = value.trim();
   const problem = req.kind === "prompt" && trimmed ? (req.validate?.(trimmed) ?? null) : null;
   const canConfirm = req.kind === "confirm" || (!!trimmed && !problem);
@@ -126,7 +131,7 @@ function DialogView({ req }: { req: Request }) {
   });
 
   return (
-    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={described ? messageId : undefined}>
+    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={described ? messageId : undefined} opener={opener}>
       {described && (
         <div id={messageId}>
           {message && <p className="dialog-message">{message}</p>}

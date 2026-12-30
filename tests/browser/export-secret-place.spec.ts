@@ -311,10 +311,23 @@ test.describe("“Show it” leads to the very text", () => {
     await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
     await page.getByTestId("dialog-cancel").click();
     await expect(page.getByTestId("dialog-input")).toHaveValue("Bigger Bank");
-    await back(page).click();
+    await expect(page.getByTestId("dialog-input")).toBeFocused();
+    // A second press while the question waits is no second way: nothing opens under it, and the report is there after it.
+    await back(page).click({ clickCount: 2, delay: 5 });
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
     await confirmDialog(page);
     await expect(report(page)).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(1);
+    // The question for the name knows after another question too where the focus was before it.
+    await rows(page).filter({ hasText: "The name of the project" }).getByRole("button").click();
+    await page.getByTestId("dialog-input").fill("Bigger Bank");
+    await back(page).click();
+    await page.getByTestId("dialog-cancel").click();
+    await expect(page.getByTestId("dialog-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   });
 });
 
