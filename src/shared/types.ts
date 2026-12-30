@@ -5872,12 +5872,40 @@ export interface ExportLeftOut {
   never: string[];
 }
 
+/** What a text of an export belongs to. "project": the workspace itself; "settings": designperspectives.json. */
+export type ExportPlaceKind = "project" | "element" | "relationship" | "diagram" | "decision" | "reference" | "comment" | "checklist" | "settings";
+
+/**
+ * Where a text of an export stands, so that the page can lead to it: IDs, names of fields and numbers, never a text. For an ID that may be a secret
+ * itself `hidden-` and the first 12 digits of its SHA-256 stand here: the page has the IDs, and finds the one that is meant (`knownPlaces`).
+ */
+export interface ExportPlace {
+  kind: ExportPlaceKind;
+  /** The ID of the thing: a diagram's key, a decision's file, a note's file without ".md". "" for the project and its settings. */
+  id: string;
+  /**
+   * The way to the text in it. The field is first ("dp.notes"); then, in a field that holds more than a text, the names of its parts, with the `id`
+   * or `key` of an item of a list, or its number where it has none. A step of a flow is `steps`, its order, its relationship and `description`. It
+   * can end early, and is empty when only the thing is known.
+   */
+  path: (string | number)[];
+  /** The line of the text that it is about, from 1, when the text has several. */
+  line?: number;
+}
+
 /** A text of an export that looks like it holds a secret. */
 export interface ExportSecret {
   /** A stable name, e.g. `element:payment-api.dp.notes` or `data:/state.elements[api].description`. One that starts with `attachment:` is the text of an attached file. */
   field: string;
   /** Why it was flagged, in words; never the value. */
   reason: string;
+  /** Null: dp made this text itself, out of others. The command does not print it. */
+  place: ExportPlace | null;
+  /**
+   * The same for the same text under the same name, for as long as this dp runs, and another one as soon as the text changes: so a tick is known to be
+   * about this very text. Made with a key that never leaves dp, so it says nothing about the text.
+   */
+  mark: string;
 }
 
 /** The report of an export as the page shows it before the file is downloaded: no path of this computer but those that stand in the model, and no option of a command. */
@@ -5895,6 +5923,8 @@ export interface ExportFacts {
   leftOut: ExportLeftOut;
   /** The texts that look like a secret: the file is given only when every one of them was ticked. */
   refused: ExportSecret[];
+  /** What stands for the IDs of elements, relationships and diagrams that may be secrets themselves, as in `ExportPlace`: no address may hold one. */
+  hiddenIds: string[];
   bytes: number;
   /** Many mail servers refuse a file this large. */
   largeForMail: boolean;

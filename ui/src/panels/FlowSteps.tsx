@@ -389,6 +389,7 @@ export function FlowSteps({
           <li
             key={key}
             data-step-key={key}
+            data-part={`step:${i}`}
             className={[flowStep === i && "current", drag?.gap === i && "drop-before", drag?.gap === rows.length && i === rows.length - 1 && "drop-after", drag?.key === key && "dragged"]
               .filter(Boolean)
               .join(" ")}
@@ -433,6 +434,7 @@ export function FlowSteps({
                   aria-current={flowStep === i ? "step" : undefined}
                   title={isOpen(key) ? "Show this step and fold it" : "Show this step and open it"}
                   data-step-control="link"
+                  data-unfold
                 >
                   <span aria-hidden="true">{isOpen(key) ? "▾" : "▸"}</span> {relLabel(s.relationshipId, s.response)}
                 </button>
@@ -495,8 +497,8 @@ export function FlowSteps({
                 </div>
               )}
               <Fields loose>
-                <TextField label="Step text" value={s.description} placeholder="(uses the relationship's description)" onCommit={(v) => setStep(key, { description: v })} />
-                <TextField label="Data format" value={s.format ?? ""} placeholder="e.g. JSON, SQL, event" onCommit={(v) => setStep(key, { format: v })} />
+                <TextField label="Step text" value={s.description} placeholder="(uses the relationship's description)" onCommit={(v) => setStep(key, { description: v })} part="description" />
+                <TextField label="Data format" value={s.format ?? ""} placeholder="e.g. JSON, SQL, event" onCommit={(v) => setStep(key, { format: v })} part="format" />
                 <TextField
                   label="Example data sent / returned"
                   value={s.example ?? ""}
@@ -506,6 +508,7 @@ export function FlowSteps({
                   onCommit={(v) => setStep(key, { example: v })}
                   check={(v) => sampleProblem(v, s.example ?? "", `step ${i + 1}`, trimNewlines)}
                   testId={`step-example-${i}`}
+                  part="example"
                 />
                 <label className="check small">
                   <input type="checkbox" checked={s.response} onChange={(e) => void setStep(key, { response: e.target.checked })} /> Reply (travels back)

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { flushSync } from "react-dom";
 import { menuArrows } from "./common/menuArrows";
 import { useDismiss } from "./common/useDismiss";
-import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
+import { confirmMove, confirmScope, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { addRecentDiagram, changeRecentDiagrams, COLOUR_KEY, FOCUS_KEY, loadRecentDiagrams, PALETTE_KEY, PICTURE_KEY, recentDiagramsKey, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
@@ -107,11 +107,14 @@ import { SearchBox } from "./common/SearchBox";
 import { canBePinned, diagramNames } from "./common/diagramNames";
 import type { SearchTarget } from "./common/searchRows";
 import { PinButton, PinSwitch } from "./panels/PinSwitch";
-import { ExportDialog } from "./common/ExportDialog";
-import type { ExportGo } from "./common/exportFields";
+import { ExportDialog, type ExportAt } from "./common/ExportDialog";
+import { exportFields, flaggedNames, knownPlaces, type ExportKnown } from "./common/exportFields";
+import { fileOf, spotOf, type ExportOpen } from "./common/exportPlaces";
+import type { KeptExport } from "./common/exportText";
+import { showSpot } from "./common/spot";
 import { Sidebar } from "./common/Sidebar";
 import { settingsLinks } from "./common/settingsText";
-import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Selection, type TagGroup } from "./types";
+import { COMMENT_MAX, LEVEL_LABEL, type CommentTarget, type Lens, type Notice, type ObjectChange, type Pt, type Section, type Selection, type TagGroup } from "./types";
 import { useClipboard } from "./hooks/useClipboard";
 import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { useLeadsTo } from "./hooks/useLeadsTo";
@@ -207,6 +210,7 @@ export default function App({
   project = null,
   initialReveal = null,
   bmoReviews: store,
+  exports: keptExports,
 }: {
   onSignOut(): void;
   hub?: HubInfo;
@@ -214,6 +218,8 @@ export default function App({
   initialReveal?: string | null;
   /** BMO's answers about started reviews, which outlive a visit to another page. */
   bmoReviews: BmoReviewStore;
+  /** What was chosen and ticked for an export, by project. The same. */
+  exports: Map<string | null, KeptExport>;
 }) {
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
   // URL/history sync (useHashSync), flow autoplay, keyboard shortcuts.
@@ -716,15 +722,15 @@ export default function App({
       setPage("reference", { replace: pageOpen && !referenceOpen });
     });
   /** Follow a link of a page to another one (a finding to its rule, a rule to its note): a step of its own, so Back returns to where the link is. */
-  const followTo = (next: string) =>
-    void move({ page: next, selection: null }, () => {
+  const followTo = (next: string): Promise<boolean> =>
+    move({ page: next, selection: null }, () => {
       setSelection(null);
       setPage(next);
     });
   const openReferenceNote = (at: string) => followTo(notePage(at));
-  const openRule = (rule?: string) => followTo(rulesPage(rule));
+  const openRule = (rule?: string) => void followTo(rulesPage(rule));
   /** Another note of the reference page. After a save the page goes there by itself: its form is done, so nothing is asked. */
-  const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : followTo(notePage(at)));
+  const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : void followTo(notePage(at)));
   /** Open the findings page (the selection goes). */
   const showFindings = () => {
     setSelection(null);
@@ -738,7 +744,7 @@ export default function App({
       setPage(reviewPage(), { replace: pageOpen });
     });
   /** Another address of the Review page. Another scope in its form is no step of its own. */
-  const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : followTo(next));
+  const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : void followTo(next));
   /**
    * The Review page goes on by itself: a review was started or deleted, which was asked for at `from`. A person who went elsewhere
    * while the server worked stays there, and so does one with unsaved work on the way. True when it went.
@@ -778,13 +784,13 @@ export default function App({
       setPage("model", { replace: pageOpen });
     });
   /** What uses an element and what it uses. A step of its own, also from one element to the next: Back walks back. */
-  const openDependencies = (id: string) => followTo(dependenciesPage(id));
+  const openDependencies = (id: string) => void followTo(dependenciesPage(id));
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
     else if (p === "model") openModel();
     // Of the selected element; with none selected the page says how to choose one.
-    else if (p === "dependencies") followTo(selection?.type === "node" && selectedKind ? dependenciesPage(selection.id) : p);
+    else if (p === "dependencies") void followTo(selection?.type === "node" && selectedKind ? dependenciesPage(selection.id) : p);
     else if (p === "notes") openNotes();
     else if (p === "access") openAccess();
     else if (p === "reference") openReference();
@@ -797,9 +803,10 @@ export default function App({
     else if (p === "checklist") openChecklist();
   };
   /** From the notes page: open the diagram that holds a sticky note and show the note there. */
-  const openSticky = (diagram: string, id: string) => {
-    open(diagram);
+  const openSticky = (diagram: string, id: string): Promise<boolean> => {
+    const went = open(diagram);
     setStickyFocus((f) => ({ id, edit: false, seq: (f?.seq ?? 0) + 1 }));
+    return went;
   };
   /** Open the import page (closes the decisions page; the selection goes). */
   const openImport = () =>
@@ -981,8 +988,8 @@ export default function App({
       setChecklistOpen(true);
     });
   /** The same, at one item of it. */
-  const openTask = (id: string) =>
-    void move({ page: null }, () => {
+  const openTask = (id: string): Promise<boolean> =>
+    move({ page: null }, () => {
       openChecklist();
       checklist.show(id);
     });
@@ -1052,6 +1059,12 @@ export default function App({
     } else if (!known(selection.id)) setSelectionApp(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable; `selection` itself is checked when the model or the diagram changes
   }, [state, diagram, key, loading]);
+  /** What is shown of an object though the lens hides it, because the person asked for that very text. */
+  const [shownAnyway, setShownAnyway] = useState<{ id: string; section?: Section; tagGroup?: string } | null>(null);
+  /** The notice with the way back to the export, while it is there. */
+  const backNotice = useRef("");
+  /** What the export found that led here: the browser's history keeps the title of the page, which must not say a name that looks like a secret. */
+  const [exportedFrom, setExportedFrom] = useState<ExportKnown | null>(null);
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
   useEffect(() => {
     if (!state) return;
@@ -1089,8 +1102,10 @@ export default function App({
                             : reviewOpen
                               ? "Design reviews"
                               : (state.diagrams.find((d) => d.key === key)?.title ?? null);
-    document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
-  }, [state, key, page, modelOpen, dependenciesOpen, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen]);
+    const unsaid = exportedFrom && flaggedNames(exportedFrom, state);
+    const said = [name, state.workspace.name].filter((n) => n && !exportedFrom?.more && !unsaid?.some((u) => n.includes(u)));
+    document.title = [...said, "designPerspectives"].join(" · ");
+  }, [state, key, page, modelOpen, dependenciesOpen, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen, exportedFrom]);
   // The title can name what the next person may not see: it goes with the page (a sign-out, the home page, another project).
   useEffect(() => () => void (document.title = "designPerspectives"), []);
 
@@ -1102,6 +1117,20 @@ export default function App({
       revealApp(movedTo.id, { home: true });
     }
   }, [movedTo, state, revealApp]);
+  /** A text of an export to lead to, in a version that was not on screen: once it is. */
+  const [exportedNext, setExportedNext] = useState<ExportAt | null>(null);
+  const goToExportedRef = useRef<(at: ExportAt) => void>(() => {});
+  useEffect(() => {
+    if (!exportedNext || loading) return;
+    setExportedNext(null);
+    // It could not be opened: that was said.
+    if (!state || state.model.ref !== exportedNext.report.version) return;
+    // The IDs that were not said are those of this version. Never in the effect itself: the way closes and opens things at once.
+    void knownPlaces(exportedNext.report, state, comments.threads).then((known) => goToExportedRef.current({ ...exportedNext, known }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the version is there; the threads are those of the project
+  }, [exportedNext, state, loading]);
+  // The way back to the export is one of this page.
+  useEffect(() => () => void notify.clearReport(backNotice.current), []);
   useShortcuts({
     state: viewState,
     diagram: diagramGone ? null : diagram,
@@ -1186,6 +1215,10 @@ export default function App({
     const sizes = { [id]: size };
     void mutate(() => (place && !inLayout ? api.placeAndSize(key, { [id]: place }, sizes) : api.layout(key, { sizes, ...(place ? { positions: { [id]: place } } : {}) })));
   };
+  const renameProject = () =>
+    void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
+      if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
+    });
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
   /** Who may update a draft from main: who may edit it (the same check as the draft's Rename in its menu). */
@@ -1323,11 +1356,20 @@ export default function App({
   };
   /** Select a relationship's line, on this diagram or another one (`lineToShow`): whether the move went ahead; null when no diagram draws it. */
   const revealLine = (id: string, own = false): Promise<boolean> | null => {
-    const line = lineToShow(id, diagram?.key === key ? diagram : null, appearsIn?.(id) ?? [], (level) => inLens(lens, level), own);
-    if (!line) return null;
-    const edge = { type: "edge", id: line.edgeId } as const;
-    return line.key === key && !page ? select(edge) : open(line.key, edge);
+    const line = lineAt(id, own);
+    return line && openAt(line.key, { type: "edge", id: line.edgeId });
   };
+  /** `but`: diagrams to leave out. */
+  const lineAt = (id: string, own: boolean, but: (key: string) => boolean = () => false) =>
+    lineToShow(
+      id,
+      diagram?.key === key ? diagram : null,
+      (appearsIn?.(id) ?? []).filter((e) => !but(e.key)),
+      (level) => inLens(lens, level),
+      own,
+    );
+  /** Select something on a diagram, which is opened when another one is on screen or a page lies over it. */
+  const openAt = (at: string, what: { type: "node" | "edge"; id: string }): Promise<boolean> => (at === key && !page ? select(what) : open(at, what));
   /** Whether the version shown has this element or relationship: what is cited or linked may be gone. */
   const inVersion = (id: string): boolean => state.elements.some((e) => e.id === id) || state.relationships.some((r) => r.id === id);
   /** There is nothing to show: a page over the diagram stays. */
@@ -1385,45 +1427,150 @@ export default function App({
    * its own, an object that is not in this version) is shown in the list of the open diagram. Nothing is shown when the person stays
    * with unsaved changes. `focus`: the thread takes the focus (from the Review page, which closes with the button).
    */
-  const openThread = async (id: string, focus = false) => {
+  const openThread = async (id: string, focus = false): Promise<boolean> => {
     const t = comments.threads.find((x) => x.id === id);
-    if (!t) return;
+    if (!t) return false;
     if (t.target.type === "hidden") {
       // About a part this person's role does not show: only the list holds it.
-      if (!(await (key ? open(key) : true))) return;
+      if (!(await (key ? open(key) : true))) return false;
       showRight();
-      return comments.show(id, true, focus);
+      comments.show(id, true, focus);
+      return true;
     }
     const { type, id: about } = t.target;
     const line = type === "relationship" && !t.missing ? revealLine(about, true) : null;
     const inList = !!t.missing || (type === "relationship" && !line);
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
-    if (!(await went)) return;
+    if (!(await went)) return false;
     showRight();
     setElementTab("details");
     comments.show(id, inList, focus);
+    return true;
   };
 
-  /** Open what a text of an export is about: something of the version on screen. */
-  const goToExported = (at: ExportGo): void => {
-    switch (at.to) {
-      case "element":
-      case "line":
-        return void revealDetails(at.id);
+  /**
+   * How this page opens what a text of an export stands in (`exportPlaces.ts`); the answer of it is whether the person went. Null: it cannot, or only at
+   * an address that holds an ID which may be a secret.
+   */
+  const wayToExported = (o: ExportOpen, known: ExportKnown): (() => Promise<boolean>) | null => {
+    const tells = (at: string) => known.more || known.telling.some((id) => at.includes(id));
+    const drawn = (k: string) => !tells(k) && (state.diagrams.some((d) => d.key === k) || state.flows.some((f) => f.key === k));
+    /** What stands in the details panel, on its first tab. */
+    const inPanel = (go: () => Promise<boolean>) => () =>
+      go().then((ok) => {
+        if (!ok) return false;
+        showRight();
+        setElementTab("details");
+        return true;
+      });
+    const dialog = (m: ModalState) => () => {
+      setModal(m);
+      return Promise.resolve(true);
+    };
+    switch (o.to) {
+      case "element": {
+        if (!state.elements.some((e) => e.id === o.id)) return null;
+        const home = revealTarget(state, diagram, o.id);
+        if (home === null || !tells(home)) return inPanel(() => reveal(o.id));
+        const other = appearsIn?.(o.id).find((e) => !tells(e.key));
+        return other ? inPanel(() => openAt(other.key, { type: "node", id: o.id })) : null;
+      }
+      case "line": {
+        const line = lineAt(o.id, true, tells);
+        return line && inPanel(() => openAt(line.key, { type: "edge", id: line.edgeId }));
+      }
       case "diagram":
-        return void open(at.key);
+      case "flow":
+        return drawn(o.key) ? inPanel(() => open(o.key)) : null;
+      case "stage": {
+        const at = `connector-${o.line}`;
+        return drawn(at) ? inPanel(() => openAt(at, { type: "node", id: `stage:${o.line}:${o.id}` })) : null;
+      }
+      case "sticky":
+        return drawn(o.diagram) ? () => openSticky(o.diagram, o.id) : null;
       case "decision":
-        return void openDecision(at.id);
+        return () => openDecision(o.id);
       case "reference":
-        return openReferenceNote(at.slug);
-      case "comment":
-        return void openThread(at.id, true);
+        return referenceShown && !tells(o.slug) ? () => openReferenceNote(o.slug) : null;
+      case "comment": {
+        const t = comments.threads.find((x) => x.id === o.id);
+        return t && !(t.target.type !== "hidden" && tells(t.target.id)) ? () => openThread(o.id, true) : null;
+      }
+      case "task": {
+        const review = checklist.data?.items.find((i) => i.id === o.id)?.review;
+        return review ? () => followTo(reviewPage(review.id)) : () => openTask(o.id);
+      }
+      case "findings":
+        return openFindings;
+      case "project":
+        return () => {
+          renameProject();
+          return Promise.resolve(true);
+        };
+      case "tag": {
+        const group = state.tagGroups[Number(o.id)];
+        return group ? dialog({ type: "tag", group }) : null;
+      }
+      case "lens": {
+        const shown = state.lenses.find((l) => l.id === o.id);
+        return shown ? dialog({ type: "lens", lens: shown }) : null;
+      }
+      case "chars":
+      case "cost":
+        return dialog({ type: o.to });
       default: {
-        const unknown: never = at;
+        const unknown: never = o;
         return unknown;
       }
     }
   };
+  /** Said beside the text that the export led to, with the way back. */
+  const offerExport = (...says: string[]) => {
+    backNotice.current = says.filter(Boolean).join(" ") || "You came here from the export.";
+    notify.report(backNotice.current, { label: "Back to the export", run: () => void openExport() }, { passing: true });
+  };
+  const openExport = async () => {
+    // A dialog that the export led to can hold typed text.
+    if (!(await confirmScope("dialog"))) return;
+    notify.clearReport(backNotice.current);
+    flushSync(() => setModal(null));
+    // The dialog gives the focus back to where it was opened from.
+    exportButton.current?.focus();
+    setModal({ type: "export" });
+  };
+  /** Lead to a text of the export: to the very field, with the focus in it. */
+  const goToExported = async (at: ExportAt): Promise<void> => {
+    const { report, known, row } = at;
+    const { version } = report;
+    const only = (file: string) => `This text cannot be shown here. It stands in ${file}.`;
+    if (version !== state.model.ref) {
+      if (!(await confirmMove({ version: versionKey(version, null), selection: null }))) return;
+      flushSync(() => setModal(null));
+      setExportedFrom(known);
+      await switchVersion(version, null);
+      return setExportedNext(at);
+    }
+    const [field] = exportFields(known.refused.slice(row, row + 1), panelState, { version, readOnly: panelState.readOnly, can: (o) => wayToExported(o, known) !== null });
+    const way = field!.way;
+    if (!way || "file" in way) return offerExport(way ? only(way.file) : "This text stands nowhere by itself.");
+    const { open: to, part, line, section, tagGroup } = way.go;
+    const inDialog = ["project", "tag", "lens", "chars", "cost"].includes(to.to);
+    // A move can be refused for typed text, and the person stays in the export then. A dialog comes after it: its focus goes on from there.
+    if (inDialog) flushSync(() => setModal(null));
+    setExportedFrom(known);
+    if (!(await wayToExported(to, known)!())) return;
+    if (!inDialog) flushSync(() => setModal(null));
+    const inPanel = ["element", "line", "stage", "diagram", "flow", "comment"].includes(to.to);
+    const hidden = (!!section && !lens.visibleSections.includes(section)) || (!!tagGroup && lens.hiddenTagGroups.includes(tagGroup));
+    setShownAnyway(hidden && (to.to === "element" || to.to === "line") ? { id: to.id, section, tagGroup } : null);
+    offerExport(
+      ...(inPanel && noPanels ? ["The text is in the details panel, and the window is too narrow for it. Make it wider, or zoom out."] : []),
+      ...(hidden ? [`You came here from the export. The lens “${lens.name}” hides this part of the panel. It is shown here for now.`] : []),
+    );
+    if (to.to === "project" || (inPanel && noPanels)) return;
+    showSpot({ spot: spotOf(to), part, line }, () => offerExport(only(fileOf(field!.place!, field!.telling))));
+  };
+  goToExportedRef.current = (at) => void goToExported(at);
   /** Open what the search found. It closes first: its focus goes back, so that a window that opens now gives the focus on from there. */
   const goToFound = (to: SearchTarget): void => {
     flushSync(() => setSearchOpen(false));
@@ -1439,7 +1586,7 @@ export default function App({
       case "diagram":
         return void open(to.key);
       case "sticky":
-        return openSticky(to.diagram, to.id);
+        return void openSticky(to.diagram, to.id);
       case "decision":
         return void openDecision(to.id);
       case "comment":
@@ -1448,7 +1595,7 @@ export default function App({
         void comments.reload();
         return notify.info("The comments on this page were out of date and are read again now. Search once more to open this one.");
       case "reference":
-        return openReferenceNote(to.slug);
+        return void openReferenceNote(to.slug);
       case "role":
         return void (window.location.hash = peopleLink("roles", project));
       case "help":
@@ -1574,10 +1721,19 @@ export default function App({
       setContractFocus({ relationshipId, seq: ++focusSeq.current });
     });
   const contractsPanel: ContractsPanel = { api: contracts, mark: markContracts, onShowLine: showConsumer, focus: contractFocus };
+  /** The lens as the panel gets it: what an export led to is shown while its object is selected, also when the lens hides it. */
+  const anyway = shownAnyway && (selectedElement?.id === shownAnyway.id || selectedEdge?.relationshipIds.includes(shownAnyway.id)) ? shownAnyway : null;
+  const panelLens = !anyway
+    ? lens
+    : {
+        ...lens,
+        visibleSections: anyway.section && !lens.visibleSections.includes(anyway.section) ? [...lens.visibleSections, anyway.section] : lens.visibleSections,
+        hiddenTagGroups: lens.hiddenTagGroups.filter((g) => g !== anyway.tagGroup),
+      };
   const panelProps = {
     state: panelState,
     diagram: diagram!,
-    lens,
+    lens: panelLens,
     mutate,
     onSelect: select,
     onDeleteElement: (id: string) => nodeActions?.remove(id),
@@ -1956,7 +2112,7 @@ export default function App({
                 data-testid="export-page-open"
                 onClick={() => {
                   leaveExport();
-                  setModal({ type: "export" });
+                  void openExport();
                 }}
               >
                 Export the project as a page…
@@ -2018,11 +2174,7 @@ export default function App({
                   />
                 )
               }
-              onRenameWorkspace={() => {
-                void promptDialog({ title: "Workspace name", initial: state.workspace.name, confirmLabel: "Rename" }).then((name) => {
-                  if (name && name !== state.workspace.name) void mutate(() => api.workspace({ name })).then((ok) => ok || notify.offerTyped(name));
-                });
-              }}
+              onRenameWorkspace={renameProject}
             />
           ) : (
             <div />
@@ -2861,7 +3013,7 @@ export default function App({
                   />
                 )}
                 {!selection && diagram && !flow && !testingOn && diagram.level !== "connector" && diagram.level !== "code" && (
-                  <div className="panel-body">
+                  <div className="panel-body" data-spot={`diagram:${diagram.key}`}>
                     <div className="panel-kind">
                       {diagram.c4 && `${diagram.c4} · `}
                       {LEVEL_LABEL[diagram.level]} diagram
@@ -3113,16 +3265,15 @@ export default function App({
           )}
           {modal?.type === "export" && (
             <ExportDialog
-              state={state}
+              state={panelState}
               project={project}
               recent={recent}
               threads={comments.threads}
+              kept={keptExports.get(project)}
+              onKeep={(k) => void keptExports.set(project, k)}
+              can={(o, known) => wayToExported(o, known) !== null}
+              onGo={(at) => void goToExported(at)}
               onClose={() => setModal(null)}
-              onGo={(to) => {
-                // Closed first: its focus goes back, and what opens now takes it from there.
-                flushSync(() => setModal(null));
-                goToExported(to);
-              }}
             />
           )}
           {modal?.type === "tag" && <TagGroupEditor group={modal.group} partial={!!state.partial} onClose={() => setModal(null)} mutate={mutate} />}

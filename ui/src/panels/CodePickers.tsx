@@ -106,8 +106,8 @@ export function CodePaths({ paths, onSave }: { paths: string[]; onSave(paths: st
   return (
     <div data-testid="code-paths">
       <ul className="links">
-        {paths.map((p) => (
-          <li key={p}>
+        {paths.map((p, i) => (
+          <li key={p} data-part={i}>
             <code>{p}</code>
             <button className="icon edit-only" aria-label={`Remove ${p}`} title={`Remove ${p}`} onClick={() => onSave(paths.filter((x) => x !== p))}>
               ×
@@ -155,8 +155,11 @@ export function CodeEndPicker({
   readOnly,
   onChange,
   testId,
+  part,
 }: {
   label: string;
+  /** As in `TextField`. */
+  part?: string;
   ownerId: string;
   /** The owner's code paths: the list of files is loaded again when they change. */
   paths: string[];
@@ -184,7 +187,7 @@ export function CodeEndPicker({
   const listed = !value || choices.includes(value);
   if (readOnly) {
     return (
-      <p className="small">
+      <p className="small" data-part={part}>
         {label}: {value ? <code>{value}</code> : <span className="muted">not set</span>}
       </p>
     );
@@ -192,7 +195,7 @@ export function CodeEndPicker({
   return (
     <label className="field">
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={codeOff ? why : undefined} data-testid={testId}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={codeOff ? why : undefined} data-part={part} data-testid={testId}>
         <option value="">— not set (guess from imports) —</option>
         {!listed && <option value={value}>{codeOff ? value : `${value} (not found in the code)`}</option>}
         {choices.map((f) => (

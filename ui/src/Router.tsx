@@ -13,6 +13,7 @@ import App from "./App";
 import { api, setProject } from "./api";
 import { isExport } from "./exportMode";
 import { HubShell, type HubPage } from "./pages/Shell";
+import type { KeptExport } from "./common/exportText";
 import { errorMessage, notify } from "./common/notify";
 import type { HubInfo } from "./types";
 import { useBmoReviewStore } from "./hooks/useBmoReviews";
@@ -35,6 +36,8 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const [error, setError] = useState<string | null>(null);
   const [hash, setHash] = useState(window.location.hash);
   const bmoReviews = useBmoReviewStore();
+  /** What was chosen and ticked for an export, by project. */
+  const exports = useRef(new Map<string | null, KeptExport>());
 
   /** Ask the server for the projects again. Resolves with the answer, or null when it failed (`quiet`: the list on screen stays, no error page). */
   const refresh = useCallback(
@@ -130,5 +133,5 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const project = isHub ? h.project : null;
   setProject(project);
   setHashProject(project);
-  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} bmoReviews={bmoReviews} onSignOut={onSignOut} />;
+  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} bmoReviews={bmoReviews} exports={exports.current} onSignOut={onSignOut} />;
 }

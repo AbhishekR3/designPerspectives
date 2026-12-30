@@ -97,7 +97,7 @@ export function DataSection({ element, catalog, mutate }: { element: ElementSumm
     setDirty(true);
   };
   return (
-    <Section title="Data" count={shared.length + own.length} testId="sec-data">
+    <Section title="Data" count={shared.length + own.length} testId="sec-data" part="dp.data">
       {shared.length > 0 && (
         <>
           <span className="muted small">Shared (from the catalog)</span>
@@ -114,7 +114,7 @@ export function DataSection({ element, catalog, mutate }: { element: ElementSumm
         </>
       )}
       {rows.map((r, i) => (
-        <div key={i} className="data-row" data-testid={`data-row-${i}`}>
+        <div key={i} className="data-row" data-part={i} data-testid={`data-row-${i}`}>
           <input
             value={r.name}
             placeholder="Name, e.g. customers"
@@ -122,6 +122,7 @@ export function DataSection({ element, catalog, mutate }: { element: ElementSumm
             onBlur={() => dirty && save(rows)}
             aria-label="Data name"
             data-testid={`data-name-${i}`}
+            data-part="name"
           />
           <select value={r.kind} onChange={(e) => save(rows.map((x, j) => (j === i ? { ...x, kind: e.target.value as DataKind } : x)))} aria-label="Kind">
             {DATA_KINDS.map((k) => (
@@ -130,7 +131,7 @@ export function DataSection({ element, catalog, mutate }: { element: ElementSumm
               </option>
             ))}
           </select>
-          <input value={r.owner ?? ""} placeholder="Owner" onChange={(e) => set(i, { owner: e.target.value })} onBlur={() => dirty && save(rows)} aria-label="Owner" />
+          <input value={r.owner ?? ""} placeholder="Owner" onChange={(e) => set(i, { owner: e.target.value })} onBlur={() => dirty && save(rows)} aria-label="Owner" data-part="owner" />
           <label className="data-sens" title="Holds sensitive or personal data">
             <input type="checkbox" checked={!!r.sensitive} onChange={(e) => save(rows.map((x, j) => (j === i ? { ...x, sensitive: e.target.checked || undefined } : x)))} /> sensitive
           </label>
@@ -174,6 +175,11 @@ export function DataAccessSection({
   });
   const offered = ends.filter((e) => e.assets.length);
   const rowOf = (asset: string) => rel.dataAccess.find((x) => x.asset === asset);
+  /** Its place in the stored list, for the way to it. */
+  const placeOf = (asset: string) => {
+    const i = rel.dataAccess.findIndex((x) => x.asset === asset);
+    return i < 0 ? undefined : i;
+  };
   const unknown = rel.dataAccess.filter((x) => !ends.some((e) => e.assets.some((a) => a.name === x.asset)));
   if (!offered.length && !rel.dataAccess.length) return null;
   /** The request row of a stored row that stays as it is: an untouched legacy row goes back as `{asset, mode: "write"}`, any other with its letters (never the view row itself). */
@@ -192,12 +198,12 @@ export function DataAccessSection({
     setOps(asset, [...DATA_ACCESS_LETTERS].filter((l) => ops.includes(l)).join(""));
   };
   return (
-    <Section title={title} count={rel.dataAccess.length} testId="sec-data-access">
+    <Section title={title} count={rel.dataAccess.length} testId="sec-data-access" part="dp.data.access">
       {offered.map((e) => (
         <div key={e.id}>
           <span className="muted small">Data of {e.name}</span>
           {e.assets.map((a) => (
-            <div key={a.name} className="data-access-row">
+            <div key={a.name} className="data-access-row" data-part={placeOf(a.name)}>
               <span>
                 {a.name} <span className="muted small">{a.kind}</span>
               </span>
@@ -237,7 +243,7 @@ export function DataAccessSection({
         </div>
       ))}
       {unknown.map((x) => (
-        <p key={x.asset} className="warn-note small">
+        <p key={x.asset} className="warn-note small" data-part={placeOf(x.asset)}>
           <Icon name="warning" size={12} /> {accessWords(x.ops, x.legacy)[0]!.toUpperCase() + accessWords(x.ops, x.legacy).slice(1)} "{x.asset}", which neither end lists.{" "}
           <button className="link edit-only" onClick={() => setOps(x.asset, "")}>
             Remove
