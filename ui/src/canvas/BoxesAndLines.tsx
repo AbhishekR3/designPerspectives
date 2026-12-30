@@ -435,7 +435,7 @@ const OPEN_HINT = "Double-click to open the connector detail";
  * The label is not seen: the diagram is far (`DetailLevel` in Canvas.tsx), where only a few labels stay (canvas.css). Its place still takes a click, and
  * it cannot be dragged by accident. Asked when something happens, so that no line is drawn again for it.
  */
-const isUnseen = (label: Element) => label.matches('.canvas[data-detail="far"] .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both)');
+const isUnseen = (label: Element) => label.matches('.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both)');
 
 /** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
 const RENAME_WAIT = 600;
@@ -932,6 +932,8 @@ export type C4EdgeData = {
   chipTitle?: string;
   /** A flow step that the variant compared with does not have. */
   variantOnly?: boolean;
+  /** The line has the keyboard: far out it then shows its label, as a selected one does. */
+  keyed?: boolean;
   /** The numbers of its steps in a flow ("2, 5"): what is left of the label far out. */
   steps?: string;
   /** Open comment threads about the relationship, and whether one is a question. */
@@ -1336,6 +1338,12 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
+  // Far out the label is not seen, and its tip says it whole. Looked at with each move: zooming with the wheel changes this under a pointer that rests.
+  const unseenTip = [`${way}${data.label}${techs && ` (${techs})`}`, data.chip && `Condition: ${data.chipTitle || data.chip}`, data.hasDetail && OPEN_HINT].filter(Boolean).join("\n");
+  const sayUnseen = (label: HTMLElement) => {
+    if (isUnseen(label)) label.dataset.tip = unseenTip;
+    else delete label.dataset.tip;
+  };
   const handleStyle = (p: Pt): React.CSSProperties => ({ transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)` });
   // Right-click on the label or a grip (drawn in their own layer, outside the line) opens the line's menu.
   const grab = {
@@ -1386,7 +1394,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
         ))}
       <EdgeLabelRenderer>
         <div
-          className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
+          className={`edge-label nodrag nopan ${cls}${data.keyed ? " keyed" : ""}${data.editable ? " movable" : ""}`}
           style={{
             // The stylesheet makes the few labels larger that are still there far out.
             transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px) scale(var(--label-scale, 1))`,
@@ -1398,16 +1406,17 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           data-focus={data.focus ?? undefined}
           data-steps={data.steps}
           ref={editing ? measureLabel : undefined}
-          onPointerEnter={(e) => {
-            if (isUnseen(e.currentTarget)) e.currentTarget.dataset.tip = `${way}${data.label}${techs && ` (${techs})`}${data.hasDetail ? `\n${OPEN_HINT}` : ""}`;
-            else delete e.currentTarget.dataset.tip;
-          }}
+          onPointerEnter={(e) => sayUnseen(e.currentTarget)}
           onPointerDown={(e) => {
             if (!isUnseen(e.currentTarget)) begin("label")(e);
           }}
           onClick={() => data.onSelect(id)}
           onDoubleClick={() => data.onOpen(id)}
           {...grab}
+          onPointerMove={(e) => {
+            sayUnseen(e.currentTarget);
+            move(e);
+          }}
           title={
             [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? OPEN_HINT : data.editable ? "Drag to slide the label along the line" : ""].filter(Boolean).join("\n") || undefined
           }

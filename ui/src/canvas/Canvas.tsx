@@ -976,6 +976,8 @@ export function Canvas({
     return () => window.clearTimeout(over);
   }, [selectedBox]);
   const glow = selectedBox === glowOver ? null : selectedBox;
+  /** The line that has the keyboard: far out its label is shown while it does. */
+  const [keyedLine, setKeyedLine] = useState<string | null>(null);
   const madeNodes = useRef(new WeakMap<Node, { key: string; value: Node }>());
   const madeEdges = useRef(new WeakMap<Edge, { key: string; value: Edge }>());
   const shownNodes = useMemo(
@@ -994,17 +996,18 @@ export function Canvas({
       edges.map((e) => {
         const selected = selection?.type === "edge" && selection.id === e.id;
         const of = focus?.lines.get(e.id) ?? null;
-        if (!selected && !of) return e;
+        const keyed = keyedLine === e.id;
+        if (!selected && !of && !keyed) return e;
         const lit = of !== null && of !== "faded";
-        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""}`, () => {
-          if (!of) return { ...e, selected };
-          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null };
+        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""} ${keyed}`, () => {
+          if (!of) return { ...e, selected, data: keyed ? { ...e.data, keyed } : e.data };
+          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null, keyed };
           if (!lit) return { ...e, selected, data };
           // The words in front of the canvas library's own name of a line.
           return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
         });
       }),
-    [edges, selection, focus, glow],
+    [edges, selection, focus, glow, keyedLine],
   );
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
@@ -1222,7 +1225,11 @@ export function Canvas({
       className="canvas"
       ref={wrapper}
       tabIndex={-1}
-      onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
+      onFocusCapture={(e) => {
+        focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null;
+        setKeyedLine(e.target.matches(".react-flow__edge:focus-visible") ? e.target.getAttribute("data-id") : null);
+      }}
+      onBlurCapture={() => setKeyedLine(null)}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"

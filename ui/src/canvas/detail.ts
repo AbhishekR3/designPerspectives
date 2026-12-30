@@ -21,6 +21,8 @@ export function detailAt(zoom: number, was: Detail, l: Pick<LayoutLimits, "nearF
 /** The height of a line of a name, as a share of its size: `.c4-name` in canvas.css has the same at these levels. */
 const LINE = 1.15;
 const MOST_LINES = 3;
+/** How far a name at its size of near may reach over the room for texts, above and below together: the space between that room and the edge of a box. */
+const EDGES = 16;
 /** A name is a little bolder than the texts that the widths of the letters were measured with. */
 const BOLD = 1.02;
 /** The largest a name gets, so that a short one does not shout beside the others. */
@@ -60,7 +62,7 @@ export interface BoxText {
 
 /** The largest size, from `least` to `most`, at which a name fits into `h` and the width that a size leaves it. */
 function fitName(name: string, least: number, most: number, h: number, widthAt: (size: number) => number): NameSize & { whole: boolean } {
-  const linesAt = (size: number) => Math.max(1, Math.min(MOST_LINES, Math.floor(h / (size * LINE))));
+  const linesAt = (size: number, room = h) => Math.max(1, Math.min(MOST_LINES, Math.floor(room / (size * LINE))));
   // A line can end after a hyphen too.
   const words = name.replace(/-(?=\S)/g, "- ");
   const widest = Math.max(...words.split(/\s+/).map((word) => textWidth(word, BOLD)));
@@ -75,15 +77,15 @@ function fitName(name: string, least: number, most: number, h: number, widthAt: 
   const kept = largest(first, false);
   const size = kept < WHOLE_FROM ? Math.max(kept, largest(Math.min(first, BROKEN_MAX), true)) : kept;
   const whole = size > least || fits(least);
-  // At its size of near it gets the lines of near too, and all the room when it seems too long: the letters are estimated a little wide, and it can still fit.
-  return { size, lines: size > least ? linesAt(size) : MOST_LINES, width: Math.ceil(whole ? wrap(size).widest : widthAt(size)), whole };
+  // At its size of near it gets every line that ends inside the box, and all the room when it seems too long: the letters are estimated a little wide, and it can still fit.
+  return { size, lines: linesAt(size, size > least ? h : h + EDGES), width: Math.ceil(whole ? wrap(size).widest : widthAt(size)), whole };
 }
 
 /** The sizes of the texts of a box in the middle and far. `second` is null where a second line has no room beside the name: then the symbol goes too. */
 export function detailSizes(t: BoxText): { middle: NameSize; second: number | null; far: NameSize } {
   const second = Math.max(SECOND_MIN, Math.min(SECOND_MAX, Math.floor(t.w / Math.max(1, textWidth(t.second, 1)))));
-  const beside = (size: number) => t.w - (t.symbol ? size * SYMBOL + SYMBOL_GAP : 0);
+  const beside = (size: number) => Math.max(1, t.w - (t.symbol ? size * SYMBOL + SYMBOL_GAP : 0));
   const both = fitName(t.name, t.size, Math.max(t.size, MIDDLE_MAX), t.h - second * SECOND_LINE - SECOND_GAP, beside);
-  const alone = (most: number) => fitName(t.name, t.size, Math.max(t.size, most), t.h, () => t.w);
+  const alone = (most: number) => fitName(t.name, t.size, Math.max(t.size, most), t.h, () => Math.max(1, t.w));
   return { middle: both.whole ? both : alone(MIDDLE_MAX), second: both.whole ? second : null, far: alone(FAR_MAX) };
 }

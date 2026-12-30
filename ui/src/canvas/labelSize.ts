@@ -72,7 +72,8 @@ export function wrapLines(text: string, size: number, width: number): { lines: n
         while (w > width) {
           n++;
           widest = width;
-          w -= width - size / 2; // a line of a broken word ends where the next letter has no room
+          // A line of a broken word ends where the next letter has no room. In a width of less than a letter, each line still takes a part of one.
+          w -= Math.max(size / 2, width - size / 2);
         }
         used = w;
       }

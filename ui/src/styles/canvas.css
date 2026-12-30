@@ -1140,7 +1140,7 @@ button.badge.contract-badge::after {
   max-width: var(--width-middle);
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-content {
-  overflow: visible; /* What is left fits, and the marks stand on the edge. */
+  overflow: visible; /* What is left ends inside the box (detail.ts), and the marks stand on its edge. */
 }
 .canvas[data-detail="middle"] .c4-icon svg {
   width: calc(var(--name) * 1.15); /* SYMBOL in detail.ts */
@@ -1155,7 +1155,7 @@ button.badge.contract-badge::after {
   line-height: 1.45; /* SECOND_LINE in detail.ts */
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) :is(.c4-desc, .c4-more, .c4-kind, .c4-badges > .badge.subtle, .c4-badges > .badge.cost, .boundary-foot, .name-only .c4-type),
-.canvas[data-detail="far"] :is(.c4-type, .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) .badge.subtle) {
+.canvas[data-detail="far"] :is(.c4-type, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge.subtle) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1192,7 +1192,7 @@ button.badge.contract-badge::after {
 }
 /* As an icon: the words are moved out of sight, and are still there for a screen reader. */
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
-.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
+.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
   display: block;
   flex: none;
   width: 20px;
@@ -1207,7 +1207,7 @@ button.badge.contract-badge::after {
   position: relative;
 }
 .canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
-.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
+.canvas[data-detail="far"] :is(.status-pill, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
   position: absolute;
   inset: 0;
   display: block;
@@ -1241,37 +1241,42 @@ button.badge.contract-badge::after {
   max-width: calc((100% - 72px) / var(--mark));
 }
 
-/* Lines, far. The label of the step that is played, of the selected line and of the lines of the selected box stay, larger; the numbers of the other steps
+/* Lines, far. The label of the step that is played, of the line that is selected or has the keyboard, and of the lines of the selected box stay, larger; the numbers of the other steps
    and the marks stand on the line. The place of a label that is not seen still takes a click, a double-click and the menu, and says the label. */
 .canvas[data-detail="far"] .edge-label:is(.focus-in, .focus-out, .focus-both) {
   --label-scale: 1.6;
 }
-.canvas[data-detail="far"] .edge-label:is(.current, .selected) {
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed) {
   --label-scale: 2;
+  z-index: var(--z-ov-chip); /* It reaches over boxes and other labels, and is the one that is read. */
 }
 /* Larger labels can lie over each other: the one pointed at comes to the front, at a size that can be read. */
-.canvas[data-detail="far"] .edge-label:is(.current, .selected, .focus-in, .focus-out, .focus-both):hover {
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both):hover {
   --label-scale: 2.8;
   z-index: var(--z-ov-chip);
 }
-.canvas[data-detail="far"] .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) {
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) {
   background: transparent;
   border-color: transparent;
   cursor: pointer;
 }
-.canvas[data-detail="far"] .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) > :is(.edge-text, .edge-tech, .edge-cond) {
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) > :is(.edge-text, .edge-tech, .edge-cond) {
   opacity: 0;
   pointer-events: none;
 }
-.canvas[data-detail="far"] .edge-label:not(.current, .selected, .focus-in, .focus-out, .focus-both) .edge-badges {
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .edge-badges {
   position: absolute;
   inset: 0;
   margin: 0;
   flex-wrap: nowrap;
   align-items: center;
   scale: var(--mark);
+  pointer-events: none; /* The marks take a click, the room around them does not. */
 }
-.canvas[data-detail="far"] .edge-label[data-steps]:not(.current, .selected, .focus-in, .focus-out, .focus-both)::after {
+.canvas[data-detail="far"] .edge-badges .badge {
+  pointer-events: all;
+}
+.canvas[data-detail="far"] .edge-label[data-steps]:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both)::after {
   content: attr(data-steps);
   content: attr(data-steps) / ""; /* Not said twice: a screen reader has the numbers from the label. */
   position: absolute;
