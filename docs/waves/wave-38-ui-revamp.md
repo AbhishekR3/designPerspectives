@@ -233,6 +233,7 @@ On the same large model: zooming over both borders and dragging far out drop no 
 - Far away the larger labels of a selected box's lines can partly cover each other; the one that is pointed at comes to the front.
 - Far away the chip "No cost" of the overlay **Cost** covers more than half of the small figure at the top of a person's box.
 - Far away the labels of a selected box's lines belong to the focus on that box: with **Focus on the selected box** switched off they do not show.
+- Zoomed in far, the bar of quick edits can cover the lower part of the badge "open" or "leads to" of the selected box, up to 12 px of it. The same menu is in that bar.
 - Nothing in the Key explains "+3" on a box. In the app it names its marks when it is pointed at; a downloaded picture has only the number.
 - The logos of 132 technologies stand on a small dark tile in the light theme, because their colours have less contrast than 3:1 on white.
 - When a second technology is added before the first is saved, the first is lost. Older than this wave.
