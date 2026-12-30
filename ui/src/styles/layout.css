@@ -427,8 +427,8 @@ button.link.tree-link .tree-mark {
   color: var(--warn);
 }
 /* The top area: a row with the breadcrumb bar and the search/lens/help bar, and a second row with the flows
-   button and the tools. Nothing is positioned over anything else; what does not fit shrinks (breadcrumb crumbs,
-   the lens label) or wraps (the navigation buttons, the second row), in that order. */
+   button and the tools. Nothing is positioned over anything else; what does not fit gets a row of its own (the
+   breadcrumb), shrinks (its crumbs there, the lens label) or wraps (the navigation buttons, the second row). */
 .topbar {
   position: absolute;
   top: var(--gutter);

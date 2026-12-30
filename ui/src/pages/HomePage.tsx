@@ -3,6 +3,7 @@
  * what is being watched (revisit triggers and dates), the latest decisions, and the shared catalog.
  */
 
+import { encodePart } from "../common/encodePart";
 import { plural } from "../common/plural";
 import { codeProblemText } from "../common/projectSettingsText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,7 +49,7 @@ function hrefOf(hub: HubInfo, a: { project: string; target: AttentionItem["targe
   if (t.type === "draft") return projectLink(pr, { model: `draft:${t.id}`, compare: "base" });
   if (t.type === "element") return projectLink(pr, { reveal: t.id });
   if (t.type === "page") return projectLink(pr, { page: t.id });
-  return `#/catalog?a=${encodeURIComponent(t.id)}`;
+  return `#/catalog?a=${encodePart(t.id)}`;
 }
 
 const SEV_ICON = { error: "warning", warn: "warning", info: "dots" } as const;
