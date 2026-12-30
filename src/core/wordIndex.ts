@@ -8,6 +8,8 @@
  *                                                     No stemming: "decision" and "decisions" are different words (kept simple and predictable).
  *   buildIndex(docs)                    -> WordIndex  docs are { id, fields: [{ name, text, weight? }] }; weight defaults to 1 (a heading can
  *                                                     get 3, say). Ids must be unique; a repeated id keeps its first document.
+ *   buildIndex(docs, words)             -> WordIndex  the same for one search that looks for these words only: no other word gets postings, and the
+ *                                                     scores are the same, because the lengths count every word.
  *   search(index, query, { limit? })    -> { id, score }[]  BM25 (k1 = 1.2, b = 0.75) summed over the query words, scores rounded to 6 decimals,
  *                                                     ties broken by id ascending. An empty or stopword-only query gives [].
  */
@@ -43,7 +45,7 @@ export const B = 0.75;
 
 export { STOPWORDS, tokenize };
 
-export function buildIndex(docs: IndexDoc[]): WordIndex {
+export function buildIndex(docs: IndexDoc[], only?: ReadonlySet<string>): WordIndex {
   const ids: string[] = [];
   const lengths: number[] = [];
   const postings: Record<string, [number, number][]> = Object.create(null) as Record<string, [number, number][]>;
@@ -58,7 +60,7 @@ export function buildIndex(docs: IndexDoc[]): WordIndex {
     for (const f of doc.fields) {
       const w = f.weight ?? 1;
       for (const t of tokenize(f.text)) {
-        freq[t] = (freq[t] ?? 0) + w;
+        if (!only || only.has(t)) freq[t] = (freq[t] ?? 0) + w;
         len += w;
       }
     }

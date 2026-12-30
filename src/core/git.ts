@@ -340,7 +340,8 @@ export class GitModels {
 
   at(ref: string): GitSnapshot {
     const repo = this.need();
-    const sha = resolveRef(repo, ref);
+    // The whole hash of a commit names that commit and nothing else: one that was read already needs no git.
+    const sha = this.cache.has(ref) ? ref : resolveRef(repo, ref);
     let s = this.cache.get(sha);
     if (!s) {
       s = new GitSnapshot(repo, sha);
@@ -473,10 +474,15 @@ export function headCommit(cwd: string): string | null {
  * no history.
  */
 export function logFor(cwd: string, paths: string[], limit = 20, from: string | null = null): LogEntry[] {
+  return logWithParents(cwd, paths, limit, from).map(({ entry }) => entry);
+}
+
+/** The same, each with its first parent (null: it has none), for who compares each commit with the one before: `parentOf` starts git once for each. */
+export function logWithParents(cwd: string, paths: string[], limit = 20, from: string | null = null): { entry: LogEntry; parent: string | null }[] {
   if (!paths.length) return [];
   let out: string;
   try {
-    out = git(cwd, ["log", `-n${limit}`, "--format=%H%x1f%aI%x1f%an%x1f%s", ...(from === null ? [] : [checkRef(from)]), "--", ...paths]);
+    out = git(cwd, ["log", `-n${limit}`, "--format=%H%x1f%P%x1f%aI%x1f%an%x1f%s", ...(from === null ? [] : [checkRef(from)]), "--", ...paths]);
   } catch {
     return [];
   }
@@ -484,8 +490,8 @@ export function logFor(cwd: string, paths: string[], limit = 20, from: string | 
     .split("\n")
     .filter(Boolean)
     .map((l) => {
-      const [sha, date, author, subject] = l.split("\x1f");
-      return { sha: sha!, date: date!, author: author ?? "", subject: subject ?? "" };
+      const [sha, parents, date, author, subject] = l.split("\x1f");
+      return { entry: { sha: sha!, date: date!, author: author ?? "", subject: subject ?? "" }, parent: parents?.split(" ")[0] || null };
     });
 }
 

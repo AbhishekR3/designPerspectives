@@ -21,6 +21,11 @@ describe("tokenize", () => {
   it("indexes ids whole and split", () => {
     expect(tokenize("decision-log dp_bmo")).toEqual(["decision-log", "decision", "log", "dp_bmo", "dp", "bmo"]);
   });
+  it("finds the same words in an ASCII text as in one with other letters", () => {
+    const text = "GET /api/orders?limit=20, the -x- of a__b; e-mail: `Order_Items[3]` (v1.2)\tand\nthe-end -- _";
+    expect(tokenize(text)).toEqual(["get", "api", "orders", "limit", "20", "x", "a__b", "b", "e-mail", "e", "mail", "order_items", "order", "items", "3", "v1", "2", "the-end", "end"]);
+    expect(tokenize(`${text} ζ`)).toEqual([...tokenize(text), "ζ"]);
+  });
 });
 
 describe("search", () => {
@@ -40,6 +45,9 @@ describe("search", () => {
     const hits = search(index, "sticky notes model", { limit: 1 });
     expect(hits).toHaveLength(1);
     expect(hits[0]!.score).toBe(Math.round(hits[0]!.score * 1e6) / 1e6);
+  });
+  it("gives the same hits and scores when only the words of the search were indexed", () => {
+    for (const query of ["sticky notes", "Café decision-log", "model model", "zebra", "the"]) expect(search(buildIndex(docs, new Set(tokenize(query))), query)).toEqual(search(index, query));
   });
   it("returns nothing for empty, stopword-only or unknown queries", () => {
     expect(search(index, "")).toEqual([]);
