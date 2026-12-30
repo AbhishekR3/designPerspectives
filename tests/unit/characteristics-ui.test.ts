@@ -741,7 +741,7 @@ describe("the right-click entry Characteristics table", () => {
   const model = [element("sys", "softwareSystem"), element("con", "container", "sys"), element("cmp", "component", "con"), element("who", "person")];
   const nodes = [...model, element("gone", "container", "sys", { characteristics: [] })].map((e) => ({ ...e, style: {}, size: null, childCount: 0, ...(e.id === "gone" ? { ghost: true } : {}) }));
   const context = (more: Record<string, unknown> = {}) => ({
-    state: { readOnly: false, elements: model, enums: { archTypes: [] } },
+    state: { model: { ref: "main", title: "" }, readOnly: false, elements: model, enums: { archTypes: [] } },
     diagram: { level: "container", nodes, edges: [] },
     key: "k",
     selection: null,
