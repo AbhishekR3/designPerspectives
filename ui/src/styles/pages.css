@@ -3395,7 +3395,12 @@ button.metric-more {
 .model-table .cell-text:hover {
   background: var(--raise);
 }
+/*
+ * Relative, and at the place where it stands anyway: else Chrome takes three seconds to open a field among 5,000 lines, in a table that
+ * scrolls sideways (it puts what is drawn after the field into layers one by one). So the field is drawn after the texts of the rows.
+ */
 .model-table .cell-field {
+  position: relative;
   margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1));
   font-weight: 400;
 }

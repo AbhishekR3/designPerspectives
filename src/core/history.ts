@@ -18,7 +18,7 @@ import { BASE_DIR, DRAFT_FILE } from "./draftFiles.js";
 import { readMarks } from "./draftStatus.js";
 import { REFERENCE_DIR } from "./reference.js";
 import { diffModels, type Snapshot } from "./diff.js";
-import { type GitSnapshot, isModelFile, logFor, modelFilesAt, modelFrom, parentOf, resolveRef, textsAt, type GitModels, type Repo } from "./git.js";
+import { type GitSnapshot, isModelFile, logWithParents, modelFilesAt, modelFrom, parentOf, resolveRef, textsAt, type GitModels, type Repo } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
 import { gitText, GitTimeout } from "./gitRun.js";
 import { emptySidecar } from "./designPerspectivesFile.js";
@@ -38,8 +38,8 @@ const CHANGES_KEPT = 500;
 const cache = new Map<string, HistoryChange>();
 const empty = (): Snapshot => ({ workspace: emptyWorkspace("(none)"), sidecar: emptySidecar(), decisions: [], roles: null });
 
-/** What one commit changed in the model under `models` (a project's model folder); with `sight`, of what that person sees. */
-export function commitChange(project: string, models: GitModels, sha: string, sight: Sight | null = null): HistoryChange {
+/** What one commit changed in the model under `models` (a project's model folder); with `sight`, of what that person sees. `first`: its first parent, for who knows it. */
+export function commitChange(project: string, models: GitModels, sha: string, sight: Sight | null = null, first?: string | null): HistoryChange {
   const kept = sight ? (seenChanges.get(sight) ?? new Map<string, HistoryChange>()) : cache;
   if (sight) seenChanges.set(sight, kept);
   const key = `${models.modelDir}|${sha}${sight ? `|${hiddenNow(sight).key}` : ""}`;
@@ -50,7 +50,7 @@ export function commitChange(project: string, models: GitModels, sha: string, si
     return { ...hit, project };
   }
   const repo = models.need();
-  const parent = parentOf(repo.cwd, sha);
+  const parent = first === undefined ? parentOf(repo.cwd, sha) : first;
   const at = models.at(sha);
   const was = parent ? models.at(parent) : null;
   const [before, after]: Snapshot[] = [was ?? empty(), at.present ? at : empty()];
@@ -313,11 +313,11 @@ export function history(projects: { id: string; project: Project; models: GitMod
   const logs: string[][] = [];
   for (const p of projects) {
     if (!p.models.get()) continue;
-    const log = logFor(p.project.dir, ["."], limit);
-    logs.push(log.map((e) => e.sha));
+    const log = logWithParents(p.project.dir, ["."], limit);
+    logs.push(log.map(({ entry }) => entry.sha));
     const common = hidden.length ? repositoryOf(p.project.dir) : null;
     const here = hidden.filter((h) => common === null || h.repositories.includes(common));
-    for (const e of log) {
+    for (const { entry: e, parent } of log) {
       let entry = bySha.get(e.sha);
       if (!entry) {
         const partial = here.some((h) => h.partial(e.sha));
@@ -325,7 +325,7 @@ export function history(projects: { id: string; project: Project; models: GitMod
         bySha.set(e.sha, entry);
       }
       try {
-        entry.changes.push(commitChange(p.id, p.models, e.sha, p.sight));
+        entry.changes.push(commitChange(p.id, p.models, e.sha, p.sight, parent));
       } catch {
         /* a commit whose model cannot be read: listed without its changes */
       }

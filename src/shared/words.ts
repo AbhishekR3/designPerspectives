@@ -27,9 +27,14 @@ function trimJoins(word: string): string {
 export function tokenize(text: string): string[] {
   const folded = foldAccents(text).toLowerCase();
   const out: string[] = [];
-  for (const raw of folded.split(/[^\p{L}\p{N}_-]+/u)) {
+  // Most texts are ASCII, and most words hold no "-" and no "_": neither needs the slower way, which finds the same words.
+  for (const raw of folded.split(ASCII.test(folded) ? /[^a-z0-9_-]+/ : /[^\p{L}\p{N}_-]+/u)) {
     const word = trimJoins(raw);
     if (!word) continue;
+    if (!word.includes("-") && !word.includes("_")) {
+      if (!STOP.has(word)) out.push(word);
+      continue;
+    }
     const parts = word.split(/[-_]+/).filter(Boolean);
     if (parts.length > 1 && !STOP.has(word)) out.push(word);
     for (const p of parts) if (!STOP.has(p)) out.push(p);

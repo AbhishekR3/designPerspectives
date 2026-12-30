@@ -49,6 +49,30 @@ describe.runIf(hasGit)("history", () => {
     expect(latest.changes[0].items).toHaveLength(total(latest.changes[0]));
   });
 
+  it("compares a merge with the side it was merged into", async () => {
+    const dir = demoDir();
+    const said = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf-8" }).trim();
+    const c = client(dir);
+    const commit = (subject: string) => {
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", subject);
+    };
+    git(dir, "init", "-q", "-b", "main");
+    commit("Start");
+    git(dir, "switch", "-q", "-c", "side");
+    await ok(c.post("/api/decisions", { title: "Move to Postgres" }));
+    commit("On the side");
+    git(dir, "switch", "-q", "main");
+    await ok(c.patch("/api/elements/database", { description: "Now on Postgres" }));
+    commit("On main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Join", "side");
+    const { commits } = await ok(c.get("/api/history"));
+    expect(commits.map((x: any) => x.subject).sort()).toEqual(["Join", "On main", "On the side", "Start"]);
+    for (const x of commits) expect(x.changes[0].parent, x.subject).toBe(x.subject === "Start" ? null : said("rev-parse", `${x.sha}^1`));
+    const join = commits.find((x: any) => x.subject === "Join").changes[0];
+    expect(join.items.map((x: any) => [x.type, x.change])).toEqual([["decision", "added"]]);
+  });
+
   it("a hub: one list across projects, each commit with the projects it changed", async () => {
     const dir = tmpDir();
     copyDemoHub(dir);

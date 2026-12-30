@@ -309,7 +309,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT, kinds: 
   }
 
   const words = [...new Set(tokenize(query))].sort();
-  const hits = search(buildWordIndex(docs), query);
+  const hits = search(buildWordIndex(docs, new Set(words)), query);
   const out = hits.map((h) => ({ ...info.get(h.id)!, key: h.id, score: h.score })).filter((h) => kinds?.has(h.kind) ?? true);
   out.sort((a, b) => b.score - a.score || FIND_KINDS.indexOf(a.kind) - FIND_KINDS.indexOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // Only for what is shown: a section of the docs is read as Markdown for its excerpt.
