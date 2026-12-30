@@ -5,8 +5,8 @@
 | **Wave** | 38, UI revamp, in three parts: 38a (the canvas), 38b (the pages) and 38c (the look); CAN-13, CAN-14, MOD-14, MOD-22, MOD-23, DRF-08, HUB-03, PRO-18, REC-04, DRF-06, CAN-11 |
 | **Release** | 0.15.0, with Waves 32b, 35 and 28b |
 | **Branches** | 38a: `feat/w38a-canvas`. 38b: `feat/w38b-ui`. 38c: `feat/w38c-look` |
-| **Merges** | 38a: PR #133, merge commit `ba5efd27`, December 29, 2026. 38b: PR #135, merge commit `c44d3d95`, December 30, 2026. 38c: PR #136, December 30, 2026 |
-| **Size** | planned L (38a M, 38b M–L, 38c M); built L. 38a: about 3,400 lines added in `src/` and `ui/src/`, and 2,900 in `tests/`. 38b: 8,700 and 15,800. 38c: 8,200 and 11,300 |
+| **Merges** | 38a: PR #133, merge commit `ba5efd27`, December 29, 2026. 38b: PR #135, merge commit `c44d3d95`, December 30, 2026. 38c: PR #136, merge commit `9fa514a5`, December 30, 2026 |
+| **Size** | planned L (38a M, 38b M–L, 38c M); built L. 38a: about 3,400 lines added in `src/` and `ui/src/`, and 2,900 in `tests/`. 38b: 8,700 and 15,800. 38c: 7,700 and 11,400 |
 | **Real runs** | none with an LLM: nothing here changes what BMO is sent |
 
 ## What was built
