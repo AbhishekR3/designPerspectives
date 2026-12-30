@@ -536,6 +536,8 @@ kbd {
   padding: 0 var(--space-2) var(--space-2);
   max-height: min(60vh, 520px);
   overflow-y: auto;
+  /* SearchBox.tsx keeps the chosen row in place itself. */
+  overflow-anchor: none;
 }
 /* It stays in sight above the rows of its group. */
 .search-group-head {

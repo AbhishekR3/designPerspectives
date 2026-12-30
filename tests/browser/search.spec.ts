@@ -627,7 +627,7 @@ test.describe("a role that does not see everything", () => {
       await openDiagram(page, KEY);
       await openSearch(page, "viewer");
       await answered(page);
-      await expect(group(page, "roles")).toHaveCount(sees ? 1 : 0);
+      await expect(page.getByTestId("result-role-viewer")).toHaveCount(sees ? 1 : 0);
       await context.close();
     }
   });

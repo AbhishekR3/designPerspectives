@@ -92,8 +92,8 @@ test.describe("the home page of a hub", () => {
     await page.evaluate(() => (window.location.hash = "#/d/landscape?pr=payments"));
     await expect(page.getByTestId("canvas")).toBeVisible();
     await openSearch(page, "half a sign");
-    await expect(group(page, "elements").getByRole("option")).toHaveCount(1);
-    await expect(group(page, "elements").getByRole("option")).toHaveAttribute("aria-selected", "true");
+    await expect(group(page, "exact").getByRole("option")).toHaveCount(1);
+    await expect(group(page, "exact").getByRole("option")).toHaveAttribute("aria-selected", "true");
   });
 
   test("“Last opened” has what was opened in two projects, newest first, and leads there; on a first visit there is nothing and nothing is asked", async ({ page, hub }) => {
