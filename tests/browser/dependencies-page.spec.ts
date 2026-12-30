@@ -72,16 +72,16 @@ test("what uses it is on the left and what it uses on the right, in words too, w
   expect(await idsOn(page, "in")).toEqual(["mobile-app", "single-page-application"]);
   expect(await idsOn(page, "out")).toEqual(["fraud-detection-system", "mainframe-banking-system", "monitoring-platform", "payment-events", "session-cache"]);
   await expect(neighbour(page, "in", "mobile-app")).toContainText("Container in Internet Banking System");
-  await expect(lines(page, "in", "mobile-app")).toHaveAccessibleName("Mobile App, 1 line to a part inside it");
-  await expect(lines(page, "out", "mainframe-banking-system")).toHaveAccessibleName("Mainframe Banking System, 2 lines from parts inside it");
+  await expect(lines(page, "in", "mobile-app")).toHaveAccessibleName("Mobile App, 1 line to a part inside Payments Service");
+  await expect(lines(page, "out", "mainframe-banking-system")).toHaveAccessibleName("Mainframe Banking System, 2 lines from parts inside Payments Service");
   await expect(lines(page, "out", "monitoring-platform")).toHaveAccessibleName("Monitoring Platform, 1 line");
   const [left, mid, right] = await Promise.all([side(page, "in"), page.getByTestId("deps-middle"), side(page, "out")].map(async (s) => (await s.boundingBox())!));
   expect(left!.x + left!.width).toBeLessThanOrEqual(mid!.x);
   expect(mid!.x + mid!.width).toBeLessThanOrEqual(right!.x);
 
   await openPage(page, "dependencies/internet-banking-system");
-  await expect(lines(page, "out", "e-mail-system")).toHaveAccessibleName("E-mail System, 3 lines: 1 direct, 2 from parts inside it");
-  await expect(lines(page, "in", "personal-banking-customer")).toHaveAccessibleName("Personal Banking Customer, 4 lines: 1 direct, 3 to parts inside it");
+  await expect(lines(page, "out", "e-mail-system")).toHaveAccessibleName("E-mail System, 3 lines: 1 direct, 2 from parts inside Internet Banking System");
+  await expect(lines(page, "in", "personal-banking-customer")).toHaveAccessibleName("Personal Banking Customer, 4 lines: 1 direct, 3 to parts inside Internet Banking System");
 });
 
 test("a neighbour that is pressed goes to the middle, with an address and the focus on its name, and Back walks back", async ({ page }) => {
@@ -208,6 +208,21 @@ test("a line with an end that is gone is listed under its ID, and cannot be put 
   await openPage(page, "dependencies/atm");
   await expect(neighbour(page, "out", "gone")).toContainText("Not in the model");
   await expect(neighbour(page, "out", "gone").getByRole("button")).toHaveCount(1);
+});
+
+test("the search finds the page: for the selected element, and with none selected the page says how to choose one", async ({ page }) => {
+  const search = async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("dependencies");
+    await page.getByTestId("result-page-dependencies").click();
+  };
+  await openDiagram(page, "landscape");
+  await search();
+  await expect(page.getByTestId("dependencies-empty")).toContainText("No element is chosen");
+  await page.goBack();
+  await node(page, "fraud-detection-system").click();
+  await search();
+  await expect(middle(page)).toHaveText("Fraud Detection System");
 });
 
 test("a file edited by hand with a number in place of a description opens the page, as it does the other pages", async ({ page, server }) => {

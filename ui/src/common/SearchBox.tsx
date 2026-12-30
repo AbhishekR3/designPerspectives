@@ -156,7 +156,7 @@ export function SearchBox({
         )}
         {rows.length === 0 && !searching && !composing && !error && (
           <EmptyNote pad testId="search-empty">
-            {noRows(typed, !!state.partial)}
+            {noRows(typed, !!state.partial, isExport())}
           </EmptyNote>
         )}
         {answer.note && <p className="search-foot muted small">{answer.note}</p>}

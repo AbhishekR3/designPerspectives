@@ -52,30 +52,30 @@ describe("sidesOf", () => {
 
 describe("the words", () => {
   const said = (side: "in" | "out") => [
-    sideLinesSaid(side, { direct: 1, inside: 0 }),
-    sideLinesSaid(side, { direct: 3, inside: 0 }),
-    sideLinesSaid(side, { direct: 0, inside: 1 }),
-    sideLinesSaid(side, { direct: 0, inside: 2 }),
-    sideLinesSaid(side, { direct: 1, inside: 1 }),
-    sideLinesSaid(side, { direct: 2, inside: 3 }),
+    sideLinesSaid(side, { direct: 1, inside: 0 }, "Shop"),
+    sideLinesSaid(side, { direct: 3, inside: 0 }, "Shop"),
+    sideLinesSaid(side, { direct: 0, inside: 1 }, "Shop"),
+    sideLinesSaid(side, { direct: 0, inside: 2 }, "Shop"),
+    sideLinesSaid(side, { direct: 1, inside: 1 }, "Shop"),
+    sideLinesSaid(side, { direct: 2, inside: 3 }, "Shop"),
   ];
 
-  it("say how many lines, and how many of them are of the parts inside it", () => {
+  it("say how many lines, and how many of them are of the parts inside Shop", () => {
     expect(said("out")).toEqual([
       "1 line",
       "3 lines",
-      "1 line from a part inside it",
-      "2 lines from parts inside it",
-      "2 lines: 1 direct, 1 from a part inside it",
-      "5 lines: 2 direct, 3 from parts inside it",
+      "1 line from a part inside Shop",
+      "2 lines from parts inside Shop",
+      "2 lines: 1 direct, 1 from a part inside Shop",
+      "5 lines: 2 direct, 3 from parts inside Shop",
     ]);
     expect(said("in")).toEqual([
       "1 line",
       "3 lines",
-      "1 line to a part inside it",
-      "2 lines to parts inside it",
-      "2 lines: 1 direct, 1 to a part inside it",
-      "5 lines: 2 direct, 3 to parts inside it",
+      "1 line to a part inside Shop",
+      "2 lines to parts inside Shop",
+      "2 lines: 1 direct, 1 to a part inside Shop",
+      "5 lines: 2 direct, 3 to parts inside Shop",
     ]);
   });
 

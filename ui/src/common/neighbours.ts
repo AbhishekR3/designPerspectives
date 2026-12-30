@@ -90,11 +90,11 @@ export const dependenciesPage = (id: string): string => `dependencies/${id}`;
 
 export const SIDE: Readonly<Record<"in" | "out", string>> = { in: "What uses it", out: "What it uses" };
 
-/** "2 lines", "1 line from a part inside it", or where there are both "3 lines: 1 direct, 2 to parts inside it". "It" is the element in the middle, as in the names of the sides. */
-export function sideLinesSaid(side: "in" | "out", { direct, inside }: Pick<Neighbour, "direct" | "inside">): string {
+/** "2 lines", "1 line from a part inside Shop", or where there are both "3 lines: 1 direct, 2 to parts inside Shop". `middle`: the name of the element in the middle, because the words stand under the name of its neighbour. */
+export function sideLinesSaid(side: "in" | "out", { direct, inside }: Pick<Neighbour, "direct" | "inside">, middle: string): string {
   const total = direct + inside;
   const lines = `${total} ${total === 1 ? "line" : "lines"}`;
-  const ofParts = `${side === "in" ? "to" : "from"} ${inside === 1 ? "a part" : "parts"} inside it`;
+  const ofParts = `${side === "in" ? "to" : "from"} ${inside === 1 ? "a part" : "parts"} inside ${middle}`;
   return !inside ? lines : direct ? `${lines}: ${direct} direct, ${inside} ${ofParts}` : `${lines} ${ofParts}`;
 }
 

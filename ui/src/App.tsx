@@ -777,6 +777,8 @@ export default function App({
   const openPageByName = (p: string) => {
     if (p === "decisions") void openDecision(null);
     else if (p === "model") openModel();
+    // Of the selected element; with none selected the page says how to choose one.
+    else if (p === "dependencies") followTo(selection?.type === "node" && selectedKind ? dependenciesPage(selection.id) : p);
     else if (p === "notes") openNotes();
     else if (p === "access") openAccess();
     else if (p === "reference") openReference();

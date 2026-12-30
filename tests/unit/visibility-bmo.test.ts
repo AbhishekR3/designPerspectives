@@ -896,7 +896,7 @@ describe("find, context and the fixed commands", () => {
 
   it("find has no hidden object, note, decision or comment target", async () => {
     const { ada, gina } = await place();
-    const [all, part] = [await ada.get("/api/find", { q: "vault keys big enough many" }), await gina.get("/api/find", { q: "vault keys big enough many" })];
+    const [all, part] = [await ada.get("/api/find", { q: "vault keys big enough many", limit: "50" }), await gina.get("/api/find", { q: "vault keys big enough many", limit: "50" })];
     expect(all.text).toMatch(HIDDEN);
     // The query is the person's own word, and the help docs are dp's.
     const hits = part.json().hits.filter((h: { kind: string }) => h.kind !== "doc");
