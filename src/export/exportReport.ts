@@ -31,7 +31,7 @@ import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, referencePath } from "../core/reference.js";
 import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
-import { buildIndex, splitTech } from "../core/modelEdits.js";
+import { buildIndex, slugify, splitTech } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
 import { matchesNothing } from "../core/visibility.js";
 import { builtFor } from "../shared/hidingWords.js";
@@ -235,14 +235,33 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
 const HASH_SHOWN = 12;
 
 /**
- * The name of a field as the report says it. An element that was named like a secret can have it as its ID, and so in the name of each of its
- * fields: a part of a hash stands there then, the same in every run, so that the field can still be allowed by its name.
+ * The IDs that were made from a name that looks like a secret: "password: hunter2" gives the ID "password-hunter2", which looks like none any more and
+ * says as much. A decision's file name can be cut at its end.
  */
-function sayable(field: string): string {
-  if (secretIn(field) === null) return field;
+function idsOfSecrets(named: readonly Named[], looksSecret: (text: string) => boolean): string[] {
+  const out: string[] = [];
+  for (const { field, text } of named) {
+    const own = /^(?:element:(.+)\.name|view:(.+)\.title)$/s.exec(field);
+    const file = /^(?:decision:\d+-|reference:)(.+)\.md$/s.exec(field);
+    const name = own ? text : file ? /^title:(.*)$/m.exec(text)?.[1] : undefined;
+    if (!name || !looksSecret(name)) continue;
+    const id = own ? (own[1] ?? own[2]!) : file![1]!;
+    const slug = slugify(name);
+    if (id.includes(slug) || (file && slug.startsWith(id))) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * The name of a field as the report says it. An element that was named like a secret can have it as its ID, and so in the name of each of its
+ * fields: a part of a hash stands there then, the same in every run, so that the field can still be allowed by its name. `unsaid`: see `idsOfSecrets`.
+ */
+function sayable(field: string, unsaid: readonly string[]): string {
+  const tells = (part: string): boolean => secretIn(part) !== null || unsaid.some((id) => part.includes(id));
+  if (!tells(field)) return field;
   const [kind = ""] = /^[a-z]+:/.exec(field) ?? [];
   const [end = ""] = /\.[^.]*$/.exec(field) ?? [];
-  const last = secretIn(end) === null ? end : "";
+  const last = tells(end) ? "" : end;
   return `${kind}hidden-${sha256(field.slice(0, field.length - last.length)).slice(0, HASH_SHOWN)}${last}`;
 }
 
@@ -260,12 +279,13 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
     }
     return r;
   };
+  const unsaid = idsOfSecrets(named, (text) => check(text) !== null);
   const hits = new Map<string, string>();
   /** Which text each name stands for. */
   const textOf = new Map<string, string>();
   /** Two texts can have one name (steps of a flow that run side by side, the texts of a comment). Each that is flagged has its own, so that no tick lets two go. */
   const fieldOf = ({ field, text }: Named): string => {
-    const said = sayable(field);
+    const said = sayable(field, unsaid);
     let name = said;
     for (let n = 2; textOf.has(name) && textOf.get(name) !== text; n++) name = `${said}#${n}`;
     textOf.set(name, text);

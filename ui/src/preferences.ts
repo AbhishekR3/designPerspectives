@@ -97,10 +97,12 @@ export function readRecentDiagrams(raw: string | null): RecentDiagram[] {
   }
   if (!Array.isArray(data)) return [];
   const out: RecentDiagram[] = [];
+  const have = new Set<string>();
   for (const x of data as unknown[]) {
     if (!x || typeof x !== "object") continue;
     const { key, at } = x as { key?: unknown; at?: unknown };
-    if (typeof key !== "string" || !key || key.length > 300 || typeof at !== "number" || !Number.isFinite(at) || out.some((d) => d.key === key)) continue;
+    if (typeof key !== "string" || !key || key.length > 300 || typeof at !== "number" || !Number.isFinite(at) || have.has(key)) continue;
+    have.add(key);
     out.push({ key, at });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, RECENT_DIAGRAMS_MAX);

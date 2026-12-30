@@ -3,6 +3,7 @@ import { useModalBehavior } from "../panels/formParts";
 import { useFind } from "../hooks/useFind";
 import { isExport } from "../exportMode";
 import type { AppState } from "../types";
+import { encodePart } from "./encodePart";
 import { Icon, iconFor } from "./icons";
 import { EmptyNote } from "./Empty";
 import { plural } from "./plural";
@@ -65,7 +66,7 @@ export function SearchBox({
     if (current && current.id !== chosen) setChosen(current.id);
   }, [current, chosen]);
 
-  const optionId = (r: SearchRow) => `${uid}${encodeURIComponent(r.id)}`;
+  const optionId = (r: SearchRow) => `${uid}${encodePart(r.id)}`;
   const choose = (i: number) => {
     const row = rows[Math.min(rows.length - 1, Math.max(0, i))];
     if (!row) return;

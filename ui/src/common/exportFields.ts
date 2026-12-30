@@ -9,7 +9,8 @@
  *   <kind>:hidden-<hash>[.<end>]   its own ID looks like a secret, so the ID is not said
  *   #<n> at the end        one more text of the same name
  *
- * A name that was flagged itself is never repeated: it is the text that may be a secret.
+ * A name that was flagged itself is never repeated: it is the text that may be a secret. Which one it is cannot be told while its ID is not said,
+ * so then no name is said.
  */
 
 import type { AppState, ExportSecret, ShownThread } from "../../../src/shared/types.js";
@@ -141,7 +142,8 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
     ...state.relationships.filter((r) => flagged.has(`relationship:${r.id}.description`)).map((r) => r.description),
     ...[...state.diagrams, ...state.flows].filter((d) => flagged.has(`view:${d.key}.title`)).map((d) => d.title),
   ].filter(Boolean);
-  const sayable = (name: string | null): string | null => (name === null || unsaid.some((u) => name.includes(u)) ? null : name);
+  const nameless = refused.some((r) => /^(?:element|relationship|view):hidden-/.test(r.field));
+  const sayable = (name: string | null): string | null => (name === null || nameless || unsaid.some((u) => name.includes(u)) ? null : name);
   /** A line: with its label, or by its ends alone, or by nothing. */
   const lineName = (id: string): string | null => {
     const line = lines.get(id);

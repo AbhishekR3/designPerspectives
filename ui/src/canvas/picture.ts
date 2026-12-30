@@ -6,6 +6,7 @@
  * root tests (NodeNext) load this file too; Vite maps it to the .ts file.
  */
 
+import { encodePart } from "../common/encodePart.js";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyHead, type KeyRow, type PictureHeading } from "../common/keyTypes.js";
 import type { Colours } from "../colours.js";
 import type { Rect } from "./makeRoom.js";
@@ -460,7 +461,7 @@ async function drawAt(img: HTMLImageElement, w: number, h: number): Promise<Blob
  */
 export async function drawPng(svg: string, width: number, height: number): Promise<{ blob: Blob; ratio: number } | null> {
   const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  img.src = `data:image/svg+xml;charset=utf-8,${encodePart(svg)}`;
   try {
     await img.decode();
   } catch {

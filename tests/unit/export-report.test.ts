@@ -294,6 +294,25 @@ describe("the secret check", () => {
     expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
   });
 
+  it("does not say an ID, a key or a file name that was made from a name that looks like a secret", async () => {
+    const { dir, c, ids } = await smallProject();
+    const secret = "password: " + "hunter2correct";
+    const el = await ok(c.post("/api/elements", { kind: "softwareSystem", name: secret, description: `Asks with ${secret}` }));
+    expect(el.id).toBe("password-hunter2correct");
+    await ok(c.post("/api/relationships", { sourceId: ids.api, destinationId: el.id, description: `Sends ${secret}` }));
+    await ok(c.post("/api/decisions", { title: `The team uses ${secret} for every call that goes out to a partner`, status: "accepted" }));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields.length).toBeGreaterThan(3);
+    expect(fields.filter((f) => /hunter2|password/.test(f))).toEqual([]);
+    for (const kind of ["element", "relationship", "decision"])
+      expect(
+        fields.some((f) => new RegExp(`^${kind}:hidden-[0-9a-f]{12}\\.`).test(f)),
+        kind,
+      ).toBe(true);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: fields })).report;
+    expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
+  });
+
   it("says when an allowed name matches nothing", async () => {
     const { dir } = await smallProject();
     const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });

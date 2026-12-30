@@ -1,3 +1,4 @@
+import { encodePart } from "./common/encodePart";
 import { notify } from "./common/notify";
 import { plainPermissions } from "./common/permissionText";
 import { forgetAnswer, inSnapshot, isExport, snapshotAnswer } from "./exportMode";
@@ -321,7 +322,7 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
-const enc = encodeURIComponent;
+const enc = encodePart;
 
 /** How many hits the search of the page asks for: the most that the server gives. With fewer in the answer, that is all there is. */
 export const FIND_LIMIT = 50;

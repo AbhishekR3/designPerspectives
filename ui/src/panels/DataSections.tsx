@@ -9,6 +9,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { isExport } from "../exportMode";
 import { Section } from "./formParts";
+import { encodePart } from "../common/encodePart";
 import { Icon } from "../common/icons";
 import { DATA_ACCESS_LETTERS, DATA_KINDS, type AppState, type CatalogEntry, type DataAccess, type DataAsset, type DataKind, type ElementSummary, type Relationship } from "../types";
 import type { Common } from "./panelProps";
@@ -37,7 +38,7 @@ export function CatalogSection({ element, catalog, mutate, readOnly }: { element
             {entry?.parentName ? ` (in ${entry.parentName})` : ""}. Its name and description (and technology, for a container or component) come from the catalog; notes, cost, owner and tags are this
             project's own.{" "}
             {entry && !isExport() && (
-              <a href={`#/catalog?e=${encodeURIComponent(element.catalogId)}`} data-testid="catalog-open">
+              <a href={`#/catalog?e=${encodePart(element.catalogId)}`} data-testid="catalog-open">
                 Open in catalog
               </a>
             )}

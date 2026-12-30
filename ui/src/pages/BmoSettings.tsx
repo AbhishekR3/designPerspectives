@@ -399,10 +399,23 @@ export function BmoSettings({
               <span id="bmo-endpoint-error">{fieldError("endpoint")}</span>
             </div>
             {provider && provider !== "ollama" && (!compatible || !local || form.allowCustomEndpoint === true) && (
-              <label className="check">
-                <input type="checkbox" checked={form.allowCustomEndpoint === true} onChange={(e) => set("allowCustomEndpoint", e.target.checked)} data-testid="bmo-custom-endpoint" />
-                Allow a custom endpoint (your own {compatible ? "server on another computer" : "gateway or proxy"})
-              </label>
+              <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    aria-describedby={form.allowCustomEndpoint === true ? "bmo-custom-endpoint-key" : undefined}
+                    checked={form.allowCustomEndpoint === true}
+                    onChange={(e) => set("allowCustomEndpoint", e.target.checked)}
+                    data-testid="bmo-custom-endpoint"
+                  />
+                  Allow a custom endpoint (your own {compatible ? "server on another computer" : "gateway or proxy"})
+                </label>
+                {form.allowCustomEndpoint === true && (
+                  <p className="muted small" id="bmo-custom-endpoint-key">
+                    The prompts and the key below go to that address.
+                  </p>
+                )}
+              </>
             )}
             {provider === "ollama" ? (
               <p className="muted small">Ollama needs no key.</p>
