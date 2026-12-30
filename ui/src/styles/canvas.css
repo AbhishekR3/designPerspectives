@@ -112,7 +112,9 @@
 }
 .c4-badges .badge {
   max-width: 100%;
+  padding: 0 4px;
   line-height: 12px;
+  text-rendering: geometricPrecision; /* As wide as its letters are in the font: boxFit.ts counts on it. */
   overflow: hidden;
   text-overflow: ellipsis;
 }

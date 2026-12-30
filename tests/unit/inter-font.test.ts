@@ -1,8 +1,8 @@
 /** The typeface that dp ships (Wave 38c, `ui/src/fonts/`): which of its files a text needs, for every character and by a second way, and the rule that brings a file into a picture. */
 
 import fs from "node:fs";
-import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { charactersIn, openFont } from "./fontFile.js";
 import { FONT_NAME, fontRule, PART_RANGES, partsFor, type FontPart } from "../../ui/src/fonts/parts.js";
 
 const PARTS = Object.keys(PART_RANGES) as FontPart[];
@@ -19,45 +19,6 @@ function writtenOut(parts: readonly FontPart[]): Map<number, FontPart> {
   return out;
 }
 const partOf = writtenOut(PARTS);
-
-/** The names of the tables of a font that a WOFF2 file writes as a number, in the order of that number. */
-const TABLES =
-  "cmap head hhea hmtx maxp name OS/2 post cvt  fpgm glyf loca prep CFF  VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx BASE GDEF GPOS GSUB EBSC JSTF MATH CBDT CBLC COLR CPAL SVG  sbix acnt avar bdat bloc bsln cvar fdsc feat fmtx fvar gvar hsty just lcar mort morx opbd prop trak Zapf Silf Glat Gloc Feat Sill";
-
-/** The characters that a font file really has, read from the file itself (WOFF2: a list of tables, then all of them in one Brotli stream). */
-function charactersIn(file: Buffer): Set<number> {
-  let at = 48; // the head of the file
-  const number = () => {
-    for (let v = 0; ;) {
-      const byte = file[at++]!;
-      v = v * 128 + (byte & 127);
-      if (byte < 128) return v;
-    }
-  };
-  let start = 0;
-  let where: [number, number] = [0, 0];
-  for (let i = file.readUInt16BE(12); i > 0; i--) {
-    const flags = file[at++]!;
-    const name = (flags & 63) === 63 ? file.toString("latin1", at, (at += 4)) : TABLES.slice((flags & 63) * 5, (flags & 63) * 5 + 4);
-    let length = number();
-    // The outlines and their places are written in another form as a rule, every other table only when it says so.
-    if (["glyf", "loca"].includes(name) ? flags >> 6 === 0 : flags >> 6 !== 0) length = number();
-    if (name === "cmap") where = [start, length];
-    start += length;
-  }
-  const map = zlib.brotliDecompressSync(file.subarray(at)).subarray(where[0], where[0] + where[1]);
-  const out = new Set<number>();
-  for (let i = 0; i < map.readUInt16BE(2); i++) {
-    const t = map.subarray(map.readUInt32BE(8 + i * 8));
-    const format = t.readUInt16BE(0);
-    if (format === 12) for (let g = 0; g < t.readUInt32BE(12); g++) for (let c = t.readUInt32BE(16 + g * 12); c <= t.readUInt32BE(20 + g * 12); c++) out.add(c);
-    else if (format === 4) {
-      const segments = t.readUInt16BE(6) / 2;
-      for (let g = 0; g < segments; g++) for (let c = t.readUInt16BE(16 + segments * 2 + g * 2); c <= t.readUInt16BE(14 + g * 2) && c < 0xffff; c++) out.add(c);
-    } else throw new Error(`a list of characters of format ${format}`);
-  }
-  return out;
-}
 
 describe("which files a text needs", () => {
   it("is right for every character up to U+FFFF: the last part that has it, and none for all the others", () => {
@@ -105,7 +66,7 @@ describe("the files", () => {
   });
 
   it("each has the characters that its range promises, and none that nobody would ask it for", () => {
-    const has = new Map(PARTS.map((p) => [p, charactersIn(bytesOf(p))]));
+    const has = new Map(PARTS.map((p) => [p, new Set(charactersIn(openFont(bytesOf(p))).keys())]));
     const inInter = new Set([...has.values()].flatMap((s) => [...s]));
     expect(inInter.size).toBeGreaterThan(1200);
     for (const part of PARTS) {
