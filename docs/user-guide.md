@@ -629,13 +629,14 @@ trust (see the [security model](CONTRIBUTING.md#security-model)).
 
 Pin the few diagrams that everybody should find. A pin is part of the model and the same for all who open it.
 
-**Pin one.** Open the diagram or the flow, press **Details** at the right edge of the window, and tick **Pinned**. Or right-click the
-empty canvas and choose **Pin this diagram**. Take a pin away in the same two places. Every kind of diagram can have a pin, and so
-can a flow. You need the right to edit. Without it you see the pins and no switch.
+**Pin one.** Open the diagram or the flow and press the small pin at the end of the path above it. The pin is filled while the diagram is
+pinned. Or press **Details** at the right edge of the window and tick **Pinned**, or right-click the empty canvas and choose **Pin this
+diagram**. Take a pin away in the same three places. Every kind of diagram can have a pin, and so can a flow. You need the right to edit.
+Without it you see what is pinned and can change nothing.
 
 **Where pins show.**
 
-- On the home page, on the project's card, with a small picture: the first six, then "N more". The table view of the projects has no pins.
+- On the home page, on the project's card, with a small picture: the first three, then "N more". The table view of the projects has no pins.
 - In the search, before you type anything.
 - In the sidebar, as a small mark beside the diagram.
 
@@ -649,8 +650,8 @@ can a flow. You need the right to edit. Without it you see the pins and no switc
 
 ### Last opened
 
-Below the projects, the home page has the diagrams and flows that you opened last, newest first, at most eight. In a hub they come from all
-its projects, with the project's name. The search lists them too, for the project you are in.
+Above the projects, the home page has the diagrams and flows that you opened last, newest first. They stand in one row: as many as fit, at
+most eight. In a hub they come from all its projects, with the project's name. The search lists them too, for the project you are in.
 
 Only this browser keeps the list, for each person who signs in on it. Another browser has a list of its own, and nobody else sees yours.
 Diagrams of a draft or of an older version are not in it, and a diagram that is gone drops out.
@@ -2135,14 +2136,15 @@ set, and its **Settings** have the **Theme** and nothing else.
 
 It is one project in one version: the model on disk, or a git commit. A draft is never exported.
 
-**In the app** you get one file, the same as the command below makes with `--single-file`.
+**In the app** you get one file, the same as the command below makes with `--single-file` and the same choices.
 
 1. Open the **Download** menu above the canvas and choose **Export the project as a page…**.
-2. Choose the **Version** (the main model as it is now, or a version from git), the **Day the page shows**, what to **Put in as well** and what
-   to **Leave out**. When a role of the project has a ["Cannot see" list](#what-a-role-cannot-see), choose the **Role it is for** too. Press
-   **Make the page**. That can take half a minute. Closing the window stops it.
-3. Read **What you would pass on**. **Should this leave?** lists what usually stays in a team, such as names, costs and addresses. A button there,
-   such as **Leave the costs out**, takes you back with that choice made. Below are the counts, whom the page is for and what is not in it.
+2. Choose the **Version** (the main model as it is now, or a version from git), what to **Put in as well** and what to **Leave out**. When a
+   role of the project has a ["Cannot see" list](#what-a-role-cannot-see), choose the **Role it is for** too. Press **Make the page**. That can
+   take half a minute. **Cancel**, or closing the window, stops it.
+3. Read **What you would pass on**. **Check before you share it** lists what usually stays in a team, such as names, costs and addresses. A
+   button there, such as **Leave the costs out**, takes you back with that choice made. Below are the counts, whom the page is for and what is
+   not in it.
 4. Press **Download**. Your browser saves a file such as `Big-Bank-plc-2026-12-30.html`. dp keeps no copy.
 
 - **A text that may be a secret** stands at the top of the report, in most cases with a link to it. Look at it: everybody who gets the page can read it.
@@ -2152,6 +2154,8 @@ It is one project in one version: the model on disk, or a git commit. A draft is
 - **Where you find it:** when dp serves one project to the computer you sit at, also with `--read-only`. Everybody who can open the project and sees all
   of it can make an export. The entry is not there in a hub, for a role with a "Cannot see" list, in a browser on another computer, or when dp also
   answers other computers (`--host`, `--allow-host`). Use the command on the computer that runs dp then.
+- **Day the page shows** starts with today for the main model. Choose another day, or empty the field and the page shows none. For a version
+  from git it starts empty, and the page then shows the day of the commit.
 - dp makes one export at a time, and keeps the page for 10 minutes. After that, press **Make it again**.
 - **As a folder, for a web server**, at the foot of the window, shows the command that makes a folder with the same choices.
 
@@ -2198,8 +2202,8 @@ called "password: x1y2" is `element:hidden-3f0c12ab9d4e.name`. If a build job al
 - The findings are those of the project's own rules.
 - Contracts are text: the file, the operation and the direction, with no state, no mark and no name of who checked one. The Findings page says
   that contracts were not compared. `--without contracts` leaves them out, with their file names.
-- The page shows the day you give with `--date YYYY-MM-DD` (or **Day the page shows**), else the day of the commit. An export of the main model with no
-  day given shows none, and counts no ages in Vitality.
+- The page shows the day you give with `--date YYYY-MM-DD` (in the app: **Day the page shows**), else the day of the commit. The command never fills
+  in today by itself, as the app does: without `--date` an export of the main model shows no day, and counts no ages in Vitality.
 - `--with code`, `--with import-review` and `--with bmo-runs` are not available yet ([planned](planned_features.md), A47).
 
 **Attached files.** The export lists them by name and leaves out who attached them. `--with attachments` puts the files in too: the ones that something in the export
@@ -2231,7 +2235,8 @@ private: read the notes at the top of the file.
 ### Search
 
 Press **Ctrl/Cmd+K**, or the magnifier in the top bar, and type. One search looks through everything in the project that you may see. Use the arrow
-keys to choose a row and Enter to open it. Each row says what it is and where. No LLM is used, and nothing leaves your computer.
+keys to choose a row and Enter to open it. Each row says what it is and where. Escape, or the × at the right of the field, closes the search.
+No LLM is used, and nothing leaves your computer.
 
 | When | What it finds | How it matches |
 | --- | --- | --- |
@@ -2240,9 +2245,13 @@ keys to choose a row and Enter to open it. Each row says what it is and where. N
 | After a short pause | Notes and sticky notes, decisions, comments, reference notes, roles, dp's own help, and elements and lines that have only some of the words | Whole words: `decision` does not find "decisions". Of several words, any one will do. |
 | Last | The files: the code, the documents beside it and the attached files | Whole words, with their usual endings. The row shows the line that fits best and opens the file there. |
 
-What comes later goes below what is there, so the list does not move while you choose. Most groups show five rows, elements ten, and the head
-of a group says when there are more; type more to narrow it. When dp has more matches than it sends, a line under the list says that. Roles are there only for people who may manage them. A row of the help opens the help card at that place.
+What is called exactly what you typed stands at the top, in the group **Exactly this name**, whatever kind of thing it is. Capital letters do not
+count. Everything else that comes later goes below what is there. The row that you went to stays chosen when more comes in, and the list scrolls
+along with it. Most groups show five rows, elements ten, and the head of a group says when there are more; type more to narrow it. When dp has
+more matches than it sends, a line under the list says that. Roles are there only for people who may manage them.
 
+- The help here is what you need to use dp: this guide, the how-to for drafts, the README, the commands and the help card. A row opens the help card at that place. The
+  search in the help card and `dp help` look through dp's other documents too, such as the [how-to for drafts](planned-change.md) and the changelog.
 - The search does not look at owners, tags or characteristics. For an owner, use the search of the page [Model](#the-model-as-tables).
 - Files that BMO may not read are not searched, and values that look secret show as •••. The first search in a large code folder may not reach all
   of it. dp says so; search again to go on.

@@ -13,6 +13,7 @@ import { exportAssetsDir, staticDir } from "../../src/core/project.js";
 import { presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
 import { exportHtml, type ExportOptions } from "../../src/export/exportHtml.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
+import { isoDay } from "../../src/shared/decisionAlerts.js";
 import type { RoleDef } from "../../src/shared/types.js";
 import { openSite, test as siteTest, watch } from "./exportSite.js";
 import { expect, openDiagram, plain, test as base, waitUntil, type Server } from "./fixtures.js";
@@ -71,9 +72,9 @@ async function make(page: Page): Promise<void> {
 }
 const download = (page: Page): Promise<string> => downloaded(page, () => page.getByTestId("export-download").click());
 
-/** The page that `dp export html --single-file` writes for the same choices. */
+/** The page that `dp export html --single-file` writes for the same choices. The dialog starts with today as the day of the main model, and with none for a git version. */
 async function byCommand(server: Server, o: Partial<ExportOptions> = {}): Promise<Buffer> {
-  const { single } = await exportHtml({ root: server.root, out: test.info().outputPath("by-command.html"), singleFile: true, ...o });
+  const { single } = await exportHtml({ root: server.root, out: test.info().outputPath("by-command.html"), singleFile: true, ...(o.version ? {} : { date: isoDay() }), ...o });
   return single!.page;
 }
 /** Not `toEqual`: the difference of two pages of a megabyte says nothing to a reader. */

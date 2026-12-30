@@ -106,6 +106,9 @@ const HIDDEN: Readonly<Record<string, string>> = {
   checklist: "an item of the checklist",
 };
 
+/** The words for `name`, which comes from a file: every object has something under "constructor". */
+const own = (words: Readonly<Record<string, string>>, name: string): string | null => (Object.hasOwn(words, name) ? words[name]! : null);
+
 const ORDINAL = ["", "", "2nd", "3rd"];
 const ordinal = (n: number): string => ORDINAL[n] || `${n}th`;
 
@@ -122,8 +125,11 @@ function atId(text: string, ids: readonly string[]): { id: string; rest: string 
 
 function propertyWords(name: string): string | null {
   if (name.startsWith(TAG)) return `The tag “${name.slice(TAG.length)}”`;
-  return PROPERTY[name] ?? null;
+  return own(PROPERTY, name);
 }
+
+/** The property that a last part is left of: "notes" of "dp.notes". "url" can be the main link or the address that something runs at. */
+const endWords = (end: string): string | null => (end === "url" ? "An address" : (propertyWords(end) ?? propertyWords(`dp.${end}`)));
 
 /**
  * Each text of `refused` in words. `state`: the version on screen; `version`: the one that the export is of. Only where they are the same does
@@ -161,9 +167,8 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
     const hidden = /^([a-z]+):hidden-[0-9a-f]{12}(?:\.(.*))?$/.exec(field);
     if (hidden) {
       const [, kind = "", end] = hidden;
-      const thing = HIDDEN[kind] ?? "something";
-      // Only the last part of the property is left: "notes" of "dp.notes".
-      const property = end === undefined ? null : (propertyWords(end) ?? propertyWords(`dp.${end}`));
+      const thing = own(HIDDEN, kind) ?? "something";
+      const property = end === undefined ? null : endWords(end);
       return said(`${property ?? "A text"} of ${thing} whose own name may be a secret`, { vague: property === null });
     }
     if (field.startsWith("workspace.")) {
@@ -173,7 +178,7 @@ export function exportFields(refused: readonly ExportSecret[], state: State, ver
     }
     if (field.startsWith("sidecar.")) {
       const part = /^sidecar\.([A-Za-z]+)/.exec(field)?.[1] ?? "";
-      return vague(SETTINGS[part] ?? "The settings of the project");
+      return vague(own(SETTINGS, part) ?? "The settings of the project");
     }
     const colon = field.indexOf(":");
     const [kind, rest] = [field.slice(0, colon), field.slice(colon + 1)];

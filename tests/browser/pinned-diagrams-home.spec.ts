@@ -42,7 +42,7 @@ async function look(page: Page, project: string, key: string): Promise<void> {
 
 test.describe("the home page of a hub", () => {
   test.describe("pictures of the pinned diagrams", () => {
-    const PINS = ["landscape", "context-payments", "containers-payments", "context-customer-data-platform", "containers-customer-data-platform"];
+    const PINS = ["landscape", "context-payments", "containers-payments"];
     test.use({ pins: { payments: PINS } });
 
     test("each opens its diagram; a card with no pin has no such part", async ({ page, hub }) => {
@@ -69,14 +69,14 @@ test.describe("the home page of a hub", () => {
       await expect(page).toHaveURL(/#\/d\/landscape\?pr=payments$/);
     });
 
-    test("six show, and how many more are pinned", async ({ page, hub }) => {
+    test("three show, and how many more are pinned", async ({ page, hub }) => {
       const flow = await call(hub.url, "POST", "/flows", { title: "Pay" }, { "X-DP-Project": "payments" });
       const code = await call(hub.url, "PATCH", "/elements/payments-api", { codePaths: ["src"] }, { "X-DP-Project": "payments" });
       expect(code).toBeTruthy();
       for (const key of [flow.key as string, "components-payments-api", "code-payments-api"]) await call(hub.url, "PUT", `/diagrams/${key}/pin`, { pinned: true }, { "X-DP-Project": "payments" });
       await page.goto(`${hub.url}#/home`);
-      await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(6);
-      await expect(page.getByText("2 more", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(3);
+      await expect(page.getByText("3 more", { exact: true })).toBeVisible();
     });
   });
 
@@ -92,8 +92,8 @@ test.describe("the home page of a hub", () => {
     await page.evaluate(() => (window.location.hash = "#/d/landscape?pr=payments"));
     await expect(page.getByTestId("canvas")).toBeVisible();
     await openSearch(page, "half a sign");
-    await expect(group(page, "elements").getByRole("option")).toHaveCount(1);
-    await expect(group(page, "elements").getByRole("option")).toHaveAttribute("aria-selected", "true");
+    await expect(group(page, "exact").getByRole("option")).toHaveCount(1);
+    await expect(group(page, "exact").getByRole("option")).toHaveAttribute("aria-selected", "true");
   });
 
   test("“Last opened” has what was opened in two projects, newest first, and leads there; on a first visit there is nothing and nothing is asked", async ({ page, hub }) => {
@@ -164,7 +164,7 @@ test.describe("the home page of a hub", () => {
     await expect(page.getByTestId("last-opened-landscape")).toBeVisible();
   });
 
-  test("nothing above the row moves when it comes", async ({ page, hub }) => {
+  test("the row stands above the projects with its room kept free, and nothing on the page moves when it comes", async ({ page, hub }) => {
     await page.goto(`${hub.url}#/home`);
     await look(page, "payments", "landscape");
     let go!: () => void;
@@ -186,8 +186,9 @@ test.describe("the home page of a hub", () => {
       );
     const before = await places();
     expect(before.length).toBeGreaterThan(5);
+    await expect(lastOpened(page).locator("a")).toHaveCount(0);
     go();
-    await expect(lastOpened(page)).toBeVisible();
+    await expect(lastOpened(page).locator("a")).toHaveCount(1);
     expect(await places()).toEqual(before);
   });
 

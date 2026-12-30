@@ -2861,7 +2861,7 @@ export interface ProjectCard {
   problems: { errors: number; warnings: number };
   lastCommit: { sha: string; date: string; author: string; subject: string } | null;
   thumb: Thumb | null;
-  /** The pinned diagrams (HUB-03) in the order of `AppState.pinned`, the first 6 at most. */
+  /** The pinned diagrams (HUB-03) in the order of `AppState.pinned`, the first 3 at most. */
   pins: DiagramPicture[];
   /** How many more are pinned. */
   morePins: number;

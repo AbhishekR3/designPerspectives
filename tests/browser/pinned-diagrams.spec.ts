@@ -335,15 +335,15 @@ test.describe("what a role cannot see", () => {
   }
 
   test("a hidden diagram that is pinned or was opened before is in no title, picture, count or stored list", async ({ browser, server }) => {
-    // Seven pins, one of them hidden: a person who does not see it has six and no "1 more".
+    // Seven pins, one of them hidden: a person who does not see it has three and "3 more", not "4 more".
     const seen = ["landscape", KEY, "context-atm", "components-payments-service", "components-api-application", FLOW];
     setPins(server.root, [...seen, HIDDEN_KEY]);
     const pat = await openAs(browser, server, "architect");
     await openDiagram(pat.page, HIDDEN_KEY);
     await expect.poll(() => newest(pat.page)).toBe(HIDDEN_KEY);
     await openHome(pat.page);
-    await expect(pat.page.getByTestId("pins-main").getByRole("link")).toHaveCount(6);
-    await expect(pat.page.getByText("1 more", { exact: true })).toBeVisible();
+    await expect(pat.page.getByTestId("pins-main").getByRole("link")).toHaveCount(3);
+    await expect(pat.page.getByText("4 more", { exact: true })).toBeVisible();
     await expect(pat.page.getByTestId(`last-opened-${HIDDEN_KEY}`)).toBeVisible();
     await pat.context.close();
 
@@ -360,8 +360,8 @@ test.describe("what a role cannot see", () => {
       }, HIDDEN_KEY);
     });
     await expect(page.getByTestId("last-opened-landscape")).toBeVisible();
-    await expect(page.getByTestId("pins-main").getByRole("link")).toHaveCount(6);
-    await expect(page.getByText(/^\d+ more$/)).toHaveCount(0);
+    await expect(page.getByTestId("pins-main").getByRole("link")).toHaveCount(3);
+    await expect(page.getByText(/^\d+ more$/)).toHaveText("3 more");
     expect(await page.content()).not.toMatch(new RegExp(`${HIDDEN.name}|${HIDDEN.id}`));
     await expect.poll(async () => JSON.stringify(await remembered(page))).not.toContain(HIDDEN.id);
     await context.close();

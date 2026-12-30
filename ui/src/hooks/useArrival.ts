@@ -26,29 +26,44 @@ export function useTellsLeft(): void {
  */
 export function useArrival(hash: string): void {
   useEffect(() => {
-    const link = followed?.href === hash ? followed : null;
-    followed = null;
-    if (!left && !link) return;
-    left = false;
-    // That part of the page takes the focus itself.
-    if (asksForBmo(hash)) return;
-    const stop = () => {
-      watch.disconnect();
-      document.removeEventListener("focusin", stop);
+    let end = arrive(hash);
+    // Settings led to the page that is on screen already: its address does not change, and the page may be scrolled far down.
+    const again = () => {
+      if (followed?.href !== hash) return;
+      end?.();
+      end = arrive(hash);
     };
-    const take = () => {
-      const at = document.activeElement;
-      if (at && at !== document.body && at !== link?.from) return stop();
-      const heading = document.querySelector<HTMLElement>(".hub-main h1");
-      if (!heading) return;
-      stop();
-      heading.tabIndex = -1;
-      heading.focus();
+    window.addEventListener("hashchange", again);
+    return () => {
+      window.removeEventListener("hashchange", again);
+      end?.();
     };
-    const watch = new MutationObserver(take);
-    watch.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("focusin", stop);
-    take();
-    return stop;
   }, [hash]);
+}
+
+function arrive(hash: string): (() => void) | undefined {
+  const link = followed?.href === hash ? followed : null;
+  followed = null;
+  if (!left && !link) return;
+  left = false;
+  // That part of the page takes the focus itself.
+  if (asksForBmo(hash)) return;
+  const stop = () => {
+    watch.disconnect();
+    document.removeEventListener("focusin", stop);
+  };
+  const take = () => {
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== link?.from) return stop();
+    const heading = document.querySelector<HTMLElement>(".hub-main h1");
+    if (!heading) return;
+    stop();
+    heading.tabIndex = -1;
+    heading.focus();
+  };
+  const watch = new MutationObserver(take);
+  watch.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("focusin", stop);
+  take();
+  return stop;
 }

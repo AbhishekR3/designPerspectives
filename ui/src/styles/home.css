@@ -183,6 +183,8 @@ button.rail-link:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: var(--space-4);
+  /* Each as tall as what it holds. */
+  align-items: start;
 }
 .p-card {
   display: flex;
@@ -267,6 +269,20 @@ button.rail-link:hover {
 }
 .d-pic-project {
   font-size: 11px;
+}
+/* One row above the projects. It is as tall from the start as three lines of a title need, so that nothing below it moves when the pictures come. */
+.last-opened {
+  margin-bottom: var(--space-4);
+}
+.last-opened .home-h2 {
+  margin-top: 0;
+}
+.last-opened .d-pic {
+  min-height: calc(76px + var(--space-1) + 3 * 1.35em);
+}
+/* With the name of the project below the title. */
+.last-opened.of-hub .d-pic {
+  min-height: calc(76px + var(--space-1) + 3 * 1.35em + 1.35 * 11px);
 }
 .p-card-body {
   padding: var(--space-4);
@@ -559,7 +575,7 @@ a.home-link:hover {
   display: none;
 }
 :where(:root[data-narrow]) .home-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* History (DRF-06). */
@@ -667,8 +683,9 @@ a.home-link:hover {
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
+/* One row: a card has three of them at most. */
 .p-pins .d-pics {
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
 }
 .p-pins .d-pic .thumb {

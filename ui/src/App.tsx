@@ -106,7 +106,7 @@ import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, Obj
 import { SearchBox } from "./common/SearchBox";
 import { canBePinned, diagramNames } from "./common/diagramNames";
 import type { SearchTarget } from "./common/searchRows";
-import { PinSwitch } from "./panels/PinSwitch";
+import { PinButton, PinSwitch } from "./panels/PinSwitch";
 import { ExportDialog } from "./common/ExportDialog";
 import type { ExportGo } from "./common/exportFields";
 import { Sidebar } from "./common/Sidebar";
@@ -1250,13 +1250,14 @@ export default function App({
           : `Your role cannot change code files here.${needsText(state, "code")}`;
   const canEditHere = diagramEditable(state, diagram) && !testingOn && !diagramGone;
   const canDeleteHere = !!nodeActions && canEditHere;
-  /** The switch "Pinned" in the panel of each kind of diagram. */
-  const pin =
+  /** The switch "Pinned" in the panel of each kind of diagram, and the pin at the end of the path. */
+  const pinWith = (Pin: typeof PinSwitch | typeof PinButton) =>
     canEditHere && diagram && canBePinned(state, diagram) ? (
       <SettledContext.Provider value={settled}>
-        <PinSwitch key={diagram.key} state={state} diagram={diagram.key} mutate={mutate} />
+        <Pin key={diagram.key} state={state} diagram={diagram.key} mutate={mutate} />
       </SettledContext.Provider>
     ) : null;
+  const pin = pinWith(PinSwitch);
   /** "How do you want to start?" on an empty landscape; null: only the hint that it is empty. */
   const startCard =
     diagram?.level === "landscape" && !testingOn && !diagram.compare?.removed && !exportView && !state.readOnlyServer
@@ -2310,18 +2311,21 @@ export default function App({
                       </button>
                       <span className="divider" />
                     </div>
-                    <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
-                      <Icon name="layers" size={14} className="muted" />
-                      {diagram?.breadcrumb.map((c, i, all) => (
-                        <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
-                          {i > 0 && <span className="sep">/</span>}
-                          <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
-                            {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
-                            <span className="crumb-label">{c.label}</span>
-                          </button>
-                        </span>
-                      ))}
-                    </nav>
+                    <div className="path">
+                      <nav className="breadcrumb" data-testid="breadcrumb" aria-label="Breadcrumb">
+                        <Icon name="layers" size={14} className="muted" />
+                        {diagram?.breadcrumb.map((c, i, all) => (
+                          <span key={c.key} className={`crumb${i === all.length - 1 ? " last" : ""}`}>
+                            {i > 0 && <span className="sep">/</span>}
+                            <button className={`link ${c.key === key ? "active" : ""}`} onClick={() => open(c.key)} title={c.label} data-testid={`crumb-${c.key}`}>
+                              {c.c4 && <span className={`level-tag c4-${c.c4}`}>{c.c4}</span>}
+                              <span className="crumb-label">{c.label}</span>
+                            </button>
+                          </span>
+                        ))}
+                      </nav>
+                      {pinWith(PinButton)}
+                    </div>
                   </div>
                   <div className="topbar-right">
                     <div className="float bar" data-testid="bar-actions">

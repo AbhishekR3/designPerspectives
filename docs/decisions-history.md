@@ -193,6 +193,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-28 | Built (Wave 21b): `--single-file`, `--with attachments`, and example jobs for GitHub Pages and GitLab Pages. New with it: the `--out` rules for one file, the limits (100 MB for one file, 200 MB of attached files), the secret check of attached text files, and what the report says of each file. Decided by the owner on this day: `--with code`, `import-review` and `bmo-runs` stay refused and are planned work (A47). |
 | 2026-12-29 | Changed (0.14.0 release walk): who attached a file is left out of an export. The names were in its data, the page did not show them, and the report did not list them. |
 | 2026-12-30 | Changed (Wave 38b): the app makes the one-file form too, from the **Download** menu, where dp serves one project to the computer the person sits at, and never in a hub (the terms are in the wave file, from the owner's answers of 2026-12-29). Before, only the command made an export. Settled in the code: a process of its own without dp's keys, one export at a time, the file given once and kept for at most 10 minutes. Changed for both ways: two flagged texts with one name get two names (`NAME#2`), and a name whose ID looks like a secret, or was made from a name that does, holds a part of a hash (`element:hidden-…`), so a job that allowed such a field by its old name needs the new one, once. Corrected: the entry's list of what the report names was short of four kinds, and said that only owners that look like an e-mail address are listed (all are). |
+| 2026-12-30 | Changed (Wave 38b): the dialog starts with today as the day of the main model; before, it started with none, as the command still does. A new export right after Cancel waits a moment for the one that was told to end; before, it was refused. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -879,6 +880,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 19): each card, number and list is made of what the person's role sees in that project; such a card says "visible parts only". |
 | 2026-12-27 | Changed (Wave 13): the home page reads the contract files of each project (MOD-21) and is worked out again when one of them changes; before, it opened no code file. |
 | 2026-12-29 | Changed (Wave 38b): the page shows the pinned diagrams, which are stored with the model, and the diagrams that this browser opened last. The owner's answer of this day (word for word in the wave file): a pin goes into the version shown, like a lens. Settled in the code: a card shows the first 6 pins, the table of projects none, and the pin of a code diagram without code paths stays in the file and is not shown. |
+| 2026-12-30 | Changed (Wave 38b): a card shows the first 3 pins in one row; before, the first 6. What was opened last stands above the projects, in one row of as many as fit, with its room kept free from the start; before, it stood below them, with all 8. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -1510,6 +1512,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | ---------- | ------ |
 | 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
 | 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
+| 2026-12-30 | Changed (Wave 38b): what is called exactly what was typed stands above all other groups, also when a later answer brings it; before, an answer only added groups below. The help rows are from the user guide, the how-to for drafts, the README, the commands and the help card (`docs=use`); before, also from the security model, the changelog and these decisions. |
 
 ## Old DEC numbers
 

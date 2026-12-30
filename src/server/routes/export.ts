@@ -13,8 +13,10 @@
  *   each request, and in the first again after the making, which can take minutes.
  * - The page belongs to who made it: for anybody else it is not there. A page for a role goes as soon as that role is defined in another way,
  *   and one for no role as soon as a role has to be named.
- * - One export is made at a time, and one page is kept: for 10 minutes, until it was downloaded, until the next one is made, and at the longest
- *   until dp ends. It is never kept in memory. When the page that asked goes away, the making ends and nothing is kept.
+ * - One export is made at a time: a second one is refused, but waits a moment for one that was told to end, as after Cancel. When the page that
+ *   asked goes away, the making ends and nothing is kept.
+ * - One page is kept: for 10 minutes, until it was downloaded, until the next one is made, and at the longest until dp ends. It is never kept
+ *   in memory.
  * - How it is made is in export/exportRun.ts. What went wrong there can name folders of this computer and options of the command, so a person
  *   is told one of the sentences in `SAY`, and the rest goes to dp's log.
  */
@@ -38,6 +40,10 @@ import { LOCAL_HEADER } from "./commit.js";
 
 /** How long a page is kept for its download. */
 export const KEEP_MS = 10 * 60_000;
+/** After Cancel and "Make the page" the new request can be here before dp hears that the old one is gone: so long it waits to hear that. */
+const HEAR_MS = 400;
+/** And so long for an export that was told to end, whose process and folder go. */
+const END_MS = 5000;
 const MINUTES = (ms: number): string => `${ms / 60_000} minutes`;
 
 const IN_HUB = "In a hub the app makes no export. On the computer that runs dp, `dp export html` makes one of this project.";
@@ -144,6 +150,23 @@ export function exportName(facts: ExportFacts, today: string): string {
   return `${plain || "designperspectives-export"}-${facts.commit?.slice(0, 7) ?? facts.date ?? today}.html`;
 }
 
+/** An export that is being made. `signal`: the one who asked is gone. `ended`: nothing of it runs any more. */
+interface Making {
+  signal: AbortSignal;
+  ended: Promise<void>;
+}
+
+/** Whether whoever asked for an export is gone and it has ended, for which this waits. One that somebody waits for goes on. */
+async function goneAndEnded({ signal, ended }: Making): Promise<boolean> {
+  const within = (ms: number, what: Promise<unknown>): Promise<boolean> => {
+    let timer: NodeJS.Timeout;
+    const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), ms)));
+    return Promise.race([what.then(() => true), late]).finally(() => clearTimeout(timer));
+  };
+  const gone = new Promise<void>((done) => signal.addEventListener("abort", () => done(), { once: true }));
+  return (signal.aborted || (await within(HEAR_MS, gone))) && within(END_MS, ended);
+}
+
 /** The page that waits for its download. */
 interface Kept {
   page: MadePage;
@@ -156,7 +179,7 @@ interface Kept {
 
 export function registerExport(app: Hono, ctx: Ctx): void {
   const { root, codeRoot } = ctx.project;
-  let making = false;
+  let making: Making | null = null;
   let kept: Kept | null = null;
 
   /** Take the page that waits out of `kept`. Its folder stays for the caller. */
@@ -194,10 +217,16 @@ export function registerExport(app: Hono, ctx: Ctx): void {
   app.post("/api/export", async (c) => {
     needHere(ctx, c);
     const ask = askOf(await objBody(c));
-    if (making) throw new HttpError(409, BUSY);
-    making = true;
+    const { signal } = c.req.raw;
+    while (making) {
+      const other: Making = making;
+      // The other one can also have ended by itself meanwhile.
+      if (!(await goneAndEnded(other)) && making === other) throw new HttpError(409, BUSY);
+    }
+    if (signal.aborted) throw said(new NotMade("cancelled", ""));
+    let end!: () => void;
+    making = { signal, ended: new Promise((done) => (end = done)) };
     try {
-      const { signal } = c.req.raw;
       const page = await makePage({ ...ask, root, codeRoot }, signal);
       try {
         needStill(ctx, c);
@@ -216,7 +245,8 @@ export function registerExport(app: Hono, ctx: Ctx): void {
     } catch (e) {
       throw said(e);
     } finally {
-      making = false;
+      making = null;
+      end();
     }
   });
 

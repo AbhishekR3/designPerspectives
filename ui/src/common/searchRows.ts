@@ -2,7 +2,9 @@
  * What the search (Ctrl/Cmd+K, CAN-14) shows, as rows in groups: what each row says, where it leads, and in which order. Pure: no React, no DOM.
  *
  * What a part of a word finds comes from the state of the page, at once (`instantGroups`): pages, elements, lines, diagrams and flows.
- * The server's answers come later (`laterGroups`) and only add groups below those, so a row that is on screen never moves.
+ * The server's answers come later (`laterGroups`) and add groups below those. What is called exactly what was typed goes above all of them
+ * (`exactFirst`), also when it comes later: that is the one thing that moves the rows on screen, and the page keeps them in place for a
+ * person who went to one of them.
  */
 
 import { inlineMarkdown, inlineText } from "../../../src/shared/markdown.js";
@@ -81,6 +83,8 @@ export interface SearchRow {
   testId: string;
   icon: string;
   label: string;
+  /** `label` is not what it is called: it is a piece of a text, or stands in for a name that is missing. */
+  unnamed?: true;
   /** The second line: where it is. */
   where: string;
   /** What it is, in words. */
@@ -97,6 +101,7 @@ export interface SearchGroup {
 }
 
 const GROUP_TITLE = {
+  exact: "Exactly this name",
   pinned: "Pinned",
   recent: "Last opened",
   pages: "Pages",
@@ -153,6 +158,7 @@ const lineRow = (index: SearchIndex, r: Relationship): SearchRow => ({
   testId: `result-line-${r.id}`,
   icon: "line",
   label: r.description || "No label",
+  ...(r.description ? {} : { unnamed: true }),
   where: endsOf(index, r),
   kind: withTechnology("Line", r.technologies),
   target: { to: "line", id: r.id },
@@ -322,6 +328,7 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
             testId: `result-note-${h.id}`,
             icon: "note",
             label: note,
+            unnamed: true,
             where: `On ${e ? e.name : endsOf(index, r!)}`,
             kind: "Note",
             target: { to: "note", id: h.id },
@@ -335,6 +342,7 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
           testId: `result-sticky-${h.id}`,
           icon: "note",
           label: text,
+          unnamed: true,
           where: capital(h.title.replace(/^Sticky note /, "")),
           kind: "Sticky note",
           target: { to: "sticky", diagram: h.target.diagram, id: h.id },
@@ -348,7 +356,16 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
         break;
       }
       case "comment":
-        rows.comments.push({ id: `comment:${h.id}`, testId: `result-comment-${h.id}`, icon: "comment", label: text, where: capital(h.title), kind: "Comment", target: { to: "comment", id: h.id } });
+        rows.comments.push({
+          id: `comment:${h.id}`,
+          testId: `result-comment-${h.id}`,
+          icon: "comment",
+          label: text,
+          unnamed: true,
+          where: capital(h.title),
+          kind: "Comment",
+          target: { to: "comment", id: h.id },
+        });
         break;
       case "reference":
         if (shows.reference)
@@ -393,8 +410,28 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
       }
     }
   }
-  const of = (id: keyof typeof rows) => group(id, rows[id], SHOWN, answer.all);
+  // The server puts the best match first, which need not be the one with exactly this name: that one is never among those left out.
+  const isIt = isCalled(typed);
+  const of = (id: keyof typeof rows) => group(id, [...rows[id].filter(isIt), ...rows[id].filter((r) => !isIt(r))], SHOWN, answer.all);
   return [...of("others"), ...of("notes"), ...of("decisions"), ...of("comments"), ...of("reference"), ...of("roles"), ...of("help"), ...group("files", answer.files.map(fileRow), answer.files.length)];
+}
+
+/** Whether a row is called exactly what was typed. */
+const isCalled = (typed: string): ((r: SearchRow) => boolean) => {
+  const t = searched(typed);
+  return (r) => !r.unnamed && searched(r.label) === t;
+};
+
+/**
+ * What is called exactly what was typed, of all `groups` together and in their order, as a group above them; none of these rows stands in its
+ * own group any more. A group of which no row is left still says how many more match.
+ */
+export function exactFirst(groups: readonly SearchGroup[], typed: string): SearchGroup[] {
+  const isIt = isCalled(typed);
+  const exact = groups.flatMap((g) => g.rows.filter(isIt));
+  if (!exact.length) return [...groups];
+  const others = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !isIt(r)) }));
+  return [{ id: "exact", title: GROUP_TITLE.exact, rows: exact, more: 0 }, ...others.filter((g) => g.rows.length || g.more)];
 }
 
 /** Why there is no row. `partial`: the role of the person has a "Cannot see" list, so dp does not say that there is nothing. `exported`: a static export asks no server. */

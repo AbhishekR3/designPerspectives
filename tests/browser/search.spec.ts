@@ -181,7 +181,7 @@ test.describe("by keyboard alone", () => {
     expect(await page.getByTestId("search-results").evaluate((el) => el.scrollTop)).toBe(0);
   });
 
-  test("Home and End move in the text, Tab stays in the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
+  test("Home and End move in the text, Tab leads to the × and back to the field, Enter opens the row, and Escape closes and gives the focus back", async ({ page }) => {
     await openDiagram(page, "landscape");
     const button = page.getByTestId("search");
     await button.focus();
@@ -201,7 +201,10 @@ test.describe("by keyboard alone", () => {
     await page.keyboard.press("Home");
     await page.keyboard.press("End");
     expect(await current(page)).toBe(row);
+    // The only other stop is the button that closes it.
     for (const key of ["Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole("button", { name: "Close the search" })).toBeFocused();
       await page.keyboard.press(key);
       await expect(input(page)).toBeFocused();
     }
@@ -397,7 +400,7 @@ test.describe("what comes later", () => {
     await page.clock.runFor(150);
     await expect.poll(() => asked.length).toBe(2);
     await answered(page);
-    expect(asked).toEqual(["?q=payments&files=0&limit=50", "?q=payments&limit=1"]);
+    expect(asked).toEqual(["?q=payments&files=0&docs=use&limit=50", "?q=payments&limit=1"]);
     // The same text again, with a space behind it, is not asked for again.
     await page.keyboard.press("Space");
     await page.clock.runFor(1000);
@@ -627,7 +630,7 @@ test.describe("a role that does not see everything", () => {
       await openDiagram(page, KEY);
       await openSearch(page, "viewer");
       await answered(page);
-      await expect(group(page, "roles")).toHaveCount(sees ? 1 : 0);
+      await expect(page.getByTestId("result-role-viewer")).toHaveCount(sees ? 1 : 0);
       await context.close();
     }
   });
