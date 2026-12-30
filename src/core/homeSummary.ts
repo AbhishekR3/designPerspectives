@@ -355,8 +355,12 @@ export function homeDiagrams(projects: readonly HomeProject[], asked: readonly {
     done.add(id);
     let at = read.get(project);
     if (at === undefined) read.set(project, (at = mainOf(projects.find((p) => p.id === project))));
-    const d = at && diagramNamed(at.main.workspace, at.idx, key);
-    return at && d ? [{ project, projectName: at.name, ...pictureOf(at.main, d) }] : [];
+    try {
+      const d = at && diagramNamed(at.main.workspace, at.idx, key);
+      return at && d ? [{ project, projectName: at.name, ...pictureOf(at.main, d) }] : [];
+    } catch {
+      return []; // a file that is broken there takes no other diagram with it
+    }
   });
 }
 

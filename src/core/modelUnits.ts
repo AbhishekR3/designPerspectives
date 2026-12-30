@@ -118,8 +118,11 @@ export function canon(v: unknown): string {
   );
 }
 
+/** What somebody typed in place of the list of pinned diagrams is an entry of that list once a pin stands beside it (`pinsData`): the same. */
+const asListed = (u: Unit): Unit => (u.t === "sc" && u.k === "pinned" && !Array.isArray(u.v) ? { ...u, v: [u.v] } : u);
+
 /** (As plain JSON first: nearly all units of two versions are the same with their keys in the same order too, and to sort the keys of a whole model takes five times as long.) */
-export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || canon(a) === canon(b)));
+export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && (deepEqual(a, b) || canon(asListed(a)) === canon(asListed(b))));
 
 type ElementUnit = Extract<Unit, { t: "el" }>;
 

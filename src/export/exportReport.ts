@@ -231,6 +231,21 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
   return out;
 }
 
+/** How much of a hash stands for something in the report. */
+const HASH_SHOWN = 12;
+
+/**
+ * The name of a field as the report says it. An element that was named like a secret can have it as its ID, and so in the name of each of its
+ * fields: a part of a hash stands there then, the same in every run, so that the field can still be allowed by its name.
+ */
+function sayable(field: string): string {
+  if (secretIn(field) === null) return field;
+  const [kind = ""] = /^[a-z]+:/.exec(field) ?? [];
+  const [end = ""] = /\.[^.]*$/.exec(field) ?? [];
+  const last = secretIn(end) === null ? end : "";
+  return `${kind}hidden-${sha256(field.slice(0, field.length - last.length)).slice(0, HASH_SHOWN)}${last}`;
+}
+
 /**
  * The secret-looking values in what will be exported: the named fields first, then every string of the data files.
  * A data string that a flagged named field explains (one holds the other) is not listed again.
@@ -246,21 +261,30 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
     return r;
   };
   const hits = new Map<string, string>();
+  /** Which text each name stands for. */
+  const textOf = new Map<string, string>();
+  /** Two texts can have one name (steps of a flow that run side by side, the texts of a comment). Each that is flagged has its own, so that no tick lets two go. */
+  const fieldOf = ({ field, text }: Named): string => {
+    const said = sayable(field);
+    let name = said;
+    for (let n = 2; textOf.has(name) && textOf.get(name) !== text; n++) name = `${said}#${n}`;
+    textOf.set(name, text);
+    return name;
+  };
   const flagged: string[] = [];
   for (const n of named) {
     // The text, and each string inside it when it holds JSON: a multi-line value is one line in its JSON text.
     // Only the pieces that are flagged themselves explain a data string: a harmless piece ("JSON") would explain too much.
     const pieces = piecesOf(n.text).filter((p) => check(p) !== null);
     if (!pieces.length) continue;
-    if (!hits.has(n.field)) hits.set(n.field, check(pieces[0]!)!);
+    hits.set(fieldOf(n), check(pieces[0]!)!);
     flagged.push(...pieces);
   }
   const explained = (s: string) => flagged.some((p) => p.includes(s) || s.includes(p));
   const backstop = (at: string, s: string) => {
     const why = check(s);
     if (!why || explained(s)) return;
-    const field = `data:${at}`;
-    if (!hits.has(field)) hits.set(field, why);
+    hits.set(fieldOf({ field: `data:${at}`, text: s }), why);
   };
   walkStrings(meta, "meta", backstop);
   for (const key of [...answers.keys()].sort(byText)) walkStrings(answers.get(key), key, backstop);
@@ -269,8 +293,6 @@ export function findSecrets(named: readonly Named[], answers: ReadonlyMap<string
 
 /** The start of the field name of a text file. */
 const FILE_FIELD = "attachment:";
-/** How much of a hash names a file in the report. */
-const HASH_SHOWN = 12;
 
 /** The secret-looking text files among the stored ones. `called`: what the reason calls the file. */
 function secretFiles(held: AttachedFiles["held"], called: (hash: string) => string): SecretHit[] {
@@ -322,12 +344,17 @@ const KIND_LABEL: Record<string, [string, string]> = {
 };
 const KIND_ORDER = ["person", "softwareSystem", "container", "component"];
 
+const HIDDEN = "(hidden: it looks like a secret)";
+
 /** A value as the report shows it: one line, at most 60 characters, and never a value that looks like a secret. */
 function shown(value: string): string {
-  if (secretIn(value)) return "(hidden: it looks like a secret)";
+  if (secretIn(value)) return HIDDEN;
   const one = value.replace(/\s+/g, " ").trim();
   return one.length > 60 ? `${one.slice(0, 57)}...` : one;
 }
+
+/** What a row is about, whole: a name that looks like a secret is not said here either. */
+const called = (name: string): string => (secretIn(name) ? HIDDEN : name);
 
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
@@ -496,7 +523,7 @@ export function buildReport(input: ReportInput): ExportReport {
   }
 
   // What commonly should not leave the team.
-  const name = new Map(state.elements.map((e) => [e.id, e.name]));
+  const name = new Map(state.elements.map((e) => [e.id, called(e.name)]));
   const relName = (r: { sourceId: string; destinationId: string; description: string }) => `${name.get(r.sourceId) ?? r.sourceId} -> ${name.get(r.destinationId) ?? r.destinationId}`;
   const authors = new Map<string, number>();
   const count = (a: string | undefined) => {
@@ -510,23 +537,23 @@ export function buildReport(input: ReportInput): ExportReport {
   // Who set the stars of a rating (MOD-14): each name once.
   const raters = [...new Set(state.elements.flatMap((e) => e.characteristics.flatMap((r) => (typeof r.by === "string" && r.by ? [r.by] : []))))].sort(byText);
   const cur = state.costSettings?.currency ?? "";
-  const costs = state.elements.flatMap((e) => e.cost.map((c) => `${e.name}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
+  const costs = state.elements.flatMap((e) => e.cost.map((c) => `${name.get(e.id)}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
   const sensitive = [
-    ...state.elements.flatMap((e) => e.sensitive.map((s) => `${e.name}: ${shown(s.item)} (${s.level})`)),
+    ...state.elements.flatMap((e) => e.sensitive.map((s) => `${name.get(e.id)}: ${shown(s.item)} (${s.level})`)),
     ...state.relationships.flatMap((r) => r.sensitive.map((s) => `${relName(r)}: ${shown(s.item)} (${s.level})`)),
   ];
   const data = state.elements.flatMap((e) =>
-    (e.data ?? []).map((d) => `${e.name}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
+    (e.data ?? []).map((d) => `${name.get(e.id)}: ${shown(d.name)} (${[d.kind, d.owner ? `owner ${shown(d.owner)}` : "", d.sensitive ? "sensitive" : ""].filter(Boolean).join(", ")})`),
   );
-  const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${e.name}: ${shown(e.runUrl)}`);
+  const addresses = state.elements.filter((e) => e.runUrl).map((e) => `${name.get(e.id)}: ${shown(e.runUrl)}`);
   const links = [
-    ...state.elements.flatMap((e) => e.links.map((l) => `${e.name}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`)),
-    ...state.elements.filter((e) => e.url).map((e) => `${e.name}: ${shown(e.url)}`),
+    ...state.elements.flatMap((e) => e.links.map((l) => `${name.get(e.id)}: ${shown(l.label ? `${l.label} ${l.url}` : l.url)}`)),
+    ...state.elements.filter((e) => e.url).map((e) => `${name.get(e.id)}: ${shown(e.url)}`),
     ...[...buildIndex(input.project.workspace).relationships.values()]
       .filter((r) => r.url)
       .map((r) => `${relName({ sourceId: r.sourceId, destinationId: r.destinationId, description: r.description ?? "" })}: ${shown(r.url ?? "")}`),
   ];
-  const owners = state.elements.filter((e) => e.owner).map((e) => `${e.name}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
+  const owners = state.elements.filter((e) => e.owner).map((e) => `${name.get(e.id)}: ${shown(e.owner)}${EMAIL.test(e.owner) ? " (looks like an e-mail address)" : ""}`);
   const emails = state.elements.filter((e) => e.owner && EMAIL.test(e.owner)).length;
   const listed = attachmentsIn(answers);
   const files = attachedPart(listed, input.attached);
@@ -551,7 +578,7 @@ export function buildReport(input: ReportInput): ExportReport {
     const t = f.target;
     const rel = t.type === "relationship" ? state.relationships.find((r) => r.id === t.id) : undefined;
     const view = t.type === "diagram" ? [...state.diagrams, ...state.flows].find((d) => d.key === t.id) : undefined;
-    const about = t.type === "project" ? "The project" : rel ? relName(rel) : (view?.title ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
+    const about = t.type === "project" ? "The project" : rel ? relName(rel) : ((view && called(view.title)) ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
   // What a stranger would look for first: all of it can be read from the model too, but here it is a list.
@@ -563,7 +590,7 @@ export function buildReport(input: ReportInput): ExportReport {
   ];
   // The start is enough: a long one is cut in the title.
   const hidden = [...new Set(named.map((n) => n.trim()))].filter((n) => secretIn(n)).map((n) => n.slice(0, 40));
-  const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? "(hidden: it looks like a secret)" : shown(title));
+  const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? HIDDEN : shown(title));
   const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shownTitle(f.title));
   const mayNotLeave = [
     list("Acknowledgements", acknowledgements, "findings"),

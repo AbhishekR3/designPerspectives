@@ -148,7 +148,7 @@ export function exportName(facts: ExportFacts, today: string): string {
 interface Kept {
   page: MadePage;
   name: string;
-  /** Who made it; null: nobody is signed in. */
+  /** Whose it is (`ownerIn`). */
   owner: string | null;
   at: number;
   timer: NodeJS.Timeout;
@@ -168,10 +168,16 @@ export function registerExport(app: Hono, ctx: Ctx): void {
   };
   const drop = (): void => taken()?.page.drop();
 
+  /** The person who asks, by name and account: a new account with the name of a removed one is somebody else. Null: nobody is signed in. */
+  const ownerIn = (c: Context): string | null => {
+    const name = personOf(ctx.who(c));
+    return name === null ? null : JSON.stringify([name, ctx.auth.entryOf(name)?.id ?? null]);
+  };
+
   /** The page `hash` when it waits for the person who asks. */
   const waiting = (c: Context, hash: string): Kept => {
     if (kept && ctx.now() - kept.at > KEEP_MS) drop(); // the timer stands still while the computer sleeps
-    if (!kept || kept.owner !== personOf(ctx.who(c)) || kept.page.facts.hash !== hash) throw new HttpError(404, GONE);
+    if (!kept || kept.owner !== ownerIn(c) || kept.page.facts.hash !== hash) throw new HttpError(404, GONE);
     return kept;
   };
 
@@ -201,7 +207,7 @@ export function registerExport(app: Hono, ctx: Ctx): void {
         throw e;
       }
       const name = exportName(page.facts, isoDay(new Date(ctx.now())));
-      const mine: Kept = { page, name, owner: personOf(ctx.who(c)), at: ctx.now(), timer: setTimeout(drop, KEEP_MS).unref() };
+      const mine: Kept = { page, name, owner: ownerIn(c), at: ctx.now(), timer: setTimeout(drop, KEEP_MS).unref() };
       drop();
       kept = mine;
       // Gone before the whole answer reached them: nobody knows the hash then.
@@ -224,9 +230,9 @@ export function registerExport(app: Hono, ctx: Ctx): void {
       drop();
       throw new HttpError(409, ROLES_CHANGED);
     }
-    const refused = page.facts.refused.map((r) => r.field);
-    if (allow.some((field) => !refused.includes(field))) throw new HttpError(422, '"allow" names a field that the report does not list as one that looks like a secret.');
-    const open = refused.filter((field) => !allow.includes(field)).length;
+    const refused = new Set(page.facts.refused.map((r) => r.field));
+    if (allow.some((field) => !refused.has(field))) throw new HttpError(422, '"allow" names a field that the report does not list as one that looks like a secret.');
+    const open = refused.size - new Set(allow).size;
     if (open)
       throw new HttpError(
         422,

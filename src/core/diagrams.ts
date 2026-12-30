@@ -342,9 +342,11 @@ export function parentKey(idx: Index, r: DiagramRef, drawn: Map<string, string>)
   }
 }
 
+/** An end that is not in the model (a merge in git can leave such a line) has its ID for a name. */
 export function relLabel(idx: Index, relId: string): string {
   const rel = idx.relationships.get(relId)!;
-  return `${idx.elements.get(rel.sourceId)!.name} → ${idx.elements.get(rel.destinationId)!.name}`;
+  const nameOf = (id: string): string => idx.elements.get(id)?.name ?? id;
+  return `${nameOf(rel.sourceId)} → ${nameOf(rel.destinationId)}`;
 }
 
 export function scopeName(idx: Index, r: DiagramRef): string {

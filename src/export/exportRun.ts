@@ -7,7 +7,8 @@
  *   project is ever an argument. Its environment is the short list below (`PASSED`): none of dp's own settings, and nothing that looks like a secret.
  * - It writes into a private folder (mode 0700), which is its temporary folder too: whatever the export writes on the way is in there and goes
  *   with it. The folder goes when nothing was made, when the caller drops the page, and when dp ends, after the process was ended
- *   (`whenDpEnds`). Only a dp that is killed with SIGKILL leaves the folder of a page that was ready; one that was being made then goes too.
+ *   (`whenDpEnds`). Only a dp that is ended by force (SIGKILL, SIGQUIT, a crash) leaves the folder of a page that was ready, still private; one that was
+ *   being made then goes too.
  * - The page is what one version of the project says, not half of one and half of the next. So what the export reads is looked at before and
  *   after (`lookAt`), and when it changed meanwhile the export is made once more, and then given up.
  */

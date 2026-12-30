@@ -5,12 +5,24 @@ import { describe, expect, it } from "vitest";
 import { findingId } from "../../src/core/ackData.js";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { createDecision, deleteDecision, updateDecision } from "../../src/core/decisions.js";
-import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
-import { setPositions, stickiesOf } from "../../src/core/diagrams.js";
+import { readPins, type Sidecar } from "../../src/core/designPerspectivesFile.js";
+import { keyIsValid, parseKey, setPositions, stickiesOf, titleFor } from "../../src/core/diagrams.js";
 import { Drafts, RebaseConflict } from "../../src/core/drafts.js";
 import { createFlow, deleteFlow, updateFlow } from "../../src/core/flows.js";
-import { buildIndex, createElement, createRelationship, deleteElement, deleteRelationship, ModelError, moveElement, setStyle, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
-import { canon, flatten, unitLabel, type Unit, type Units } from "../../src/core/modelUnits.js";
+import {
+  buildIndex,
+  createElement,
+  createRelationship,
+  deleteElement,
+  deleteRelationship,
+  ModelError,
+  moveElement,
+  setPinned,
+  setStyle,
+  updateElement,
+  updateRelationship,
+} from "../../src/core/modelEdits.js";
+import { canon, flatten, pinnedOn, unitLabel, type Unit, type Units } from "../../src/core/modelUnits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { addSticky, deleteSticky, updateSticky } from "../../src/core/stickies.js";
 import { errors } from "../../src/core/validate.js";
@@ -99,6 +111,9 @@ function randomEdit(r: Rng): Edit {
     "style",
     "place",
     "characteristic",
+    "pin",
+    "pin",
+    "unpin",
   ] as const);
   return (ws, sc, decs) => {
     const idx = buildIndex(ws);
@@ -215,6 +230,12 @@ function randomEdit(r: Rng): Edit {
       case "characteristic":
         sc.characteristics.push({ name: `C${r.int(1000)}`, description: "" });
         break;
+      case "pin":
+        setPinned(sc, r.pick([...diagramKeys(ws), ...flowKeys(ws), ...things.map((id) => `code-${id}`), ...rels.map((id) => `connector-${id}`)]), true);
+        break;
+      case "unpin":
+        setPinned(sc, r.pick(readPins(sc).keys), false);
+        break;
     }
   };
 }
@@ -265,6 +286,7 @@ function loose({ workspace: ws, sidecar: sc, decisions }: { workspace: Workspace
   }
   for (const id of Object.keys(sc.styles)) if (!el(id) && !rel(id)) out.push(`style of ${id}`);
   for (const key of Object.keys(sc.layouts)) if (!keys.has(key)) out.push(`layout of ${key}`);
+  for (const key of readPins(sc).keys) if (!keyIsValid(ws, idx, key)) out.push(`pin of ${key}`);
   for (const d of decisions) for (const a of d.affects) if (!el(a) && !rel(a)) out.push(`decision ${d.title} affects ${a}`);
   return out;
 }
@@ -285,6 +307,16 @@ function namedBy(u: Unit): string {
   if (u.t === "view") return String(u.v.title ?? u.v.key);
   if (u.t === "ack") return "cknowledge";
   return unitLabel(u);
+}
+
+/** How a pin is named there: by the title of its diagram, with the name that its element, line or flow has in the draft, else in main, else at the start. */
+function pinNamed(diagram: string, versions: readonly Units[]): string {
+  const any = (key: string): Unit | undefined => versions.map((units) => units.get(key)).find((u) => u !== undefined);
+  const [about, flow] = [parseKey(diagram), any(`view:${diagram}`)];
+  if (flow?.t === "view" && flow.mode === "flow") return `Pinned diagram: "${String(flow.v.title)}"`;
+  const of = any(`el:${about?.scope}`) ?? any(`rel:${about?.scope}`);
+  const name = of?.t === "el" ? of.v.name : of?.t === "rel" ? of.v.description : "";
+  return `Pinned diagram: "${about ? titleFor(about, String(name)) : diagram}"`;
 }
 
 /** What one side alone changed and the updated draft does not have as that side had it, unless a row said so. */
@@ -308,8 +340,10 @@ function lostChanges(B: Units, O: Units, T: Units, R: Units, preview: RebasePrev
     // What main has on something the draft removed goes with it, and is listed among what the draft would change in main.
     if (meant(t) === meant(b) && u.t === "stk" && preview.changes?.stickies.some((x) => x.change === "removed" && x.id === u.v.id)) continue;
     if (meant(t) === meant(b) && u.t === "ack" && preview.changes?.acks.some((x) => x.change === "removed" && x.id === u.v.finding)) continue;
-    const labels = [want, got, u].filter((x): x is Unit => !!x).map(namedBy);
+    const labels = u.t === "pin" ? [pinNamed(u.diagram, [T, O, B])] : [want, got, u].filter((x): x is Unit => !!x).map(namedBy);
     if (said.some((s) => labels.some((l) => s.includes(l)))) continue;
+    // A pin that goes with its diagram is told, and nobody is asked about it.
+    if (u.t === "pin" && !got && !pinnedOn(u.diagram).some((k) => R.has(k)) && preview.notes.some((s) => s.includes(labels[0]!))) continue;
     // Positions go with their box: dp keeps none for a box that the diagram no longer draws. Styles go with their object.
     const gone = (k: string) => B.has(k) && (!R.has(k) || !O.has(k) || !T.has(k));
     // A box or a diagram that one side removed and a choice brought back comes with its place, or its places.
