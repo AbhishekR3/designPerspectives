@@ -1,7 +1,7 @@
 /** Small interactions in a project that must just work: panel fields, shortcuts, selection after undo, history, menus, messages over a page. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, openTab, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "landscape";
 const elements = async (server: Server) =>
@@ -283,6 +283,7 @@ test.describe("more small things", () => {
     await openDiagram(page, KEY);
     await node(page, "atm").click();
     const before = (await api(server, "/state")).relationships.length as number;
+    await openTab(page, "connections");
     await page.getByTestId("add-outgoing").click();
     await page.getByTestId("add-outgoing-filter").fill("E-mail");
     await page.getByTestId("add-outgoing-description").fill("Sends receipts");

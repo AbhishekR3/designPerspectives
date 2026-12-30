@@ -179,7 +179,8 @@
 }
 .steps {
   margin: 0;
-  padding-left: var(--list-indent);
+  padding: 0;
+  list-style: none;
 }
 .steps li {
   padding: var(--space-2) 0;
@@ -188,13 +189,50 @@
 .steps li.current {
   background: var(--current-bg);
 }
+/* Where a dragged step lands: a line inside the step's edge, so that nothing moves while dragging. */
+.steps li.drop-before {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.steps li.drop-after {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.steps li.dragged {
+  opacity: 0.6;
+}
 .step-head {
   display: flex;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--space-1);
+}
+.step-grip {
+  cursor: grab;
+  touch-action: none;
+  color: var(--muted);
+}
+.steps li.dragged .step-grip {
+  cursor: grabbing;
+}
+.step-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-reply {
+  display: inline-block;
+  margin-right: var(--space-1);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .step-tools {
   white-space: nowrap;
+}
+.step-gap {
+  display: block;
+  margin: 0 auto;
+  color: var(--muted);
+}
+.step-gap-form {
+  padding: var(--space-2) 0;
 }
 .add-step {
   display: flex;
@@ -1448,4 +1486,51 @@ button.change-item:disabled {
 }
 .consumers-to-tell button.link {
   min-height: 24px;
+}
+
+/* The tabs of the element panel (the bar is `.tabbar`, pages.css). In a narrow panel a tab goes to the next line: its name is never cut. */
+.tab-group,
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.tab-panel[hidden] {
+  display: none;
+}
+.tab-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.tab-panel > p {
+  margin: 0;
+}
+.panel-body .tabbar {
+  flex-wrap: wrap;
+}
+.panel-body .tabbar .tab {
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+.panel-body .tabbar .count {
+  margin-left: var(--space-1);
+}
+.neighbour-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+.connections .neighbour-lines {
+  padding-left: var(--space-4);
+}
+.connection-way {
+  flex: 1;
+}
+.neighbour-add {
+  display: flex;
+  flex-direction: column;
+}
+.pointing h4 {
+  margin-top: 0;
 }

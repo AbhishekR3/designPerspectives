@@ -29,7 +29,6 @@ import { sameKeys, type Common } from "./panelProps";
 import { sampleProblem } from "../../../src/shared/samples";
 import { trimSample } from "../../../src/shared/text";
 import { gapOf, gapText, isStars, neededFor, noGapText } from "../../../src/shared/characteristics";
-import { EmptyNote } from "../common/Empty";
 
 // ------------------------------------------------------------------ small editors
 
@@ -356,95 +355,40 @@ export function SensitiveEditor({ rows, levels, onSave }: { rows: SensitiveItem[
 }
 
 /**
- * The relationships coming into or going out of an element. Clicking a name reveals that element.
- * When the shown version can be changed, a row's description and technology are edited in place, a row can be
- * deleted, and a new relationship can be added from here. The other end of an existing relationship cannot be
- * changed (the model has no such edit): delete the row and add a new one instead.
+ * One relationship of an element, as a list item. `head` says what it is in the list (the neighbour's name, or the line's direction).
+ * When the shown version can be changed, its description and technology are edited in place and it can be deleted; `about` names it for
+ * those two buttons. Its other end cannot be changed (the model has no such edit): delete it and add a new one.
  */
-export function ConnectionList({
-  title,
-  direction,
-  rels,
-  other,
-  inside,
-  self,
-  state,
-  onReveal,
-  testId,
-  editable = false,
-  showTechnology = true,
-  mutate,
-}: {
-  title: string;
-  direction: "incoming" | "outgoing";
-  rels: Relationship[];
-  other(r: Relationship): string;
-  inside(r: Relationship): string;
-  self: ElementSummary;
-  state: AppState;
-  onReveal(id: string): void;
-  testId: string;
-  /** The shown version can be changed (not `state.readOnly`). */
-  editable?: boolean;
-  showTechnology?: boolean;
-  mutate?: Common["mutate"];
-}) {
-  const byId = new Map(state.elements.map((e) => [e.id, e]));
-  const canEdit = editable && !!mutate;
-  return (
-    <div className="connections" data-testid={testId}>
-      <h4>
-        {title} <span className="count">{rels.length}</span>
-      </h4>
-      {rels.length === 0 && <EmptyNote>No {direction} lines.</EmptyNote>}
-      <ul>
-        {rels.map((r) => (
-          <ConnectionRow
-            key={r.id}
-            r={r}
-            otherId={other(r)}
-            via={inside(r) !== self.id ? (byId.get(inside(r))?.name ?? inside(r)) : null}
-            state={state}
-            onReveal={onReveal}
-            editable={canEdit}
-            showTechnology={showTechnology}
-            mutate={mutate}
-          />
-        ))}
-      </ul>
-      {canEdit && <AddConnection direction={direction} self={self} state={state} mutate={mutate} />}
-    </div>
-  );
-}
-
-function ConnectionRow({
+export function ConnectionRow({
   r,
-  otherId,
+  head,
+  about,
+  meta,
   via,
   state,
-  onReveal,
   editable,
   showTechnology,
   mutate,
+  testId,
 }: {
   r: Relationship;
-  otherId: string;
+  head: React.ReactNode;
+  about: string;
+  /** Shown below the head, also while the relationship is edited. */
+  meta?: React.ReactNode;
   via: string | null;
   state: AppState;
-  onReveal(id: string): void;
   editable: boolean;
   showTechnology: boolean;
   mutate?: Common["mutate"];
+  testId?: string;
 }) {
   const [editing, setEditing] = useState(false);
-  const o = state.elements.find((e) => e.id === otherId);
   const save = (patch: object) => mutate?.(() => api.updateRelationship(r.id, patch));
   return (
-    <li>
+    <li data-testid={testId}>
       <div className="connection-head">
-        <button className="link" onClick={() => onReveal(otherId)} title="Show this element">
-          {o?.name ?? otherId}
-        </button>
+        {head}
         {editable && (
           <span className="connection-tools">
             <button
@@ -452,7 +396,7 @@ function ConnectionRow({
               onClick={() => setEditing(!editing)}
               aria-pressed={editing}
               title={editing ? "Done editing" : "Edit this relationship"}
-              aria-label={`Edit the relationship with ${o?.name ?? otherId}`}
+              aria-label={`Edit the relationship with ${about}`}
               data-testid={`edit-connection-${r.id}`}
             >
               ✎
@@ -463,7 +407,7 @@ function ConnectionRow({
                 void confirmDeleteRelationship().then((yes) => yes && mutate?.(() => api.deleteRelationship(r.id)));
               }}
               title="Delete this relationship"
-              aria-label={`Delete the relationship with ${o?.name ?? otherId}`}
+              aria-label={`Delete the relationship with ${about}`}
               data-testid={`delete-connection-${r.id}`}
             >
               <Icon name="close" size={13} />
@@ -471,6 +415,7 @@ function ConnectionRow({
           </span>
         )}
       </div>
+      {meta}
       {editing && editable ? (
         <div className="connection-edit">
           <TextField label="Description" value={r.description} onCommit={(v) => void save({ description: v })} testId={`connection-description-${r.id}`} />
@@ -494,7 +439,7 @@ function ConnectionRow({
 }
 
 /** "Add incoming" / "Add outgoing": pick the other element (type to filter) and say what the relationship does. */
-function AddConnection({ direction, self, state, mutate }: { direction: "incoming" | "outgoing"; self: ElementSummary; state: AppState; mutate: Common["mutate"] }) {
+export function AddConnection({ direction, self, state, mutate }: { direction: "incoming" | "outgoing"; self: ElementSummary; state: AppState; mutate: Common["mutate"] }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [picked, setPicked] = useState("");

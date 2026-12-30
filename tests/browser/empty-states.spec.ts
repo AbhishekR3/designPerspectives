@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, openDiagram, test } from "./fixtures.js";
+import { expect, openDiagram, openTab, test } from "./fixtures.js";
 
 const go = (page: Page, hash: string) => page.evaluate((h) => (window.location.hash = h), hash);
 
@@ -77,6 +77,6 @@ test("a box with no line to it says which way there is none", async ({ page, ser
   await page.reload();
   await openDiagram(page, "landscape");
   await page.getByTestId(`node-${id}`).click();
-  await expect(page.getByTestId("incoming")).toContainText("No incoming lines.");
-  await expect(page.getByTestId("outgoing")).toContainText("No outgoing lines.");
+  await openTab(page, "connections");
+  await expect(page.getByTestId("neighbours-empty")).toHaveText("No incoming or outgoing lines.");
 });

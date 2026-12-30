@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { askDiscard, registerGuard, unsavedChanged, type GuardEntry, type GuardScope } from "./unsavedRegistry";
 
 interface GuardOptions {
@@ -16,6 +16,9 @@ interface GuardOptions {
   onDiscard?(): void;
 }
 
+/** Brings the place of a form into sight, where something can hide it while it stays mounted (a tab that is not shown). */
+export const RevealContext = createContext<(() => void) | null>(null);
+
 /**
  * One guard for every form with a Save button (CAN-11): while `dirty`, the browser warns before a reload or closing
  * the tab, and every move the person starts that leaves the form's scope (another diagram or page, Back, closing the
@@ -25,8 +28,9 @@ interface GuardOptions {
  */
 export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", fix, onDiscard }: GuardOptions): () => Promise<boolean> {
   // Every field is read when the gate asks, so a form that changes its scope, message or reset is asked about as it is now.
-  const state = useRef({ dirty, scope, message, fix, onDiscard });
-  state.current = { dirty, scope, message, fix, onDiscard };
+  const reveal = useContext(RevealContext);
+  const state = useRef({ dirty, scope, message, fix, onDiscard, reveal });
+  state.current = { dirty, scope, message, fix, onDiscard, reveal };
   const discarded = useRef(false);
   const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
@@ -36,6 +40,7 @@ export function useUnsavedGuard(dirty: boolean, { scope, message = "This form ha
     isDirty: () => state.current.dirty && !discarded.current,
     message: () => state.current.message,
     fix: () => state.current.fix,
+    reveal: () => state.current.reveal?.(),
     discard: () => {
       discarded.current = true;
       state.current.onDiscard?.();
