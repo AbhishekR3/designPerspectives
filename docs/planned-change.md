@@ -83,6 +83,14 @@ changes (descriptions, tags, cost, ratings, owners) need no code work and are li
 3. In the pull request, `dp diff --base origin/main` (see `demo/ci-examples/`) summarises the model
    and code changes for reviewers; `dp check` fails the build on model problems.
 
+## Say what is going away
+
+In a draft, what the draft adds is **Future**, what it deletes is **Removed**, and the rest is **Live**. You can
+also tick **Deprecated** on a person, a software system, a container or a component that stays for now but is going
+away ([user guide](user-guide.md#drafts-and-review)). The mark lives in the draft only. When you apply, dp lists
+the marked elements and offers for each a checklist item or a proposed decision, "Retire" and its name, so that it
+is not forgotten. The coding plan does not list the marks.
+
 ## Update a draft from main
 
 Main can move while you work on a draft. **Update from main…** brings what changed in main into the draft, so
@@ -120,7 +128,8 @@ back. Afterwards **main +N** is gone, and you can apply. Planned code edits are 
 ## Undo an apply
 
 **Undo** right after an apply brings back the model, the draft, the code files the apply wrote and the comment
-threads it deleted. A code file that was changed since is left as it is, and dp names it. **Redo** applies
+threads it deleted. It takes away the checklist items and decisions that the apply made for Deprecated elements;
+an item that somebody changed stays. A code file that was changed since is left as it is, and dp names it. **Redo** applies
 again and leaves the threads; it is refused when you changed the draft after it came back. Of an import draft
 applied in part, the accepted items come back into the review too; when that draft and main have changed the
 same thing since, the draft stays as it is, and dp says so. Undo and redo of an apply need the right to apply

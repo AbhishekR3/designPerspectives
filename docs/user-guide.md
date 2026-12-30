@@ -1004,6 +1004,8 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
   add a tag group or a characteristic, but not rename or remove one.
 - **Drafts.** They can make drafts and apply them if the role may. A draft that changes hidden parts is listed as "A draft with parts you
   cannot see". They can open it and look at the part they see. They cannot change its title, update, apply or discard it.
+  A draft that marks a hidden part [Deprecated](#drafts-and-review) is one of these too. **What a box leads to** and the lists in
+  the panel then say "visible parts only".
 - **History and older versions.** A commit that changed hidden parts shows "A change with parts you cannot see" in place of its title.
   The author, the date and the visible changes stay. An older version also leaves out what is hidden in the model today.
 - **BMO.** The prompt is made from what the person sees, and the preview says "Built for Partner: parts you cannot see are left out." (with the
@@ -1041,7 +1043,7 @@ would show again without anyone having decided it. Change the list first.
 | `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics (a name, what it means, how it is measured, and `category: "quality"` for a quality), cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`, `impacts`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
 | `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
-| `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link`, `changed`: who last changed the draft when it was not its author, and when, written only with sign-in on, and `agent`: when a [coding agent](#connect-a-coding-agent) last changed it, and for whom) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
+| `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link`, `changed`: who last changed the draft when it was not its author, and when, written only with sign-in on, and `agent`: when a [coding agent](#connect-a-coding-agent) last changed it, and for whom; `deprecated`: the elements the draft marks as Deprecated, each with when and, with sign-in on, by whom) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `.dp/testing.json`                     | System Testing: the port of each intercept point, breakpoints (and, with sign-in on, who set each), watched fields, and the settings. Not in git; mode 0600. |
@@ -1124,17 +1126,17 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - Moves: a container can move to another software system, and a component to another container. A
   move is refused when the name is already taken there.
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
-- **Details**, the panel at the right: name, description, technology, owner, links, tags, details tables, incoming
-  and outgoing connections, and decisions about the object. A diagram opens with this panel folded, so that it has the
+- **Details**, the panel at the right: what the object is, what it is connected to and what points at it (see
+  [the three tabs](#the-element-panel) below). A diagram opens with this panel folded, so that it has the
   room. Click a box or a line, then press **Details** at the right edge of the window; a dot there says that something is
   selected, or that a draft's changes or the review of an import are in it. The panel stays open, also the next time, until you fold it with the button at its top. With nothing
   selected it is about the diagram.
 - **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
   to it. It is shown only, never stored.
-- **Appears in**: the element and relationship panels list the diagrams that show the object; each entry
+- **Appears in**: the panel of an element or a line lists the diagrams that show it; each entry
   opens that diagram with the object selected.
 - **Used by**: a shared resource that three or more software elements use shows a "Used by N" badge, and its
-  panel lists the users at the top of Incoming.
+  panel lists the users at the top of the Connections tab.
 - **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
   tooltip in the sidebar, the overlay dock and the panel's tag selects.
 - Technology as tags (suggestions from the model), **symbols** per architecture type (database, queue,
@@ -1155,6 +1157,33 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
 - Download a diagram as SVG or PNG, [with a title and a key](#the-key-and-downloaded-pictures), or the model's
   elements as a CSV file (**Elements as CSV**), from the Download menu. `dp export csv` writes the same CSV file.
 
+### The element panel
+
+The panel of a person, a software system, a container or a component has its name at the top, its actions (open
+what is inside, duplicate, move, delete) at the bottom, and three tabs between them. The panel of a line has no tabs.
+
+- **Details**: what the thing is: name, description, technology, owner, tags, links, notes, code and the other
+  fields, and its comments and sticky notes. In a draft it also has the box **Deprecated**.
+- **Connections**: each neighbour once, with the direction (in, out or both ways) and how many lines go to
+  the element itself and how many to parts inside it, for example "2 direct, 3 from parts inside". One line is
+  shown in the row; **Show N lines** opens more. **Add incoming** and **Add outgoing** are below.
+- **Appears in**: the diagrams that show it, the flows through it, the decisions about it, the sticky notes
+  about it on this diagram and the checklist items about it. Press **Record a decision** here.
+
+The tab stays the same when you select another box. What you typed in a tab stays when you switch to another one,
+and Ctrl/Cmd+S or a warning about unsaved changes brings that tab forward. Move between the tabs with the arrow
+keys.
+
+### What a box leads to
+
+A small badge on a box, such as the magnifier with "3", is a button. It opens the list of what the box leads to,
+each with a count: the diagram inside, the flows that pass it, their connectors, its code diagrams and the
+decisions about it. A box with no diagram inside that still leads somewhere gets the badge "leads to", shown
+when you point at the box or select it. When there is more
+than the diagram inside, the same list is under **Leads to** in the bar above the selected box and in its
+right-click menu (Shift+F10 opens that menu). A double-click still opens the diagram inside. A read-only
+server and a [static export](#static-export) have the badge. System Testing has no such menu.
+
 ### Editing on the canvas
 
 - Start empty. A new landscape asks "How do you want to start?" and has buttons to add a person or a software
@@ -1168,6 +1197,13 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   comes with its line. Dragging a line onto empty canvas offers the kinds the diagram can add.
 - Rename: select a box, then click its name (or press F2). The bar above a selected box changes its
   symbol, opens what is inside, duplicates or deletes it.
+- **See what one box is connected to**: select it. Boxes and lines that are not connected to it fade. Lines into
+  it and lines out of it get colours of their own, and a short glow runs along them (not when your computer asks
+  for less motion). The label of a line and its name for a screen reader also say "In", "Out" or "In and out".
+  Press Escape or the empty canvas to end it. The switch **Focus on the selected box** in the
+  [Key](#the-key-and-downloaded-pictures) turns it off; this browser remembers that. There is no focus with
+  several boxes selected, on a box with no line, at a step of a flow, while an overlay's **Focus** is on, or in
+  System Testing.
 - Several boxes: Shift+click or Ctrl/Cmd+click boxes, or Shift+drag over empty canvas, to select them.
   Move, nudge or delete them together, with one undo step. Ctrl/Cmd+click and Shift+click do the same.
   The selection panel also sets their fill, border and text colours together (boxes with different
@@ -1204,6 +1240,10 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   it and the sample leaving each stage, with the fields each stage adds, removes or changes marked.
 - **Flows**: ordered steps over relationships, with a step-through player (Introduction, Step n of N,
   Conclusion; Restart, Back, Next). Each step can carry example data.
+- **Edit the steps as a list**: the flow panel lists the steps, numbered. **+ Add a step here** stands before,
+  between and after them. Drag a step by its grip to move it, or press Alt+Up or Alt+Down on the step, or use
+  **Move up** and **Move down**. **Remove step** takes it out. A step that travels back to where the request
+  came from is a **Reply**: tick **Reply (travels back)**. The list and the player mark it.
 - **Conditions on lines**: a line can carry a condition: a flag and a value (such as `checkout-v2` = `on`),
   or a text (such as "10% of users"). It shows as a chip under the line's label. The diagram panel's
   **Show lines** select shows all lines, only lines without a condition, only lines with a condition, or
@@ -1371,8 +1411,8 @@ the diagram starts with. Pick it at the top. Five are built in:
   or Business keeps it, and it is listed in place of the built-in one.
 - A lens is a default view: it hides no data, and everyone can pick another one. What keeps parts of the model from a person is
   [what their role cannot see](#what-a-role-cannot-see).
-- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings** and **Coupling**
-  colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
+- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings**, **Coupling**
+  and, in a draft, [**Status**](#drafts-and-review) colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
   text badge, and the [key](#the-key-and-downloaded-pictures) lists the values.
 - The **Characteristics** tab has a switch, **Current stars** or **Gap**. With **Gap** the boxes are sorted into **Met or above**, **Short by up to 1**,
@@ -1387,11 +1427,12 @@ the diagram starts with. Pick it at the top. Five are built in:
 
 - **Key** (bottom left) is the legend of the diagram you see. Every diagram has it, flows and the code level too. It
   explains the kinds of boxes, their symbols, the colours of the overlay, the lines with their colours, patterns and
-  arrowheads, the steps of a flow, what a draft changes, why a box is faded, and the marks on boxes and lines, such as a
+  arrowheads, the steps of a flow, what a draft changes and the status of its boxes, why a box is faded, and the marks on boxes and lines, such as a
   condition, sensitive data or cost. Only what is drawn now has a row. The number beside a kind of line, or beside a value
   of the overlay, says how many there are.
 - dp colours lines by their kind of connection, gives each pipeline a colour of its own and tints the boxes a little by
-  their kind. The switch **Colour by kind**, in the key, turns that off and on. This browser remembers it.
+  their kind. The switch **Colour by kind**, in the key, turns that off and on. This browser remembers it. The key
+  also holds the switch [**Focus on the selected box**](#editing-on-the-canvas).
 - A colour, a border or a size that you set by hand is not in the key, because dp does not know what you mean by it. When
   a colour should mean something, use a tag instead: the values of a tag group are in the key while its overlay is on.
 - **Download** saves the diagram as **PNG** or **SVG**. It is in the toolbar, and in the menu of a right-click on empty
@@ -1403,8 +1444,8 @@ the diagram starts with. Pick it at the top. Five are built in:
 - Untick **Title and key** in the same menu to get the diagram alone, for example for a page that has a heading of its own.
   This browser remembers that too. With the title, the same diagram downloaded on another day is another file, because the
   day is in it.
-- These stay out of the picture: comments, sticky notes, "3 inside" and "open" on a box, the frame of a selected box, and
-  the marks of System Testing.
+- These stay out of the picture: comments, sticky notes, "3 inside", "open" and "leads to" on a box, the frame and the
+  focus of a selected box, and the marks of System Testing. The status marks of a draft are in it.
 - An SVG is sharp at any size, and its texts stay texts. Its diagram holds only the texts you see: no tooltips, no code paths,
   no mark that a box has no room for, and of a description that ends in "…" only the part before the dots, give or take a
   few letters. Take the PNG for a program that does not show the SVG well. A PNG of a very large diagram is less sharp, and
@@ -1526,6 +1567,21 @@ project has its own session; the shared catalog has none. Not against a draft.
 - **Changes overlay**: boxes and lines are coloured added / changed / changed inside / removed against
   the main model. Removed objects stay on the diagram as faded, read-only ghosts. The panel lists every
   change; a changed object shows its fields before and after.
+- **Status in a draft**: each box of a draft is one of four. **Future**: the draft adds it. **Removed**:
+  the draft deletes it. **Deprecated**: it stays for now, but is going away. **Live**: none of these. All but Live
+  carry a small mark, and the **Status** tab of the overlay dock colours the boxes by it. Future and Removed show
+  only while the draft is compared with the main model it started from. While the **Changes** overlay is on, only
+  Deprecated has a mark. The main model has no status.
+- **Deprecated** is the one status that you set, and only on a person, a software system, a container or a
+  component that the main model already had: tick **Deprecated** on the Details tab, or choose **Deprecated** in
+  the box's right-click menu. It needs the right to change the draft. The mark is kept in the draft only. It is
+  not an undo step; untick it to take it away. A line cannot be marked, and the coding plan and `dp diff` do not
+  say what is marked. A [coding agent](#connect-a-coding-agent) neither sets nor sees the marks.
+- **Going away**: when you apply a draft with marks, the dialog lists those elements. For each, choose a
+  **Checklist item** (it is added under "Follow-ups from drafts"), a **Proposed decision** or **Nothing**. Both
+  are called "Retire" and the name of the element. You are offered what your role allows. The marks end with the
+  draft. **Undo** of the apply brings back the draft with its marks and takes these away again; an item that
+  somebody changed stays. An import that you apply in part keeps its marks and offers no follow-ups.
 - **Consumers to tell**: when a change of the draft (or the comparison) touches something that somebody uses (a contract, an endpoint, example data or data), the change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of it: the lines that use what changed and did not change with it, with the lines that dp cannot tell about counted. Nothing is shown when nobody should hear. The details are in [Contracts](#contracts).
 - **Compare**: the draft strip compares the draft in one of two ways. **Since it started** shows only what
   the draft changed. **Against main now** also shows what main has changed since the draft started
@@ -1545,7 +1601,8 @@ project has its own session; the shared catalog has none. Not against a draft.
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
   code edits"); it starts unticked when the draft has a branch. **Undo** after an apply brings back the model,
   the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running, for
-  the last 5 applies ([more](planned-change.md#undo-an-apply)). Discard deletes the draft. When somebody else, or a
+  the last 5 applies ([more](planned-change.md#undo-an-apply)). For what Apply offers for elements marked
+  Deprecated, see **Going away** above. Discard deletes the draft. When somebody else, or a
   coding agent, changes the draft or the main model while the dialog is open, Apply does nothing: the dialog says so and
   shows the new state. Look at it, then press **Apply** again.
 - **Changes by a coding agent**: a draft that an agent changed has the mark "Changed by an agent". The button **What the

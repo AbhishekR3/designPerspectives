@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Planned; **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
+| **Status** | **38a built** (see "Part 38a as built" below); 38b and 38c planned, and each **starts with a discussion** (below). The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
 | **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
 | **Size** | L in all: 38a M, 38b M–L, 38c M |
 | **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
@@ -86,6 +86,30 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 - **38b, settings:** one page with a side list, or only one way in? *Recommended: one way in first.*
 - **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
 - **After 1.0.0?** If time runs out, 38c moves first, then 38b's items 5 and 6. 38a is worth most.
+
+## Part 38a as built
+
+Built on `feat/w38a-canvas`. 38b and 38c are not built.
+
+### What was built
+
+All five items of "38a. The canvas": the focus on a selected box with a switch in the Key, the menu of what a box leads to, the tabs Details, Connections and Appears in, the flow steps as a list, and the status in a draft with the mark Deprecated and the follow-ups at apply. The rules are in [decisions.md](../decisions.md), CAN-13 and DRF-08.
+
+### Differences from the plan
+
+- The glow along the lines is not endless: it runs twice and lasts under 5 seconds. With reduced motion there is none.
+- What a box leads to is also in the quick bar and the right-click menu. A box with something else than a diagram inside has a new badge, "leads to".
+- The tab **Appears in** lists diagrams, flows, decisions, the sticky notes of the diagram shown and checklist items. Comments and the notes field stay on **Details**.
+- Future and Removed are worked out only against the copy of main that the draft started from, or was last updated to.
+- A mark is allowed only on an element that both the draft and that copy of main have.
+- The decision that apply offers is filed as proposed.
+
+### Limits
+
+- Only elements can be marked Deprecated, not lines, and `dp plan` and `dp diff` do not list the marks ([planned feature A48](../planned_features.md)).
+- If main removes a marked element and later uses the same ID again, the mark counts for the new one.
+- While a draft is compared with something else than its start, Future and Removed have no pill.
+- The badge of a box is about 19 px high. The same menu is in the quick bar and the right-click menu.
 
 ## Stop and ask if
 
