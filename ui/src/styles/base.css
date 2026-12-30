@@ -62,6 +62,10 @@ button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
+/* The keyboard reaches it, and its focus ring fades with it: with this much left the ring stands out. */
+button[aria-disabled="true"]:focus-visible {
+  opacity: 0.75;
+}
 button.primary {
   background: var(--primary);
   border-color: var(--primary);

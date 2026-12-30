@@ -10,28 +10,9 @@ import { fixedKey } from "../../src/core/credentials.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { contrast } from "../../ui/src/colours.js";
 import { expect, openDiagram, sizeTo, test } from "./fixtures.js";
+import { hexOf, listen } from "./saidHelpers.js";
 import { cell, DIAGRAM, edit, elementOf, openPage, pageAt } from "./tablesHelpers.js";
 
-/** From here on, everything that a live region of the page comes to say, in its order. One that is switched off (`aria-live="off"`) says nothing. */
-async function listen(page: Page): Promise<() => Promise<string[]>> {
-  await page.evaluate(() => {
-    const said: string[] = [];
-    (window as unknown as { said: string[] }).said = said;
-    const regions = '[role="status"], [role="alert"], [aria-live]';
-    const last = new Map<Element, string>();
-    const look = (first: boolean) => {
-      for (const e of document.querySelectorAll(regions)) {
-        const text = e.textContent!.trim();
-        if (e.getAttribute("aria-live") === "off" || last.get(e) === text) continue;
-        last.set(e, text);
-        if (text && !first) said.push(text);
-      }
-    };
-    look(true);
-    new MutationObserver(() => look(false)).observe(document.body, { childList: true, subtree: true, characterData: true });
-  });
-  return () => page.evaluate(() => (window as unknown as { said: string[] }).said.splice(0));
-}
 /** Longer than the pause after which a text is said, so that one that should not come would have come. */
 const settle = (page: Page) => page.waitForTimeout(1600);
 
@@ -201,13 +182,12 @@ test.describe("the search", () => {
     await field.press("ArrowDown");
     const row = page.getByTestId("search-results").getByRole("option", { selected: true });
     const other = page.getByTestId("search-results").getByRole("option", { selected: false }).first();
-    const hex = (rgb: string) => `#${rgb.match(/\d+/g)!.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`; // prettier-ignore
     for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
       const [bar, ground] = await row.evaluate((e) => [getComputedStyle(e).borderLeftColor, getComputedStyle(e.closest(".search-box")!).backgroundColor]);
       await expect(row).toHaveCSS("border-left-width", "3px");
-      expect(contrast(hex(bar!), hex(ground!))!, colorScheme).toBeGreaterThanOrEqual(3);
+      expect(contrast(hexOf(bar!), hexOf(ground!))!, colorScheme).toBeGreaterThanOrEqual(3);
     }
     await page.emulateMedia({ forcedColors: "active" });
     await expect(row).toHaveCSS("border-left-width", "3px");

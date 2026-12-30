@@ -1516,6 +1516,10 @@ ul.warn-note.stack {
 .bmo-settings > p {
   margin: 0;
 }
+/* It takes no room while it says nothing. */
+.bmo-settings > p:empty {
+  margin-bottom: calc(-1 * var(--space-3));
+}
 .bmo-settings > div > p {
   margin: var(--space-1) 0 0;
 }

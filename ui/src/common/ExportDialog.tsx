@@ -49,6 +49,8 @@ import { gitRefs } from "./versions";
 
 const OTHER = "__other";
 
+/** Why there is no page: what the server said, or what is still missing in a field. `here`: the focus is in that field already, so nothing else would read it out. */
+type Refusal = { field: "typed" | "role" | null; text: string; here: boolean };
 type Step = { at: "choose" } | { at: "making" } | { at: "report"; made: ExportMade };
 
 export function ExportDialog({
@@ -73,8 +75,7 @@ export function ExportDialog({
   const [rolesProblem, setRolesProblem] = useState<string | null>(null);
   /** The version that the server asked for a role for, though none of the roles as they are now needs one. */
   const [roleWanted, setRoleWanted] = useState<string | null>(null);
-  /** Why there is no page: what the server said, or what is still missing in a field. */
-  const [refusal, setRefusal] = useState<{ field: "typed" | "role" | null; text: string } | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   /** What has just happened, in the line that is read out. */
   const [said, setSaid] = useState("");
   const uid = useId();
@@ -129,7 +130,7 @@ export function ExportDialog({
     setStep({ at: "choose" });
   };
   const refuse = (text: string, field: "typed" | "role" | null) => {
-    setRefusal({ text, field });
+    setRefusal({ text, field, here: field !== null && document.activeElement?.id === `${uid}-${field}` });
     backTo(field ?? "refusal");
   };
 
@@ -240,7 +241,7 @@ function Choose({
   rolesProblem: string | null;
   roleAsked: boolean;
   choices: ExportChoices;
-  refusal: { field: "typed" | "role" | null; text: string } | null;
+  refusal: Refusal | null;
   onChange(to: Partial<ExportChoices>): void;
   onMake(): void;
   onClose(): void;
@@ -249,9 +250,10 @@ function Choose({
   const refs = state.git ? gitRefs(state, recent, [state.model.ref, choices.version]) : [];
   const git = versionOf(choices) !== "main";
   const wrong = (field: "typed" | "role") => (refusal?.field === field ? { "aria-invalid": true, "aria-describedby": `${uid}-refusal` } : {});
+  const roleAbout = refusal?.field === "role" ? `${uid}-refusal` : `${uid}-role-about`;
   const why = (field: "typed" | "role" | null) =>
     refusal?.field === field && (
-      <p className={field === null ? "warn-note" : "field-error"} id={`${uid}-refusal`} tabIndex={-1} data-testid="export-refusal">
+      <p className={field === null ? "warn-note" : "field-error"} id={`${uid}-refusal`} role={refusal.here ? "alert" : undefined} tabIndex={-1} data-testid="export-refusal">
         <span>{codeSpans(refusal.text)}</span>
       </p>
     );
@@ -313,7 +315,14 @@ function Choose({
         {roleAsked && (
           <div className="field">
             <label htmlFor={`${uid}-role`}>Role it is for</label>
-            <select id={`${uid}-role`} value={choices.role} onChange={(e) => onChange({ role: e.target.value })} {...wrong("role")} data-testid="export-role">
+            <select
+              id={`${uid}-role`}
+              value={choices.role}
+              onChange={(e) => onChange({ role: e.target.value })}
+              {...wrong("role")}
+              aria-describedby={rolesProblem ? `${roleAbout} ${uid}-roles-problem` : roleAbout}
+              data-testid="export-role"
+            >
               <option value="">Choose a role…</option>
               {roles.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -321,8 +330,16 @@ function Choose({
                 </option>
               ))}
             </select>
-            {why("role") || <span className="muted small">What this role cannot see is left out.</span>}
-            {rolesProblem && <p className="field-error">The roles could not be read: {rolesProblem}</p>}
+            {why("role") || (
+              <span className="muted small" id={`${uid}-role-about`}>
+                What this role cannot see is left out.
+              </span>
+            )}
+            {rolesProblem && (
+              <p className="field-error" id={`${uid}-roles-problem`}>
+                The roles could not be read: {rolesProblem}
+              </p>
+            )}
           </div>
         )}
         <div className="field">
@@ -547,7 +564,7 @@ function Report({
               {add && (
                 <>
                   {" "}
-                  <button className="link" onClick={() => onChoose({ putIn: add })} aria-label={`Put in: ${WITH_WORDS[add].label}`} data-testid={`export-put-in-${add}`}>
+                  <button className="link" onClick={() => onChoose({ putIn: add })} aria-label={`Put it in: ${WITH_WORDS[add].label}`} data-testid={`export-put-in-${add}`}>
                     Put it in
                   </button>
                 </>
@@ -589,8 +606,15 @@ function Report({
         <button onClick={onBack} data-testid="export-back">
           Back
         </button>
-        {/* One button through all of it, so that the focus stays on it. */}
-        <button className="primary" aria-disabled={(!!open && failed === null) || busy} aria-busy={busy} onClick={() => (failed === null ? void download() : onAgain())} data-testid="export-download">
+        {/* One button through all of it, so that the focus stays on it. While it waits for ticks it says for which. */}
+        <button
+          className="primary"
+          aria-disabled={(!!open && failed === null) || busy}
+          aria-describedby={open && failed === null ? `${uid}-secrets` : undefined}
+          aria-busy={busy}
+          onClick={() => (failed === null ? void download() : onAgain())}
+          data-testid="export-download"
+        >
           {failed !== null ? "Make it again" : saves ? "Download again" : "Download"}
         </button>
       </div>

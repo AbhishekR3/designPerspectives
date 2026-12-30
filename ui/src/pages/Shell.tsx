@@ -19,10 +19,11 @@ import { HubReferencePage } from "./ReferencePage";
 
 export type HubPage = "home" | "catalog" | "credentials" | "history" | "people" | "reference";
 
-export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; onSignOut(): void; onChanged(): Promise<void> }) {
+/** `hash`: the address that `page` is of. The one of the browser can be another for a moment, while a move waits for a question about unsaved text. */
+export function HubShell({ hub, page, hash, onSignOut, onChanged }: { hub: HubInfo; page: HubPage; hash: string; onSignOut(): void; onChanged(): Promise<void> }) {
   const projects = hub.projects.filter((p) => !p.catalog);
   const catalog = hub.projects.find((p) => p.catalog);
-  useArrival();
+  useArrival(hash);
   const nav = (id: HubPage, href: string, icon: string, label: string, testId: string) => (
     <a className={`rail-link${page === id ? " on" : ""}`} href={href} aria-current={page === id ? "page" : undefined} data-testid={testId}>
       <Icon name={icon} size={16} /> <span>{label}</span>
