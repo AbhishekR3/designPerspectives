@@ -190,7 +190,7 @@ Added to the routes, both reads with no new permission: `GET /api/decisions/:id/
 
 Changed after the owner's marks ("Questions, options and answers", 25):
 
-- **Logos.** Each technology that has one shows its official logo before its name, in the colours of its owner: 442 logos, languages as well as services, in boxes, on lines, in the overlay, tags, tables, the search, downloaded pictures and an export. The field for a technology has a list of dp's own, because the list of the browser shows no pictures; as somebody types, it offers every technology that has a logo, so the services of Azure or AWS are there to pick before anybody used them. The logos come from three open collections; whose they are, and what the owners ask for, stands under Help, **Licences**, and taking one out is one row in a table.
+- **Logos.** Each technology that has one shows its official logo before its name, in the colours of its owner: 442 logos, languages as well as services, in boxes, on lines, in the overlay, tags, tables, the search, downloaded pictures and an export. The field for a technology has a list of dp's own, because the list of the browser shows no pictures; as somebody types, it offers every technology that has a logo, so the services of Azure or AWS are there to pick before anybody used them. The logos come from three open collections; whose they are, and what the owners ask for, stands under Help, **Licences**, and taking one out is one row in a table. Java shows Duke, its mascot, and not the cup, which Oracle wants used only with a written licence.
 - **Nothing in a box is cut through.** What fits is worked out from the texts and the shape of a box. What has no room is left out whole: first the second line of the description, then the marks that only tell more, which "+3" counts and names. Marks that warn always stay. The database and the cache of the demo lost the lower half of their last row before.
 - **The lights on the lines of a selected box** run for as long as it is selected, all at one pace. In 38a they ran twice. With reduced motion there are none.
 - **Far away a click on a name only selects** its box. F2 and the pencil in the bar still rename it.
@@ -233,7 +233,7 @@ On the same large model: zooming over both borders and dragging far out drop no 
 - Far away the chip "No cost" of the overlay **Cost** covers more than half of the small figure at the top of a person's box.
 - Far away the labels of a selected box's lines belong to the focus on that box: with **Focus on the selected box** switched off they do not show.
 - Nothing in the Key explains "+3" on a box. In the app it names its marks when it is pointed at; a downloaded picture has only the number.
-- The logos of 133 technologies stand on a small dark tile in the light theme, because their colours have less contrast than 3:1 on white.
+- The logos of 132 technologies stand on a small dark tile in the light theme, because their colours have less contrast than 3:1 on white.
 - When a second technology is added before the first is saved, the first is lost. Older than this wave.
 - For the keyboard: from the Help button into its card it is nine presses of Tab in a project, and **Reload** in the notice stands far down the order. At 200% zoom the list of decisions shows about half an item.
 - The home page of a hub scrolls sideways in a window of 420 px, because of its table of decisions. Older than this wave.
@@ -473,6 +473,17 @@ With the marks came four wishes, all of them built:
 - About the export: **"When there's a text that maybe a secret, give a button that quickly takes the user to the specific location of that particular secret."**
 - **"WHen i select an object and there's ingress/egress going on, the animation of inflow/outflow of data shouldn't stop after a few seconds. It should just keep going"**
 - **"THe bottom of some objects are getting cut off like Database and Session Cache has Sensitive Restricted and Performance, Availability getting cut off"**
+
+**The second round, for 38b and 38c.** All marks and wishes were built, and the owner looked at new pictures and at the list of the owners of logos who ask for permission first. Six questions, each with a suggestion, answered on 2026-12-30:
+
+| # | Question | Suggested | The owner's answer |
+| --- | --- | --- | --- |
+| 1 | Marks that have no room. Boxes keep the size they have, so diagrams do not move. Showing every mark means taller boxes, and some lines would find new ways around them. | Keep "+3" | "as suggested" |
+| 2 | A small dark tile behind some logos. 133 logos are too pale for a white page and stand on a tile in the light theme. | Keep the tiles | "as suggested" |
+| 3 | Java: the coffee cup or Duke. Oracle writes that the cup may only be used with a written, commercial licence. Duke, the mascot of Java, may be used by everybody. | Show Duke in place of the cup | "as suggested" |
+| 4 | Vue.js, Sass and Let's Encrypt. Their logos are licensed for non-commercial use only. dp is free for everybody, companies too, so it cannot keep that condition for the people who use it. Without a logo the names stand there alone. | Take these three out | **"Keep them"** |
+| 5 | "Swift" is also the payment network. SWIFT in capitals gets no logo. Swift, written like that, gets the logo of the programming language, also in the model of a bank. | Leave it | "as suggested" |
+| 6 | Push and merge: two pull requests, first Wave 38b, then Wave 38c, each merged when all its checks have passed. | Yes, once the answers are built and all checks pass | "as suggested" |
 
 ## Start prompt
 

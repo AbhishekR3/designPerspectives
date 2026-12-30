@@ -454,9 +454,9 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - **Trade-off: some owners ask for permission first, and dp has not asked.** What the owners of 26 logos say was read on 2026-12-30:
     - 7 allow a use like this one: Angular, C, JavaScript, Kotlin, OpenJDK (its mascot Duke), Python, and Rust, which for most commercial uses asks for permission.
     - 19 ask for permission first, allow the name but not the logo, or set terms that dp does not meet, such as a size or the same licence for what holds the logo: .NET and TypeScript (Microsoft, whose terms count for all its logos), Apache Airflow and Apache Kafka (the terms count for every project of the Apache Software Foundation), C++, Express and Node.js (OpenJS Foundation), Go, OpenTelemetry (Linux Foundation), PHP, PostgreSQL, React, Redis, Ruby, Scala, Snowflake, Spring and Spring Boot, Swift.
-    - Java and OpenJDK have the cup of Java in dp, which Oracle wants used only with a written licence. Oracle recommends Duke instead, which fewer people know.
+    - Java and OpenJDK have Duke, the mascot of Java, in one colour. Oracle wants the better known cup of Java used only with a written licence, and recommends Duke instead. The owner of dp chose Duke on 2026-12-30.
     - The terms for the other logos have not been read one by one.
-  - The licence of the drawing is a second question. By theirs, the logos of Vue.js, Sass and Let's Encrypt are for non-commercial use, and those of Debian, Jenkins, PHP, R, Ruby, Sidekiq and Zig are to be passed on under the same licence. Whoever sells something that is made from dp should read **Licences** first.
+  - The licence of the drawing is a second question. By theirs, the logos of Vue.js, Sass and Let's Encrypt are for non-commercial use (the owner of dp chose on 2026-12-30 to keep them), and those of Debian, Jenkins, PHP, R, Ruby, Sidekiq and Zig are to be passed on under the same licence. Whoever sells something that is made from dp should read **Licences** first.
   - **How one is taken out**: whoever owns a logo opens an issue on dp's page. Its row in the table goes, `npm run make-logos` writes the file again ([CONTRIBUTING.md](CONTRIBUTING.md)), and the next version of dp shows the name only. A picture or an export that was made before keeps the logo.
 
 ## Lenses

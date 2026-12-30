@@ -630,10 +630,10 @@ These logos come under a licence that asks to name its owner. They were made int
 
 These come under the Apache License 2.0, whose text comes with dp in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: Apache Cordova, Apache Cassandra, Apache CouchDB, Apache HBase, Apache Solr, Apache Druid, Apache Kafka, Apache Pulsar, Apache Camel, Apache Spark, Apache Airflow, Apache Flink, Apache Hadoop, Apache Hive, Apache NiFi, Apache Superset, Apache HTTP Server, Apache Tomcat, Apache Maven, Fluentd, Salt Project. The names of the projects of the Apache Software Foundation and their logos are its trademarks.
 
-And these under the MIT licence:
+These come under the MIT licence:
 - Bootstrap: Copyright (c) 2011-2026 The Bootstrap Authors, from https://github.com/twbs/bootstrap
 - Deno: Copyright 2018-2026 the Deno authors, from https://github.com/denoland/docs
-- GitHub Copilot: Copyright (c) 2026 GitHub Inc., from https://github.com/primer/octicons
+- GitHub Copilot: Copyright (c) 2026 GitHub Inc. From https://github.com/primer/octicons
 - JavaScript: Copyright (c) 2011 Christopher Williams <chris@iterativedesigns.com>, from https://github.com/voodootikigod/logo.js
 - TypeORM: Copyright (c) 2015-2025 TypeORM. http://typeorm.github.io, from https://github.com/typeorm/typeorm
 
@@ -643,17 +643,30 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+And this one under the 3-Clause BSD licence:
+- Java: Duke, the mascot of Java. Copyright (c) Sun Microsystems Inc. From https://github.com/openjdk/duke
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 === SVG Logos (drawings of logos)
 Licence: CC0-1.0
 Source: https://github.com/gilbarbara/logos
 
-267 of the logos that dp shows are drawn as in this collection, version 1.2.21. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+266 of the logos that dp shows are drawn as in this collection, version 1.2.21. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
 
 === Simple Icons (drawings of logos)
 Licence: CC0-1.0
 Source: https://github.com/simple-icons/simple-icons
 
-113 of the logos that dp shows are drawn as in this collection, version 16.42.0. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+114 of the logos that dp shows are drawn as in this collection, version 16.42.0. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
 
 === Devicon (drawings of logos)
 Licence: MIT

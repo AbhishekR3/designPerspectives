@@ -3,7 +3,7 @@
  * taken out, the licences that some logos have of their own, and the three collections that the drawings come from. `scripts/licences.ts` puts it
  * into the text. A logo that is no more in the table (src/shared/logoTable.ts) is not named here either.
  *
- * To name a logo that asks for it: a row in OWN, or its copyright line in MIT.
+ * To name a logo that asks for it: a row in OWN, or its copyright line in MIT or BSD.
  */
 
 import { LOGO_ROWS, type LogoRow } from "../src/shared/logoTable.js";
@@ -50,6 +50,12 @@ const MIT: readonly (readonly [logo: string, copyright: string, source: string])
   ["TypeORM", "Copyright (c) 2015-2025 TypeORM. http://typeorm.github.io", "https://github.com/typeorm/typeorm"],
 ];
 
+/**
+ * The same for the 3-Clause BSD licence. The logo of Java is Duke, its mascot, which Sun gave away. The project that keeps it now has no file
+ * with the licence: the data of Simple Icons names the licence, and the copyright line is that of the copies of Duke on Wikimedia Commons (2026-12-30).
+ */
+const BSD: readonly (readonly [logo: string, copyright: string, source: string])[] = [["Java", "Duke, the mascot of Java. Copyright (c) Sun Microsystems Inc.", "https://github.com/openjdk/duke"]];
+
 /** Under the Apache License 2.0 (by the data of Simple Icons), beside every logo of a project of the Apache Software Foundation. */
 const APACHE: readonly string[] = ["Fluentd", "Salt Project"];
 
@@ -66,13 +72,28 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
 
+const BSD_TEXT = `Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
+
 /** The logos that are named in the lists above. A name that is none in the table is a row that was forgotten here, or a slip. */
-export const NAMED_LOGOS: readonly string[] = [...OWN.map(([l]) => l), ...MIT.map(([l]) => l), ...APACHE, ...SAID.map(([l]) => l)];
+export const NAMED_LOGOS: readonly string[] = [...OWN.map(([l]) => l), ...MIT.map(([l]) => l), ...BSD.map(([l]) => l), ...APACHE, ...SAID.map(([l]) => l)];
 
 /** The entries, for the drawings in these versions of the collections (package.json). */
 export function logoEntries(versions: Readonly<Record<string, string>>, rows: readonly LogoRow[] = LOGO_ROWS): LicenceEntry[] {
   const there = new Set(rows.map(([name]) => name));
   const has = ([logo]: readonly [string, ...string[]]): boolean => there.has(logo);
+  const lines = (list: typeof MIT): string =>
+    list
+      .filter(has)
+      .map(([logo, copyright, source]) => `- ${logo}: ${copyright}${copyright.endsWith(".") ? " From" : ", from"} ${source}`)
+      .join("\n");
   const from = (set: string): number => rows.filter(([, drawing]) => drawing.startsWith(`${set}:`)).length;
   const foundation = [...there].filter((n) => n.startsWith("Apache "));
   const version = (name: string): string => {
@@ -95,10 +116,9 @@ export function logoEntries(versions: Readonly<Record<string, string>>, rows: re
           .map(([logo, by, licence, source]) => `- ${logo}: ${by.replace(/\.$/, "")}. CC ${licence.replace("/", " ").toUpperCase()}, ${CC}/${licence}/. From ${source}`)
           .join("\n")}`,
         `These come under the Apache License 2.0, whose text comes with dp in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: ${[...foundation, ...APACHE.filter((n) => there.has(n))].join(", ")}. The names of the projects of the Apache Software Foundation and their logos are its trademarks.`,
-        `And these under the MIT licence:\n${MIT.filter(has)
-          .map(([logo, copyright, source]) => `- ${logo}: ${copyright}, from ${source}`)
-          .join("\n")}`,
+        `These come under the MIT licence:\n${lines(MIT)}`,
         MIT_TEXT,
+        ...(BSD.some(has) ? [`And this one under the 3-Clause BSD licence:\n${lines(BSD)}`, BSD_TEXT] : []),
       ].join("\n\n"),
     },
     { names: ["SVG Logos (drawings of logos)"], licence: "CC0-1.0", source: "https://github.com/gilbarbara/logos", text: `${drawn("logos", "@iconify-json/logos")} ${cc0}` },

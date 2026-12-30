@@ -110,6 +110,7 @@ describe("the logos of technologies (MOD-23)", () => {
       "Redis is a registered trademark of Redis Ltd.",
       "Apache Kafka, ",
       "Permission is hereby granted, free of charge,",
+      "- Java: Duke, the mascot of Java. Copyright (c) Sun Microsystems Inc. From https://github.com/openjdk/duke\n\nRedistribution and use in source and binary forms",
     ])
       expect(logos!.text).toContain(line);
     // A name that is spelled in another way than in the table would be left out without a word.

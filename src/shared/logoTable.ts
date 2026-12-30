@@ -33,7 +33,8 @@ export const LOGO_ROWS: readonly LogoRow[] = [
   ["JavaScript", "logos:javascript", "JS, ECMAScript, ES6, Vanilla JS"],
   ["TypeScript", "logos:typescript-icon", "TS"],
   ["Python", "logos:python", "CPython"],
-  ["Java", "logos:java", "Java SE, Java EE, JDK, OpenJDK, JVM", { light: "tile" }],
+  // Duke, the mascot: Oracle wants the cup of Java used only with a written licence, and says to use Duke instead.
+  ["Java", "simple:openjdk", "Java SE, Java EE, JDK, OpenJDK, JVM", { dark: "white" }],
   ["C", "devicon:c", "C99, C11, C17, C23, ANSI C"],
   ["C++", "logos:c-plusplus", "Cpp, CPlusPlus"],
   ["C#", "logos:c-sharp", "CSharp"],
