@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | **38a built** (see "Part 38a as built" below); **38b built and 38c in the making**, both waiting for the owner's marks. The owner asked for the wave on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
+| **Status** | **38a and 38b built** (see "Part 38a as built" and "Part 38b as built" below); 38c is built with this branch. The owner asked for it on 2026-12-29, in the session of Wave 32b: the light theme was built there, and the rest of the revamp gets this wave |
 | **Branch** | `feat/w38a-canvas`, `feat/w38b-pages`, `feat/w38c-look`, one after the other, each from `main` |
 | **Size** | L in all: 38a M, 38b M–L, 38c M |
 | **Release** | 0.15.0, after Wave 32b and before Wave 28b, which audits the result |
@@ -124,7 +124,7 @@ Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting 
 
 ## Part 38b as built
 
-Built on `feat/w38b-ui` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE. 38c is not built.
+Built on `feat/w38b-ui`, pull request #135. 38c is not built.
 
 ### What was built
 
