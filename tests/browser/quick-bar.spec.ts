@@ -99,6 +99,39 @@ test("the arrow keys on the grip move the bar and not the box, and Escape during
   expect((await api(server, "/state")).canUndo ?? false).toBe(false);
 });
 
+test("a browser that does not focus a pressed button: Escape during a drag still belongs to the bar", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, API).click();
+  const beside = await at(page);
+  // As Safari and Firefox do on a Mac: a press gives a button no focus.
+  await page.getByTestId("qb-grip").evaluate((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
+  await dragTo(page, 560, 660);
+  await expect(page.getByTestId("qb-grip")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await selected(page, API);
+  await standsAt(page, beside);
+  await page.mouse.up();
+  await expect(page.getByTestId("qb-back")).toHaveCount(0);
+});
+
+test("a fast drop counts where it was let go, also when the last move was not drawn", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, API).click();
+  await dragTo(page, 560, 560);
+  const before = await at(page);
+  await page.getByTestId("qb-grip").evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const send = (type: string) =>
+      b.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: type === "pointerup" ? 0 : 1, clientX: r.x + 5 + 40, clientY: r.y + 5 + 100 }),
+      );
+    send("pointermove");
+    send("pointerup");
+  });
+  await page.mouse.up();
+  await standsAt(page, { x: before.x + 40, y: before.y + 100 });
+});
+
 test("the bar is never out of reach: whole inside a smaller window, and beside the box while something covers its place", async ({ page }) => {
   await openDiagram(page, KEY);
   await node(page, API).click();

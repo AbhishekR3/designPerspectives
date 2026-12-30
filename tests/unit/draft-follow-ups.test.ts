@@ -80,11 +80,26 @@ describe("applying with follow-ups", () => {
     const [made] = await retiring(c);
     expect(made).toMatchObject({ id: "0006", status: "proposed", title: "Retire The payments", affects: ["payments"] });
     const text = (await c.get("/api/decisions/0006/markdown")).text;
-    expect(text).toContain('The draft "Plan" marked The payments as Deprecated');
+    expect(text).toContain("A draft that was applied to the main model marked The payments as Deprecated.");
     expect(text).toContain("proposed-by:");
     expect(typedAnswers(dir)).toEqual([]);
     expect(answerNotes(dir).notes).toEqual([]);
     expect(fs.existsSync(path.join(dir, "architecture", "drafts", id))).toBe(false);
+  });
+
+  it("the decision does not hold the draft's title, which can name what a reader's role hides", async () => {
+    const { as, ada } = await signedIn();
+    const { id } = await ok(ada.post("/api/drafts", { title: "Move away from the Quiet Cellar" }));
+    await ok(ada.at(`draft:${id}`).patch("/api/elements/vault", { description: "Goes away with it" }));
+    await ok(ada.patch(`/api/drafts/${id}`, { deprecated: { id: "payments", on: true } }));
+    const guest = await as("guest");
+    expect(JSON.stringify(await ok(guest.get("/api/drafts")))).not.toContain("Cellar");
+    await apply(ada, id, [{ id: "payments", as: "decision" }]);
+    const text = await guest.get("/api/decisions/0006/markdown");
+    expect(text.status).toBe(200);
+    expect(text.text).toContain("Retire The payments");
+    expect(text.text).not.toContain("Cellar");
+    expect(JSON.stringify(await ok(guest.get("/api/state")))).not.toContain("Cellar");
   });
 
   it("numbers two decisions above main, the other drafts and the draft's own", async () => {

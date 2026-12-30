@@ -240,6 +240,8 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   const [kept, setKept] = useBarPlace();
   const [dragged, setDragged] = useState<BarPlace | null>(null);
   const held = useRef<{ pointer: number; dx: number; dy: number; from: Pt; active: boolean } | null>(null);
+  /** The place nearest to `p` where the bar is whole inside the canvas, as the bar was measured last. */
+  const inside = useRef((p: BarPlace) => p);
   const own = dragged ?? kept;
   const nx = node?.internals.positionAbsolute.x;
   const ny = node?.internals.positionAbsolute.y;
@@ -259,8 +261,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     const lo = BAR_MARGIN;
     const hi = Math.max(lo, canvas.width - BAR_MARGIN - W);
     const put = (pos: Position, dx: number, dy: number) => setPlace((p) => (p.pos === pos && p.dx === dx && p.dy === dy ? p : { pos, dx, dy }));
+    inside.current = (p) => keepInside(p, { width: W, height: H }, { left: lo, top: Math.max(lo, highest), right: canvas.width - BAR_MARGIN, bottom: canvas.height - BAR_MARGIN });
     if (own) {
-      const at = keepInside(own, { width: W, height: H }, { left: lo, top: Math.max(lo, highest), right: canvas.width - BAR_MARGIN, bottom: canvas.height - BAR_MARGIN });
+      const at = inside.current(own);
       // Under the open Add list, say, it could not be reached: then it stands beside the box until its place is free again.
       if (dragged || !gripCovered(at, { width: grip.current?.offsetWidth ?? 0, height: H }, coversOf(area, canvas))) {
         return put(Position.Top, Math.round(at.x - (cx - W / 2)), Math.round(at.y - (top - BAR_OFFSET - H)));
@@ -277,10 +280,11 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     return b && c ? { x: b.left - c.left, y: b.top - c.top } : null;
   };
   const drop = (e?: React.PointerEvent) => {
-    const at = held.current?.active && e?.type === "pointerup" ? standing() : null;
+    const h = held.current;
     held.current = null;
     setDragged(null);
-    if (at) setKept(at);
+    // From the pointer, not from the bar on screen: the last move may not be drawn yet.
+    if (h?.active && e?.type === "pointerup") setKept(inside.current({ x: e.clientX + h.dx, y: e.clientY + h.dy }));
   };
   const gripKeys = (e: React.KeyboardEvent) => {
     if (e.key === "Escape" && held.current) {
@@ -315,6 +319,7 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
           onPointerDown={(e) => {
             const at = standing();
             if (e.button !== 0 || !at) return;
+            e.currentTarget.focus(); // not every browser does it, and Escape has to come here
             e.currentTarget.setPointerCapture(e.pointerId);
             held.current = { pointer: e.pointerId, dx: at.x - e.clientX, dy: at.y - e.clientY, from: { x: e.clientX, y: e.clientY }, active: false };
           }}

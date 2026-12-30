@@ -22,7 +22,9 @@ export function useAppearsInFocus(diagramKey: string | undefined, selection: Sel
     const selected = selection && selection.type !== "nodes" ? selection.id : null;
     if (!p || diagramKey !== p.key || selected !== p.selected) return;
     pressed = null;
-    if (document.activeElement && document.activeElement !== document.body) return;
+    // Nowhere, or at the tab, where an element's panel puts a focus that was lost with the panel before it.
+    const at = document.activeElement;
+    if (at && at !== document.body && !at.matches("[data-focus-home]")) return;
     const panel = document.querySelector('[data-testid="panel"]');
     const entry = panel?.querySelector<HTMLElement>(`[data-testid="appears-in-${CSS.escape(p.key)}"]`);
     if (entry) return entry.focus();
@@ -68,6 +70,8 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
   const isFlow = (e: AppearsIn) => element && e.level === "flow";
   const others = list.filter((e) => !isFlow(e));
   const flows = shown.filter(isFlow).length;
+  // They come last, so with many diagrams none is among the first entries: then their group waits for "Show all".
+  const listedFlows = list.filter(isFlow);
   const more = !all && shown.length > SHOWN && (
     <button className="link small" onClick={() => setAll(true)} data-testid="appears-in-all">
       Show all {shown.length}
@@ -99,8 +103,8 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
   return (
     <div className="appears-groups" data-testid="appears-in">
       {section}
-      {flows > 0 && (
-        <Section title="Flows" count={flows} footer={<ul className="rel-list">{list.filter(isFlow).map(entry)}</ul>}>
+      {listedFlows.length > 0 && (
+        <Section title="Flows" count={flows} footer={<ul className="rel-list">{listedFlows.map(entry)}</ul>}>
           {null}
         </Section>
       )}

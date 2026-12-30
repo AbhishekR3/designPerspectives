@@ -169,6 +169,27 @@ test("text typed in a field stays with its step when the step is moved without l
   await order(page, server, [A, C, "Checks the password", D, E, F]);
 });
 
+test("another flow starts over: its form is closed, its steps are folded, and a flow with no step opens with its form", async ({ page, server }) => {
+  const r = await fetch(server.url + "api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Close an account", steps: [] }) });
+  expect(r.status).toBeLessThan(300);
+  const empty = ((await r.json()) as { key: string }).key;
+  await open(page);
+  await title(page, 1).click();
+  await expect(rows(page).nth(1).locator('[data-step-control="link"]')).toHaveAttribute("aria-expanded", "true");
+  await page.getByTestId("step-add-open").click();
+  await page.getByTestId("step-filter").fill("security");
+
+  await openDiagram(page, "flow-make-a-payment");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.getByTestId("step-form")).toHaveCount(0);
+  await expect(panel(page).locator('[data-step-control="link"][aria-expanded="true"]')).toHaveCount(0);
+
+  await openDiagram(page, empty);
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByTestId("step-form")).toBeVisible();
+  await expect(page.getByTestId("step-filter")).toHaveValue("");
+});
+
 test("the step that is shown in the player stays shown when it is moved", async ({ page, server }) => {
   await open(page);
   await page.getByTestId("step-next").click();

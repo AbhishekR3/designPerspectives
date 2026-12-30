@@ -84,6 +84,30 @@ test('past 10 entries only 10 are listed until "Show all N"; the Mainframe Banki
   await expect(page.getByTestId("appears-in-all")).toHaveCount(0);
 });
 
+test('with ten or more diagrams the flows wait for "Show all": no empty list of flows before it', async ({ page, server }) => {
+  const add = async (path: string, body: object) => {
+    const r = await fetch(`${server.url}api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect(r.status).toBeLessThan(300);
+    return (await r.json()) as { id: string };
+  };
+  for (const name of ["Ledger", "Archive"]) {
+    const { id } = await add("/elements", { kind: "softwareSystem", name });
+    await add("/relationships", { sourceId: id, destinationId: MAINFRAME, description: "Reads bookings from" });
+  }
+  await openDiagram(page, "landscape");
+  await useLens(page, "architect");
+  await node(page, MAINFRAME).click();
+  await openTab(page, "appears-in");
+  const flows = page.locator('[data-testid="appears-in"] [data-testid^="appears-in-flow-"]');
+  const heading = page.getByTestId("appears-in").getByRole("button", { name: /^Flows/ });
+  await expect(page.getByTestId("appears-in-all")).toHaveText(/Show all 1[34]/);
+  await expect(flows).toHaveCount(0);
+  await expect(heading).toHaveCount(0);
+  await page.getByTestId("appears-in-all").click();
+  await expect(flows).toHaveCount(3);
+  await expect(heading).toBeVisible();
+});
+
 test("the Engineer lens leaves out the landscape and the contexts and says how many", async ({ page }) => {
   await openDiagram(page, "containers-internet-banking-system");
   await useLens(page, "engineer");

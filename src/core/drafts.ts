@@ -1070,7 +1070,8 @@ export class Drafts {
         decs.splice(0, decs.length, ...(merged.decisions ?? []));
         // In the same edit, so the decisions are part of the step: an undo takes them away with the rest.
         for (const { id: element, name } of proposals) {
-          const about = `The draft "${joinLines(title)}" marked ${joinLines(name)} as Deprecated, and it was applied to the main model. Decide whether and how to retire it.`;
+          // Without the draft's title: whoever sees this element reads it, and a title can name what their role hides (SEC-04).
+          const about = `A draft that was applied to the main model marked ${joinLines(name)} as Deprecated. Decide whether and how to retire it.`;
           proposed.set(element, createDecision(decs, { title: `Retire ${name}`, status: "proposed", affects: [element], context: about }, { taken: numbers, proposedBy: opts.followUps?.author }));
         }
       },
