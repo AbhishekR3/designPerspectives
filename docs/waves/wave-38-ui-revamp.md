@@ -182,15 +182,23 @@ Built on `feat/w38c-look` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE
 
 ### What was built
 
-Of the seven items of "38c. The look" six: the visual language (item 1), boxes by zoom (2), the pictures in empty places (4), decisions as documents (5), History in sentences (6) and the help menu (7). The rules are in [decisions.md](../decisions.md): MOD-14 (typeface, accent, main button), CAN-13 (boxes by zoom), REC-04 (decisions), DRF-06 (History), CAN-11 (help, the notice of another version), CAN-12 (Ctrl/Cmd+S), COD-14, HUB-03, PRO-01 (licences), PRO-18, PRO-25, MOD-15 and CAN-05.
+All seven items of "38c. The look": the visual language (item 1), boxes by zoom (2), the logos of technologies (3), the pictures in empty places (4), decisions as documents (5), History in sentences (6) and the help menu (7). The rules are in [decisions.md](../decisions.md): MOD-14 (typeface, accent, main button), CAN-13 (boxes by zoom), REC-04 (decisions), DRF-06 (History), CAN-11 (help, the notice of another version), CAN-12 (Ctrl/Cmd+S), COD-14, HUB-03, MOD-23 (logos), PRO-01 (licences), PRO-18, PRO-25, MOD-15 and CAN-05.
 
 Boxes by zoom has three levels, with borders at 65% and 40%: near everything, in the middle the symbol, the name and the technology, far only the name. The sizes are worked out once with each box and the stylesheet does the rest, so zooming draws no box again. In a window of 1440 x 900 the demo's landscape and the containers of Internet Banking System open far, the context of that system in the middle, and most small diagrams and every code diagram near.
 
-Added to the routes, both reads with no new permission: `GET /api/decisions/:id/history` and `GET /api/help/news`; the surface snapshot holds them for that reason. `GET /api/state` and `GET /api/hub` name the version of dp that runs, and `GET /api/history` names what changed. No file format changed. New for a developer: `npm run licences`.
+Added to the routes, both reads with no new permission: `GET /api/decisions/:id/history` and `GET /api/help/news`; the surface snapshot holds them for that reason. `GET /api/state` and `GET /api/hub` name the version of dp that runs, and `GET /api/history` names what changed. No file format changed. New for a developer: `npm run licences` and `npm run make-logos`.
+
+Changed after the owner's marks ("Questions, options and answers", 25):
+
+- **Logos.** Each technology that has one shows its official logo before its name, in the colours of its owner: 442 logos, languages as well as services, in boxes, on lines, in the overlay, tags, tables, the search, downloaded pictures and an export. The field for a technology has a list of dp's own, because the list of the browser shows no pictures. The logos come from three open collections; whose they are, and what the owners ask for, stands under Help, **Licences**, and taking one out is one row in a table.
+- **Nothing in a box is cut through.** What fits is worked out from the texts and the shape of a box. What has no room is left out whole: first the second line of the description, then the marks that only tell more, which "+3" counts and names. Marks that warn always stay. The database and the cache of the demo lost the lower half of their last row before.
+- **The lights on the lines of a selected box** run for as long as it is selected, all at one pace. In 38a they ran twice. With reduced motion there are none.
+- **Far away a click on a name only selects** its box. F2 and the pencil in the bar still rename it.
 
 ### What is left out
 
-- The technology logos (item 3): of the 26 that were looked at, the terms of 7 allow small use in one colour. The owners of the others ask for permission first, forbid another colour, or allow only the name. The owner of dp is asked. Signs of dp's own are written down as [planned feature A50](../planned_features.md).
+- Logos that no collection has (such as Confluent, Debezium or Delta Lake), that are only a written name and cannot be read at 14 px (such as gRPC or Splunk), and about 75 less-known ones. Signs of dp's own for technologies without a logo are [planned feature A50](../planned_features.md).
+- Microsoft's own drawings of its Azure services: they can be downloaded only after agreeing to terms. Most Azure services show the logo of Azure.
 
 ### Differences from the plan
 
@@ -224,7 +232,9 @@ On the same large model: zooming over both borders and dragging far out drop no 
 - Far away the larger labels of a selected box's lines can partly cover each other; the one that is pointed at comes to the front.
 - Far away the chip "No cost" of the overlay **Cost** covers more than half of the small figure at the top of a person's box.
 - Far away the labels of a selected box's lines belong to the focus on that box: with **Focus on the selected box** switched off they do not show.
-- Far away the name fills most of a box, so a second click in the middle of a selected box starts to rename it. The owner is asked whether that is wanted.
+- Nothing in the Key explains "+3" on a box. In the app it names its marks when it is pointed at; a downloaded picture has only the number.
+- The logos of 133 technologies stand on a small dark tile in the light theme, because their colours have less contrast than 3:1 on white.
+- When a second technology is added before the first is saved, the first is lost. Older than this wave.
 - For the keyboard: from the Help button into its card it is nine presses of Tab in a project, and **Reload** in the notice stands far down the order. At 200% zoom the list of decisions shows about half an item.
 - The home page of a hub scrolls sideways in a window of 420 px, because of its table of decisions. Older than this wave.
 - Not checked with a real screen reader, in Safari itself (its engine was used), or with the contrast themes of Windows.
@@ -426,6 +436,43 @@ Asked on 2026-12-30, when 38b was built and not yet marked, and before any code 
 
 - Options: "Two pull requests, I merge both (Recommended)": 38b first, then 38c, pushed and merged by the assistant without asking again; nothing is pushed before the marks · "One pull request, I merge it" · "I push, you merge".
 - **Answer: "Two pull requests, I merge both (Recommended)".**
+
+**25. The marks on both parts.** On 2026-12-30 the owner got one private page with pictures of 38b and 38c, before and after, in both themes, with 25 marks (1 to 14 are about 38b). Each had a suggestion. "I changed" are ideas of the assistant that question 23 allowed.
+
+| Mark | What was shown | Suggestion | **Answer** |
+| --- | --- | --- | --- |
+| 1 | The place of the Model button. It stands second, right after Diagrams: both answer what is in here, one as pictures and one as lists. | Leave it there | "as suggested" |
+| 2 | The words of the filters. “No line”, “No code path” and “In no flow”, each with its count. One that finds nothing is not shown, so “No line” is missing here. | Leave the words | "as suggested" |
+| 3 | The pencil beside a name. A click on a name opens the element, so its name is edited with a pencil. It shows under the pointer, with the keyboard, and always on a touch screen. | Leave it like that | "as suggested" |
+| 4 | I changed: an exact name stands first. The whole name of a flow stood below six rows that only mention its words. It now has a row of its own at the top. | Keep it | "as suggested" |
+| 5 | I changed: a × closes the search. Escape and a click outside close it too. On a touch screen neither is easy to find. | Keep it | "as suggested" |
+| 6 | I changed: Help shows only what is written for people who use dp. The user guide, the help card, the README and the commands. Before, rows from dp’s decisions, its changelog and the rules for contributors stood there too. | Keep it | "as suggested" |
+| 7 | I changed: at most three pins on a card. Then “2 more”, and each card is only as tall as what it holds. Before, a card without pins was half empty beside one with five. | Keep it | "as suggested" |
+| 8 | I changed: last opened stands above the projects. In a hub with many projects nobody has to scroll to it. Its room is kept free while it loads, so nothing jumps. | Keep it | "as suggested" |
+| 9 | I changed: a pin button behind the path. The switch in Details starts folded away, and few people try the right-click menu of an empty canvas. Both are still there. | Keep it | "as suggested" |
+| 10 | The four links. A line below each says what is there. | Leave them | "as suggested" |
+| 11 | I changed: the day on the page starts as today. People who get the file by mail want to know how old it is. The field can be emptied. The command has no day unless you give one, as before. | Keep it | "as suggested" |
+| 12 | I changed: the heading “Check before you share it”. It said “Should this leave?”, and it was not clear what leaves and where to. | Keep it | "as suggested" |
+| 13 | A search over all projects of a hub. The search works inside one project. The home page and the catalog of a hub have none, as before. | Leave it as a planned feature (it is written down as A49) | "as suggested" |
+| 14 | Who may send BMO’s key to an address of their own. Somebody who may change BMO’s settings, but not credentials, can point BMO at another server, and the stored key goes there. This is older than these waves. The same person may already accept a program that BMO starts, which is more. The page now says where the key goes. | Leave it, with the sentence on the page | "as suggested" |
+| 15 | A selected box has a firm teal outline. It was orange, which also means a warning. The current step of a flow has a soft glow instead, so the two cannot be mixed up. | Keep it | "as suggested" |
+| 16 | Orange still means more than a warning. Your answer was that orange only means a warning. It still marks a question in a comment, what changed in a draft, a contract that changed and a call that waits. I read it as “this needs a look” and left these, because a second colour for them would be a colour more to learn. | Leave them orange | "as suggested" |
+| 17 | The drawings. They are lines and bars in the colours of the theme, with no words in them. | Keep them | "as suggested" |
+| 18 | Which entries, in which order. How to work here, Take the tour, Keys, What is new, Licences, Report a problem. The last one opens an issue on GitHub in a new tab, with only dp’s version and the kind of browser filled in; dp sends nothing itself. | Leave them | "as suggested" |
+| 19 | History at the side. It says who changed what, and when, for the last commits. A press opens the decision as it was. The words of a commit are not shown. | Leave it at the side | "as suggested" |
+| 20 | How a part is saved. A long text has Save and Cancel. A title, a date or a tag is saved when you leave its field, as in the tables of Model. | Leave it like that | "as suggested" |
+| 21 | The first commit of a project is a long list. “Personal Banking Customer was added.” and so on, 145 times, of which 8 show. It could be one line instead: “The model was started: 56 elements, 58 lines, 6 flows.” | Leave the eight sentences | "as suggested" |
+| 22 | It happens by itself, with no switch. You chose this last night. Now you can see it. | Leave it without a switch | "as suggested" |
+| 23 | Small signs stay when a box is far away. A lock for sensitive data, a comment and what a draft changed stay as one small sign each. Costs, stars and tags come back as you zoom in. | Leave it | "as suggested" |
+| 24 | A second click on a box far away opens the field for its name. A click on the name of a selected box has always renamed it. Far away the name fills the whole box, so a second click in its middle does that now too. F2 and the pencil in the bar above the box rename as well. | Far away a click only selects; F2 and the pencil still rename | "as suggested" |
+| 25 | What to do with the logos. With seven of them, most boxes would have none, and a diagram would look half done. Signs of our own, one for each kind of technology (database, queue, language, web), would work for every box and need nobody’s permission. | Leave logos out of dp, and write down “signs of our own” as a planned feature | **"something else": "Bring in all the official logos of famous technologies not just coding languages but also services such as Azure, AWS, Databricks, etc"** |
+
+With the marks came four wishes, all of them built:
+
+- About the search: **"When doing a search and you come across results that are bigger than the search results tab (where you can type more to filter stuff out) Keep a simple button to view all objects that are related to the search next to the category like "Files""**
+- About the export: **"When there's a text that maybe a secret, give a button that quickly takes the user to the specific location of that particular secret."**
+- **"WHen i select an object and there's ingress/egress going on, the animation of inflow/outflow of data shouldn't stop after a few seconds. It should just keep going"**
+- **"THe bottom of some objects are getting cut off like Database and Session Cache has Sensitive Restricted and Performance, Availability getting cut off"**
 
 ## Start prompt
 
