@@ -151,8 +151,9 @@ test("the names before it in the path are cut first, and the name of the diagram
   for (let width = 1100; width <= 1500; width += 25) {
     await sizeTo(page, width, 800);
     // A few pixels of the whole path missing: the names before it give way, not a letter of the last one.
-    const [first, last] = await labels.evaluateAll((all) => [all[0], all[3]].map((e) => ({ cut: e.clientWidth < e.scrollWidth, width: e.clientWidth })));
-    if (last.cut && first.width > 60) seen.push(`${width}`);
+    const whole = await labels.nth(3).evaluate((e) => e.clientWidth >= e.scrollWidth);
+    const before = await labels.nth(0).evaluate((e) => e.clientWidth);
+    if (!whole && before > 60) seen.push(`${width}`);
   }
   expect(seen).toEqual([]);
 });

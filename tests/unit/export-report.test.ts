@@ -313,6 +313,31 @@ describe("the secret check", () => {
     expect([secrets.refused, secrets.allowNotFound]).toEqual([[], []]);
   });
 
+  it.each([
+    ["a decision", "/api/decisions", (secret: string) => ({ title: `The team uses ${secret} for every call that goes out to a partner`, status: "accepted" }), /^decision:hidden-[0-9a-f]{12}\.md$/],
+    ["a reference note", "/api/reference", (secret: string) => ({ title: secret, topic: "pattern", intro: "What it is." }), /^reference:hidden-[0-9a-f]{12}\.md$/],
+    ["a lens", "/api/lenses", (secret: string) => ({ name: secret, visibleLevels: ["container"] }), /^sidecar\.lenses\.hidden-[0-9a-f]{12}\.name$/],
+  ])("does not say the ID of %s that is the only thing named like a secret", async (_what, url, body, said) => {
+    const { dir, c } = await smallProject();
+    await ok(c.post(url, body("password: " + "hunter2correct")));
+    const { refused } = (await runExport(dir)).report.secrets;
+    expect(refused.length).toBeGreaterThan(0);
+    expect(refused.filter((h) => /hunter2|password-/.test(`${h.field} ${h.reason}`))).toEqual([]);
+    expect(refused.map((h) => h.field)).toContainEqual(expect.stringMatching(said));
+  });
+
+  it("does not say the ID of an element that is the cut start of a name like a secret", async () => {
+    const { dir, c } = await smallProject();
+    const el = await ok(c.post("/api/elements", { kind: "softwareSystem", name: `password: ${"hunter2correct"} for the payment gateway of the partner bank that sends its statements` }));
+    // As the guided import makes the ID of a second one like it: cut at 78 characters, and a number behind it.
+    const cut = `${el.id.slice(0, 78)}-2`;
+    expect(el.id.length).toBeGreaterThan(80);
+    const file = path.join(dir, "architecture", "workspace.json");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(el.id, cut));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields).toEqual([expect.stringMatching(/^element:hidden-[0-9a-f]{12}\.name$/)]);
+  });
+
   it("says when an allowed name matches nothing", async () => {
     const { dir } = await smallProject();
     const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });

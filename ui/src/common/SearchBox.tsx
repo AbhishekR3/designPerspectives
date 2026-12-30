@@ -85,7 +85,9 @@ export function SearchBox({
   };
 
   const said = searching ? "Still searching…" : error ? `Not everything could be searched. ${error}` : null;
-  const count = text && rows.length ? plural(rows.length, "result") : "";
+  /** The server sends its best matches, and when there are more dp does not know how many. */
+  const more = !answer.all && rows.length > 0 ? "There are more matches than are listed here. Another word narrows them down." : "";
+  const count = text && rows.length ? [plural(rows.length, "result"), more].filter(Boolean).join(". ") : "";
   const nothing = rows.length === 0 && !searching && !composing && !error ? noRows(typed, !!state.partial, isExport()) : null;
   return (
     <div className="modal-backdrop top" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -162,6 +164,11 @@ export function SearchBox({
           <EmptyNote pad testId="search-empty">
             {nothing}
           </EmptyNote>
+        )}
+        {more && (
+          <p className="search-foot muted small" data-testid="search-more-than-listed">
+            {more}
+          </p>
         )}
         {answer.note && <p className="search-foot muted small">{answer.note}</p>}
         {/* It changes with every pause between two letters, so it is not read out by itself: the line after it says what the search came to. */}

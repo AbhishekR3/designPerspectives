@@ -6,7 +6,7 @@
  *   workspace.<property>   element:<id>.<property>   relationship:<id>.<property>   view:<key>.<property>
  *   view:<key>.step<n>.description   view:<key>.<relationship>.description   decision:<file>   reference:<file>   comment:<id>[.<reply>]
  *   checklist:<id>   sidecar.<path>   data:<path in the page>   attachment:<start of its hash>
- *   <kind>:hidden-<hash>[.<end>]   its own ID looks like a secret, so the ID is not said
+ *   <kind>:hidden-<hash>[.<end>]   sidecar.<list>.hidden-<hash>.<end>   its own ID looks like a secret, so the ID is not said
  *   #<n> at the end        one more text of the same name
  *
  * A name that was flagged itself is never repeated: it is the text that may be a secret. Which one it is cannot be told while its ID is not said,

@@ -234,20 +234,27 @@ export function namedTexts(project: Project, answers: ReadonlyMap<string, unknow
 /** How much of a hash stands for something in the report. */
 const HASH_SHOWN = 12;
 
+/** The field that is a thing's own name, with its ID: an element, a diagram, and what the settings of the project list (a lens). */
+const OWN_NAME = /^(?:element:(.+)\.name|view:(.+)\.title|sidecar\.\w+\[(.+)\]\.name)$/s;
+/** From this length on, an ID can be the cut start of a name. */
+const CUT_ID = 60;
+
 /**
  * The IDs that were made from a name that looks like a secret: "password: hunter2" gives the ID "password-hunter2", which looks like none any more and
- * says as much. A decision's file name can be cut at its end.
+ * says as much. The file of a decision or a reference note has its title as its name, cut at its end, and the title stands in it as a heading.
  */
 function idsOfSecrets(named: readonly Named[], looksSecret: (text: string) => boolean): string[] {
   const out: string[] = [];
   for (const { field, text } of named) {
-    const own = /^(?:element:(.+)\.name|view:(.+)\.title)$/s.exec(field);
+    const own = OWN_NAME.exec(field);
     const file = /^(?:decision:\d+-|reference:)(.+)\.md$/s.exec(field);
-    const name = own ? text : file ? /^title:(.*)$/m.exec(text)?.[1] : undefined;
-    if (!name || !looksSecret(name)) continue;
-    const id = own ? (own[1] ?? own[2]!) : file![1]!;
-    const slug = slugify(name);
-    if (id.includes(slug) || (file && slug.startsWith(id))) out.push(id);
+    const id = own?.slice(1).find((x) => x !== undefined) ?? file?.[1];
+    if (!id) continue;
+    const names = own ? [text] : text.split("\n").flatMap((l) => (l.startsWith("# ") ? [l.slice(2).trim()] : []));
+    // The number that makes an ID its own ("-2") stands behind the cut.
+    const start = id.replace(/-\d+$/, "");
+    const fits = (slug: string): boolean => id.includes(slug) || ((!!file || start.length >= CUT_ID) && slug.startsWith(start));
+    if (names.some((name) => name && fits(slugify(name)) && looksSecret(name))) out.push(id);
   }
   return out;
 }
@@ -259,7 +266,9 @@ function idsOfSecrets(named: readonly Named[], looksSecret: (text: string) => bo
 function sayable(field: string, unsaid: readonly string[]): string {
   const tells = (part: string): boolean => secretIn(part) !== null || unsaid.some((id) => part.includes(id));
   if (!tells(field)) return field;
-  const [kind = ""] = /^[a-z]+:/.exec(field) ?? [];
+  // What it is a field of stays: an element, or a list of the project's settings ("sidecar.lenses.hidden-….name").
+  const list = /^sidecar\.\w+(?=\[)/.exec(field)?.[0];
+  const kind = /^[a-z]+:/.exec(field)?.[0] ?? (list && !tells(list) ? `${list}.` : "");
   const [end = ""] = /\.[^.]*$/.exec(field) ?? [];
   const last = tells(end) ? "" : end;
   return `${kind}hidden-${sha256(field.slice(0, field.length - last.length)).slice(0, HASH_SHOWN)}${last}`;

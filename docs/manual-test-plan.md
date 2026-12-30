@@ -1526,7 +1526,7 @@ Carried over from the per-stage reviews when `docs/reviews.md` was deleted on 20
 
 - The app makes one file of one project, in a browser on the computer that runs dp (PRO-18). A folder, a project of a hub, a person with a "Cannot see" list and another computer need the command, which has no such limits.
 - dp keeps one page for the whole server: the next export, by anybody, takes its place, and the first person makes theirs again. The ticks at texts that may be secrets start empty each time.
-- An element that was named like a key has that name in its ID, and a new name does not change the ID. The report then lists each place where the ID stands (24 texts for one new software system). Delete the element, or tick each of them.
+- An element that was named like a key has that name in its ID, and a new name does not change the ID. The report then lists each place where the ID stands (24 texts for one new software system). Delete the element, or tick each of them. That is so for a key that can be told by its form. An ID made from words, such as `password-hunter2` from the name `password: hunter2`, looks like no secret: once the element has another name, nothing lists the ID, and it goes out with the page. Delete the element and make a new one.
 - The window does not show the hash of the file. `shasum -a 256` of the saved file gives what the command prints for the same choices.
 - dp takes the private folder of a page away when it ends. After a crash, or when it is ended by force, that folder stays in the computer's temporary folder, readable by the same account only.
 - **Settings** links to pages; it holds the theme itself and nothing else. A person sees a link only to what they may open there.

@@ -2241,7 +2241,7 @@ keys to choose a row and Enter to open it. Each row says what it is and where. N
 | Last | The files: the code, the documents beside it and the attached files | Whole words, with their usual endings. The row shows the line that fits best and opens the file there. |
 
 What comes later goes below what is there, so the list does not move while you choose. Most groups show five rows, elements ten, and the head
-of a group says when there are more; type more to narrow it. Roles are there only for people who may manage them. A row of the help opens the help card at that place.
+of a group says when there are more; type more to narrow it. When dp has more matches than it sends, a line under the list says that. Roles are there only for people who may manage them. A row of the help opens the help card at that place.
 
 - The search does not look at owners, tags or characteristics. For an owner, use the search of the page [Model](#the-model-as-tables).
 - Files that BMO may not read are not searched, and values that look secret show as •••. The first search in a large code folder may not reach all

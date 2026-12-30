@@ -361,6 +361,22 @@ test.describe("what comes later", () => {
     await expect(page.getByTestId("search-empty")).toHaveCount(0);
   });
 
+  test("when the server has more matches than it sends, the search says so under the list, and is quiet about it when it has not", async ({ page }) => {
+    const hits = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "doc", id: `docs/user-guide.md#part-${i}`, title: `Part ${i}`, snippet: "", score: 1 }));
+    let n = 50;
+    await page.route(FIND, (route) => (route.request().url().includes("files=0") ? route.fulfill({ json: { query: "part", hits: hits(n) } }) : route.fallback()));
+    await openDiagram(page, "landscape");
+    await openSearch(page, "part");
+    await answered(page);
+    const more = page.getByTestId("search-more-than-listed");
+    await expect(more).toHaveText("There are more matches than are listed here. Another word narrows them down.");
+    await expect(page.getByTestId("search-said")).toContainText("There are more matches than are listed here.");
+    n = 8;
+    await input(page).fill("parts");
+    await expect(group(page, "help").getByText("3 more match")).toBeVisible();
+    await expect(more).toHaveCount(0);
+  });
+
   test("a word typed at normal speed is asked for once, after a pause, and once more for its files", async ({ page }) => {
     await openDiagram(page, "landscape");
     await page.clock.install();

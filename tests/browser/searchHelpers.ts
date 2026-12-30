@@ -34,7 +34,7 @@ export async function openSearch(page: Page, typed?: string): Promise<void> {
 
 /** Everything that is still to come has come: the server was asked and has answered. */
 export async function answered(page: Page): Promise<void> {
-  await expect(status(page)).toHaveText(/^\d+ results?$|^$/);
+  await expect(status(page)).toHaveText(/^\d+ results?(\.|$)|^$/);
 }
 
 /** The rows in their order, by their test IDs. */
