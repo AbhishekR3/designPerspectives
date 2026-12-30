@@ -148,7 +148,9 @@ const STATE: Clean<AppState> = {
   deprecated: () => undefined, // an export is never of a draft
   elements: "keep",
   relationships: "keep",
+  noLinesExpected: "keep",
   diagrams: "keep",
+  pinned: "keep",
   tagGroups: "keep",
   characteristics: "keep",
   costSettings: "keep",

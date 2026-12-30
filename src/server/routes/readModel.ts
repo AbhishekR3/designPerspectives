@@ -39,7 +39,7 @@ export function registerRead(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true, version: version(), loadErrors: some ? Math.min(n, 1) : n });
   });
 
-  app.get("/api/state", (c) => c.json(state(project, readOnly, sel(), drafts, gitModels, ctx.access(c), wrongIds(ctx.checklist.list()), disk)));
+  app.get("/api/state", (c) => c.json(state(project, readOnly, sel(), drafts, gitModels, ctx.access(c), wrongIds(ctx.checklist.list()), disk, ctx.noLinesExpected !== undefined)));
 
   /** The changes between the shown model and the one it is compared with. */
   const changes = (): ChangeSet => {

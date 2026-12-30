@@ -1,4 +1,4 @@
-/** Sidecar routes: tag groups, characteristics, cost settings, rules settings, lenses, diagram layout and styles. */
+/** Sidecar routes: tag groups, characteristics, cost settings, rules settings, lenses, diagram layout, pinned diagrams and styles. */
 
 import type { Hono } from "hono";
 import * as diagrams from "../../core/diagrams.js";
@@ -6,9 +6,11 @@ import { isObj, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
 import { changeRules } from "../../core/rules/settings.js";
+import { diagramNamed } from "../../core/pins.js";
 import { hidingRoleNames } from "../../core/roles.js";
 import { HiddenPart } from "../../core/visibleEdit.js";
-import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, lensesOf, lensNameTaken, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
+import type { Workspace } from "../../core/workspace.js";
+import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, lensesOf, lensNameTaken, LINE_SHAPES, makeLens, readPins, SECTIONS, type Sidecar } from "../../core/designPerspectivesFile.js";
 import type { CostBand, CostSettings, EdgeLayout, Lens, Level, TagGroup } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 
@@ -292,6 +294,28 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
         else lay.positions[id] = point(v, "position");
       }
     }, !auto);
+    return ok(c);
+  });
+
+  /**
+   * Pin a diagram or a flow for everybody, or take the pin out (HUB-03): `{pinned: true}` or `{pinned: false}`. A diagram that the person does
+   * not see is answered as one that is not there. A pin that is so already is no change and no undo step.
+   */
+  app.put("/api/diagrams/:key/pin", async (c) => {
+    const key = c.req.param("key");
+    const { pinned } = await objBody(c);
+    if (typeof pinned !== "boolean") throw new HttpError(422, "pinned must be true or false.");
+    /** Whether this version has it so already. */
+    const isSo = (ws: Workspace, sc: Sidecar): boolean => {
+      if (!diagramNamed(ws, buildIndex(ws), key)) throw new HttpError(404, `No diagram ${key}`);
+      return readPins(sc).keys.includes(key) === pinned;
+    };
+    ctx.writable();
+    const { src } = ctx.sel();
+    if (isSo(src.workspace, src.sidecar)) return ok(c);
+    edit((ws, sc) => {
+      if (!isSo(ws, sc)) ops.setPinned(sc, key, pinned);
+    });
     return ok(c);
   });
 

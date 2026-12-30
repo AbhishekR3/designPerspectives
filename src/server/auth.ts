@@ -203,6 +203,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PUT /api/lenses/:id": "edit",
   "DELETE /api/lenses/:id": "edit",
   "PUT /api/diagrams/:key/layout": "edit",
+  "PUT /api/diagrams/:key/pin": "edit",
   "PUT /api/styles/:target{.+}": "edit",
   "POST /api/styles": "edit",
   // routes/model.ts (flows)

@@ -125,6 +125,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/flows/:key/variants": "model",
   "PUT /api/diagrams/:key/positions": "model",
   "PUT /api/diagrams/:key/layout": "model",
+  "PUT /api/diagrams/:key/pin": "model",
   "POST /api/diagrams/:key/stickies": "model",
   "PATCH /api/diagrams/:key/stickies/:id": "model",
   "DELETE /api/diagrams/:key/stickies/:id": "model",

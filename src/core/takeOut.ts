@@ -18,7 +18,7 @@
 import { modelOf, merge3, revertClosure, revertUnits, stepsOf, changedKeys, endsOf, DRAFT_ON_MAIN } from "./merge.js";
 import { keepBoth } from "./keepBoth.js";
 import { deleteElement, deleteRelationship, ModelError, STAGES_KEY } from "./modelEdits.js";
-import { canon, PROJECT_HOLDER, sameUnit, UnitError, type Unit, type Units } from "./modelUnits.js";
+import { canon, pinnedOn, PROJECT_HOLDER, sameUnit, UnitError, type Unit, type Units } from "./modelUnits.js";
 import { parseKey } from "./diagrams.js";
 import { afterRemovals, withBack } from "./removals.js";
 import { replaceContents } from "./seenDrafts.js";
@@ -91,6 +91,10 @@ function needs(u: Unit): string[] {
       return u.holder === PROJECT_HOLDER ? [] : [u.holder];
     case "seen":
       return [`rel:${u.rel}`];
+    case "pin": {
+      const on = pinnedOn(u.diagram);
+      return on.length === 1 ? on : []; // a code diagram can be of an element or of a line
+    }
     default:
       return []; // settings, and looks: those of what is gone are dropped by every edit
   }

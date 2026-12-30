@@ -172,7 +172,7 @@ export function listFlows(ws: Workspace): Flow[] {
 }
 
 /** The name a flow is shown by. */
-const flowTitle = (v: View): string => v.title || v.description || v.key;
+export const flowTitle = (v: View): string => v.title || v.description || v.key;
 
 /** One step sample as stored: the flow by its key and its name, the step's order and the relationship it is over. */
 export interface StepSample {

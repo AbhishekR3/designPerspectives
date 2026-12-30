@@ -115,7 +115,7 @@ import {
 } from "./contractData.js";
 import { anchorOn, freeStickies, readStickies, STICKIES_KEY, stickyProblems, writeStickies } from "./stickyData.js";
 import { followTagGroup } from "./rulesData.js";
-import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
+import { readPins, setPins, STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
 import {
   ATTACHMENT_HASH_RE,
@@ -1383,6 +1383,7 @@ export function relationshipSummary(r: Relationship): RelationshipSummary {
     sensitive,
     sensitivityLevel: maxSensitivity(sensitive),
     stages: getJson<Stage>(r, STAGES_KEY),
+    ...(isUnreadList(r, STAGES_KEY) ? { stagesUnread: true as const } : {}),
     codePaths: storedCodePaths(r),
     codeFrom: props[CODE_FROM_KEY] ?? "",
     codeTo: props[CODE_TO_KEY] ?? "",
@@ -1689,8 +1690,8 @@ export function followEnds(rels: readonly Pick<Relationship, "id" | "sourceId" |
 /**
  * Rewrite the IDs of elements and relationships, old to new, wherever dp keeps them: relationship ends, connector stage links
  * (`dp.stages`), the relationship that a "checked" mark of a sample names (`dp.contract.seen`), every diagram and flow view (key, scope, element and relationship lists, what a sticky note is stuck to), sidecar
- * styles and layouts (diagram keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), and the
- * IDs of the acknowledged findings on each object that gets a new ID or key (`dp.acks`). Decisions are records of their own: the
+ * styles and layouts (diagram keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), the pinned
+ * diagrams, and the IDs of the acknowledged findings on each object that gets a new ID or key (`dp.acks`). Decisions are records of their own: the
  * caller changes what they name.
  * If an old ID is still found anywhere afterwards (e.g. a deployment instance or another tool's view refers to it), nothing is
  * changed. Returns whether the IDs were rewritten.
@@ -1833,6 +1834,7 @@ function withIds(ws: Workspace, sidecar: Sidecar, ids: ReadonlyMap<string, strin
     lay.positions = mapRecord(lay.positions, mapNode);
     lay.edges = mapRecord(lay.edges, mapNode);
   }
+  if (sc.pinned !== undefined) setPins(sc, readPins(sc).keys.map(mapKey));
 
   return { w, sc };
 }
@@ -2717,6 +2719,14 @@ export function setStyle(ws: Workspace, sidecar: Sidecar, target: string, patch:
   const style = cleanStyle(patch ?? {});
   if (Object.keys(style).length) sidecar.styles[target] = style;
   else delete sidecar.styles[target];
+}
+
+/** Pin a diagram for everybody, or take the pin out (HUB-03). The caller knows that there is such a diagram. */
+export function setPinned(sidecar: Sidecar, diagram: string, pinned: boolean): void {
+  const pins = new Set(readPins(sidecar).keys);
+  if (pinned) pins.add(diagram);
+  else pins.delete(diagram);
+  setPins(sidecar, pins);
 }
 
 /**

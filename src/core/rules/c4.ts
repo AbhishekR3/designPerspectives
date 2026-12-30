@@ -11,6 +11,7 @@ import { endsAsEvidence, inGroup, lineName, notRun, withIndex, type Check, type 
 import { mixedFlows } from "../flows.js";
 import { CATALOG_KEY, getProps, isUnreadList, STAGES_KEY, type Index } from "../modelEdits.js";
 import type { Kind, Relationship, Workspace } from "../workspace.js";
+import { boxesWithoutLine, CATALOG_NO_LINES, NO_LINE_YET } from "../../shared/connected.js";
 import { HIDDEN_NOT_CHECKED } from "../../shared/hidingWords.js";
 import type { RuleId } from "../../shared/rules.js";
 import { saysNothing } from "../../shared/text.js";
@@ -48,26 +49,12 @@ const linesWithoutTechnology = (idx: Index): Relationship[] =>
     return from !== null && to !== null && from !== to;
   });
 
-/**
- * The boxes with no line: neither the box nor anything inside it has a line to something outside it, or does a step of a pipeline.
- *
- * A line counts for each box around its one end that does not hold the other end too. So a line between two parts of a box says nothing of
- * that box, and one to itself, or between a box and what is inside it, says nothing of any. A line with an end that is gone counts for the
- * end that is there: `connection/missing-end` reports it.
- */
-export function withoutLine(idx: Index): string[] {
-  const connected = new Set<string>();
-  const around = (id: string): string[] => (idx.elements.has(id) ? idx.ancestors(id) : []);
-  for (const r of idx.relationships.values()) {
-    const [from, to] = [around(r.sourceId), around(r.destinationId)];
-    if (!from.includes(r.destinationId) && !to.includes(r.sourceId)) {
-      for (const id of from) if (!to.includes(id)) connected.add(id);
-      for (const id of to) if (!from.includes(id)) connected.add(id);
-    }
-    for (const { by } of stepsDone(idx, r)) for (const id of idx.ancestors(by)) connected.add(id);
-  }
-  return [...idx.elements.keys()].filter((id) => !connected.has(id));
-}
+/** The boxes with no line, by the rule that the page uses too (`boxesWithoutLine` in src/shared/connected.ts). */
+export const withoutLine = (idx: Index): string[] =>
+  boxesWithoutLine(
+    [...idx.elements.keys()].map((id) => ({ id, parentId: idx.parentOf(id) })),
+    [...idx.relationships.values()].map((r) => ({ sourceId: r.sourceId, destinationId: r.destinationId, doneBy: stepsDone(idx, r).map((s) => s.by) })),
+  );
 
 const KIND: Record<Kind, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
 
@@ -121,9 +108,8 @@ const lineTechnology = (idx: Index): Found[] =>
     line: inGroup(lineTechnologyLine, lineName(idx, r)),
   }));
 
-const NO_LINE_YET = "The model has no line yet, so no box was checked for one.";
-/** Why no box of a hub's shared catalog is looked at (`RuleContext.noLinesExpected`): the same whatever is in it, a line that somebody drew there too. */
-export const CATALOG_NO_LINES = "The shared catalog lists parts on their own, and the projects draw the lines, so no box was checked for one.";
+/** Why no box of a hub's shared catalog is looked at (`RuleContext.noLinesExpected`). */
+export { CATALOG_NO_LINES };
 
 /**
  * Not for a person whose role has a "Cannot see" list, whether or not something is hidden: where a box looks alone to them, no finding, or an

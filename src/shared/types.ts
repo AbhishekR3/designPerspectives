@@ -418,6 +418,8 @@ export interface Relationship {
   sensitive: SensitiveItem[];
   sensitivityLevel: string | null;
   stages: Stage[];
+  /** Set when the stored stages (`dp.stages`) cannot be read, so that `stages` is empty and says nothing. */
+  stagesUnread?: true;
   codePaths: string[];
   /** A file in the source element's code where this relationship leaves it (`dp.code.from`), or "". Normally under one of the source's code paths. */
   codeFrom: string;
@@ -1520,7 +1522,11 @@ export interface AppState {
   codeOff?: string;
   elements: ElementSummary[];
   relationships: Relationship[];
+  /** Set for a hub's shared catalog, whose boxes are not expected to have a line, so that dp does not look for the ones without (`c4/unconnected`). */
+  noLinesExpected?: true;
   diagrams: DiagramInfo[];
+  /** The keys of the pinned diagrams and flows (HUB-03) that this version has, in the order of `diagrams` and then of `flows`. */
+  pinned: string[];
   tagGroups: TagGroup[];
   characteristics: CharacteristicDef[];
   costSettings: CostSettings;

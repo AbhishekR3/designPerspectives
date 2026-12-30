@@ -22,6 +22,7 @@ import * as flows from "../core/flows.js";
 import { cleanAttacher, isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
+import { pinnedDiagrams } from "../core/pins.js";
 import { lensData, lensesOf, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { readRules } from "../core/rules/settings.js";
 import { NotFound, Project, type ModelSource, type StepWay } from "../core/project.js";
@@ -178,6 +179,7 @@ export function state(
   access?: Access,
   wrong: ReadonlySet<string> = new Set(),
   disk: CodeSource = new DiskCode(null),
+  noLinesExpected = false,
 ): AppState {
   const src = sel?.src ?? project;
   const sight = sel?.sight ?? null;
@@ -211,13 +213,16 @@ export function state(
   const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
   // Never for a person with a list: it would tell them that there is something, and who sees it.
   const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx) : undefined;
+  const listed = diagrams.diagramList(ws);
   const deprecated = drafts && sel?.ref.startsWith("draft:") && !access?.agent ? drafts.marksIn(sel.ref.slice("draft:".length), ws) : [];
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,
     elements: [...idx.elements.keys()].map((e) => elementSummary(idx, e)),
     relationships: [...idx.relationships.values()].map(relationshipSummary),
-    diagrams: diagrams.diagramList(ws),
+    ...(noLinesExpected ? { noLinesExpected } : {}),
+    diagrams: listed,
+    pinned: pinnedDiagrams(ws, sc, listed).map((d) => d.key),
     tagGroups: sc.tagGroups.map((g) => ({
       name: g.name,
       ...(typeof g.description === "string" && g.description ? { description: g.description } : {}),

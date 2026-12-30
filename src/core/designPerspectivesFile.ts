@@ -7,6 +7,7 @@
  * - `layouts`: per-diagram data: box sizes, edge geometry (anchors, bend point, label position, routing),
  *              and, for diagrams Structurizr has no view for (connector detail, code), box positions
  * - `rules`:   which rules run (rulesData.ts), kept as read
+ * - `pinned`:  the pinned diagrams (HUB-03): a list of diagram keys, written only when there is one
  *
  * Tag *values* and descriptive fields live on the elements themselves, as Structurizr element
  * properties named `dp.*` (see modelEdits.ts).
@@ -184,6 +185,8 @@ export interface Sidecar {
   layouts: Record<string, DiagramLayout>;
   /** Which rules run, as the file has it (MOD-20): read it with `readRules`, change it with `changeRules` (rules/settings.ts). Absent means the default. */
   rules?: unknown;
+  /** The pinned diagrams, as the file has them (HUB-03): read them with `readPins`, change them with `setPins`. Absent means none. */
+  pinned?: unknown;
   [extra: string]: unknown;
 }
 
@@ -201,6 +204,41 @@ export function emptySidecar(): Sidecar {
 
 export function emptyLayout(): DiagramLayout {
   return { sizes: {}, edges: {}, positions: {} };
+}
+
+// ------------------------------------------------------------------ pinned diagrams
+
+/** The stored list of pinned diagrams, taken apart. */
+export interface Pins {
+  /** The diagram keys, each once and sorted, so that a list says the same whoever pinned first. */
+  keys: string[];
+  /** What else somebody typed there: the entries that are no text, or the whole value when it is no list. Undefined: nothing. dp keeps it and never reads it. */
+  other?: unknown;
+}
+
+/** The pinned diagrams of a sidecar. A file edited by hand can hold anything here: that never stops a project from opening. */
+export function readPins({ pinned }: { pinned?: unknown }): Pins {
+  if (pinned === undefined || pinned === null) return { keys: [] };
+  if (!Array.isArray(pinned)) return { keys: [], other: pinned };
+  const list: unknown[] = pinned;
+  const other = list.filter((x) => typeof x !== "string");
+  return { keys: [...new Set(list.filter((x) => typeof x === "string"))].sort(), ...(other.length ? { other } : {}) };
+}
+
+/** The value `readPins` reads as this, or undefined when it would say nothing. Beside a pin, a value that is no list becomes an entry of the list, so nothing is lost. */
+export function pinsData({ keys, other }: { keys: Iterable<string>; other?: unknown }): unknown {
+  const pins = [...new Set(keys)].sort();
+  if (other === undefined) return pins.length ? pins : undefined;
+  if (!pins.length) return other;
+  const more: unknown[] = Array.isArray(other) ? other : [other];
+  return [...pins, ...more];
+}
+
+/** Pin these diagrams and no other. What else is stored there stays. */
+export function setPins(sc: { pinned?: unknown }, keys: Iterable<string>): void {
+  const value = pinsData({ ...readPins(sc), keys });
+  if (value === undefined) delete sc.pinned;
+  else sc.pinned = value;
 }
 
 // ------------------------------------------------------------------ reading
@@ -335,8 +373,8 @@ function lensFileData(lens: Lens): Obj {
   return d;
 }
 
-/** The sidecar as written to disk. Defaults (characteristics list, cost settings) and empty
- *  styles/layouts are left out, so files of projects that do not use them stay unchanged. */
+/** The sidecar as written to disk. Defaults (characteristics list, cost settings), empty
+ *  styles/layouts and an empty list of pins are left out, so files of projects that do not use them stay unchanged. */
 export function sidecarData(sc: Sidecar): Obj {
   const styles: Obj = {};
   for (const [k, v] of Object.entries(sc.styles)) {
@@ -360,6 +398,7 @@ export function sidecarData(sc: Sidecar): Obj {
     lenses: sc.lenses.map(lensFileData),
     styles,
     layouts,
+    pinned: pinsData(readPins(sc)),
   };
   const isDefaultChars =
     deepEqual(
@@ -367,7 +406,7 @@ export function sidecarData(sc: Sidecar): Obj {
       DEFAULT_CHARACTERISTICS,
     ) && sc.characteristics.every((c) => Object.keys(c).length === 2);
   const isDefaultCost = deepEqual(out.cost, costData(defaultCost()));
-  return ordered(out, ["version", "tagGroups", "characteristics", "cost", "lenses", "styles", "layouts", "rules"], (k, v) => {
+  return ordered(out, ["version", "tagGroups", "characteristics", "cost", "lenses", "styles", "layouts", "rules", "pinned"], (k, v) => {
     if (k === "styles" || k === "layouts") return Object.keys(v as Obj).length === 0;
     if (k === "characteristics") return isDefaultChars;
     if (k === "cost") return isDefaultCost;
