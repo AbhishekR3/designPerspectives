@@ -28,6 +28,8 @@ interface Snapshot {
   errorAction: ErrorAction | null;
   /** A report of what happened that stays until it is dismissed (one slot). */
   report: { message: string; action: ErrorAction | null } | null;
+  /** A notice that is true until the page is loaded again. It stands in the place of the report, whenever no report is there. */
+  standing: { message: string; action: ErrorAction | null } | null;
   successes: { id: number; message: string; kind: "success" | "info" }[];
   /** Errors and notices shown so far, newest first; a message gone from the screen can still be read here. */
   log: LogEntry[];
@@ -37,7 +39,7 @@ interface Snapshot {
 
 const SUCCESS_MS = 3000;
 const LOG_MAX = 50;
-let snap: Snapshot = { error: null, errorAction: null, report: null, successes: [], log: [], unread: 0 };
+let snap: Snapshot = { error: null, errorAction: null, report: null, standing: null, successes: [], log: [], unread: 0 };
 let nextId = 1;
 const listeners = new Set<() => void>();
 
@@ -77,12 +79,14 @@ export const notify = {
     suspended = on;
     if (on) {
       setError(null);
-      set({ report: null });
+      set({ report: null, standing: null });
     }
   },
   /** A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given. `passing`: it is about this moment only, and nobody has to read it later in the bell. */
   report: (message: string, action?: ErrorAction, o: { passing?: boolean } = {}) =>
     set({ report: { message, action: action ?? null }, ...(o.passing ? {} : logged("info", message.replaceAll("\n", " "))) }),
+  /** A notice that stays true, such as another version of dp: a report covers it and does not take it away. */
+  standing: (message: string, action: ErrorAction) => set({ standing: { message, action }, ...logged("info", message) }),
   /** The short messages on screen are no longer true ("Applied …", of an apply that is undone now). */
   clearShort: () => snap.successes.length > 0 && set({ successes: [] }),
   /** `only`: when it is this one. Another report may stand there by now. */
@@ -95,16 +99,18 @@ export const notify = {
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text); // there is no clipboard over plain http to another computer
+        if (typedOffer === offer) typedOffer = null; // the button stays, and the text is not lost any more
         notify.success("Copied what you typed");
       } catch {
         notify.report(`Copying is not allowed here. What you typed:\n${text}`);
       }
     };
-    typedOffer = { label: "Copy what you typed", run: () => void copy() };
-    set({ errorAction: typedOffer });
+    const offer: ErrorAction = { label: "Copy what you typed", run: () => void copy() };
+    typedOffer = offer;
+    set({ errorAction: offer });
   },
   /** That button, while it is on screen: for a second message about the same loss. */
-  typedOffer: (): ErrorAction | null => (snap.errorAction === typedOffer ? typedOffer : null),
+  typedOffer: (): ErrorAction | null => (typedOffer && snap.errorAction === typedOffer ? typedOffer : null),
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */
   info: (message: string) => toast(message, "info"),
@@ -112,7 +118,7 @@ export const notify = {
   markRead: () => snap.unread && set({ unread: 0 }),
   clearLog: () => set({ log: [], unread: 0 }),
   /** Somebody signed out, or the session ended: whoever signs in next in this tab reads nothing of it, a text that was not saved least of all. */
-  forget: () => set({ error: null, errorAction: null, report: null, successes: [], log: [], unread: 0 }),
+  forget: () => set({ error: null, errorAction: null, report: null, standing: null, successes: [], log: [], unread: 0 }),
 };
 
 /** The notification log and how many of its lines are new (for the bell). */
@@ -172,7 +178,7 @@ function useWayBack() {
  * The report that stays. Its live region is always there, so that a screen reader says a report that comes into it. A report can
  * stand over a control for as long as it likes: when the focus moves to one that it hides, it goes to the bottom (or back up).
  */
-function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; aside: boolean; setAside(set: (was: boolean) => boolean): void }) {
+function ReportToast({ report, aside, setAside, onDismiss }: { report: Snapshot["report"]; aside: boolean; setAside(set: (was: boolean) => boolean): void; onDismiss(): void }) {
   const box = useRef<HTMLDivElement>(null);
   const { onFocus: noteFrom, goBack } = useWayBack();
   useEffect(() => {
@@ -187,7 +193,7 @@ function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; 
     return () => document.removeEventListener("focusin", onFocus);
   }, [report, setAside]);
   const dismiss = () => {
-    notify.clearReport();
+    onDismiss();
     goBack();
   };
   return (
@@ -211,7 +217,7 @@ function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; 
 
 /** The toast host: `children` (such as the read-only banner) are shown above the toasts. */
 export function Toasts({ children }: { children?: ReactNode }) {
-  const { error, errorAction, report, successes } = useSyncExternalStore(subscribe, getSnapshot);
+  const { error, errorAction, report, standing, successes } = useSyncExternalStore(subscribe, getSnapshot);
   const [aside, setAside] = useState(false);
   const { onFocus, goBack } = useWayBack();
   return (
@@ -222,7 +228,7 @@ export function Toasts({ children }: { children?: ReactNode }) {
           <span className="toast-msg">{s.message}</span>
         </div>
       ))}
-      <ReportToast report={report} aside={aside} setAside={setAside} />
+      <ReportToast report={report ?? standing} aside={aside} setAside={setAside} onDismiss={() => (report ? notify.clearReport() : set({ standing: null }))} />
       {error && (
         <div className="float toast error" role="alert" onFocus={onFocus} data-testid="error">
           <span className="toast-msg">{error}</span>

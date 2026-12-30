@@ -341,6 +341,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
                   e.currentTarget.blur();
                 }
               }}
+              data-typed={text.trim() ? "true" : undefined}
               data-testid="checklist-add-input"
             />
             <select value={kind} onChange={(e) => setKind(e.target.value as ChecklistKind)} aria-label="Kind of item" data-testid="checklist-add-kind">

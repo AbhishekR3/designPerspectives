@@ -180,6 +180,19 @@ test("an overlay: a row for each value that a drawn box has, in the overlay's or
   expect(ids(key(diagram([box("a")]), { overlay: { kind: "tag", name: "Tier" }, decorate: value }))).toEqual(["kind-container", "overlay-Edge"]);
 });
 
+test("the overlay of the technologies: each that has a logo names it for the sample, and the words stay the same", () => {
+  const boxes = [box("a", { technologies: ["PostgreSQL 16"] }), box("b", { technologies: ["Our own thing"] })];
+  const rows = key(diagram(boxes), { overlay: { kind: "tech" }, decorate: (n) => ({ overlay: { value: n.technologies![0]!, color: "#22c55e" } }) }).filter((r) => r.group === "colours");
+  expect(rows.map((r) => [r.label, (r.sample as { logo?: string }).logo])).toEqual([
+    ["Technology: Our own thing", undefined],
+    ["Technology: PostgreSQL 16", "PostgreSQL 16"],
+  ]);
+  // A tag or a name that is called like a technology gets none.
+  const named = state({ tagGroups: [{ name: "Language", values: [{ name: "Python", color: "#22c55e" }] }] } as unknown as Partial<AppState>);
+  const tagged = key(diagram(boxes), { overlay: { kind: "tag", name: "Language" }, state: named, decorate: () => ({ overlay: { value: "Python", color: "#22c55e" } }) });
+  expect(row(tagged, "overlay-Python")!.sample).toEqual({ type: "dot", color: "#22c55e" });
+});
+
 test("a colour that is none: the key follows the drawing, where it counts as not set (canvas/looks.ts)", () => {
   const url = 'url("/api/state")';
   const plain = diagram([box("a", { external: true }), box("b")], [edge("1", { kind: "batch" })]);

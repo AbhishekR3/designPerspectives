@@ -428,7 +428,14 @@ export function ConnectionRow({
         <div className="connection-edit">
           <TextField label="Description" value={r.description} onCommit={(v) => void save({ description: v })} testId={`connection-description-${r.id}`} />
           {showTechnology && (
-            <TagInput label="Technology / protocol" value={r.technologies} suggestions={state.technologies} onChange={(v) => void save({ technology: v })} testId={`connection-technology-${r.id}`} />
+            <TagInput
+              technologies
+              label="Technology / protocol"
+              value={r.technologies}
+              suggestions={state.technologies}
+              onChange={(v) => void save({ technology: v })}
+              testId={`connection-technology-${r.id}`}
+            />
           )}
           {via && <div className="muted small">via {via}</div>}
           <button className="ghost small" onClick={() => setEditing(false)} data-testid={`connection-done-${r.id}`}>
@@ -530,10 +537,17 @@ export function AddConnection({ direction, self, state, mutate }: { direction: "
       </label>
       <label className="field">
         <span>Description</span>
-        <input type="text" value={description} placeholder="Uses" onChange={(e) => setDescription(e.target.value)} data-testid={`add-${direction}-description`} />
+        <input
+          type="text"
+          value={description}
+          placeholder="Uses"
+          onChange={(e) => setDescription(e.target.value)}
+          data-typed={description.trim() ? "true" : undefined}
+          data-testid={`add-${direction}-description`}
+        />
       </label>
       <div className="row">
-        <button className="primary small" disabled={!chosen || busy} aria-busy={busy} onClick={submit} data-testid={`add-${direction}-submit`}>
+        <button className="small" disabled={!chosen || busy} aria-busy={busy} onClick={submit} data-testid={`add-${direction}-submit`}>
           Add
         </button>
         <button className="ghost small" onClick={close} data-testid={`add-${direction}-cancel`}>

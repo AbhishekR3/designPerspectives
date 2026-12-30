@@ -7,7 +7,7 @@
  */
 
 import { readPins, type Sidecar } from "./designPerspectivesFile.js";
-import { diagramList, parseKey, titleOf, validRef } from "./diagrams.js";
+import { diagramList, parseKey, titleOf, validRef, type DrawnFrom } from "./diagrams.js";
 import { flowTitle } from "./flows.js";
 import { buildIndex, storedCodePaths, type Index } from "./modelEdits.js";
 import type { Workspace } from "./workspace.js";
@@ -34,12 +34,15 @@ export function diagramNamed(ws: Workspace, idx: Index, key: string): NamedDiagr
   return flow ? { key, title: flowTitle(flow), level: "flow" } : null;
 }
 
-/** The pinned diagrams in the order of the list of diagrams (`diagramList`), then those that it does not list, by their keys, then the flows in their order. */
-export function pinnedDiagrams(ws: Workspace, sc: Pick<Sidecar, "pinned">, listed?: readonly DiagramInfo[]): NamedDiagram[] {
+/**
+ * The pinned diagrams in the order of the list of diagrams (`diagramList`), then those that it does not list, by their keys, then the flows in their order.
+ * `listed` and `from`: for who has them already.
+ */
+export function pinnedDiagrams(ws: Workspace, sc: Pick<Sidecar, "pinned">, listed?: readonly DiagramInfo[], from?: DrawnFrom): NamedDiagram[] {
   const { keys } = readPins(sc);
   if (!keys.length) return [];
-  const idx = buildIndex(ws);
-  const diagrams = new Map((listed ?? diagramList(ws)).map((d, i) => [d.key, i]));
+  const idx = from?.idx ?? buildIndex(ws);
+  const diagrams = new Map((listed ?? diagramList(ws, from)).map((d, i) => [d.key, i]));
   const flows = new Map(ws.views.dynamicViews.map((v, i) => [v.key, i]));
   const place = ({ key, level }: NamedDiagram): number => (level === "flow" ? diagrams.size + 1 + (flows.get(key) ?? 0) : (diagrams.get(key) ?? diagrams.size));
   return keys.flatMap((key) => diagramNamed(ws, idx, key) ?? []).sort((a, b) => place(a) - place(b));

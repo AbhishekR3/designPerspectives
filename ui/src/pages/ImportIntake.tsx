@@ -195,7 +195,7 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
       })}
 
       <div className="row">
-        <button type="submit" className="primary" disabled={disabled || !dirty || busy} aria-busy={busy} data-testid="intake-save">
+        <button type="submit" disabled={disabled || !dirty || busy} aria-busy={busy} data-testid="intake-save">
           Save
         </button>
         {!dirty && !disabled && <span className="muted small">Saved</span>}

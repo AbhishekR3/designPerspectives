@@ -517,7 +517,7 @@ export function BmoSettings({
                 </ol>
                 <p className="muted small">Most seconds one run may take: {form.command?.timeoutSeconds ?? `${form.timeoutSeconds} (the run timeout)`}</p>
                 <div className="row">
-                  <button type="button" className="primary" onClick={() => void accept()} disabled={busy || dirty} aria-busy={busy} data-testid="bmo-command-accept">
+                  <button type="button" onClick={() => void accept()} disabled={busy || dirty} aria-busy={busy} data-testid="bmo-command-accept">
                     Accept this command
                   </button>
                   <button type="button" onClick={() => setCommand({ argv: [""], timeoutSeconds: undefined })} disabled={busy} data-testid="bmo-command-replace">
@@ -671,7 +671,7 @@ export function BmoSettings({
           </p>
         )}
         <div className="row">
-          <button type="submit" className="primary" disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-save">
+          <button type="submit" disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-save">
             Save
           </button>
           {!dirty && <span className="muted small">Saved</span>}

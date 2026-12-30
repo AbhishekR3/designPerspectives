@@ -237,7 +237,7 @@ function RowActions({ row, answer, scope, tools }: { row: BmoReviewRow; answer: 
           <div className="row wrap">
             <button
               type="button"
-              className="small primary"
+              className="small"
               aria-disabled={!text.trim() || undefined}
               aria-describedby={text.trim() ? undefined : emptyId}
               aria-busy={busy}
@@ -246,7 +246,7 @@ function RowActions({ row, answer, scope, tools }: { row: BmoReviewRow; answer: 
             >
               Add the task
             </button>
-            <button type="button" className="small" onClick={() => void cancel("task")}>
+            <button type="button" className="ghost small" onClick={() => void cancel("task")}>
               Cancel
             </button>
             {!text.trim() && (

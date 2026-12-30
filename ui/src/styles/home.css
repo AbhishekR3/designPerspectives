@@ -103,15 +103,24 @@ button.rail-link:hover {
   overflow-y: auto;
   min-height: 0;
 }
-/* The bell of the hub pages: the top right corner; the page header keeps clear of it, and messages hang below it. */
+/* The bell and the help of the hub pages: the top right corner; the page header keeps clear of them, and messages and the help card hang below. */
 .hub-bell {
+  display: flex;
+  gap: var(--space-2);
   position: fixed;
   top: 12px;
   right: 16px;
   z-index: var(--z-pop-menu);
 }
 .hub-main .home-head {
-  padding-right: 36px;
+  padding-right: 72px;
+}
+.hub-bell .help-card {
+  position: fixed;
+  top: 52px;
+  right: 16px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 68px);
 }
 .hub-toasts .toasts {
   position: fixed;
@@ -119,7 +128,7 @@ button.rail-link:hover {
   right: 16px;
   z-index: var(--z-toast);
 }
-:root:has(.bell-panel) .hub-toasts .toasts {
+:root:has(.bell-panel, .help-card) .hub-toasts .toasts {
   top: auto;
   bottom: 16px;
 }
@@ -438,7 +447,7 @@ button.rail-link:hover {
   color: var(--muted);
 }
 .date-chip {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--amber);
 }
@@ -551,9 +560,11 @@ a.home-link:hover {
   grid-template-columns: 1fr;
   grid-template-rows: auto minmax(0, 1fr);
 }
+/* Across the top: clear of the bell and the help in the corner, as the page header is. */
 :where(:root[data-narrow]) .hub-rail {
   flex-direction: row;
   flex-wrap: wrap;
+  padding-right: 88px;
   border-right: none;
   border-bottom: 1px solid var(--line);
   position: relative;
@@ -591,58 +602,85 @@ a.home-link:hover {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--float);
+  padding: var(--space-3) var(--space-4) var(--space-4);
 }
 .hist-head {
-  width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px var(--space-4);
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: var(--space-3) var(--space-4);
+  align-items: baseline;
 }
-.hist-head:hover:not(:disabled) {
-  background: var(--raise);
-  border: none;
+.hist-head p {
+  margin: 0;
+  grid-column: 1 / -1;
 }
 .hist-subject {
-  font-weight: 500;
-}
-.hist-projects {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .hist-sum {
   display: inline-flex;
   gap: var(--space-2);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
-.hist-body {
-  padding: 0 var(--space-4) var(--space-4);
-  display: grid;
-  gap: var(--space-3);
+.hist-part {
+  margin-top: var(--space-3);
 }
-.hist-body h3 {
-  font-size: 12px;
+.hist-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+.hist-part-head h3 {
   margin: 0;
-  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
-.hist-body ul {
+.hist-part > p {
+  margin: 0;
+}
+.hist-says {
   list-style: none;
-  margin: var(--space-1) 0 var(--space-2);
+  margin: 0;
   padding: 0;
+  max-width: 80ch;
 }
-.hist-body .dot {
+.hist-says li {
+  display: flex;
+  gap: var(--space-3);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* As high as a line of the sentence, so that the mark stands beside its first one. */
+.hist-mark {
+  flex: none;
+  width: 12px;
+  height: 1.6em;
+  display: inline-flex;
+  align-items: center;
+}
+.hist-says a {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--muted); /* the line says that the name is a link, so it has to be seen */
+  text-underline-offset: 3px;
+}
+.hist-says a:hover {
+  color: var(--link);
+  text-decoration-color: currentColor;
+}
+.hist-rest {
+  min-height: 24px;
+  scroll-margin: var(--space-4); /* room for the focus ring when the button is brought back into sight */
+}
+.hist-open {
   display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  margin-top: var(--space-2);
 }
 .hist-pending {
   flex-direction: row;
@@ -725,7 +763,7 @@ a.home-link:hover {
   padding-left: var(--space-5);
 }
 .remove-project-paths code {
-  font-family: var(--mono, monospace);
+  font-family: var(--font-mono);
   word-break: break-all;
 }
 
@@ -867,7 +905,7 @@ div.start-status:empty {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--raise);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

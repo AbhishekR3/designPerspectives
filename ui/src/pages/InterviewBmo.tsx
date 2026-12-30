@@ -4,7 +4,7 @@
  * and nothing counts before a person answers a question. An import in parts (`ImportParts`) ends the same way.
  */
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import { BmoCardsResult } from "../common/BmoCards";
@@ -14,6 +14,7 @@ import { ConnectedLlm } from "../common/ConnectLlm";
 import { CopyButton } from "../common/CopyButton";
 import { lostText, splitReason } from "../common/importPartsText";
 import { PasteProblem, PromptBlock, useChatApp } from "../common/PasteBox";
+import { holdsText } from "../common/serverVersion";
 import { isTyping } from "../panels/formParts";
 import { LLM_OFF } from "../types";
 import { ProblemsView, problemsOf, ResultNotice, ToldView, type Problems } from "./ImportBringIn";
@@ -35,6 +36,10 @@ export function useAsks(): Asks {
   const [own, setOwn] = useState<ReadonlyMap<string, OwnAsk>>(new Map());
   const [results, setResults] = useState<ReadonlyMap<string, AskResult>>(new Map());
   const read = useRef<Promise<void>>(Promise.resolve());
+  // A pasted reply is kept while its box is not on the page.
+  const kept = useRef(own);
+  kept.current = own;
+  useEffect(() => holdsText(() => [...kept.current.values()].some((a) => a.reply.trim() !== "")), []);
   const change = useCallback<Asks["change"]>(
     (key, now) =>
       setOwn((all) => {
@@ -333,14 +338,7 @@ function OwnAgent({
       </label>
       {prompt && trouble}
       <div className="row wrap">
-        <button
-          type="button"
-          className={prompt ? "primary" : undefined}
-          onClick={() => void bring("cards")}
-          aria-disabled={busy !== null || undefined}
-          aria-busy={busy === "cards"}
-          data-testid={t("cards")}
-        >
+        <button type="button" onClick={() => void bring("cards")} aria-disabled={busy !== null || undefined} aria-busy={busy === "cards"} data-testid={t("cards")}>
           {busy === "cards" ? "Reading…" : "Add it to the questions"}
         </button>
         {v.state.permissions.includes("draft.create") && (
@@ -372,7 +370,7 @@ function OwnAgent({
         <span>I use a chat app that cannot open files</span>
       </label>
       <div className="row wrap">
-        <button type="button" className={prompt ? undefined : "primary"} onClick={() => void write()} aria-disabled={busy !== null || undefined} aria-busy={busy === "write"} data-testid={t("write")}>
+        <button type="button" onClick={() => void write()} aria-disabled={busy !== null || undefined} aria-busy={busy === "write"} data-testid={t("write")}>
           {busy === "write" ? "Writing…" : prompt ? "Write the prompt again" : "Write the prompt"}
         </button>
       </div>

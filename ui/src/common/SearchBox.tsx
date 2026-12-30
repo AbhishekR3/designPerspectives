@@ -25,6 +25,7 @@ import {
   type SearchRow,
   type SearchTarget,
 } from "./searchRows";
+import { Technologies } from "./TechLogo";
 import { VisibleOnly } from "./Visibility";
 
 /** The longest text that the server searches for (`GET /api/find`). */
@@ -357,7 +358,15 @@ const Option = memo(function Option({
         <>
           <Icon name={r.icon} size={15} />
           <span className="truncate">{r.label}</span>
-          <span className="muted small truncate search-kind">{r.kind}</span>
+          <span className="muted small truncate search-kind">
+            {r.kind}
+            {!!r.technologies?.length && (
+              <>
+                {" · "}
+                <Technologies names={r.technologies} />
+              </>
+            )}
+          </span>
         </>
       )}
       <span className="muted small truncate search-where">{r.where}</span>

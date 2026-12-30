@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { TagInput, TextField } from "../panels/formParts";
 import { useChosen } from "./chosen";
 import { Icon } from "./icons";
+import { Technologies } from "./TechLogo";
 
 /** Nothing is stored there. In words for a screen reader. */
 export const Nothing = () => (
@@ -181,11 +182,16 @@ interface TagsCellProps {
   onSave(value: string[]): Promise<boolean>;
 }
 
+/** The technologies of an element or a line. */
 export function TagsCell({ what, value, suggestions, testId, onSave }: TagsCellProps) {
   const { value: now, choose } = useChosen(value);
   return (
-    <Cell what={what} testId={testId} field={<TagInput label={named(what)} hideLabel value={now} suggestions={suggestions} onChange={(v) => choose(v, onSave(v))} testId={`${testId}-field`} />}>
-      {now.length ? now.join(", ") : <Nothing />}
+    <Cell
+      what={what}
+      testId={testId}
+      field={<TagInput technologies label={named(what)} hideLabel value={now} suggestions={suggestions} onChange={(v) => choose(v, onSave(v))} testId={`${testId}-field`} />}
+    >
+      {now.length ? <Technologies names={now} /> : <Nothing />}
     </Cell>
   );
 }

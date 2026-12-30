@@ -15,12 +15,16 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { boxFit, cornerOf, descSize, footOf, kindSize, mostOfMark, roomIn, techWidth, type MarkId } from "./boxFit";
 import { canvasInsets } from "./coveredEdges";
-import { estimateLabelSize } from "./labelSize";
+import { detailSizes } from "./detail";
+import { estimateLabelSize, textWidth } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
 import { Icon, iconFor } from "../common/icons";
 import { plural } from "../common/plural";
+import { Technologies } from "../common/TechLogo";
 import {
   defaultLabelT,
   handleBesideLabel,
@@ -37,7 +41,7 @@ import {
   type PortPair,
   type RouteEnd,
 } from "./routing";
-import { Shape, shapeInset } from "./typeSymbols";
+import { Shape } from "./typeSymbols";
 import { KIND_LABEL, type DiagramNode, type EdgeLayout, type Pt, type Section, type Style } from "../types";
 import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { shownColour } from "../colours";
@@ -51,6 +55,7 @@ import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
 import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords";
+import { logoOf } from "../../../src/shared/logos";
 
 const FREQ_ORDER = ["rarely", "monthly", "weekly", "daily", "hourly", "continuous"];
 
@@ -91,6 +96,8 @@ export interface OverlayInfo {
   group: string;
   value: string | null; // null: no value
   chip: string;
+  /** What the chip names, when that is technologies: each has its logo. */
+  technologies?: readonly string[];
   color: string | null;
   /** The words of the chip's tooltip, when the value is not one (the findings overlay). */
   title?: string;
@@ -221,6 +228,8 @@ function InlineName({ value, fontSize, onDone, onDouble }: { value: string; font
 
 /** Space between a box and the bar above (or below) it, and between the bar and the canvas edge. */
 const BAR_OFFSET = 14;
+/** A person less wide than this has no room for "leads to" beside the figure at the top: the mark is its icon. */
+const NARROW_PERSON = 200;
 const BAR_MARGIN = 8;
 
 /**
@@ -426,6 +435,106 @@ function Mark({ data, plain, className, title, testId, children }: { data: C4Nod
   );
 }
 
+/** A mark of a box: how it is drawn, and what "+2" says of it where the box has no room for it. */
+interface BoxMark {
+  id: MarkId;
+  text: string;
+  said: string;
+  cls: string;
+  /** `always`: beside its words too, not only where it stands for them. */
+  icon?: { name: string; size: number; always: boolean };
+  attrs: Record<string, string>;
+}
+
+/** The marks that a lens shows on a box, in the order in which they are drawn. */
+function marksOf(data: C4NodeData): BoxMark[] {
+  const { el } = data;
+  const has = (s: Section) => data.sections.includes(s);
+  const out: BoxMark[] = [];
+  if (has("cost") && data.costLabel && !data.overlay) {
+    const inside = `with everything inside it${data.partial ? ` (${VISIBLE_ONLY})` : ""}`;
+    out.push({ id: "cost", text: data.costLabel, said: `${data.costLabel} ${inside}`, cls: "cost", attrs: { "data-tip": `Monthly cost, ${inside}` } });
+  }
+  const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
+  if (has("characteristics") && driving.length > 0) {
+    const said = `Driving characteristics: ${driving.join(", ")}`;
+    const short = driving.length > 2 ? `${driving.slice(0, 2).join(", ")} +${driving.length - 2}` : driving.join(", ");
+    out.push({ id: "characteristics", text: `★ ${short}`, said, cls: "subtle", attrs: { title: said } });
+  }
+  if (has("sensitive") && el.sensitivityLevel) {
+    const text = `Sensitive: ${el.sensitivityLevel}`;
+    const attrs = { "data-tip": `Data sensitivity: ${el.sensitivityLevel}`, "data-testid": `sensitive-${el.id}` };
+    out.push({ id: "sensitive", text, said: text, cls: `sens-${el.sensitivityLevel}`, icon: { name: "lock", size: 11, always: false }, attrs });
+  }
+  const freq = el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0];
+  if (has("usage") && freq) out.push({ id: "usage", text: `Used ${freq}`, said: `Used ${freq}`, cls: "subtle", attrs: { "data-tip": `How often it is used: ${freq}` } });
+  if (has("usage") && data.usedBy > 0) {
+    const tip = `Used by ${data.usedBy} elements: a shared resource (a library or a service)`;
+    const attrs = { "data-tip": tip, "aria-label": tip, "data-testid": `used-by-${el.id}` };
+    out.push({ id: "usedBy", text: `Used by ${data.usedBy}`, said: `Used by ${data.usedBy} elements`, cls: "subtle", attrs });
+  }
+  if (has("notes") && el.notes) {
+    const attrs = { "data-tip": "Has notes: select the box and open Details to read them", "data-testid": `notes-${el.id}` };
+    out.push({ id: "notes", text: "Notes", said: "Notes", cls: "subtle", attrs });
+  }
+  if (has("tradeoffs") && el.tradeoffs.length > 0) {
+    const attrs = { "data-tip": el.tradeoffs.map((t) => `${t.kind}: ${t.text}`).join("\n") };
+    out.push({ id: "tradeoffs", text: `Tradeoffs ${el.tradeoffs.length}`, said: plural(el.tradeoffs.length, "tradeoff"), cls: "subtle", attrs });
+  }
+  if (data.contract) {
+    const said = badgeWords(data.contract);
+    const tip = `${said}: select the box, open Details, then the relationship`;
+    const attrs = { "data-tip": tip, "aria-label": said, role: "img", "data-testid": `contract-node-${el.id}`, "data-state": data.contract };
+    out.push({ id: "contract", text: "Contract", said, cls: `contract-badge ${data.contract}`, icon: { name: STATE_ICON[data.contract], size: 10, always: true }, attrs });
+  }
+  if (has("code") && el.codePaths.length > 0 && el.kind !== "file")
+    out.push({ id: "code", text: "Code", said: "Linked to code", cls: "subtle", attrs: { "data-tip": `Linked to code: ${el.codePaths.join(", ")}` } });
+  return out;
+}
+
+/** The marks that a box shows, and "+2" for those it has no room for (boxFit.ts). `edge`: they stand on its lower edge, a mark that warns as its icon. */
+function BoxMarks({ id, marks, left, rows, edge }: { id: string; marks: BoxMark[]; left: BoxMark[]; rows: number; edge: boolean }) {
+  if (!marks.length && !left.length) return null;
+  const more = `${left.length} more: ${left.map((m) => m.said).join(", ")}`;
+  /** On the edge a mark is an icon, or stands beside the box. */
+  const most = (m: BoxMark): CSSProperties | undefined => {
+    const w = edge ? undefined : mostOfMark({ text: m.text, icon: m.icon?.always });
+    return w === undefined ? undefined : { maxWidth: `min(100%, ${w}px)` };
+  };
+  return (
+    <div className={edge ? "c4-badges on-edge" : "c4-badges"} style={edge ? undefined : ({ "--rows": rows } as CSSProperties)}>
+      {marks.map((m) => (
+        <span key={m.id} className={`badge ${m.cls}`} style={most(m)} {...m.attrs}>
+          {m.icon && <Icon name={m.icon.name} size={m.icon.size} className={m.icon.always || edge ? undefined : "mark-icon"} />}
+          {m.icon?.always ? ` ${m.text}` : m.text}
+        </span>
+      ))}
+      {left.length > 0 && (
+        <span className="badge subtle" role="img" aria-label={more} data-tip={more} data-testid={`more-marks-${id}`}>
+          {`+${left.length}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What holds the lights on the lines of the selected box (`edge-lights` in Canvas.tsx): one <svg> for all of them, which the browser keeps as a layer of
+ * its own, so that with each frame only the lights are drawn again, and no line and no box.
+ */
+export const EdgeLights = createContext<SVGSVGElement | null>(null);
+function EdgeLight({ path, stroke, back }: { path: string; stroke: string; back: boolean }) {
+  const lights = useContext(EdgeLights);
+  return lights && createPortal(<path d={path} className={back ? "edge-glow back" : "edge-glow"} style={{ stroke }} />, lights);
+}
+
+const OPEN_HINT = "Double-click to open the connector detail";
+/**
+ * The label is not seen: the diagram is far (`DetailLevel` in Canvas.tsx), where only a few labels stay (canvas.css). Its place still takes a click, and
+ * it cannot be dragged by accident. Asked when something happens, so that no line is drawn again for it.
+ */
+const isUnseen = (label: Element) => label.matches('.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both)');
+
 /** How long a click on a selected name waits for a second click before it renames (ms): longer than the usual double-click time. */
 const RENAME_WAIT = 600;
 const LATE_DOUBLE = 1500;
@@ -463,13 +572,35 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   }, [data.renameNow]);
   const look = boxLook(el, { colourful: data.colourful, accent: data.accent, overlayColor: overlay?.color }, colours);
   const { type, outline, stroke } = look;
-  const inset = outline ? shapeInset(type, w, h) : { top: 10, bottom: 10, left: 12, right: 12 };
+  // On a colour that a person set, or that an overlay or a pipeline gives, a logo stands on a tile.
+  const onFill = !!(overlay?.color || colourOf(el.style?.fill) || (data.colourful && data.accent));
   const fs = el.style?.fontSize ?? 14;
-  const has = (s: Section) => data.sections.includes(s);
-  const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
-  const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
+  const isPerson = el.kind === "person";
+  const techs = data.showTechnology && el.technologies?.length ? el.technologies : [];
+  const kind = typeLabel(el);
+  const more = el.kind === "stage" && el.linkedElementName ? `→ ${el.linkedElementName}` : el.kind === "file" && el.lineCount != null ? plural(el.lineCount, "line") : "";
+  const description = data.showDescriptions ? el.description : "";
+  const marks = marksOf(data);
+  /** Its badge "3 inside" stands in the upper left corner. */
+  const inside = el.drillKey ? el.childCount : 0;
+  // What fits into the box close up, and the sizes of its texts where the diagram is zoomed out (`data-detail`). Worked out again only when one of its texts changes.
+  const said = JSON.stringify([techs, marks.map((m) => [m.id, m.text])]);
+  const { fit, sizes } = useMemo(() => {
+    const room = roomIn(outline ? type : isPerson ? "person" : "box", w, h);
+    // Large letters keep a little more air.
+    const air = isPerson ? 0 : 4;
+    const texts = { name: el.name, size: fs, symbol: !isPerson };
+    return {
+      fit: boxFit(
+        { ...texts, description, more: !!more, kind, technologies: techs, marks: marks.map((m) => ({ id: m.id, text: m.text, icon: m.icon?.always })) },
+        room,
+        inside ? cornerOf(inside) : undefined,
+      ),
+      sizes: detailSizes({ ...texts, second: techs.length ? techWidth(techs) : textWidth(kind, 1), w: room.w, h: room.h - air, spare: room.spare * 2 + air }),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [el.name, fs, isPerson, description, !more, kind, said, outline, type, w, h, inside]);
   const ofVisible = data.partial ? ` (${VISIBLE_ONLY})` : "";
-  const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
   const symbol = el.kind !== "person" && el.archType ? data.archTypes.find((a) => a.id === el.archType)?.label : undefined;
   const symbolName = symbol ?? (type === "person" ? "Person" : KIND_LABEL[el.kind]);
@@ -478,9 +609,9 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
       ? "Double-click to open the next level"
       : ""
     : selected
-      ? "Click the name to rename"
+      ? "Press F2 to rename, or click the name close up"
       : el.drillKey
-        ? "Double-click to open the next level; select, then click the name to rename"
+        ? "Double-click to open the next level; select, then press F2 to rename"
         : "Double-click to rename";
   const tip =
     [
@@ -507,10 +638,26 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
     el.outside ? "outside" : "",
     el.ghost ? "ghost" : "",
     look.byHand ? "on-own-fill" : "",
+    sizes.second === null ? "name-only" : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const style = { color: look.text, width: w, height: h, ...(look.quiet && { "--on-fill": look.quiet }) } as CSSProperties;
+  const style = {
+    color: look.text,
+    width: w,
+    height: h,
+    "--name-middle": `${sizes.middle.size}px`,
+    "--lines-middle": sizes.middle.lines,
+    "--width-middle": `${sizes.middle.width}px`,
+    "--second-middle": `${sizes.second ?? 0}px`,
+    "--name-far": `${sizes.far.size}px`,
+    "--lines-far": sizes.far.lines,
+    "--lines-near": fit.nameLines,
+    "--width-near": fit.nameWidth ? `${fit.nameWidth}px` : "100%",
+    ...(outline && footOf(type, h) && { "--foot": `${footOf(type, h)}px` }),
+    ...(look.quiet && { "--on-fill": look.quiet }),
+  } as CSSProperties;
+  const boxMarks = <BoxMarks id={el.id} marks={marks.filter((m) => fit.marks.includes(m.id))} left={marks.filter((m) => fit.left.includes(m.id))} rows={fit.rows} edge={fit.onEdge} />;
   return (
     <div className={cls} style={style} data-testid={`node-${el.id}`} data-change={el.change} data-shape={type} data-tip={tip}>
       {outline ? (
@@ -540,7 +687,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </Mark>
       )}
       {!el.drillKey && data.more && (
-        <Mark data={data} className="open-mark" title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
+        <Mark data={data} className={`open-mark leads-mark${isPerson && w < NARROW_PERSON ? " brief" : ""}`} title={`What ${el.name} leads to`} testId={`leads-mark-${el.id}`}>
           <Icon name="forward" size={11} /> leads to
         </Mark>
       )}
@@ -573,7 +720,13 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {...(overlay.spoken ? { role: "img", "aria-label": overlay.spoken } : {})}
         >
           {overlay.color && <span className="dot" style={{ background: overlay.color }} />}
-          {overlay.chip}
+          {overlay.technologies ? (
+            <span className="truncate">
+              <Technologies names={overlay.technologies} />
+            </span>
+          ) : (
+            overlay.chip
+          )}
         </div>
       )}
       {data.status && (
@@ -581,7 +734,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           <Icon name={STATUS_ICON[data.status]} size={10} /> {STATUS_WORD[data.status]}
         </span>
       )}
-      <div className="c4-content" style={{ paddingTop: inset.top, paddingBottom: inset.bottom, paddingLeft: inset.left, paddingRight: inset.right }}>
+      <div className="c4-content" style={{ paddingTop: fit.top, paddingBottom: fit.bottom, paddingLeft: fit.sideLeft, paddingRight: fit.sideRight }}>
         <div className="c4-title">
           {el.kind !== "person" && (
             <span className="c4-icon" style={{ color: look.icon }} data-tip={symbolName}>
@@ -613,8 +766,9 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
                 // Clicking the name of a box that is already selected renames it, unless the click
                 // turns out to be part of a double-click (which opens the box, or renames on a box with nothing inside).
                 // A second click (`detail` 2 or more) cancels the pending rename; the wait covers a slow double-click.
+                // Far, the name fills the box, and a click on it only selects the box.
                 window.clearTimeout(renameTimer.current);
-                if (!act || !selected || data.multi || e.detail > 1) return;
+                if (!act || !selected || data.multi || e.detail > 1 || e.currentTarget.closest('.canvas[data-detail="far"]')) return;
                 renameTimer.current = window.setTimeout(() => {
                   timerOpenedAt.current = Date.now();
                   setRenaming(true);
@@ -632,77 +786,27 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
             </span>
           )}
         </div>
-        {data.showDescriptions && el.description && (
-          <div className="c4-desc" style={{ fontSize: Math.max(10, fs - 4) }}>
-            {el.description}
+        {description && (
+          <div className={`c4-desc${fit.descLines ? "" : " no-room"}`} style={{ fontSize: descSize(fs), WebkitLineClamp: fit.descLines || 1 }}>
+            {description}
           </div>
         )}
-        {el.kind === "stage" && el.linkedElementName && <div className="c4-type">→ {el.linkedElementName}</div>}
-        {el.kind === "file" && el.lineCount != null && <div className="c4-type">{plural(el.lineCount, "line")}</div>}
-        <div className="c4-type" style={{ fontSize: Math.max(9, fs - 5) }}>
-          {typeLabel(el)}
-          {techs && <span className="c4-tech"> · {techs}</span>}
-        </div>
-        <div className="c4-badges">
-          {has("cost") && data.costLabel && !overlay && (
-            <span className="badge cost" data-tip={`Monthly cost, with everything inside it${ofVisible}`}>
-              {data.costLabel}
-            </span>
-          )}
-          {has("characteristics") && driving.length > 0 && (
-            <span className="badge subtle" title={`Driving characteristics: ${driving.join(", ")}`}>
-              ★ {driving.length > 2 ? `${driving.slice(0, 2).join(", ")} +${driving.length - 2}` : driving.join(", ")}
-            </span>
-          )}
-          {has("sensitive") && el.sensitivityLevel && (
-            <span className={`badge sens-${el.sensitivityLevel}`} data-tip={`Data sensitivity: ${el.sensitivityLevel}`} data-testid={`sensitive-${el.id}`}>
-              Sensitive: {el.sensitivityLevel}
-            </span>
-          )}
-          {has("usage") && freq && (
-            <span className="badge subtle" data-tip={`How often it is used: ${freq}`}>
-              Used {freq}
-            </span>
-          )}
-          {has("usage") && data.usedBy > 0 && (
-            <span
-              className="badge subtle"
-              data-tip={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
-              aria-label={`Used by ${data.usedBy} elements: a shared resource (a library or a service)`}
-              data-testid={`used-by-${el.id}`}
-            >
-              Used by {data.usedBy}
-            </span>
-          )}
-          {has("notes") && el.notes && (
-            <span className="badge subtle" data-tip="Has notes: select the box and open Details to read them" data-testid={`notes-${el.id}`}>
-              Notes
-            </span>
-          )}
-          {has("tradeoffs") && el.tradeoffs.length > 0 && (
-            <span className="badge subtle" data-tip={el.tradeoffs.map((t) => `${t.kind}: ${t.text}`).join("\n")}>
-              Tradeoffs {el.tradeoffs.length}
-            </span>
-          )}
-          {data.contract && (
-            <span
-              className={`badge contract-badge ${data.contract}`}
-              data-tip={`${badgeWords(data.contract)}: select the box, open Details, then the relationship`}
-              aria-label={badgeWords(data.contract)}
-              role="img"
-              data-testid={`contract-node-${el.id}`}
-              data-state={data.contract}
-            >
-              <Icon name={STATE_ICON[data.contract]} size={10} /> Contract
-            </span>
-          )}
-          {has("code") && el.codePaths.length > 0 && el.kind !== "file" && (
-            <span className="badge subtle" data-tip={`Linked to code: ${el.codePaths.join(", ")}`}>
-              Code
+        {more && <div className={`c4-type c4-more${fit.more ? "" : " no-room"}`}>{more}</div>}
+        <div className={`c4-type${fit.kind ? "" : " no-room"}`} style={{ fontSize: kindSize(fs) }}>
+          <span className={techs.length ? `c4-kind${fit.kindWord ? "" : " no-room"}` : undefined}>
+            {kind}
+            {techs.length > 0 && " "}
+          </span>
+          {techs.length > 0 && (
+            <span className="c4-tech">
+              <span className={`c4-kind${fit.kindWord ? "" : " no-room"}`}>· </span>
+              <Technologies names={techs} onFill={onFill} />
             </span>
           )}
         </div>
+        {!fit.onEdge && boxMarks}
       </div>
+      {fit.onEdge && boxMarks}
       {act && (
         <QuickBar visible={selected && !renaming && !data.multi}>
           <button className="ghost icon" onClick={() => setRenaming(true)} title="Rename (or double-click the name)" aria-label="Rename" data-testid="qb-rename">
@@ -880,8 +984,6 @@ export type C4EdgeData = {
   dimmed: boolean;
   /** While one box is selected: the direction of this line, or "faded". The app's own mark: not in a picture. */
   focus?: LineFocus | null;
-  /** The selected box while the glow runs along its lines; the glow starts anew when it changes. */
-  glow?: string | null;
   testId: string;
   style: Style;
   layout: EdgeLayout;
@@ -895,6 +997,10 @@ export type C4EdgeData = {
   chipTitle?: string;
   /** A flow step that the variant compared with does not have. */
   variantOnly?: boolean;
+  /** The line has the keyboard: far out it then shows its label, as a selected one does. */
+  keyed?: boolean;
+  /** The numbers of its steps in a flow ("2, 5"): what is left of the label far out. */
+  steps?: string;
   /** Open comment threads about the relationship, and whether one is a question. */
   comments: CommentCount | null;
   /** System testing mode: the marks of this line. */
@@ -1032,7 +1138,8 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   const startRef = useRef<DragStart | null>(null);
   /** This render's move and end, for the window listeners a drag adds (see capture). */
   const live = useRef<{ move(e: { clientX: number; clientY: number }): void; end(): void }>({ move: () => {}, end: () => {} });
-  // The label's drawn size (canvas units: offset sizes ignore the zoom), so piece handles keep clear of it.
+  // The label's drawn size (canvas units: offset sizes ignore the zoom), so piece handles keep clear of it. Measured only while the line has handles:
+  // what another label shows can change with the zoom, and that must not draw its line again.
   const [labelDrawn, setLabelDrawn] = useState<{ w: number; h: number } | null>(null);
   const measureLabel = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
@@ -1296,6 +1403,12 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   const ownText = colourOf(data.style.text);
 
   const techs = data.technologies.length ? data.technologies.join(", ") : "";
+  // Far out the label is not seen, and its tip says it whole. Looked at with each move: zooming with the wheel changes this under a pointer that rests.
+  const unseenTip = [`${way}${data.label}${techs && ` (${techs})`}`, data.chip && `Condition: ${data.chipTitle || data.chip}`, data.hasDetail && OPEN_HINT].filter(Boolean).join("\n");
+  const sayUnseen = (label: HTMLElement) => {
+    if (isUnseen(label)) label.dataset.tip = unseenTip;
+    else delete label.dataset.tip;
+  };
   const handleStyle = (p: Pt): React.CSSProperties => ({ transform: `translate(-50%, -50%) translate(${p.x}px, ${p.y}px)` });
   // Right-click on the label or a grip (drawn in their own layer, outside the line) opens the line's menu.
   const grab = {
@@ -1312,7 +1425,7 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
   return (
     <>
       <BaseEdge id={id} path={path} className={cls} style={look} markerEnd={markerEnd} markerStart={markerStart} interactionWidth={18} />
-      {data.glow && <path key={data.glow} d={path} pathLength={100} className={`edge-glow${data.style.arrow === "start" ? " back" : ""}`} style={{ stroke: look.stroke }} aria-hidden="true" />}
+      {data.focus && data.focus !== "faded" && <EdgeLight path={path} stroke={look.stroke} back={data.style.arrow === "start"} />}
       {editing &&
         (rightAngles ? (
           pts.slice(1).map((b, k) => {
@@ -1346,30 +1459,40 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
         ))}
       <EdgeLabelRenderer>
         <div
-          className={`edge-label nodrag nopan ${cls}${data.editable ? " movable" : ""}`}
+          className={`edge-label nodrag nopan ${cls}${data.keyed ? " keyed" : ""}${data.editable ? " movable" : ""}`}
           style={{
-            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
+            // The stylesheet makes the few labels larger that are still there far out.
+            transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px) scale(var(--label-scale, 1))`,
             fontSize: data.style.fontSize ? data.style.fontSize - 2 : undefined,
             color: ownText && shownColour(ownText, colours, colours.card, 4.5),
           }}
           data-testid={`edge-${data.testId}`}
           data-variant-only={data.variantOnly ? "true" : undefined}
           data-focus={data.focus ?? undefined}
-          ref={measureLabel}
-          onPointerDown={begin("label")}
+          data-steps={data.steps}
+          ref={editing ? measureLabel : undefined}
+          onPointerEnter={(e) => sayUnseen(e.currentTarget)}
+          onPointerDown={(e) => {
+            if (!isUnseen(e.currentTarget)) begin("label")(e);
+          }}
           onClick={() => data.onSelect(id)}
           onDoubleClick={() => data.onOpen(id)}
           {...grab}
+          onPointerMove={(e) => {
+            sayUnseen(e.currentTarget);
+            move(e);
+          }}
           title={
-            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? "Double-click to open the connector detail" : data.editable ? "Drag to slide the label along the line" : ""]
-              .filter(Boolean)
-              .join("\n") || undefined
+            [way || data.label.length > 40 ? way + data.label : "", data.hasDetail ? OPEN_HINT : data.editable ? "Drag to slide the label along the line" : ""].filter(Boolean).join("\n") || undefined
           }
         >
           <div className="edge-text">{data.label}</div>
           {techs && (
             <div className="edge-tech">
-              <Icon name="code" size={10} /> {techs}
+              {!logoOf(data.technologies[0]!) && <Icon name="code" size={10} />}
+              <span>
+                <Technologies names={data.technologies} />
+              </span>
             </div>
           )}
           {data.chip && (
@@ -1402,7 +1525,12 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
               )}
               {data.kind && <span className="badge subtle">{data.kind.replace(/-/g, " ")}</span>}
               {data.stageCount > 0 && <span className="badge subtle">{data.stageCount} stages</span>}
-              {data.sensitivityLevel && <span className={`badge sens-${data.sensitivityLevel}`}>Sensitive: {data.sensitivityLevel}</span>}
+              {data.sensitivityLevel && (
+                <span className={`badge sens-${data.sensitivityLevel}`}>
+                  <Icon name="lock" size={11} className="mark-icon" />
+                  Sensitive: {data.sensitivityLevel}
+                </span>
+              )}
               {data.hasNotes && <span className="badge subtle">Notes</span>}
               {data.comments && data.comments.open > 0 && (
                 <span

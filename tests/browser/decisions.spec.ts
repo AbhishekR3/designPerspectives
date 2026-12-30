@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { api, expect, node, openDiagram, openTab, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, openPart, openTab, savePart, test } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -18,23 +18,32 @@ test.describe("decisions", () => {
     await page.getByTestId("decision-new-title").fill("Keep the session cache single-region");
     await page.getByTestId("decision-new-kind-conditional").check();
     await page.getByTestId("decision-new-create").click();
-    await expect(page.getByTestId("decision-editor")).toBeVisible();
+    // It opens as a document, and its empty parts invite: the first one has the focus.
+    await expect(page.getByTestId("decision-add-context")).toBeFocused();
 
-    await page.getByTestId("decision-context").fill("Customers sign in from one country.");
-    await page.getByTestId("decision-decision").fill("One Redis cache in one region.");
-    await page.getByTestId("decision-affects-add").selectOption("session-cache");
-    await page.getByTestId("decision-alt-add").click();
-    await page.getByTestId("decision-alt-0-name").fill("Multi-region cache");
-    await page.getByTestId("decision-alt-0-why").fill("Cross-region replication costs more than it saves.");
-    await page.getByTestId("decision-alt-0-if").fill("we opened in a second country\nlatency complaints passed 1%");
-    await page.getByTestId("decision-copy-conditions").click();
-    await expect(page.getByTestId("decision-trigger-1-text")).toHaveValue("latency complaints passed 1%");
+    await openPart(page, "context");
     // A pasted key is flagged before it reaches git.
     await page.getByTestId("decision-context").fill("Customers sign in from one country. api_key=sk_live_abcdefghijklmnop");
     await expect(page.getByTestId("decision-secret-warning")).toBeVisible();
     await page.getByTestId("decision-context").fill("Customers sign in from one country.");
     await expect(page.getByTestId("decision-secret-warning")).toHaveCount(0);
-    await page.getByTestId("decision-save").click();
+    await savePart(page);
+    await openPart(page, "decision");
+    await page.getByTestId("decision-decision").fill("One Redis cache in one region.");
+    await savePart(page);
+    // What it is about is saved when the field is left.
+    await openPart(page, "about");
+    await page.getByTestId("decision-affects-add").selectOption("session-cache");
+    await openPart(page, "alternatives");
+    await expect(page.getByTestId("decision-about-session-cache")).toBeVisible();
+    await page.getByTestId("decision-alt-0-name").fill("Multi-region cache");
+    await page.getByTestId("decision-alt-0-why").fill("Cross-region replication costs more than it saves.");
+    await page.getByTestId("decision-alt-0-if").fill("we opened in a second country\nlatency complaints passed 1%");
+    await savePart(page);
+    await openPart(page, "triggers");
+    await page.getByTestId("decision-copy-conditions").click();
+    await expect(page.getByTestId("decision-trigger-1-text")).toHaveValue("latency complaints passed 1%");
+    await savePart(page);
 
     const record = page.getByTestId("decision-record");
     await expect(record).toContainText("What we would choose instead, and when");
@@ -195,19 +204,28 @@ test("Escape closes the Decisions page, but not from a field or a form; a change
   await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
   await expect(page.getByTestId("decision-record")).toBeVisible();
 
-  // The editor with nothing changed closes, and the focus is on the button that opened it.
-  await page.getByTestId("decision-edit").press("Enter");
-  await page.getByTestId("decision-title").press("Escape");
+  // A part with nothing changed closes, and the focus is on the button that opened it.
+  await page.getByTestId("decision-change-context").press("Enter");
+  await page.getByTestId("decision-context").press("Escape");
   await expect(page.getByTestId("decision-editor")).toHaveCount(0);
-  await expect(page.getByTestId("decision-edit")).toBeFocused();
+  await expect(page.getByTestId("decision-change-context")).toBeFocused();
 
-  // A half-typed name or tag keeps the editor, and a half-typed assumption is asked about.
-  await page.getByTestId("decision-edit").click();
-  const tag = page.getByTestId("decision-editor").locator(".chip-input").first();
-  await tag.fill("Ali");
-  await tag.press("Escape");
-  await expect(tag).toHaveValue("Ali");
-  await tag.fill("");
+  // A field of one line takes the old text back without a question, as a cell of the Model page does, also with a tag half typed.
+  const title = await page.getByTestId("decision-record").getByRole("heading", { level: 2 }).innerText();
+  await page.getByTestId("decision-change-title").press("Enter");
+  await page.getByTestId("decision-title").fill("Changed title");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decision-change-title")).toBeFocused();
+  await expect(page.getByTestId("decision-record").getByRole("heading", { level: 2 })).toHaveText(title);
+  await openPart(page, "tags");
+  await page.getByTestId("decision-tags-input").fill("Ali");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+  await expect(page.getByTestId("decision-record")).not.toContainText("Ali");
+  await expect(view).toBeVisible();
+
+  // A half-typed assumption is asked about.
+  await openPart(page, "assumptions");
   await page.getByTestId("decision-assumption-new").fill("One region is enough");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
@@ -217,14 +235,14 @@ test("Escape closes the Decisions page, but not from a field or a form; a change
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("decision-editor")).toHaveCount(0);
 
-  // The editor with a change asks; Cancel keeps the text, Discard goes back to the record, not out of the page.
-  await page.getByTestId("decision-edit").click();
-  await page.getByTestId("decision-title").fill("Changed title");
+  // A text with a change asks; Cancel keeps it, Discard goes back to the document, not out of the page.
+  await openPart(page, "context");
+  await page.getByTestId("decision-context").fill("Changed context");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
   await page.getByTestId("dialog-cancel").click();
-  await expect(page.getByTestId("decision-title")).toHaveValue("Changed title");
-  await page.getByTestId("decision-title").press("Escape");
+  await expect(page.getByTestId("decision-context")).toHaveValue("Changed context");
+  await page.getByTestId("decision-context").press("Escape");
   await page.getByTestId("dialog-confirm").click();
   await expect(page.getByTestId("decision-editor")).toHaveCount(0);
   await expect(page.getByTestId("decision-record")).toBeVisible();

@@ -209,7 +209,7 @@ sequenceDiagram
 
 - All model edits go through `src/core/modelEdits.ts`; server routes stay thin.
 - `src/shared/types.ts` is the API contract and must stay free of Node and DOM imports. `ui/src/types.ts` re-exports it.
-- The built UI is committed in `static/` with fixed file names (`index.html`, `assets/app.js`, `app.css`, `diagram-layout.js`). After UI changes, rebuild and commit `static/`; CI fails if the build changes it.
+- The built UI is committed in `static/` with fixed file names (`index.html`, `assets/app.js`, `app.css`, `diagram-layout.js`, the files of the typeface `inter-*.woff2`, and `licences.txt`). After UI changes, rebuild and commit `static/`; CI fails if the build changes it.
 - Data on disk: `architecture/workspace.json` (Structurizr workspace, stable key order, readable slug IDs, unknown fields kept) and `designperspectives.json` (the sidecar). Anything else per object goes in `dp.*` properties inside the workspace. Exceptions: `comments/` and `checklist/` (one file per thread or item), decisions as Markdown files, and `import/` review data.
 - Requests choose the model version with the `X-DP-Model` header (`main`, `draft:<id>`, `ref:<git ref>`) and the comparison with `X-DP-Compare`.
 - Code import and BMO output end as proposals: a draft, or suggestions beside the questions of the guided import, never a direct change to the main model. What a coding agent proposes ends in a draft too.
@@ -222,7 +222,7 @@ sequenceDiagram
 
 Not shown:
 
-- The UI's internal structure (`canvas/`, `hooks/`, `panels/`, `pages/`, `drafts/`, `inspect/`, `testing/`, `common/`, `styles/`), described in `.claude/CLAUDE.md` but not drawn here.
+- The UI's internal structure (`canvas/`, `hooks/`, `panels/`, `pages/`, `drafts/`, `inspect/`, `testing/`, `common/`, `fonts/`, `styles/`), described in `.claude/CLAUDE.md` but not drawn here.
 - Other folders: `config/` (tool settings), `docs/`, `demo/` (sample model, hub, traces, `web-app/`), `scripts/` (`make-demo.ts`, `make-demo-hub.ts`, `list-tests.ts`, `ci-local.ts`, `install-hooks.ts`, `write-folder.ts`), `tests/`.
 - Per-route paths, the System Testing flow in detail, sign-in internals, `src/core/users.ts` and credentials encryption (`DP_SECRET_KEY`).
 

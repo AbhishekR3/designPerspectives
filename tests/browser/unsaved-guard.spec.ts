@@ -1,7 +1,7 @@
 /** The unsaved-work guard (CAN-11): a form with a Save button asks before its unsaved text is lost, and is quiet once saved. */
 
 import type { Page } from "@playwright/test";
-import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, clickEmptyCanvas, expect, node, openAdvanced, openDiagram, openPart, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
@@ -174,8 +174,7 @@ test.describe("unsaved-work guard", () => {
     const thread = await writeNote(page);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
-    await expect(page.getByTestId("decision-editor")).toBeVisible();
+    await openPart(page, "context");
     // A note edit started while the editor is open (the details panel stays beside the page).
     const text = await editNote(thread);
     await text.fill("Changed while a decision is open");
@@ -216,7 +215,7 @@ test.describe("unsaved-work guard", () => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "context");
     await page.getByTestId("decision-context").fill("Half a thought");
     const before = await hash(page);
     await page.getByTestId(`draft-${id}`).click();
@@ -307,7 +306,7 @@ test.describe("unsaved-work guard", () => {
     const id = await newDraft(server, "Plan");
     await fetch(`${server.url}api/decisions/0004`, { method: "PUT", headers: { "Content-Type": "application/json", "X-DP-Model": `draft:${id}` }, body: JSON.stringify({ status: "accepted" }) });
     await page.goto(`${server.url}#/d/${KEY}?m=draft%3A${id}&c=base&p=decisions/0003`);
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "context");
     await page.getByTestId("decision-context").fill("Half a thought");
     await page.getByTestId("change-0004").click();
     await expect(page.getByTestId("dialog")).toContainText("This decision has changes that are not saved.");
@@ -319,7 +318,7 @@ test.describe("unsaved-work guard", () => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "context");
     await page.getByTestId("decision-context").fill("Half a thought");
     await page.getByTestId("decision-new").click();
     await expect(page.getByTestId("dialog")).toContainText("This decision has changes that are not saved.");

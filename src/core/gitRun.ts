@@ -194,3 +194,33 @@ export function blobBytes(cwd: string, ids: readonly string[], maxBuffer?: numbe
   }
   return out;
 }
+
+/**
+ * The contents of files by a name of git's (`<commit>:./<path>`, the path from `cwd`), from one git process, in the order asked; null for
+ * one that is not there, or whose content is not in this clone. A name with a line feed is not asked for: it would be more than one question.
+ * Reading ends at an answer that is no such line: the rest is null. Throws when git fails, or gives more than 128 MB.
+ */
+export function blobsNamed(cwd: string, names: readonly string[]): (Buffer | null)[] {
+  const out: (Buffer | null)[] = names.map(() => null);
+  const asked = names.flatMap((name, i) => (name.includes("\n") ? [] : [{ name, i }]));
+  if (!asked.length) return out;
+  const bytes = catFile(
+    cwd,
+    "--batch",
+    asked.map((a) => a.name),
+  );
+  let at = 0;
+  for (const { i } of asked) {
+    const nl = bytes.indexOf(10, at);
+    if (nl < 0) break;
+    const line = bytes.subarray(at, nl).toString("utf-8");
+    at = nl + 1;
+    if (line.endsWith(" missing")) continue;
+    const found = /^[0-9a-f]+ (\w+) (\d+)$/.exec(line);
+    const n = Number(found?.[2]);
+    if (!found || !Number.isSafeInteger(n) || at + n > bytes.length) break;
+    if (found[1] === "blob") out[i] = bytes.subarray(at, at + n);
+    at += n + 1;
+  }
+  return out;
+}

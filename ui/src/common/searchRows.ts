@@ -106,6 +106,8 @@ export interface SearchRow {
   kind: string;
   /** Another place in the file of the row above it. */
   under?: true;
+  /** What it is made with, said behind `kind`. */
+  technologies?: readonly string[];
   target: SearchTarget;
 }
 
@@ -199,11 +201,18 @@ export function searchIndex(state: AppState, iconOf: SearchIndex["iconOf"]): Sea
 const group = <T>(id: GroupId, things: readonly T[], rowOf: (thing: T) => SearchRow, max = SHOWN): SearchGroup[] =>
   things.length ? [{ id, title: GROUP_TITLE[id], rows: things.slice(0, max).map(rowOf), more: Math.max(0, things.length - max), total: things.length, most: Infinity }] : [];
 
-const withTechnology = (kind: string, technologies: readonly string[]): string => (technologies.length ? `${kind} · ${technologies.join(", ")}` : kind);
-
 function elementRow(index: SearchIndex, e: AppState["elements"][number]): SearchRow {
-  const kind = withTechnology(KIND_LABEL[e.kind], e.technologies);
-  return { id: `element:${e.id}`, testId: `result-${e.id}`, icon: index.iconOf(e.kind, e.archType), label: e.name, where: index.pathOf(e.id), kind, target: { to: "element", id: e.id } };
+  const { kind, technologies } = e;
+  return {
+    id: `element:${e.id}`,
+    testId: `result-${e.id}`,
+    icon: index.iconOf(kind, e.archType),
+    label: e.name,
+    where: index.pathOf(e.id),
+    kind: KIND_LABEL[kind],
+    technologies,
+    target: { to: "element", id: e.id },
+  };
 }
 
 const endsOf = (index: SearchIndex, r: Relationship): string => `${index.nameOf(r.sourceId)} → ${index.nameOf(r.destinationId)}`;
@@ -215,7 +224,8 @@ const lineRow = (index: SearchIndex, r: Relationship): SearchRow => ({
   label: r.description || "No label",
   ...(r.description ? {} : { unnamed: true }),
   where: endsOf(index, r),
-  kind: withTechnology("Line", r.technologies),
+  kind: "Line",
+  technologies: r.technologies,
   target: { to: "line", id: r.id },
 });
 

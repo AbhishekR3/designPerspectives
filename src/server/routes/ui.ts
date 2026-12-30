@@ -19,7 +19,7 @@ export function registerUi(app: Hono): void {
       const insideUi = f.startsWith(path.resolve(ui) + path.sep);
       const stat = rel && insideUi && fs.existsSync(f) ? fs.statSync(f) : null;
       if (stat?.isFile()) {
-        // Asset names are fixed (app.js, app.css, diagram-layout.js), so the browser must check each time
+        // Asset names are fixed (app.js, app.css, diagram-layout.js, the typeface), so the browser must check each time
         // whether its copy is current: the ETag changes whenever the file does, and an unchanged file
         // answers 304 with no body.
         const etag = `"${stat.size.toString(36)}-${Math.trunc(stat.mtimeMs).toString(36)}"`;

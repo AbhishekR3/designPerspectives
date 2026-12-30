@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { fixedKey } from "../../src/core/credentials.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
+import { HISTORY_ITEMS_MAX } from "../../src/shared/types.js";
 import { Client, client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const hasGit = (() => {
@@ -41,11 +42,35 @@ describe.runIf(hasGit)("history", () => {
     expect(first.changes[0].parent).toBeNull();
     expect(first.changes[0].summary.added).toBeGreaterThan(20); // the whole demo, from nothing
     expect((await ok(c.get("/api/history", { limit: "1" }))).commits).toHaveLength(1);
-    // The list is cut at 12 and the summary is not, so the page can say how many more there are: both count the same things.
+    // The list is cut at 100 and the summary is not, so the page can say how many more there are: both count the same things.
     const total = (ch: any) => ch.summary.added + ch.summary.changed + ch.summary.removed;
-    expect(first.changes[0].items).toHaveLength(12);
-    expect(total(first.changes[0])).toBeGreaterThan(12);
+    expect(first.changes[0].items).toHaveLength(HISTORY_ITEMS_MAX);
+    expect(total(first.changes[0])).toBeGreaterThan(HISTORY_ITEMS_MAX);
     expect(latest.changes[0].items).toHaveLength(total(latest.changes[0]));
+  });
+
+  it("compares a merge with the side it was merged into", async () => {
+    const dir = demoDir();
+    const said = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf-8" }).trim();
+    const c = client(dir);
+    const commit = (subject: string) => {
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", subject);
+    };
+    git(dir, "init", "-q", "-b", "main");
+    commit("Start");
+    git(dir, "switch", "-q", "-c", "side");
+    await ok(c.post("/api/decisions", { title: "Move to Postgres" }));
+    commit("On the side");
+    git(dir, "switch", "-q", "main");
+    await ok(c.patch("/api/elements/database", { description: "Now on Postgres" }));
+    commit("On main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Join", "side");
+    const { commits } = await ok(c.get("/api/history"));
+    expect(commits.map((x: any) => x.subject).sort()).toEqual(["Join", "On main", "On the side", "Start"]);
+    for (const x of commits) expect(x.changes[0].parent, x.subject).toBe(x.subject === "Start" ? null : said("rev-parse", `${x.sha}^1`));
+    const join = commits.find((x: any) => x.subject === "Join").changes[0];
+    expect(join.items.map((x: any) => [x.type, x.change])).toEqual([["decision", "added"]]);
   });
 
   it("a hub: one list across projects, each commit with the projects it changed", async () => {

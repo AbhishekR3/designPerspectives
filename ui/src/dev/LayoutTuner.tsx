@@ -56,10 +56,11 @@ function warnings(l: LayoutLimits): string[] {
   if (l.rightDefaultMin > l.rightDefaultMax) out.push("Right panel default minimum is above its default maximum.");
   if (l.canvasSmFrom >= l.canvasMdFrom) out.push("Canvas sm from is not below canvas md from.");
   if (l.canvasMdFrom >= l.canvasLgFrom) out.push("Canvas md from is not below canvas lg from.");
+  if (l.middleFrom >= l.nearFrom) out.push("Diagram middle from is not below diagram near from.");
   return out;
 }
 
-const shown = (k: LimitKey, v: number): string => (LIMIT_INFO[k].unit === "share" ? `${v} (${Math.round(v * 10000) / 100}%)` : `${v} px`);
+const shown = (k: LimitKey, v: number): string => (LIMIT_INFO[k].unit === "px" ? `${v} px` : `${v} (${Math.round(v * 10000) / 100}%)`);
 
 const box: CSSProperties = { position: "fixed", bottom: 8, zIndex: "calc(var(--z-tooltip) + 1)", fontSize: 12, color: "var(--text)" };
 const buttonStyle: CSSProperties = {
@@ -255,7 +256,7 @@ function Tuner() {
                 aria-label="Values to copy"
                 value={fallback}
                 rows={10}
-                style={{ ...inputStyle, width: "100%", boxSizing: "border-box", fontFamily: "monospace", marginBottom: 6 }}
+                style={{ ...inputStyle, width: "100%", boxSizing: "border-box", fontFamily: "var(--font-mono)", marginBottom: 6 }}
                 onFocus={(e) => e.currentTarget.select()}
               />
             )}

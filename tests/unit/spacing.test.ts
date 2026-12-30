@@ -13,6 +13,7 @@ const OWN: Record<string, string> = {
   "overlays.css .flow-card margin-right": "takes no room in its row, so that the tools stay beside the flow button",
   "dialogs.css .modal-backdrop.top padding-top": "where the search box hangs in the window",
   "home.css .hub-main .home-head padding-right": "room for the bell",
+  "home.css :where(:root[data-narrow]) .hub-rail padding-right": "room for the bell, which is above the rail there",
   "pages.css .ref-page-hub .page-head padding-right": "room for the bell",
   "pages.css .rule-body padding": "under the title of the rule, past its switch",
 };

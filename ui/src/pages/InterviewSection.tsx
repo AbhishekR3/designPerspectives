@@ -87,7 +87,12 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
           <p data-testid="iv-end">{endText(section.counts, !v.locked && canBuild(section))}</p>
           {open !== null && !v.locked && (
             <div className="row">
-              <button type="button" className={section.counts.left > 0 ? "primary" : undefined} onClick={() => void go(interviewPath(section.id, open), { replace: true })} data-testid="iv-first-open">
+              <button
+                type="button"
+                className={section.counts.left > 0 && !section.draft ? "primary" : undefined}
+                onClick={() => void go(interviewPath(section.id, open), { replace: true })}
+                data-testid="iv-first-open"
+              >
                 Go to the first open question
               </button>
             </div>

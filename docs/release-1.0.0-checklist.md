@@ -103,7 +103,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 - [ ] **Benchmarks** ([Wave 35](waves/wave-35-benchmarks.md)): performance, security, deployability and fit for the software development life cycle. The benchmark numbers are in the README and the release notes, each with its N, method and date; no number a run did not produce, and none compared with other tools.
 - [ ] **Failure modes** in manual test plan section 22 and **concurrency** in section 21 are walked, including two browser tabs and a change on disk while the server runs.
 - [ ] The demo tour runs from a fresh install without a step that needs a file outside the package (`npm run dp -- serve --demo`).
-- [ ] Open the demo on two machines and look at the diagrams: label sizes and line routing are estimates and fonts differ (U19).
+- [ ] Open the demo on two machines and look at the diagrams: label sizes and line routing are estimates. dp ships its typeface, so only code and characters that it does not have may look different (U19).
 - [ ] **Before publishing:** open real diagrams, note what looks wrong in the lines, and decide whether line routing stage 2 is needed (CAN-06; the moment for it is the owner's real-diagram walk in [Wave 28](waves/wave-28-quality-for-1-0.md)).
 - [ ] The "0 projects" screen seen once is understood or confirmed gone (U22). The demo's checklist rule that fails on purpose is decided (U23).
 - [ ] **Starter checklists (REC-05).** Read every item of the three starter lists, _Starting a project_, _Importing a codebase_ and _Clear diagrams_ (33 distinct items), and each of the 16 rules as a first-time user: the wording is clear, each item does what it says, and a rule's "done" matches its text. Review the permission rule: a person with the `checklist` permission can change the checklist and others only read it, on a signed-in server and in a hub. Run the three lists on the demo and on one real project. Write the date and the result.
@@ -154,7 +154,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] BMO gives more right answers than in December 2026: section 4, "BMO"; how is open (OQ-COD-5 in [open_questions.md](open_questions.md)).
 - [x] BMO on by default (A2): [Wave 25](waves/wave-25-review.md).
 - [ ] How dp compares with similar tools: the research step in section 8 (kept outside the repository).
-- [ ] Overall UI improvement: [Wave 32](waves/wave-32-review.md) is built (32a: the layout limits in one file and a development tuning panel; 32b: the polish pass and a light theme). [Wave 38](waves/wave-38-ui-revamp.md), the rest of the revamp, runs before the accessibility audit.
+- [ ] Overall UI improvement: [Wave 32](waves/wave-32-review.md) is built (32a: the layout limits in one file and a development tuning panel; 32b: the polish pass and a light theme). [Wave 38](waves/wave-38-review.md), the rest of the revamp, is built too (38a: the canvas; 38b: the pages; 38c: the look). The accessibility audit (Wave 28b) comes after it.
 - [ ] The real-run gate of [Wave 1](waves/wave-01-review.md) comes first, then Wave 30's evaluation.
 - [x] Metrics such as instability: [Wave 7](waves/wave-07-review.md) computes coupling, instability and cycles from the model, with a Metrics page and a tab of figures from the code scan; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
 - [x] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-review.md) has the characteristics table with needed and current stars, Extensibility as a rated quality in new projects, and vitality as five separate figures, not a row and not one number.
@@ -187,7 +187,7 @@ The owner's list, one line each, with where it is planned today.
 
 ## 9. Repository and legal
 
-- [ ] `LICENSE` is MIT and the `package.json` license field agrees; third-party licences of bundled code (UI build, demo model) are compatible and credited. [Proposal: run a licence listing over production dependencies.]
+- [ ] `LICENSE` is MIT and the `package.json` license field agrees; third-party licences of bundled code (UI build, demo model) are compatible and credited. For the page this is `static/assets/licences.txt` (also under **Help**, **Licences**): `npm run licences` in a clean clone changes nothing, and a build stops when a package is missing in it. [Proposal: the same listing over the packages of the server, which npm installs with their own licence files.]
 - [ ] **Before publishing:** have someone who knows licensing check the demo's Apache-2.0 handling: the licence file `demo/LICENSE-APACHE-2.0`, which demo files derive from the example, and whether the source example has a NOTICE text to repeat.
 - [ ] No reference book (PDF) and no superseded plan is committed. _Fact:_ CLAUDE.md, Working rules.
 - [ ] No other product is named or compared in repository files, commit messages or pull requests (search the repository before the tag). _Fact:_ CLAUDE.md, Working rules.

@@ -154,7 +154,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
             <button onClick={() => setRestoring(true)} data-testid="cred-restore">
               Restore…
             </button>
-            <button className="primary" onClick={() => setAdding(true)} data-testid="credential-new">
+            <button className={adding ? undefined : "primary"} onClick={() => setAdding(true)} data-testid="credential-new">
               <Icon name="plus" size={14} /> Add a credential
             </button>
           </>
@@ -181,7 +181,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
-        <EmptyPage title="No credentials yet" testId="credentials-empty">
+        <EmptyPage title="No credentials yet" picture="keys" testId="credentials-empty">
           BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.
         </EmptyPage>
       ) : (
@@ -423,7 +423,7 @@ function RotateForm({ credential: c, onCancel, onSave }: { credential: Credentia
   );
   const buttons = (
     <>
-      <button type="submit" className="small primary" disabled={busy || !v.trim()} aria-busy={busy}>
+      <button type="submit" className="small" disabled={busy || !v.trim()} aria-busy={busy}>
         Save
       </button>
       <button type="button" className="small ghost" onClick={async () => (await confirmLeave()) && onCancel()}>

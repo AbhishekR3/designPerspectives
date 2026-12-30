@@ -243,10 +243,10 @@ function ReasonForm({
         Kept in the model with your name and the date. It shows in dp diff and in drafts.
       </span>
       <div className="finding-actions">
-        <button type="submit" className="primary small" disabled={!text.trim()} aria-busy={busy} data-testid="finding-save">
+        <button type="submit" className="small" disabled={!text.trim()} aria-busy={busy} data-testid="finding-save">
           Save
         </button>
-        <button type="button" className="small" onClick={() => void cancel()} data-testid="finding-cancel">
+        <button type="button" className="ghost small" onClick={() => void cancel()} data-testid="finding-cancel">
           Cancel
         </button>
       </div>

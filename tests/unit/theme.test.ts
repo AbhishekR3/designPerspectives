@@ -1,6 +1,7 @@
 /** The dark and the light theme (MOD-14): which one is on, that every colour of the stylesheet is a token of both, and that what is written and drawn can be seen in both. */
 import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { boxLook } from "../../ui/src/canvas/looks.js";
 import { COLOURS, contrast, shownColour, THEMES, visibleOn, type Theme } from "../../ui/src/colours.js";
 
 const styles = new URL("../../ui/src/styles/", import.meta.url);
@@ -51,6 +52,7 @@ const TEXT: [string, string[]][] = [
   ["muted", [...SURFACES, "accent-bg", "current-bg", "chip-bg", "step-bg", "well", "warn-bg", "good-bg", "tag-bg", "edge-label-bg"]],
   ["link", [...SURFACES, "accent-bg", "warn-bg", "chip-bg", "step-bg"]],
   ["accent", [...SURFACES, "accent-bg", "current-bg", "step-bg"]],
+  ["select", [...SURFACES, "current-bg"]],
   ["danger", SURFACES],
   ["amber", [...SURFACES, "warn-bg"]],
   ["green", SURFACES],
@@ -67,7 +69,7 @@ const TEXT: [string, string[]][] = [
   ["tag-text", ["tag-bg"]],
   ["chip-text", ["chip-bg", "chip-hover"]],
   ["well-text", ["well"]],
-  ["on-primary", ["primary", "primary-hover", "accent-fill", "test-fill"]],
+  ["on-primary", ["primary", "primary-hover", "test-fill"]],
   ["on-amber", ["amber"]],
   ["on-danger", ["danger"]],
   ["bg", ["accent", "amber", "green", "muted"]],
@@ -106,6 +108,17 @@ describe.each(THEMES)("in the %s theme", (theme) => {
     for (const [what, list] of Object.entries(drawn))
       for (const colour of list) for (const on of [c.ground, c.card, c.externalCard]) expect(contrast(colour, on)!, `${what}: ${colour} on ${on}`).toBeGreaterThanOrEqual(3);
     for (const quiet of [c.derivedLine, c.flowPast]) expect(contrast(quiet, c.ground)!, quiet).toBeGreaterThanOrEqual(3);
+  });
+  test("the outline of what is selected can be seen on the canvas and beside each kind of box, and it is not the colour of a warning", () => {
+    const select = t.get("--select")!;
+    const plain = { archType: "", external: false, style: {} };
+    const boxes = Object.keys(c.kindHue).flatMap((kind) =>
+      [true, false].flatMap((colourful) => [false, true].map((external) => boxLook({ ...plain, external, kind: kind as "container" }, { colourful }, c).fill)),
+    );
+    for (const on of [t.get("--bg")!, t.get("--edge-label-bg")!, ...boxes]) expect(contrast(select, on)!, on).toBeGreaterThanOrEqual(3);
+    // One accent for the focus, the selection and the running flow.
+    expect(select).toBe(t.get("--accent"));
+    expect(select).not.toBe(t.get("--amber"));
   });
   test("the border of a field can be seen on every surface", () => {
     // In the dark theme it is as it was before there was a light one, and too weak.

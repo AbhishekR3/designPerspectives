@@ -14,6 +14,7 @@ import { CatalogPage } from "./CatalogPage";
 import { CredentialsPage } from "./CredentialsPage";
 import { HistoryPage } from "./HistoryPage";
 import { HomePage } from "./HomePage";
+import { HubHelp } from "./HubHelp";
 import { PeoplePage } from "./PeoplePage";
 import { HubReferencePage } from "./ReferencePage";
 
@@ -78,6 +79,7 @@ export function HubShell({ hub, page, hash, onSignOut, onChanged }: { hub: HubIn
         {page === "history" && <HistoryPage hub={hub} />}
         <div className="hub-bell">
           <NotificationBell className="float-btn icon" />
+          <HubHelp dp={hub.dp} />
         </div>
         <div className="hub-toasts">
           <Toasts />

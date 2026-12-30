@@ -80,7 +80,8 @@ export function CanvasStickies({ diagram }: { diagram: Diagram }) {
     if (!s) return;
     handled.current = f.seq;
     const p = pointOf(spaceNow(), s.on, s);
-    void rf.setCenter(p.x + STICKY_W / 2, p.y + 30, { zoom: rf.getZoom(), duration: 200 });
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    void rf.setCenter(p.x + STICKY_W / 2, p.y + 30, { zoom: rf.getZoom(), duration: still ? 0 : 200 });
     if (f.edit && canEdit) setEditing(s.id);
     else
       window.setTimeout(() => {

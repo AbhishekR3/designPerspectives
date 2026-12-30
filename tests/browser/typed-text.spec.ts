@@ -1,7 +1,7 @@
 /** Text a person typed is not lost without a word (Wave 32b, CAN-11): a new decision's title, an assumption that was not added yet, and what a refused save of a row, a table cell, a name on the diagram or the workspace's name held. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
+import { api, expect, node, openDiagram, openPart, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const BOX = "web-application";
@@ -44,9 +44,8 @@ test("the title of a new decision is asked about by each way out of the form, an
   }
   // Made: nothing is asked, and the new decision is open.
   await page.getByTestId("decision-new-create").click();
-  await expect(page.getByTestId("decision-editor")).toBeVisible();
-  await expect(page.getByTestId("decision-title")).toHaveValue("Keep the queue");
-  await page.getByTestId("decision-cancel").click();
+  await expect(page.getByTestId("decision-record").getByRole("heading", { name: "Keep the queue" })).toBeVisible();
+  await expect(page.getByTestId("decision-add-context")).toBeFocused();
   // Discarded, the form goes and the decision that was picked is there. With no title nothing is asked.
   await page.getByTestId("decision-new").click();
   await title.fill("Not this one");
@@ -67,7 +66,7 @@ test("Save takes along an assumption that is typed and not added yet; one that c
   await openDiagram(page, KEY);
   await page.getByTestId("open-decisions").click();
   await page.getByTestId("decision-0002").click();
-  await page.getByTestId("decision-edit").click();
+  await openPart(page, "assumptions");
   const typed = page.getByTestId("decision-assumption-new");
   await typed.fill("One region is enough");
   await page.route("**/api/checklist", (r) => (r.request().method() === "POST" ? r.fulfill({ status: 422, json: { detail: "The checklist is full." } }) : r.fallback()));

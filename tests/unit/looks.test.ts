@@ -166,7 +166,7 @@ describe("lineLook", () => {
     expect(lineLook({ ...plain, highlight: "past" })).toMatchObject({ stroke: dark.flowPast, strokeWidth: 2 });
     expect(lineLook({ ...plain, changeColor: "#ef4444", ghost: true })).toMatchObject({ stroke: "#ef4444", strokeWidth: 2.2, strokeDasharray: "3 5", opacity: 0.6 });
     expect(lineLook({ ...plain, dimmed: true }).opacity).toBe(0.2);
-    expect(lineLook(plain, true)).toMatchObject({ stroke: "#f59e0b", strokeWidth: 3 });
+    expect(lineLook(plain, true)).toMatchObject({ stroke: dark.selected, strokeWidth: 3 });
   });
 });
 
@@ -251,7 +251,7 @@ describe("the stylesheet draws the same", () => {
       ["--muted", c.muted],
       ["--line-strong", c.rule],
       ["--accent", c.flowCurrent],
-      ["--amber", c.selected],
+      ["--select", c.selected],
       ["--tag-text", c.boxText],
     ] as const)
       expect(tokens.get(token), token).toBe(colour);

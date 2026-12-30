@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { exportAssetsDir } from "../../src/core/project.js";
-import { confirmDialog, expect, openDiagram, sizeTo, test as base, type Server } from "./fixtures.js";
+import { confirmDialog, expect, openDiagram, openPart, sizeTo, test as base, type Server } from "./fixtures.js";
 
 const test = base.extend<{ built: void }>({
   localAdmin: true,
@@ -257,6 +257,77 @@ test.describe("“Show it” leads to the very text", () => {
       await goTo(page, name, n);
       await back(page).click();
       await expect(report(page)).toBeVisible();
+    }
+  });
+
+  test("of a part of a decision whose form is open: the very row in it, and the whole form once its rows were changed", async ({ page, server }) => {
+    const decision = (name: string, edit: (text: string) => string) => {
+      const at = file(server, `decisions/${name}.md`);
+      fs.writeFileSync(at, edit(fs.readFileSync(at, "utf-8")));
+    };
+    decision("0003-build-statements-in-a-nightly-batch-not-a", (t) => t.replace("Product asks for intraday statements", `Product asks for ${key(2)}`));
+    decision("0004-choose-a-fraud-scoring-provider", (t) => t.replace("Not tested on our payments yet.", `Its key is ${key(3)}`));
+    decision("0006-mask-personal-data-before-it-leaves-the-bank-s-own", (t) => t.replace("sample_code/pipeline/mask_pii.py#L3-L7", `sample_code/${key(4)}.py`));
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await openExport(page);
+    await make(page);
+    // Not the title: its field closes when it is left.
+    for (const [id, part, n, focused] of [
+      ["0003", "triggers", 2, "decision-trigger-1-text"],
+      ["0004", "alternatives", 3, "decision-alt-1-name"],
+      ["0006", "links", 4, "decision-link-1-target"],
+    ] as const) {
+      await goTo(page, new RegExp(`^The text of decision ${id}`), n);
+      await openPart(page, part);
+      await back(page).click();
+      await goTo(page, new RegExp(`^The text of decision ${id}`), n);
+      await expect(page.getByTestId(focused)).toBeFocused();
+      if (part !== "links") await back(page).click();
+    }
+    // The first link is taken out and not saved: the place of the second one says nothing now.
+    await page.getByTestId("decision-link-row-0").getByRole("button", { name: "Remove this link" }).click();
+    await back(page).click();
+    await showButton(page, "decision 0006").click();
+    await expect(page.locator('[data-lit][data-part="links"]')).toHaveCount(1);
+    await expect(page.getByTestId("toast-report")).toContainText("It stands in architecture/decisions/0006-");
+  });
+
+  test("of a decision or a reference note whose place a form has taken: the form is left, and what is typed in it is asked about", async ({ page, server }) => {
+    const decision = file(server, "decisions/0004-choose-a-fraud-scoring-provider.md");
+    fs.writeFileSync(decision, fs.readFileSync(decision, "utf-8").replace("Not tested on our payments yet.", `Its key is ${key(1)}`));
+    fs.appendFileSync(file(server, "reference/cqrs.md"), `\n## My notes\nTry it with ${key(2)}\n`);
+    await page.reload();
+    await openDiagram(page, "landscape");
+    await openExport(page);
+    await make(page);
+    for (const [open, form, field, name, n] of [
+      ["decision-new", "decision-new-form", "decision-new-title", /^The text of decision 0004/, 1],
+      ["reference-edit", "reference-editor", "reference-field-summary", /^The text of the reference note cqrs/, 2],
+      ["reference-new", "reference-editor", "reference-field-summary", /^The text of the reference note cqrs/, 2],
+    ] as const) {
+      await goTo(page, name, n);
+      await page.getByTestId(open).click();
+      await expect(page.getByTestId(form)).toBeVisible();
+      await back(page).click();
+      await goTo(page, name, n);
+      await expect(page.getByTestId(form)).toHaveCount(0);
+
+      // With a text in it: “Cancel” keeps the person in the report, and the form as it is.
+      await page.getByTestId(open).click();
+      await page.getByTestId(field).fill("Half written");
+      await back(page).click();
+      const row = rows(page).filter({ has: page.locator("div").filter({ hasText: name }) });
+      await row.getByRole("button", { name: /^Show it: / }).click();
+      await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+      await page.getByTestId("dialog-cancel").click();
+      await expect(report(page)).toBeVisible();
+      await expect(page.getByTestId(field)).toHaveValue("Half written");
+      await row.getByRole("button", { name: /^Show it: / }).click();
+      await confirmDialog(page);
+      await expect.poll(() => shown(page)).toContain(key(n));
+      await expect(page.getByTestId(form)).toHaveCount(0);
+      await back(page).click();
     }
   });
 

@@ -5,7 +5,8 @@
  * (referenceRoute.ts), so Back and Forward go from note to note, and a rule of the Rules page can link to one.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { flushSync } from "react-dom";
 import { ruleDef } from "../../../src/shared/rules";
 import { api } from "../api";
 import { rulesOfNote } from "../common/rulesText";
@@ -13,6 +14,7 @@ import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { errorMessage, notify } from "../common/notify";
+import { confirmScope } from "../common/unsavedRegistry";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { TagInput } from "../panels/formParts";
 import { noteAt, noteOfHash, notePage, readNote } from "./referenceRoute";
@@ -40,6 +42,8 @@ interface Props {
   onAt(at: string | null, o?: { saved?: boolean; replace?: boolean }): void;
   /** Show a rule on the Rules page; absent where there is none (a hub's own page, a static export). */
   onOpenRule?(rule: string): void;
+  /** A form that stands in the place of what this page shows is left, which asks first when something is typed in it. Set while the page is there; the answer: whether it is gone. */
+  leaveForm?: MutableRefObject<(() => Promise<boolean>) | null>;
 }
 
 /** The hub's own page (`#/reference`), which keeps its address itself. */
@@ -62,7 +66,7 @@ export function HubReferencePage({ readOnly }: { readOnly: boolean }) {
   return <ReferencePage mode="hub" readOnly={readOnly} at={at} onAt={go} />;
 }
 
-export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpenRule }: Props) {
+export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpenRule, leaveForm }: Props) {
   const hub = mode === "hub";
   const [list, setList] = useState<ReferenceListResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -142,6 +146,17 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
     setEditing(null);
     window.setTimeout(() => document.activeElement === document.body && root.current?.querySelector<HTMLElement>(`[data-testid="${from}"]`)?.focus(), 0);
   };
+
+  useEffect(() => {
+    if (!leaveForm) return;
+    leaveForm.current = async () => {
+      if (!editing) return true;
+      if (!(await confirmScope("page:reference"))) return false;
+      flushSync(() => setEditing(null));
+      return true;
+    };
+    return () => void (leaveForm.current = null);
+  });
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
   const explain = canEdit ? `${EXPLAIN} Edit or delete them freely.` : EXPLAIN;
@@ -263,7 +278,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
               </button>
             )}
             <button
-              className="primary"
+              className={editing !== null || (empty && starterLeft > 0) ? undefined : "primary"}
               onClick={() => setEditing("new")}
               disabled={busy || editing !== null}
               title={editing === null ? undefined : "Save or cancel the note that is open first"}
@@ -331,6 +346,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {empty && !editing && (
             <EmptyPage
               title="No reference notes yet"
+              picture="document"
               testId="reference-empty"
               actions={
                 canEdit &&

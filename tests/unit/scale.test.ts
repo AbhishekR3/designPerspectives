@@ -1,4 +1,4 @@
-/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search, index and check key code within time budgets. */
+/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search, index and check key code within time budgets, and so do the pages Model, Dependencies, Home, History and Decisions. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -26,7 +26,20 @@ import { queryWords } from "../../src/assistant/retrieval/query.js";
 import { bringUpToDate, INDEX_BYTES_MAX, rank, type UpToDate } from "../../src/assistant/retrieval/search.js";
 import { WordStore } from "../../src/assistant/retrieval/store.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, CHARS_KEY, CODE_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import {
+  ACCESS_KEY,
+  buildIndex,
+  CHARS_KEY,
+  CODE_KEY,
+  createElement,
+  DATA_KEY,
+  deleteElement,
+  elementSummary,
+  relationshipSummary,
+  setPinned,
+  setProp,
+  updateElement,
+} from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { defaultIntake } from "../../src/import/intake.js";
@@ -41,13 +54,19 @@ import {
   CHECKLIST_RULES,
   type AppState,
   type BatchAnswer,
+  type BmoFindHit,
   type BmoTalk,
   type CharacteristicsResponse,
   type CommitState,
+  type DecisionHistory,
   type DesignReviewResponse,
   type Diagram,
   type DiagramNode,
+  type FindCounts,
   type FindingsResponse,
+  type HistoryList,
+  type HomeDiagrams,
+  type HomeSummary,
   type HubFoldersAnswer,
   type HubInfo,
   type ImportFile,
@@ -66,7 +85,12 @@ import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { diagramKey, drawnParts, pictureHeading } from "../../ui/src/common/diagramKey.js";
 import { leadsToIndex, type LeadsToInput } from "../../ui/src/common/leadsTo.js";
-import { neighboursOf } from "../../ui/src/common/neighbours.js";
+import { elementFilters, elementRows, flowRows, found, lineFilters, lineRows, orderOf, placed, technologyRows } from "../../ui/src/common/modelTables.js";
+import { neighboursOf, sidesOf } from "../../ui/src/common/neighbours.js";
+import { instantGroups, laterGroups, searchIndex } from "../../ui/src/common/searchRows.js";
+import { sortedBy } from "../../ui/src/common/tableSort.js";
+import { boxFit, roomIn, techWidth } from "../../ui/src/canvas/boxFit.js";
+import { detailSizes } from "../../ui/src/canvas/detail.js";
 import { selectionFocus } from "../../ui/src/canvas/selectionFocus.js";
 import { COLOURS } from "../../ui/src/colours.js";
 import { overlayOf, techColors, type OverlaySpec } from "../../ui/src/colourOverlays.js";
@@ -79,7 +103,21 @@ import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPar
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Talk } from "./talkFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
-import { CODE_SIZE, hashFolder, largeCodeTree, largeWorkspace, scaleFactor, SIZE_L, SIZE_M, wordyCodeTree, writeLargeProject } from "./largeModel.js";
+import {
+  changesOf,
+  CODE_SIZE,
+  decisionChangesOf,
+  hashFolder,
+  largeCodeTree,
+  largeHistory,
+  largeWorkspace,
+  scaleFactor,
+  SIZE_L,
+  SIZE_M,
+  wordyCodeTree,
+  writeDecisions,
+  writeLargeProject,
+} from "./largeModel.js";
 
 /**
  * Time budgets in milliseconds: three times the time measured on the first run on the reference machine, so a slow
@@ -202,6 +240,24 @@ const BASE_BUDGET = {
   moveLarge: 1_300, // measured 431 to 535 ms: a component moved to another container (2,645 to 2,875 ms before)
   listLarge: 1_400, // measured 455 to 589 ms: POST /api/edits with 500 changes (4,556 to 4,755 ms before)
   callFar: 250, // measured 25 to 27 ms: a list of 499,000 numbers in each, 7.5 MB with its line numbers once it is laid out, so the bodies are left out before any look at them; floor
+  // Wave 38, arm64, Apple M6, 2026-12-30, eight runs, load average 3: what the pages Model and Dependencies, the search and the home page work
+  // out on model L. 3x, and the 250 ms floor where that is less.
+  tableRows: 250, // measured 32 to 33 ms: the rows of the four tables of the page Model, and what each filter lets through; floor
+  tableSort: 250, // measured 16 to 17 ms: 20,010 lines sorted by their label and searched, as for each letter typed there; floor
+  dependencies: 250, // measured 24 to 25 ms: the two sides of the page Dependencies for each of the 10 systems; floor
+  searchTyped: 250, // measured 57 to 66 ms: the rows of the search for each letter of "operation", and those of the server's answer; floor
+  searchFind: 360, // measured 115 to 118 ms: GET /api/find as the search asks (168 to 173 ms when every word of the model was indexed, not only those searched)
+  boxTexts: 250, // measured 85 to 95 ms: what fits into 5,020 boxes, and the sizes of their texts for the levels of a diagram far out; floor
+  homeDiagrams: 280, // measured 91 to 96 ms: GET /api/home/diagrams with 8 diagrams (343 to 360 ms when each one went through the whole model again)
+  homePins: 620, // measured 200 to 212 ms: the first GET /api/home of an app, which opens the model, with 6 pins, of which a card draws 3
+  pin: 420, // measured 134 to 140 ms: PUT /api/diagrams/:key/pin
+  // The same day: model M in a repository with 21 commits, and a decision with 31 of 1,001 commits.
+  historyFirst: 2_700, // measured 876 to 919 ms: GET /api/history, 20 commits with 100 changes each, first look (each version is read from git and compared)
+  historyAgain: 250, // measured 48 to 51 ms: the same again; floor
+  historySeen: 7_600, // measured 2,464 to 2,515 ms: the first look of a person whose role cannot see 100 of the components
+  decisionHistory: 250, // measured 28 to 32 ms: GET /api/decisions/:id/history, the last 30 commits; floor
+  decisionHistorySeen: 3_300, // measured 1,061 to 1,099 ms: the first look with that role, 10 commits, for each of which the whole model is read
+  decisions: 250, // measured 38 to 39 ms: a part of one of 300 decisions saved, and the list of all; floor
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -846,6 +902,174 @@ describe.skipIf(!RUN_L)('model L for a person whose role has a "Cannot see" list
     saysNothing(after.text);
     const kept = readWorkspace(path.join(root, "architecture", "workspace.json"));
     expect(hidden.filter((id) => !buildIndex(kept).elements.has(id))).toEqual([]);
+  });
+});
+
+describe.skipIf(!RUN_L)("the page Model, Dependencies, the search and the home page on model L (Wave 38)", () => {
+  /** What a person looks at: the landscape, a system, its containers, five containers. */
+  const KEYS = ["landscape", "context-system-01", "containers-system-01", "containers-system-02", "components-s01-c01", "components-s01-c02", "components-s02-c01", "components-s03-c01"];
+  let root: string;
+  let c: Client;
+  let state: AppState;
+  beforeAll(async () => {
+    root = tmp();
+    writeLargeProject(root, SIZE_L);
+    new Project(root).edit((_ws, sc) => KEYS.slice(0, 6).forEach((key) => setPinned(sc, key, true)));
+    c = client(root);
+    state = (await c.get("/api/state")).json() as AppState;
+  });
+
+  it("makes the rows of the tables, and sorts, filters and searches them", { timeout: TIMEOUT }, async () => {
+    const rows = await timedBest("L tables: rows and filters", BUDGET.tableRows, () => {
+      const [elements, lines] = [elementRows(state), lineRows(state)];
+      return { elements, lines, more: [technologyRows(state), flowRows(state)], filters: [elementFilters(state, elements, null), lineFilters(state, lines, null)] };
+    });
+    expect([rows.elements.length, rows.lines.length]).toEqual([5_020, 20_010]);
+    expect(rows.filters.every((f) => f.filters.length > 0)).toBe(true);
+    // What the table of lines works out for one key in its search, sorted by the label.
+    const list = await timedBest("L tables: 20,010 lines sorted and searched", BUDGET.tableSort, () => {
+      const sorted = sortedBy(rows.lines, false, (r) => r.line.description.trim() || null);
+      const keeps = (r: (typeof sorted)[number]) => found("operation 1", [r.line.description, r.line.technology, r.from, r.to]);
+      return placed(orderOf("lines", sorted.filter(keeps), rows.lines), rows.lines, keeps);
+    });
+    expect(list.length).toBeGreaterThan(10_000);
+  });
+
+  it("works out the two sides of the page Dependencies, for every system", { timeout: TIMEOUT }, async () => {
+    const systems = state.elements.filter((e) => e.kind === "softwareSystem");
+    const sides = await timedBest("L dependencies of 10 systems", BUDGET.dependencies, () => systems.map((s) => sidesOf(neighboursOf(state.elements, state.relationships, s.id))));
+    expect(sides).toHaveLength(10);
+    for (const { in: uses, out } of sides) expect(Math.min(uses.length, out.length)).toBeGreaterThan(100);
+  });
+
+  it("finds what is typed letter by letter, in the page and on the server", { timeout: TIMEOUT }, async () => {
+    const word = "operation";
+    const res = await timedBest("L GET /api/find, as the search asks", BUDGET.searchFind, () => c.get("/api/find", { q: word, files: "0", docs: "use", limit: "50" }));
+    const { hits, counts } = res.json() as { hits: BmoFindHit[]; counts: FindCounts };
+    expect(hits).toHaveLength(50);
+    const rows = await timedBest("L search: a word typed letter by letter", BUDGET.searchTyped, () => {
+      const index = searchIndex(state, () => "");
+      let instant = instantGroups(index, "", []);
+      for (let n = 1; n <= word.length; n++) instant = instantGroups(index, word.slice(0, n), []);
+      return [...instant.groups, ...laterGroups(index, word, { hits, counts, files: [] }, instant.found, { roles: true, reference: true })].flatMap((g) => g.rows);
+    });
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  it("works out the texts of every box: what fits close up, and the sizes for the middle and the far level", { timeout: TIMEOUT }, async () => {
+    const names = state.elements.map((e) => `${e.name} of the long names that a real model has`);
+    const technologies = ["Node.js", "PostgreSQL"];
+    const marks = (["cost", "characteristics", "sensitive", "usage", "usedBy", "notes", "tradeoffs", "contract", "code"] as const).map((id) => ({ id, text: "Used by 12 elements" }));
+    const sizes = await timedBest("L texts of 5,020 boxes", BUDGET.boxTexts, () =>
+      names.map((name, i) => {
+        const room = roomIn(["box", "database", "cloud"][i % 3]!, 225, 120);
+        const texts = { name, size: 14, symbol: true, description: `${name}, and what it does for the people who use it.`, more: false, kind: "Container", technologies, marks };
+        return { fit: boxFit(texts, room), ...detailSizes({ ...texts, second: techWidth(technologies), w: room.w, h: room.h, spare: room.spare * 2 }) };
+      }),
+    );
+    expect(sizes.every((s) => s.far.size >= 14 && s.fit.marks.length + s.fit.left.length === 9)).toBe(true);
+  });
+
+  it("draws the pictures of the home page", { timeout: TIMEOUT }, async () => {
+    const id = ((await c.get("/api/hub")).json() as HubInfo).projects[0]!.id;
+    const recent = KEYS.map((key) => `recent=${encodeURIComponent(`${id}/${key}`)}`).join("&");
+    const res = await timedBest("L GET /api/home/diagrams with 8 diagrams", BUDGET.homeDiagrams, () => c.get(`/api/home/diagrams?${recent}`));
+    const { diagrams } = res.json() as HomeDiagrams;
+    expect(diagrams.map((d) => d.key)).toEqual(KEYS);
+    expect(diagrams.every((d) => d.thumb)).toBe(true);
+    const fresh = [client(root), client(root), client(root)];
+    const home = await timedBest("L GET /api/home with 6 pins, first look", BUDGET.homePins, () => fresh.shift()!.get("/api/home"));
+    const card = (home.json() as HomeSummary).projects[0]!;
+    expect(card.pins.length + card.morePins).toBe(6);
+  });
+
+  it("pins a diagram", { timeout: TIMEOUT }, async () => {
+    let pinned = false;
+    const res = await timedBest("L PUT a pin", BUDGET.pin, () => c.put("/api/diagrams/components-s09-c01/pin", { pinned: (pinned = !pinned) }));
+    expect(res.status, res.text).toBe(200);
+  });
+});
+
+describe("the history of model M and of a decision, and 300 decisions (Wave 38)", () => {
+  /** Model M with 21 commits, and the first of 20 decisions with 31 among 1,001. Gil's role cannot see every tenth component. */
+  let model: string;
+  let decided: string;
+  /** dp keeps what it worked out about a commit of a folder, so each first look has a copy of its own. */
+  const signedIn = (root: string, name: string): Promise<Client> => {
+    const copy = path.join(tmp(), "project");
+    fs.cpSync(root, copy, { recursive: true });
+    return new Client(copy).as(name);
+  };
+  beforeAll(() => {
+    // Neither the person's git settings nor their key folder.
+    vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    vi.stubEnv("XDG_CONFIG_HOME", tmp());
+    const project = (): string => {
+      const root = tmp();
+      writeLargeProject(root, SIZE_M);
+      new Project(root).edit((ws) => {
+        for (const [id, el] of buildIndex(ws).elements) if (id.endsWith("-k10")) el.tags += ",secret";
+      });
+      saveRoles(root, [...presetRoles(), { id: "guest", name: "Guest", permissions: [...PROJECT_PERMISSIONS], defaultLens: "architect", cannotSee: ["secret"] }], null);
+      writeTestUsers(root, [
+        { name: "ada", role: "architect" },
+        { name: "gil", role: "guest" },
+      ]);
+      return root;
+    };
+    model = project();
+    largeHistory(model, changesOf(model, 20));
+    decided = project();
+    writeDecisions(decided, 20);
+    largeHistory(decided, decisionChangesOf(decided, 1_000));
+  }, TIMEOUT);
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("answers the History page: the last 20 commits, first and again", { timeout: TIMEOUT }, async () => {
+    const firsts = await Promise.all([1, 2, 3].map(() => signedIn(model, "ada")));
+    let c = firsts[0]!;
+    const first = await timedBest("M GET /api/history, 20 commits, first look", BUDGET.historyFirst, () => (c = firsts.shift()!).get("/api/history"));
+    const { commits } = first.json() as HistoryList;
+    expect(commits).toHaveLength(20);
+    expect(commits.every((e) => e.changes[0]!.items.length === 100)).toBe(true);
+    const again = await timedBest("M GET /api/history, 20 commits, again", BUDGET.historyAgain, () => c.get("/api/history"));
+    expect(again.text).toBe(first.text);
+  });
+
+  it("answers the History page for a role that cannot see a tag", { timeout: TIMEOUT }, async () => {
+    const seen = await Promise.all([1, 2, 3].map(() => signedIn(model, "gil")));
+    const guest = await timedBest("M GET /api/history, 20 commits, first look with a rule", BUDGET.historySeen, () => seen.shift()!.get("/api/history"));
+    expect((guest.json() as HistoryList).commits).toHaveLength(20);
+    expect(guest.text).not.toContain("-k10");
+  });
+
+  it("answers the history of a decision: 30 of 1,001 commits", { timeout: TIMEOUT }, async () => {
+    const ada = await signedIn(decided, "ada");
+    const res = await timedBest("GET /api/decisions/:id/history, 30 of 1,001 commits", BUDGET.decisionHistory, () => ada.get("/api/decisions/0001/history"));
+    const history = res.json() as DecisionHistory;
+    expect([history.commits.length, history.more]).toEqual([30, true]);
+  });
+
+  it("answers the history of a decision for a role that cannot see a tag", { timeout: TIMEOUT }, async () => {
+    const seen = await Promise.all([1, 2, 3].map(() => signedIn(decided, "gil")));
+    const guest = await timedBest("GET /api/decisions/:id/history, first look with a rule", BUDGET.decisionHistorySeen, () => seen.shift()!.get("/api/decisions/0001/history"));
+    const { commits, partial } = guest.json() as DecisionHistory;
+    expect([commits.length, partial]).toEqual([10, true]);
+  });
+
+  it("saves a part of one of 300 decisions, and lists them", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    writeDecisions(root, 300);
+    const c = client(root);
+    let n = 0;
+    const list = await timedBest("M PUT a part of a decision, and GET all 300", BUDGET.decisions, async () => {
+      const saved = await c.put("/api/decisions/0150", { context: `Text ${++n}` });
+      expect(saved.status, saved.text).toBe(200);
+      return c.get("/api/decisions");
+    });
+    expect(list.json()).toHaveLength(300);
   });
 });
 

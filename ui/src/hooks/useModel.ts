@@ -9,7 +9,8 @@ import { isExport } from "../exportMode";
 import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { historyReport, lostApplyText } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
-import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
+import { serverSays } from "../common/serverVersion";
+import { mayMove, unsavedAbout, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import { notShown, versionLabel } from "../common/versions";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangesResponse, Diagram, Selection, UndoneApply } from "../types";
@@ -220,6 +221,7 @@ export function useModel(p: {
       committed.current = versionKeyOf(v);
       if (!started.current) start(s, v);
       tellLost(s);
+      serverSays(s.dp);
       if (keyRef.current) await fetchDiagram(keyRef.current, ep);
       return s;
     } catch (e) {
@@ -567,7 +569,9 @@ export function useModel(p: {
       }
       if (ep !== epoch.current || busy()) return; // something newer has reloaded already, or the person is at work
       // What is typed about a part that is gone would go with its panel: the page stays as it is until the text is saved or given up.
-      if (selectedIsGone(cur, s, selectionRef.current) && (!mayMove({ selection: null }) || unsentText())) {
+      const dec = /[?&]p=decisions\/(\w+)/.exec(window.location.hash)?.[1];
+      const decGone = !!dec && cur.decisions.some((d) => d.id === dec && !d.error) && !s.decisions.some((d) => d.id === dec && !d.error) && unsavedAbout(`decision:${dec}`);
+      if (decGone || (selectedIsGone(cur, s, selectionRef.current) && (!mayMove({ selection: null }) || unsentText()))) {
         if (!heldBack) setError(PART_IS_GONE);
         heldBack = true;
         return;

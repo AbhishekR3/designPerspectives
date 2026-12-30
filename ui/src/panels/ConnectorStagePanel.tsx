@@ -34,7 +34,7 @@ export function StagePanel({ node, ...p }: Common & { node: DiagramNode }) {
       <Fields loose>
         <TextField label="Name" value={st.name} onCommit={(v) => patch({ name: v })} testId="stage-name" part="name" />
         <TextField label="Description" value={st.description ?? ""} multiline onCommit={(v) => patch({ description: v })} part="description" />
-        <TagInput label="Technology" value={st.technologies ?? []} suggestions={state.technologies} onChange={(v) => patch({ technologies: v })} testId="stage-tech" part="technologies" />
+        <TagInput technologies label="Technology" value={st.technologies ?? []} suggestions={state.technologies} onChange={(v) => patch({ technologies: v })} testId="stage-tech" part="technologies" />
         <label className="field">
           <span>Symbol</span>
           <select value={st.archType ?? "pipeline"} onChange={(e) => patch({ archType: e.target.value })}>

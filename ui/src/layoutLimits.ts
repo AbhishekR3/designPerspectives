@@ -1,5 +1,6 @@
 /**
- * The layout limits (CAN-05, Wave 32a): every screen-size number the chrome depends on, in one place, with its meaning.
+ * The layout limits (CAN-05, Wave 32a): every screen-size number the chrome depends on, in one place, with its meaning,
+ * and since Wave 38c the two zooms at which a diagram says less or more (canvas/detail.ts).
  * Pure: no imports and no window or document, so unit tests can import it. The same values reach CSS as the
  * attributes set by common/windowClasses.ts and as the --layout-* variables in styles/tokens.css (a test keeps them equal).
  */
@@ -45,6 +46,10 @@ export type LayoutLimits = {
   rightDefaultShare: number;
   /** The default right panel width: the maximum (px). */
   rightDefaultMax: number;
+  /** A diagram zoomed at least this far in is near: its boxes and lines say everything (canvas/detail.ts, `data-detail`). */
+  nearFrom: number;
+  /** From this zoom to `nearFrom` a box shows its name and its technology, larger; below it only its name, as large as fits, and lines have no labels. */
+  middleFrom: number;
 };
 
 export type LimitKey = keyof LayoutLimits;
@@ -71,9 +76,11 @@ export const LAYOUT_LIMITS: Readonly<LayoutLimits> = {
   rightDefaultMin: 320,
   rightDefaultShare: 0.25,
   rightDefaultMax: 320,
+  nearFrom: 0.65,
+  middleFrom: 0.4,
 };
 
-export type LimitInfo = { label: string; meaning: string; unit: "px" | "share"; min: number; max: number; step: number };
+export type LimitInfo = { label: string; meaning: string; unit: "px" | "share" | "zoom"; min: number; max: number; step: number };
 
 /** What the developer tuning panel shows for each limit: a label, the meaning, the unit and the slider range. */
 export const LIMIT_INFO: Record<LimitKey, LimitInfo> = {
@@ -104,6 +111,15 @@ export const LIMIT_INFO: Record<LimitKey, LimitInfo> = {
   rightDefaultMin: { label: "Right panel default, minimum", meaning: "The default right panel width is clamp(minimum, share x window, maximum)", unit: "px", min: 200, max: 600, step: 10 },
   rightDefaultShare: { label: "Right panel default, share", meaning: "The share of the window width in the default right panel width", unit: "share", min: 0.05, max: 0.5, step: 0.005 },
   rightDefaultMax: { label: "Right panel default, maximum", meaning: "The upper end of the default right panel width", unit: "px", min: 200, max: 800, step: 10 },
+  nearFrom: {
+    label: "Diagram near from",
+    meaning: "From this zoom boxes and lines say everything; below it a box shows its name and technology, larger",
+    unit: "zoom",
+    min: 0.3,
+    max: 1.2,
+    step: 0.01,
+  },
+  middleFrom: { label: "Diagram middle from", meaning: "Below this zoom a box shows only its name, as large as fits, and lines have no labels", unit: "zoom", min: 0.1, max: 0.8, step: 0.01 },
 };
 
 export type WindowAttr = "data-compact" | "data-narrow" | "data-tiny" | "data-short";

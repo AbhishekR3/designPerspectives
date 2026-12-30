@@ -15,7 +15,10 @@ const good = [
   "dist/help/corpus.json",
   "static/index.html",
   "static/assets/app.js",
+  "static/assets/licences.txt",
+  "static/assets/logos.json",
   "static-export/assets/app.js",
+  "static-export/assets/licences.txt",
   "demo/workspace.json",
   "demo/sample_code/config.example.env",
 ];

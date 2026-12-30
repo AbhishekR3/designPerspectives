@@ -154,6 +154,7 @@ test.describe("the Data access page", () => {
   test("the help card has the link to People and permissions", async ({ page }) => {
     await openDiagram(page, "landscape");
     await page.keyboard.press("?");
+    await page.getByTestId("help-entry-work").click();
     await expect(page.getByTestId("help-link-hint-data-access-page")).toBeVisible();
     await expect(page.getByTestId("help-link-hint-data-access-page")).toHaveAttribute("href", /#\/people/);
   });

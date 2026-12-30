@@ -1,9 +1,12 @@
-/** Deterministic generators for the scale tests: a large Structurizr model, a project folder that holds it, and large code trees, one of them with the words of real code. */
+/** Deterministic generators for the scale tests: a large Structurizr model, a project folder that holds it, many decisions, a long git history, and large code trees, one of them with the words of real code. */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { atomicWrite, initProject } from "../../src/core/project.js";
+import { createDecision, serializeDecision, updateDecision } from "../../src/core/decisions.js";
+import { buildIndex } from "../../src/core/modelEdits.js";
+import { atomicWrite, initProject, Project } from "../../src/core/project.js";
 import { emptySidecar, sidecarData } from "../../src/core/designPerspectivesFile.js";
 import { stableJson } from "../../src/core/util.js";
 import { dumpWorkspace, tagsFor, toWorkspace, type Element, type Relationship, type Workspace } from "../../src/core/workspace.js";
@@ -101,6 +104,76 @@ export function writeLargeProject(root: string, opts: LargeModelOptions): void {
   const arch = path.join(root, "architecture");
   atomicWrite(path.join(arch, "workspace.json"), dumpWorkspace(largeWorkspace(opts)));
   atomicWrite(path.join(arch, "designperspectives.json"), stableJson(sidecarData(emptySidecar())));
+}
+
+/** Add `n` decisions with texts of a real length to the project in `root`, each about two elements of its model. */
+export function writeDecisions(root: string, n: number): void {
+  const text = (i: number, what: string) =>
+    `Paragraph about ${what} number ${i}. The team weighed cost, speed and safety, and **${what}** came out ahead.\n\n- one point about [a page](https://example.com/${i})\n- another point\n\nMore words follow here so that the text has the length of a real one.`;
+  new Project(root).edit((ws, _sc, decisions) => {
+    const ids = [...buildIndex(ws).elements.keys()];
+    for (let i = 1; i <= n; i++) {
+      const affects = [at(ids, (i * 37) % ids.length), at(ids, (i * 91) % ids.length)];
+      const id = createDecision(decisions, { title: `Decision about topic ${i}`, status: "accepted", kind: "choice", affects, context: text(i, "context"), consequences: text(i, "consequences") });
+      updateDecision(decisions, id, { decision: text(i, "decision"), alternatives: [{ name: "Another way", pros: "Cheap", cons: "Slow" }] });
+    }
+  });
+}
+
+/** One commit of a made history: its subject, and the whole text of each file it writes, by its path in the repository. */
+export interface MadeCommit {
+  subject: string;
+  files: Record<string, string>;
+}
+
+/**
+ * Make `root` a repository on the branch main: a first commit with its architecture/, then `commits`, an hour apart. All in one run of git, which writes a
+ * thousand in the time that `git commit` needs for ten. The folder is left with the files of the last one, and nothing in it is uncommitted.
+ */
+export function largeHistory(root: string, commits: readonly MadeCommit[]): void {
+  const git = (args: string[], input?: Buffer) =>
+    execFileSync("git", args, { cwd: root, input, maxBuffer: 1 << 28, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, stdio: ["pipe", "ignore", "pipe"] });
+  const first: Record<string, string> = { ".gitignore": ".dp/\n" };
+  for (const e of fs.readdirSync(path.join(root, "architecture"), { recursive: true, withFileTypes: true })) {
+    const file = path.join(e.parentPath, e.name);
+    if (e.isFile()) first[path.relative(root, file)] = fs.readFileSync(file, "utf-8");
+  }
+  const parts: Buffer[] = [];
+  let time = Date.UTC(2026, 5, 1) / 1000;
+  for (const { subject, files } of [{ subject: "First", files: first }, ...commits]) {
+    parts.push(Buffer.from(`commit refs/heads/main\ncommitter Ann Example <ann@example.com> ${(time += 3600)} +0000\ndata ${Buffer.byteLength(subject)}\n${subject}\n`));
+    for (const [file, text] of Object.entries(files)) {
+      parts.push(Buffer.from(`M 100644 inline ${file}\ndata ${Buffer.byteLength(text)}\n${text}\n`));
+      fs.writeFileSync(path.join(root, file), text);
+    }
+  }
+  git(["init", "-q", "-b", "main", "--template="]);
+  git(["fast-import", "--quiet"], Buffer.concat(parts));
+  git(["reset", "-q"]);
+}
+
+/** `n` commits of the model in `root`, each with a new description for 100 of its elements, and for every third a new technology. */
+export function changesOf(root: string, n: number): MadeCommit[] {
+  const ws = structuredClone(new Project(root).workspace);
+  const elements = [...buildIndex(ws).elements.values()];
+  return Array.from({ length: n }, (_, k) => {
+    for (let j = 0; j < 100; j++) {
+      const e = at(elements, (k * 100 + j) % elements.length);
+      e.description = `Changed in commit ${k + 1}, place ${j}.`;
+      if (j % 3 === 0 && e.technology !== undefined) e.technology = `Technology ${k % 9}`;
+    }
+    return { subject: `Change number ${k + 1}`, files: { "architecture/workspace.json": dumpWorkspace(ws) } };
+  });
+}
+
+/** `n` commits after a project with decisions was made, of which every 33rd changes the first decision and the others something beside the model. */
+export function decisionChangesOf(root: string, n: number): MadeCommit[] {
+  const d = structuredClone(at(new Project(root).decisions, 0));
+  return Array.from({ length: n }, (_, k) => {
+    if (k % 33 !== 5) return { subject: `Other, change ${k}`, files: { "architecture/notes.txt": `line ${k}\n` } };
+    d.context = `The context as it was after commit ${k}.`;
+    return { subject: `Decision, change ${k}`, files: { [`architecture/decisions/${d.file}`]: serializeDecision(d) } };
+  });
 }
 
 export interface LargeCodeOptions {

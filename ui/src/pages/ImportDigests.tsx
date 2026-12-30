@@ -223,11 +223,11 @@ function BuildButtons({ data, digests }: { data: DigestsResponse; digests: Diges
   return (
     <>
       {due && (
-        <button className="primary" onClick={() => void build(DUE, due.body)} aria-busy={building === DUE} {...waits(building, DUE)} data-testid="digests-build-due">
+        <button onClick={() => void build(DUE, due.body)} aria-busy={building === DUE} {...waits(building, DUE)} data-testid="digests-build-due">
           {due.label}
         </button>
       )}
-      <button className={none ? "primary" : undefined} onClick={() => void build(ALL, {})} aria-busy={building === ALL} {...waits(building, ALL)} data-testid="digests-build-all">
+      <button onClick={() => void build(ALL, {})} aria-busy={building === ALL} {...waits(building, ALL)} data-testid="digests-build-all">
         {none && data.rows.length > 0 ? "Build digests" : "Build all again"}
       </button>
     </>

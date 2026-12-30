@@ -17,23 +17,25 @@
   overflow: visible;
   filter: drop-shadow(0 2px 6px var(--symbol-shade));
 }
+/* What fits into a box is worked out from its texts (boxFit.ts, which has the heights of the lines here and the gap). Should a text still be longer than
+   estimated, the last row does not fit into the column and goes to a second one beside the box, out of sight: it is gone whole and never cut through. */
 .c4-content {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* "safe": when the text is taller than the box it starts at the top instead of being cut off at both ends */
+  flex-flow: column wrap;
+  align-content: flex-start;
   justify-content: safe center;
-  gap: 4px;
+  gap: 4px 100%;
   overflow: hidden;
   min-width: 0;
 }
 .c4-title {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  max-width: 100%;
+  width: 100%;
   min-width: 0;
   flex: none;
 }
@@ -44,16 +46,23 @@
   font-weight: 600;
   line-height: 1.2;
   min-width: 0;
+  max-width: calc(var(--width-near, 100%) + 1em);
   overflow: hidden;
   overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: var(--lines-near, 3);
   -webkit-box-orient: vertical;
+}
+/* The browser centers what is left of a text that is cut and puts the dots behind it: they reach over the end of a full line by half their width. */
+.c4-name,
+.c4-desc {
+  margin-inline: -0.5em;
+  padding-inline: 0.5em;
 }
 .c4-desc {
   line-height: 1.3;
   color: var(--on-fill, var(--box-desc)); /* --on-fill: on a fill set by hand or coloured by an overlay (`quiet` in looks.ts) */
-  max-width: 100%;
+  width: calc(100% + 1em);
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -61,10 +70,19 @@
   overflow: hidden;
   flex: none;
 }
+.c4-type,
+.edge-tech,
+.ov-chip {
+  --logo: 1.35em; /* LOGO_WIDTH in labelSize.ts: with the space behind it */
+}
 .c4-type {
+  flex: none;
+  width: 100%;
+  margin-block: -1px; /* A logo is a little higher than the line, which takes no more room for it. */
+  padding-block: 1px;
   font-size: 10px;
+  line-height: 1.25;
   color: var(--on-fill, var(--muted));
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,16 +105,48 @@
   gap: 4px;
   flex-wrap: wrap;
   justify-content: center;
-  max-width: 100%;
+  width: 100%;
+  max-height: calc(var(--rows) * 18px - 4px); /* Whole rows only. */
+  overflow: hidden;
   flex: none;
 }
 .c4-badges .badge {
   max-width: 100%;
+  padding: 0 4px;
+  line-height: 12px;
+  text-rendering: geometricPrecision; /* As wide as its letters are in the font: boxFit.ts counts on it. */
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.c4-badges:empty {
-  display: none;
+/* In a box too small for a row of marks they stand on its lower edge, those that warn as their icon, as they do where the diagram is zoomed out (below). */
+.c4-badges.on-edge {
+  position: absolute;
+  right: 8px;
+  bottom: var(--foot, 0px);
+  z-index: var(--z-ov-chip);
+  flex-wrap: nowrap;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  translate: 0 85%;
+}
+.hidden-links ~ .c4-badges.on-edge {
+  right: 31px;
+}
+.c4-badges.on-edge .badge.subtle {
+  flex: none;
+  line-height: 16px;
+  background: var(--tag-bg);
+}
+/* What has no room close up is cut to nothing and not taken away: a screen reader still says it. */
+.canvas:not([data-detail="middle"], [data-detail="far"]) .no-room {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .person-badge {
   position: absolute;
@@ -140,15 +190,33 @@ button.drill-mark:hover {
 .c4-node.selected button.drill-mark {
   z-index: var(--z-selected-mark);
 }
-/* A box with a diagram behind it but nothing inside yet: a muted "open" shown on hover or selection. */
+/* A box with a diagram behind it but nothing inside yet: "open", shown on hover or selection. It stands on the upper edge, as the chip of an overlay
+   does on the other side: a wide name begins in the corner, and no text moves for what comes and goes. */
 .drill-mark.open-mark {
-  color: var(--on-fill, var(--muted));
+  top: -13px; /* Not lower than where the name of the smallest box begins. */
+  left: 8px;
+  min-height: 0;
+  padding: 1px 6px;
+  line-height: 1.4;
+  color: var(--tag-text);
+  background: var(--tag-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
   opacity: 0;
+  pointer-events: none; /* Not seen, it takes no press beside the box. */
   transition: opacity 0.12s;
 }
 .c4-node:hover .open-mark,
 .c4-node.selected .open-mark {
   opacity: 1;
+  pointer-events: auto;
+}
+/* The chip of an overlay gives way to it. */
+.c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: calc(54px * var(--mark, 1));
+}
+.c4-node:is(:hover, .selected):has(.leads-mark) {
+  --beside: calc(76px * var(--mark, 1));
 }
 .ov-chip {
   position: absolute;
@@ -166,9 +234,18 @@ button.drill-mark:hover {
   border-radius: 5px;
   padding: 1px 6px;
   white-space: nowrap;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 16px - var(--beside, 0px));
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.ov-chip .truncate {
+  margin-block: -2px; /* Its logo is higher than its words. */
+  padding-block: 2px;
+}
+/* Beside the pin of comments, which has the corner. */
+.comment-pin ~ .ov-chip {
+  right: 26px;
+  max-width: calc(100% - 34px - var(--beside, 0px));
 }
 .ov-chip.none {
   color: var(--muted);
@@ -230,10 +307,16 @@ button.drill-mark:hover {
 .status-pill.removed svg {
   color: var(--status-removed);
 }
+/* A selected box has a firm outline with a gap to it, and the box of the current step a glow and no gap: both can be seen on one box, also by somebody
+   who does not see the colours. The lines are never under 2 screen pixels, however far the diagram is zoomed out. */
+.react-flow__node-c4 {
+  --select-gap: max(3px, calc(1.5px / var(--zoom, 1)));
+  --select-line: max(2px, calc(2px / var(--zoom, 1) + 0.9px)); /* The browser rounds a width down to whole pixels of the diagram. */
+}
 .c4-node.selected .card-bg,
 .c4-node.selected .shape-svg {
-  outline: 2px solid var(--amber);
-  outline-offset: 3px;
+  outline: var(--select-line) solid var(--select);
+  outline-offset: var(--select-gap);
   border-radius: 9px;
 }
 .c4-node.flow-active .card-bg {
@@ -321,11 +404,11 @@ button.drill-mark:hover {
   width: 10px !important;
   height: 10px !important;
   background: var(--bg) !important;
-  border: 2px solid var(--amber) !important;
+  border: 2px solid var(--select) !important;
   border-radius: 2px !important;
 }
 .resize-line {
-  border-color: var(--amber) !important;
+  border-color: var(--select) !important;
 }
 .react-flow__resize-control {
   z-index: var(--z-resize);
@@ -375,18 +458,20 @@ button.drill-mark:hover {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-/* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. */
+/* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. The ring and the outline
+   have one colour, so between them is a gap as wide as the outline. */
 .react-flow__node-c4:focus-visible::after {
-  --ring: max(3px, calc(2px / var(--zoom, 1))); /* never under 2 screen pixels, however far the diagram is zoomed out */
+  --ring: max(3px, calc(2px / var(--zoom, 1) + 0.9px)); /* never under 2 screen pixels, however far the diagram is zoomed out */
+  --ring-out: calc(var(--select-gap) + 2 * var(--select-line) + var(--ring));
   content: "";
   position: absolute;
-  inset: calc(-7px - var(--ring));
+  inset: calc(-1 * var(--ring-out));
   border: var(--ring) solid var(--accent);
   border-radius: 14px;
   pointer-events: none;
 }
 .react-flow__node-c4:focus-visible:has(.kind-person)::after {
-  top: calc(-19px - var(--ring)); /* around the badge that stands above the card */
+  top: calc(-12px - var(--ring-out)); /* around the badge that stands above the card */
 }
 .react-flow__edge:focus-visible .react-flow__edge-interaction {
   stroke: var(--accent);
@@ -428,7 +513,7 @@ button.drill-mark:hover {
   stroke-dasharray: 6 5;
 }
 .react-flow__edge-path.c4-edge.selected {
-  stroke: var(--amber);
+  stroke: var(--select);
   stroke-width: 3;
 }
 .react-flow__edge-path.c4-edge.current {
@@ -455,6 +540,8 @@ button.drill-mark:hover {
   overflow-wrap: anywhere;
 }
 .edge-label .edge-text {
+  margin-inline: -2px; /* The last letter leans over the end of its line in a label in italics, and is not cut there. */
+  padding-inline: 2px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -469,8 +556,11 @@ button.drill-mark:hover {
   border-color: var(--accent);
   box-shadow: 0 0 10px var(--glow);
 }
+/* A selected line: its label has the outline of a selected box, and that of the current step a glow. */
 .edge-label.selected {
-  border-color: var(--amber);
+  border-color: var(--select);
+  outline: max(2px, calc(2px / var(--zoom, 1) + 0.9px)) solid var(--select);
+  outline-offset: max(2px, calc(1.5px / var(--zoom, 1)));
 }
 .edge-label.variant-only {
   border-style: dashed;
@@ -546,7 +636,7 @@ button.drill-mark:hover {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid var(--amber);
+  border: 2px solid var(--select);
   background: var(--bg);
   pointer-events: all;
   cursor: move;
@@ -554,7 +644,7 @@ button.drill-mark:hover {
   z-index: var(--z-edge-grip);
 }
 .edge-grip.bend {
-  background: var(--amber);
+  background: var(--select);
   width: 12px;
   height: 12px;
 }
@@ -563,7 +653,7 @@ button.drill-mark:hover {
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: var(--amber);
+  background: var(--select);
 }
 /* react-flow controls, dark */
 .react-flow__controls {
@@ -672,6 +762,7 @@ button.drill-mark:hover {
   color: var(--danger) !important;
 }
 .inline-name {
+  margin: -2px 0; /* As high as the name it stands for: what is below it stays where it is. */
   font-weight: 600;
   text-align: center;
   background: var(--well);
@@ -684,6 +775,10 @@ button.drill-mark:hover {
 }
 .c4-node .c4-name {
   cursor: text;
+}
+/* Far, a click on the name only selects the box. */
+.canvas[data-detail="far"] .c4-name {
+  cursor: inherit;
 }
 .react-flow__pane.dragging,
 .react-flow.dragover {
@@ -750,26 +845,49 @@ button.drill-mark:hover {
 .react-flow .react-flow__node:focus-visible .c4-node.faded {
   opacity: 1;
 }
-/* One slow light along each line of the selected box, twice: 4.8 seconds, then nothing. Without the animation it is not seen. */
+/* Lights that run along each line of the selected box, the way it points, for as long as it is selected. They are the same distance apart on every line
+   and move by exactly that in each round: so they have one pace on a short line and on a long one, and no round is seen to begin. They are a layer of
+   their own (`will-change`), which makes them cheap: only that layer is painted again. A window that is not seen draws none. */
+.edge-lights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-lights);
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.edge-lights:not(:empty) {
+  will-change: opacity;
+}
 .edge-glow {
+  --light: 34px;
+  --apart: 260px;
   fill: none;
   stroke-width: 7;
-  stroke-dasharray: 14 200;
-  opacity: 0;
-  pointer-events: none;
-  animation: edge-glow 2.4s linear 2;
+  stroke-linecap: round;
+  stroke-dasharray: var(--light) calc(var(--apart) - var(--light));
+  animation: edge-glow 2.2s linear infinite;
+}
+/* Far, twice as large, so that they are seen there, and about as fast on the screen as near. */
+.canvas[data-detail="far"] .edge-glow {
+  --light: 68px;
+  --apart: 520px;
+  stroke-width: 14;
 }
 .edge-glow.back {
   animation-direction: reverse;
 }
 @keyframes edge-glow {
-  from {
-    stroke-dashoffset: 14;
-    opacity: 0.55;
-  }
   to {
-    stroke-dashoffset: -100;
-    opacity: 0.55;
+    stroke-dashoffset: calc(-1 * var(--apart));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-lights {
+    display: none;
   }
 }
 /* A picture has no focus, so nothing may still be on its way back from it. */
@@ -780,6 +898,10 @@ button.drill-mark:hover {
 }
 
 /* Shift+drag selects several boxes; they are moved, nudged and deleted together (no frame of its own). */
+.react-flow__selection {
+  background: var(--select-soft);
+  border: 1px solid var(--select);
+}
 .react-flow__nodesselection {
   display: none;
 }
@@ -804,7 +926,11 @@ button.drill-mark:hover {
   border-radius: 999px;
   cursor: pointer;
 }
-/* The pin takes the colour of the kind that most needs a look: question, then idea, then comment. */
+/* The pin takes the colour of the kind that most needs a look: question, then idea, then comment. Its count keeps the colour of the canvas
+   (`.ck-question` and the like, in panels.css, are colours for text). */
+.comment-pin:is(.ck-comment, .ck-idea, .ck-question) {
+  color: var(--bg);
+}
 .comment-pin.ck-comment,
 .badge.comments.ck-comment {
   background: var(--link);
@@ -883,7 +1009,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-note:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-note-head {
@@ -977,7 +1103,7 @@ button.drill-mark:hover {
   box-shadow: 0 10px 28px var(--drag-shade);
 }
 .canvas-sticky:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* seen where the system sets the colours, which draws no shadow */
   box-shadow: var(--focus);
 }
 .canvas-sticky-head {
@@ -1087,4 +1213,239 @@ button.badge.contract-badge::after {
   content: "";
   position: absolute;
   inset: -6px -1px;
+}
+
+/* How much the boxes and lines say, by how far the diagram is zoomed out (detail.ts). Near: everything, and no rule here counts. In the middle: the name
+   and the technology, larger. Far: the name, as large as its box holds, and no labels on lines. No box or line changes its size or its place, and a label
+   keeps its middle. What is not shown is cut to nothing or made clear, never taken away, so that a screen reader says the same at every zoom. A mark that warns or tells a state
+   stays, as its icon, on the edge of the box. */
+.mark-icon {
+  display: none;
+}
+.canvas[data-detail="middle"] {
+  --mark: 1.5;
+}
+.canvas[data-detail="far"] {
+  --mark: 2.2;
+}
+.canvas[data-detail="middle"] .c4-node {
+  --name: var(--name-middle);
+  --lines: var(--lines-middle);
+}
+.canvas[data-detail="far"] .c4-node {
+  --name: var(--name-far);
+  --lines: var(--lines-far);
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.c4-name, .inline-name) {
+  font-size: var(--name) !important;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-name {
+  max-width: calc(100% + 1em);
+  line-height: 1.15; /* LINE in detail.ts */
+  -webkit-line-clamp: var(--lines);
+}
+.canvas[data-detail="middle"] .c4-name {
+  max-width: calc(var(--width-middle) + 1em);
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-content {
+  flex-wrap: nowrap;
+  justify-content: center;
+  overflow: visible; /* What is left ends inside the box (detail.ts), and the marks stand on its edge. */
+}
+.canvas[data-detail="middle"] .c4-icon svg {
+  width: calc(var(--name) * 1.15); /* SYMBOL in detail.ts */
+  height: calc(var(--name) * 1.15);
+}
+.canvas[data-detail="middle"] .name-only .c4-icon,
+.canvas[data-detail="far"] .c4-icon {
+  display: none;
+}
+.canvas[data-detail="middle"] .c4-type {
+  font-size: var(--second-middle) !important;
+  line-height: 1.45; /* SECOND_LINE in detail.ts */
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.c4-desc, .c4-more, .c4-kind, .c4-badges > .badge.subtle, .c4-badges > .badge.cost, .boundary-foot, .name-only .c4-type),
+.canvas[data-detail="far"] :is(.c4-type, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge.subtle) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .boundary-label {
+  font-size: calc(11px * var(--mark));
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .boundary-label svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* The marks: larger, and nearly whole outside the box: 5px of them are in it, which no name reaches in a small box either (`spare` in boxFit.ts). */
+.canvas:is([data-detail="middle"], [data-detail="far"]) :is(.status-pill, .hidden-links, .c4-badges) {
+  bottom: var(--foot, 0px);
+  scale: var(--mark);
+  translate: 0 calc(100% * var(--mark) - 5px);
+  transform-origin: right bottom;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .status-pill {
+  transform-origin: left bottom;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges {
+  position: absolute;
+  right: 8px;
+  flex-wrap: nowrap;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-content .c4-badges,
+.canvas:is([data-detail="middle"], [data-detail="far"]) .hidden-links ~ .c4-badges {
+  right: calc(8px + 23px * var(--mark));
+}
+/* As an icon: the words are moved out of sight, and are still there for a screen reader. */
+.c4-badges.on-edge .badge:not(.subtle, .cost),
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge:not(.subtle, .cost),
+.open-mark.brief,
+.canvas[data-detail="middle"] .person-badge ~ .open-mark,
+.canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  overflow: hidden;
+  text-indent: 24px;
+  white-space: nowrap;
+}
+.c4-badges.on-edge .badge,
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge,
+.canvas[data-detail="far"] .edge-badges .badge {
+  position: relative;
+}
+.c4-badges.on-edge .badge:not(.subtle, .cost) svg,
+.canvas:is([data-detail="middle"], [data-detail="far"]) .c4-badges .badge svg,
+.open-mark.brief svg,
+.canvas[data-detail="middle"] .person-badge ~ .open-mark svg,
+.canvas[data-detail="far"] :is(.status-pill, .open-mark, .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .badge:not(.subtle, .comments)) svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: auto;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .comment-pin {
+  top: 0;
+  right: 0;
+  scale: var(--mark);
+  translate: 40% calc(5px - 100% * var(--mark));
+  transform-origin: right top;
+}
+.canvas:is([data-detail="middle"], [data-detail="far"]) .ov-chip {
+  top: 0;
+  max-width: calc((100% - 16px - var(--beside, 0px)) / var(--mark));
+  scale: var(--mark);
+  translate: 0 calc(5px - 100% * var(--mark));
+  transform-origin: right top;
+}
+.canvas[data-detail="middle"] .comment-pin ~ .ov-chip {
+  right: 38px;
+  max-width: calc((100% - 46px - var(--beside, 0px)) / var(--mark));
+}
+/* "open" is larger as well, and stands on the edge as it does close up. Far, it is its icon, on the right: the chip of an overlay stands on the left. */
+.canvas:is([data-detail="middle"], [data-detail="far"]) .open-mark {
+  top: 0;
+  scale: var(--mark);
+  translate: 0 calc(5px - 100% * var(--mark));
+  transform-origin: left top;
+}
+.canvas[data-detail="far"] .open-mark {
+  right: 8px;
+  left: auto;
+  transform-origin: right top;
+}
+.canvas[data-detail="far"] .open-mark:has(~ .comment-pin) {
+  right: 64px;
+}
+/* Beside the figure of a person, where no chip stands. */
+.canvas[data-detail="far"] .person-badge ~ .open-mark:not(:has(~ .ov-chip)) {
+  right: auto;
+  left: 0;
+  transform-origin: left top;
+}
+.canvas[data-detail="far"] .c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: calc(22px * var(--mark));
+}
+/* A picture has no such badge, wherever the pointer is. */
+.canvas[data-picture] .c4-node:is(:hover, .selected):has(.open-mark) {
+  --beside: 0px;
+}
+/* Far, the badge of what a box leads to is there while the pointer or the keyboard is on the box or the box is selected. */
+.canvas[data-detail="far"] .react-flow__node:not(:hover, :focus-within, .selected) .drill-mark {
+  opacity: 0;
+}
+.canvas[data-detail="far"] .ov-chip {
+  right: auto;
+  left: 8px;
+  transform-origin: left top;
+}
+.canvas[data-detail="far"] .comment-pin ~ .ov-chip {
+  max-width: calc((100% - 72px - var(--beside, 0px)) / var(--mark));
+}
+
+/* Lines, far. The label of the step that is played, of the line that is selected or has the keyboard, and of the lines of the selected box stay, larger; the numbers of the other steps
+   and the marks stand on the line. The place of a label that is not seen still takes a click, a double-click and the menu, and says the label. */
+.canvas[data-detail="far"] .edge-label:is(.focus-in, .focus-out, .focus-both) {
+  --label-scale: 1.6;
+}
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed) {
+  --label-scale: 2;
+  z-index: var(--z-ov-chip); /* It reaches over boxes and other labels, and is the one that is read. */
+}
+/* Larger labels can lie over each other: the one pointed at comes to the front, at a size that can be read. */
+.canvas[data-detail="far"] .edge-label:is(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both):hover {
+  --label-scale: 2.8;
+  z-index: var(--z-ov-chip);
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) {
+  background: transparent;
+  border-color: transparent;
+  forced-color-adjust: none; /* the system would draw the border of a label that is not there */
+  cursor: pointer;
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) > :is(.edge-text, .edge-tech, .edge-cond) {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas[data-detail="far"] .edge-label:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both) .edge-badges {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  scale: var(--mark);
+  pointer-events: none; /* The marks take a click, the room around them does not. */
+}
+.canvas[data-detail="far"] .edge-badges .badge {
+  pointer-events: all;
+}
+.canvas[data-detail="far"] .edge-label[data-steps]:not(.current, .selected, .keyed, .focus-in, .focus-out, .focus-both)::after {
+  content: attr(data-steps);
+  content: attr(data-steps) / ""; /* Not said twice: a screen reader has the numbers from the label. */
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1px 10px;
+  font-size: 24px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--edge-label-text);
+  background: var(--edge-label-bg);
+  border: 1px solid var(--edge-label-line);
+  border-radius: 999px;
+}
+.canvas[data-detail="far"] .edge-label.variant-only[data-steps]::after {
+  border: 2px dashed var(--amber);
 }

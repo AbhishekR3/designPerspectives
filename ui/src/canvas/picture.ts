@@ -9,11 +9,12 @@
 import { encodePart } from "../common/encodePart.js";
 import { KEY_GROUP_TITLE, KEY_GROUPS, type KeyGroup, type KeyHead, type KeyRow, type PictureHeading } from "../common/keyTypes.js";
 import type { Colours } from "../colours.js";
+import { FONT_NAME } from "../fonts/parts.js";
 import type { Rect } from "./makeRoom.js";
 import type { Pt } from "./routing.js";
 
-/** The fonts of the app, without the names that only some browsers know. */
-export const PICTURE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+/** The typeface of the app, which a picture carries inside (`withFont`), and then the fonts of a computer, without the names that only some browsers know. */
+export const PICTURE_FONT = `${FONT_NAME}, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`;
 
 /** The kinds of text in a picture. `line` is the height of one line. */
 export const PICTURE_TEXT = {
@@ -68,7 +69,7 @@ const ROW_GAP = 6;
 const GROUP_GAP = 14;
 /** A group of the key up to this height is kept in one column, also where the picture has room for more columns. */
 const KEEP_TOGETHER = 320;
-/** Texts are taken to be this much wider than measured: the computer that opens the SVG may have another font. */
+/** Texts are taken to be this much wider than measured: a browser reads the font in the SVG, but a drawing program may take one of its own. */
 const FONT_SLACK = 1.08;
 
 /** A text in its place: `y` is the baseline of the first line. The lines put together are the whole text, so a line that ends between two words ends with a space. */
@@ -359,6 +360,8 @@ function cleanAttribute(tag: string, whole: string, name: string, value: string)
     const own = value.split(" ").filter((c) => GENERATED_CLASS.test(c));
     return own.length ? ` class="${own.join(" ")}"` : "";
   }
+  // The logo of a technology, whose address holds its whole drawing (common/logoPicture.ts), and that it is no more than its name says. No other address stays.
+  if (tag === "img" && ((name === "src" && value.startsWith("data:image/svg+xml,")) || (name === "alt" && value === ""))) return whole;
   return LOOKS.has(name) || (name === "id" && REFERRED_TO.has(tag)) ? whole : "";
 }
 
@@ -398,6 +401,12 @@ export function composeSvg(o: { capture: string; title: string; defs: string; be
       svg.slice(close),
     ].join(""),
   );
+}
+
+/** The picture with the typeface inside it: `style` is the markup of a <style> with the rules of the font. It stands right behind the name of the picture, before the first text. */
+export function withFont(svg: string, style: string): string {
+  const at = svg.indexOf("</title>") + "</title>".length;
+  return svg.slice(0, at) + style + svg.slice(at);
 }
 
 // ---------------------------------------------------------------- PNG
@@ -461,8 +470,11 @@ async function drawAt(img: HTMLImageElement, w: number, h: number): Promise<Blob
  */
 export async function drawPng(svg: string, width: number, height: number): Promise<{ blob: Blob; ratio: number } | null> {
   const img = new Image();
+  // Both are needed: `decode` can be done before the fonts inside the picture are, and its first drawing would then have no text.
+  const loaded = new Promise((done, failed) => ([img.onload, img.onerror] = [done, failed]));
   img.src = `data:image/svg+xml;charset=utf-8,${encodePart(svg)}`;
   try {
+    await loaded;
     await img.decode();
   } catch {
     return null;

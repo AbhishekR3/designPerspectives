@@ -34,6 +34,7 @@ import { mentionTargets } from "./common/bmoChatText";
 import { useBmoChatLog, type BmoRequest } from "./hooks/useBmo";
 import { ImportPage } from "./pages/ImportPage";
 import { emptyDescribe } from "./pages/describeDraft";
+import { holdsText } from "./common/serverVersion";
 import { importRoute, interviewPath, talkPath } from "./pages/importRoute";
 import { Canvas, type CanvasHandle } from "./canvas/Canvas";
 import { CanvasNotes } from "./canvas/CanvasNotes";
@@ -322,6 +323,7 @@ export default function App({
   const openDraftRef = useRef<(id: string) => void>(() => undefined);
   /** The box "Describe the system" of the Import page: kept when the page is left (Wave 20b). */
   const describeBox = useRef(emptyDescribe());
+  useEffect(() => holdsText(() => describeBox.current.text.trim() !== ""), []);
   const { endComparison, recent, state, diagram, gone, version, versionRef, loading, settled, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -371,9 +373,11 @@ export default function App({
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState("");
+  const [helpAsked, setHelpAsked] = useState(0);
   /** From a BMO doc chip: open the help card searching for the section's heading. */
   const openHelpOn = (_id: string, heading: string) => {
     setHelpQuery(heading);
+    setHelpAsked((n) => n + 1);
     setHelpOpen(true);
   };
   /** Opened or closed any other way, the help card starts with an empty search (a chip's heading is for that one opening). */
@@ -977,13 +981,14 @@ export default function App({
   }, [recentKey, diagramShown]);
   /** Opens a stored file that the search found. */
   const attached = useAttachmentOpener();
-  // The checklist card and the BMO chat take the same place: opening one closes the other.
+  // The checklist card, the BMO chat and the help card take the same place: opening the checklist or the chat closes the other two. Help opens over them.
   const checklist = useChecklist(state, () => void refresh().catch(() => undefined));
   const [checklistOpen, setChecklistOpen] = useState(false);
   /** Open the checklist card; it closes a page over the diagram, and Back returns to that page. */
   const openChecklist = () =>
     void move({ page: null }, () => {
       setChatOpen(false);
+      closeHelp();
       setPage(null);
       setChecklistOpen(true);
     });
@@ -995,6 +1000,7 @@ export default function App({
     });
   const openChat = () => {
     setChecklistOpen(false);
+    closeHelp();
     setChatOpen(true);
   };
   // "By hand, with LLM help" in the New project dialog (HUB-01): the project just made opens with the chat.
@@ -1063,6 +1069,8 @@ export default function App({
   const [shownAnyway, setShownAnyway] = useState<{ id: string; section?: Section; tagGroup?: string } | null>(null);
   /** The notice with the way back to the export, while it is there. */
   const backNotice = useRef("");
+  /** How the page that is open leaves a form that stands in place of its records (`leavePageForm`). */
+  const pageForm = useRef<(() => Promise<boolean>) | null>(null);
   /** The way back asks first, and its button can be pressed again meanwhile: that is no second way. */
   const askingForExport = useRef(false);
   /** What the export found that led here: the browser's history keeps the title of the page, which must not say a name that looks like a secret. */
@@ -1147,7 +1155,7 @@ export default function App({
     deleteRelationship,
     nodeActions,
     toggleHelp,
-    toggleChecklist: () => (checklistOpen ? setChecklistOpen(false) : openChecklist()),
+    toggleChecklist: () => (checklistOpen && !helpOpen ? setChecklistOpen(false) : openChecklist()),
     canvasRef,
     openMenu: openMenuAsk,
     testing: {
@@ -1450,6 +1458,8 @@ export default function App({
     return true;
   };
 
+  /** A page over the diagram can show a form in place of its records (a new decision, a note that is edited): it makes room first. */
+  const leavePageForm = async (): Promise<boolean> => (pageForm.current ? pageForm.current() : true);
   /**
    * How this page opens what a text of an export stands in (`exportPlaces.ts`); the answer of it is whether the person went. Null: it cannot, or only at
    * an address that holds an ID which may be a secret.
@@ -1491,9 +1501,9 @@ export default function App({
       case "sticky":
         return drawn(o.diagram) ? () => openSticky(o.diagram, o.id) : null;
       case "decision":
-        return () => openDecision(o.id);
+        return async () => (await leavePageForm()) && openDecision(o.id);
       case "reference":
-        return referenceShown && !tells(o.slug) ? () => openReferenceNote(o.slug) : null;
+        return referenceShown && !tells(o.slug) ? async () => (await leavePageForm()) && openReferenceNote(o.slug) : null;
       case "comment": {
         const t = comments.threads.find((x) => x.id === o.id);
         return t && !(t.target.type !== "hidden" && tells(t.target.id)) ? () => openThread(o.id, true) : null;
@@ -1596,14 +1606,14 @@ export default function App({
       case "sticky":
         return void openSticky(to.diagram, to.id);
       case "decision":
-        return void openDecision(to.id);
+        return void leavePageForm().then((left) => left && openDecision(to.id));
       case "comment":
         if (comments.threads.some((t) => t.id === to.id)) return void openThread(to.id, true);
         // Written since the page asked for them.
         void comments.reload();
         return notify.info("The comments on this page were out of date and are read again now. Search once more to open this one.");
       case "reference":
-        return void openReferenceNote(to.slug);
+        return void leavePageForm().then((left) => left && openReferenceNote(to.slug));
       case "role":
         return void (window.location.hash = peopleLink("roles", project));
       case "help":
@@ -1635,7 +1645,7 @@ export default function App({
         switchTo(`draft:${t.id}`, "base");
         break;
       case "decision":
-        void openDecision(t.id);
+        void leavePageForm().then((left) => left && openDecision(t.id));
         break;
       case "checklist":
         openChecklist();
@@ -2206,7 +2216,7 @@ export default function App({
               <div className="role-banner" data-testid="role-banner">
                 <Icon name="layers" size={14} />
                 <span>You are viewing the main model. Your role proposes changes in a draft.</span>
-                <button className="primary small" onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
+                <button className={pageOpen ? "small" : "primary small"} onClick={() => setModal({ type: "draft", mode: "new" })} data-testid="role-start-draft">
                   Start a draft
                 </button>
               </div>
@@ -2215,6 +2225,7 @@ export default function App({
               <VersionStrip
                 state={state}
                 isDraft={!!draftId}
+                pageOpen={pageOpen}
                 showChanges={!!version.compare}
                 setShowChanges={(v) => switchTo(version.model, v ? "base" : null)}
                 onCompareWith={(against) => switchTo(version.model, against)}
@@ -2232,6 +2243,7 @@ export default function App({
             {testingOn && (
               <TestingStrip
                 testing={tx.state}
+                pageOpen={pageOpen}
                 denied={tx.denied}
                 canTest={canTest}
                 selectedCall={tx.selectedCall}
@@ -2459,7 +2471,7 @@ export default function App({
                       )}
                       <button
                         className={`ghost diagrams-btn decisions-btn checklist-btn${checklistOpen ? " on" : ""}`}
-                        onClick={() => (checklistOpen ? setChecklistOpen(false) : openChecklist())}
+                        onClick={() => (checklistOpen && !helpOpen ? setChecklistOpen(false) : openChecklist())}
                         title={`Checklist (L): ${checklist.open} open`}
                         aria-label="Checklist"
                         aria-pressed={checklistOpen}
@@ -2529,6 +2541,7 @@ export default function App({
                         aria-expanded={helpOpen}
                         title="Help and keyboard shortcuts (?)"
                         data-testid="help"
+                        data-help-button
                       >
                         <Icon name="help" />
                       </button>
@@ -2563,7 +2576,6 @@ export default function App({
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} partial={!!state.partial} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}
@@ -2593,6 +2605,8 @@ export default function App({
                   onClose={() => setChatOpen(false)}
                 />
               )}
+              {/* After the checklist and the chat, which stand in the same place: help that was asked for is in sight. */}
+              {helpOpen && <HelpCard onClose={closeHelp} at="project" dp={state.dp} query={helpQuery} asked={helpAsked} project={project} state={state} />}
 
               <div className="left-stack">
                 {diagram && !diagramGone && !state.readOnly && !testingOn && !diagram.compare?.removed && diagram.level !== "flow" && diagram.level !== "code" && (
@@ -2655,7 +2669,15 @@ export default function App({
                 />
               )}
               {referenceOpen && (
-                <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} at={noteOpen ?? null} onAt={goToNote} onOpenRule={rulesShown ? openRule : undefined} />
+                <ReferencePage
+                  mode="project"
+                  onClose={closePage}
+                  readOnly={state.readOnlyServer}
+                  at={noteOpen ?? null}
+                  onAt={goToNote}
+                  onOpenRule={rulesShown ? openRule : undefined}
+                  leaveForm={pageForm}
+                />
               )}
               {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealDetails} />}
               {findingsOpen && (
@@ -2819,12 +2841,14 @@ export default function App({
                   onReveal={revealFromPage}
                   onOpenFile={openFileViewOnly}
                   mutate={mutate}
+                  refresh={refresh}
                   opening={loading}
                   onCheck={reviewShown && (mayBmo || (checklist.can && !state.model.ref.startsWith("ref:"))) ? (ids) => openReviewForm({ preset: { decisions: ids } }) : undefined}
                   onAskFollowed={mayBmo && reviewShown ? askFollowed : undefined}
                   onOpenFindings={findings.shown ? () => followTo("findings") : undefined}
                   onOpenRule={rulesShown ? openRule : undefined}
                   onOpenDiagram={(k) => void open(k)}
+                  leaveForm={pageForm}
                 />
               )}
               {diagram && !diagramGone && diagram.nodes.length === 0 && (

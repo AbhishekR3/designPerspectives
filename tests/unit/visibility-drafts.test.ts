@@ -913,7 +913,9 @@ describe("the history", () => {
       expect(seen.text).not.toMatch(/locks|Better|Iron/);
       expect(subjects(seen.json())).toEqual([HIDDEN_COMMIT, HIDDEN_COMMIT, "The page is nicer", HIDDEN_COMMIT]);
       expect(seen.json().commits.map((c: any) => c.partial ?? false)).toEqual([true, true, false, true]);
-      expect(seen.json().commits[0].changes[0].items).toEqual([{ type: "element", name: "The bank", change: "changed" }]);
+      expect(seen.json().commits[0].changes[0].items).toEqual([
+        { id: "bank", type: "element", kind: "softwareSystem", name: "The bank", change: "changed", fields: ["Description"], homeKey: "landscape" },
+      ]);
       expect(seen.json().commits[1].changes).toMatchObject([{ summary: { added: 0, changed: 0, removed: 0, layout: 0, code: 0 }, items: [] }]);
       expect(seen.json().commits[2].changes).toEqual(all.json().commits[2].changes);
       expect(seen.json().projects[0]).toMatchObject({ partial: true, uncommitted: { added: 0, changed: 0, removed: 0 } });

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { api, confirmDialog, expect, fillDialog, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, fillDialog, node, openDiagram, openPart, test, waitUntil, type Server } from "./fixtures.js";
 
 function git(server: Server, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: server.root, stdio: "ignore" });
@@ -194,7 +194,7 @@ test("a draft discarded elsewhere does not take away a form with unsaved text; w
   await expect(page.getByTestId("draft-banner")).toBeVisible();
   await page.getByTestId("open-decisions").click();
   await page.getByTestId("decision-0003").click();
-  await page.getByTestId("decision-edit").click();
+  await openPart(page, "context");
   await page.getByTestId("decision-context").fill("Half a thought");
   await send(server, "DELETE", `/drafts/${id}`);
 

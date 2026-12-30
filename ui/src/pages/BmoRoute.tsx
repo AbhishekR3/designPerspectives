@@ -197,7 +197,7 @@ function NotSecretList({ canAdmin, partial, project }: { canAdmin: boolean; part
               <button onClick={() => setRows((rs) => [...rs, { kind: "pattern", pattern: "" }])} data-testid="bmo-ns-add-pattern">
                 Add a key-name pattern
               </button>
-              <button className="primary" onClick={() => void save()} disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-ns-save">
+              <button onClick={() => void save()} disabled={!dirty || busy} aria-busy={busy} data-testid="bmo-ns-save">
                 Save the list
               </button>
             </div>

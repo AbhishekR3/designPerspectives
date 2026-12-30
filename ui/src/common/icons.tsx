@@ -1,4 +1,4 @@
-/** Small line icons (24×24 grid, drawn with currentColor). No brand logos. */
+/** Small line icons (24×24 grid, drawn with currentColor). The logos of technologies are not among them: TechLogo.tsx. */
 const P: Record<string, string> = {
   home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
   back: "M19 12H5m6-6-6 6 6 6",
@@ -17,6 +17,7 @@ const P: Record<string, string> = {
   room: "M3 7h5v10H3zM16 7h5v10h-5zM10 12h4m-1.5-1.5L14 12l-1.5 1.5m-1-3L10 12l1.5 1.5",
   spread: "M9 9 4 4m0 0h4M4 4v4m11 1 5-5m0 0h-4m4 0v4M9 15l-5 5m0 0h4m-4 0v-4m11-1 5 5m0 0h-4m4 0v-4",
   plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-14v5l3.5 2",
   comment: "M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5",
   close: "M6 6l12 12M18 6 6 18",
@@ -77,6 +78,7 @@ const P: Record<string, string> = {
   line: "M4 20 20 4",
   people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6.5 9a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18.5 14.2a6.5 6.5 0 0 1 3 5.8",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
+  keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h.01M10 14h5M18 14h.01",
 };
 
 export type IconName = keyof typeof P;

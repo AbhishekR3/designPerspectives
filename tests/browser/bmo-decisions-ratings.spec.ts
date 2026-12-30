@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 import { ratingsAnswer, reviewAnswer } from "../../src/assistant/fakeBackend.js";
 import type { FindingsResponse } from "../../src/shared/types.js";
 import { send, storedRow } from "./characteristicsHelpers.js";
-import { api, expect, node, openDiagram, ROLE_USERS, signIn, test } from "./fixtures.js";
+import { api, expect, node, openDiagram, openPart, ROLE_USERS, signIn, test } from "./fixtures.js";
 
 const APP = "api-application";
 const KEY = "containers-internet-banking-system";
@@ -74,7 +74,7 @@ test.describe("with a fake BMO", () => {
 
   test("a rule is added in the editor, a typed ID is confirmed, and dp is asked again after the save", async ({ page }) => {
     await go(page, "decisions/0005");
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "compliance");
     await page.getByTestId("decision-add-rule").selectOption("structure/cycle");
     await expect(page.getByTestId("decision-compliance")).toHaveValue(/`structure\/cycle` \(No loops of dependencies\)$/);
     await expect(page.getByTestId("decision-rules-named")).toHaveText("dp checks: One container writes each piece of data, No loops of dependencies");

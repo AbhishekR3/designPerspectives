@@ -5,9 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFiles } from "../../src/core/codeFiles.js";
 import { GitCodes } from "../../src/core/git.js";
-import { GIT_PAUSE_MS, gitText, GitTimeout } from "../../src/core/gitRun.js";
+import { blobsNamed, GIT_PAUSE_MS, gitText, GitTimeout } from "../../src/core/gitRun.js";
 import { DEMO_DIR } from "../../src/core/project.js";
 import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
+import type { DecisionCommit } from "../../src/shared/types.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 /** What dp's own git commands do: how many were started, and whether each reaches its time limit (`late`), without waiting for it. */
@@ -27,10 +28,12 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 const JOB = "mainframe-banking-system--statement-store";
 const CONVERT = "sample_code/statements/convert_currency.ts";
+const DECISION = "architecture/decisions/0002-publish-payment-events-on-kafka-instead-of-calling.md";
 const HERE = path.resolve(import.meta.dirname, "../..");
 
 const git = (dir: string, args: string[], input?: string, env: NodeJS.ProcessEnv = {}): string =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+  // Nothing tidies up in the background after a commit: it would pack the file of an object that a test takes away, and write into a folder that is being removed.
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args], {
     cwd: dir,
     encoding: "utf-8",
     input,
@@ -51,7 +54,7 @@ const demoRepo = (): string => {
 
 describe("a repository whose settings name programs", () => {
   /** The demo's repository with settings that start a program for whatever git lets them. Each program writes its name to `ran`. */
-  function hostile(): { dir: string; ran: () => string[] } {
+  function hostile(): { dir: string; ran: () => string[]; drop: (name: string) => void } {
     const dir = demoRepo();
     const base = tmpDir();
     const marker = path.join(base, "ran.txt");
@@ -59,7 +62,9 @@ describe("a repository whose settings name programs", () => {
     // The signature check passes options, every other program the name given here.
     fs.writeFileSync(program, `#!/bin/sh\ncase "$1" in -*) name=signature ;; *) name=$1 ;; esac\necho "$name" >> '${marker}'\ncat 2>/dev/null\nexit 0\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, ".gitattributes"), "* filter=evil diff=evil\n");
-    git(dir, ["add", ".gitattributes"]);
+    // It changes a decision too, so that the history of that decision holds a signed commit.
+    fs.appendFileSync(path.join(dir, DECISION), "\n## Checked\n\nYes\n");
+    git(dir, ["add", ".gitattributes", DECISION]);
     git(dir, ["commit", "-q", "-m", "attributes"]);
     // The newest commit says it is signed: checking the signature would start the program `gpg.program` names.
     const body = git(dir, ["cat-file", "commit", "HEAD"]);
@@ -100,29 +105,42 @@ describe("a repository whose settings name programs", () => {
       ].join("\n"),
     );
     // A content the repository says it can fetch: reading it would start the remote helper.
-    const old = git(dir, ["rev-parse", `HEAD~5:${CONVERT}`]).trim();
-    fs.rmSync(path.join(dir, ".git", "objects", old.slice(0, 2), old.slice(2)));
+    const drop = (name: string): void => {
+      const old = git(dir, ["rev-parse", name]).trim();
+      fs.rmSync(path.join(dir, ".git", "objects", old.slice(0, 2), old.slice(2)));
+    };
+    drop(`HEAD~5:${CONVERT}`);
     const ran = (): string[] => {
       const names = fs.existsSync(marker) ? [...new Set(fs.readFileSync(marker, "utf-8").trim().split("\n"))].sort() : [];
       fs.rmSync(marker, { force: true });
       return names;
     };
-    return { dir, ran };
+    return { dir, ran, drop };
   }
 
   it("no dp request starts one", async () => {
-    const { dir, ran } = hostile();
+    const { dir, ran, drop } = hostile();
     // The settings do work: git itself starts them.
     git(dir, ["status"]);
     git(dir, ["log", "-1"]);
     expect(ran()).toEqual(expect.arrayContaining(["clean", "fsmonitor", "signature"]));
 
     const c = client(dir);
+    /** The two commits of a decision; `first`: the status in the one that added it, null when git does not have that content here. */
+    const decisionHistory = async (first: string | null): Promise<void> => {
+      const { commits } = await ok(c.get("/api/decisions/0002/history"));
+      expect(commits.map((x: DecisionCommit) => [x.status ?? null, !!x.added])).toEqual([
+        ["accepted", false],
+        [first, true],
+      ]);
+    };
     const steps: [string, () => Promise<unknown>][] = [
       ["state", () => ok(c.get("/api/state"))],
       ["backtrack", () => ok(c.get(`/api/backtrack?connector=${JOB}&stage=8`))],
       ["backtrack at a git version", () => ok(c.at("ref:HEAD~2").get(`/api/backtrack?connector=${JOB}&stage=8`))],
       ["history", () => ok(c.get("/api/history"))],
+      ["a decision's history", () => decisionHistory("accepted")],
+      ["a decision's history at a git version", () => ok(c.at("ref:HEAD~2").get("/api/decisions/0002/history"))],
       ["home", () => ok(c.get("/api/home"))],
       ["a git version", () => ok(c.at("ref:HEAD~1").get("/api/state"))],
       ["compare with a git version", () => ok(c.at("main", "ref:HEAD~3").get("/api/changes"))],
@@ -130,11 +148,22 @@ describe("a repository whose settings name programs", () => {
       ["a code file whose content is not here", () => c.at("ref:HEAD~5").get(`/api/code/file?path=${CONVERT}`)],
       ["code search at a git version", () => ok(c.at("ref:HEAD~1").get("/api/code/search?q=roundCents"))],
       ["a code diagram at a git version", () => ok(c.at("ref:HEAD~1", "ref:HEAD~5").get("/api/diagrams/code-currency-converter"))],
+      ["a decision's history with a content that is not here", () => (drop(`HEAD~1:${DECISION}`), decisionHistory(null))],
     ];
     for (const [what, run] of steps) {
       await run();
       expect(ran(), what).toEqual([]);
     }
+  });
+
+  it("a name with a line break is not a second question: it is not there, and the files after it are their own", () => {
+    const dir = demoRepo();
+    for (const [name, text] of Object.entries({ one: "1\n", two: "2\n", kept: "kept" })) fs.writeFileSync(path.join(dir, name), text);
+    commit(dir, "three files");
+    const read = (...names: string[]) => blobsNamed(dir, names).map((b) => b && b.toString("utf-8"));
+    expect(read("HEAD:./one", "HEAD:./x\nHEAD:./kept", "HEAD:./two")).toEqual(["1\n", null, "2\n"]);
+    expect(read("HEAD:./none\n", "HEAD:./two", "HEAD:./gone", "HEAD:./sample_code", "HEAD:./one")).toEqual([null, "2\n", null, null, "1\n"]);
+    expect(read("HEAD:./one\nHEAD:./two")).toEqual([null]);
   });
 
   it("git is started in one place only, and never to compare the working folder", () => {

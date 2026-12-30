@@ -368,7 +368,7 @@ export function TalkPage({ state, testing, element, chips, go, onClose, checklis
                 )}
               </div>
             ) : (
-              <EmptyPage title="Nothing to talk about yet" testId="talk-empty">
+              <EmptyPage title="Nothing to talk about yet" picture="talk" testId="talk-empty">
                 Add a system to the model first, for example with the Import page.
               </EmptyPage>
             )}

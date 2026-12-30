@@ -177,9 +177,14 @@ test.describe("one diagram, two people", () => {
       const range = document.createRange();
       const out: { x: number; y: number; r: number; b: number }[] = [];
       const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      // Zoomed out, a box holds some texts only for a screen reader, cut to nothing or moved out of their mark (Wave 38c): nothing can cover those.
+      const cut = (e: Element): boolean => e !== el && (getComputedStyle(e).clipPath !== "none" || cut(e.parentElement!));
       while (walk.nextNode()) {
+        const around = walk.currentNode.parentElement!;
+        if (cut(around)) continue;
+        const { left, right } = around.getBoundingClientRect();
         range.selectNodeContents(walk.currentNode);
-        for (const r of range.getClientRects()) out.push({ x: r.left, y: r.top, r: r.right, b: r.bottom });
+        for (const r of range.getClientRects()) if (r.left < right && r.right > left) out.push({ x: r.left, y: r.top, r: r.right, b: r.bottom });
       }
       return out;
     });
@@ -589,6 +594,7 @@ test.describe("with sign-in off", () => {
   test("the help says what each built-in lens is for", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.keyboard.press("?");
+    await page.getByTestId("help-entry-work").click();
     const names = await page.getByTestId("help-lenses").getByRole("rowheader").allTextContents();
     expect(names).toEqual(["Engineer", "Architect", "DevOps", "Security", "Business"]);
   });

@@ -62,6 +62,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
         )}
         {hasTech && has("technology") && (
           <TagInput
+            technologies
             label="Technology"
             value={element.technologies}
             suggestions={state.technologies}
@@ -232,7 +233,7 @@ export function ElementDetails({ element, editable, ...p }: Common & { element: 
               </li>
             ))}
           </ul>
-          <div className="row edit-only">
+          <div className="row edit-only" data-typed={newLink.label.trim() || newLink.url.trim() ? "true" : undefined}>
             <input placeholder="Label" value={newLink.label} onChange={(e) => setNewLink({ ...newLink, label: e.target.value })} />
             <input placeholder="https://" value={newLink.url} onChange={(e) => setNewLink({ ...newLink, url: e.target.value })} />
             <button

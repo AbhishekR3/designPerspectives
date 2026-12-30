@@ -15,7 +15,7 @@ import { lazyFile } from "../../src/export/snapshot.js";
 import type { AppState, Diagram } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
 import { plain as base, sizeTo } from "./fixtures.js";
-import { keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
+import { asNear, keyOnScreen, logoAddressesIn, logosIn, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 /** The two forms of an export, by the name a test gives them. */
 const FORMS = ["a folder", "one file"] as const;
@@ -297,7 +297,8 @@ test.describe("an exported page", () => {
     // A box with no room for its kind and its marks: their sizes are held while a picture is taken, and let go after it.
     const inside = page.getByTestId("node-api-application").locator(".c4-content");
     await inside.evaluate((e) => (e.style.bottom = "65%"));
-    expect(await inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().top >= e.getBoundingClientRect().bottom))).toBe(true);
+    const noRoom = () => inside.evaluate((e) => [...e.querySelectorAll(".c4-type, .c4-desc")].some((t) => t.getBoundingClientRect().left >= e.getBoundingClientRect().right));
+    expect(await asNear(page, noRoom)).toBe(true);
     const before = await inside.evaluate((e) => e.outerHTML);
     const cut = await readSvg(page, await take(page, "svg"));
     expect(cut.boxes["api-application"]!.text).not.toMatch(/Container|Sensitive/);
@@ -484,12 +485,12 @@ test.describe("an exported page", () => {
     // The help card: the hint is there, the link to People and permissions is not.
     await page.getByTestId("access-close").click();
     await page.keyboard.press("?");
+    // What needs a server is not offered: the search of dp's help, what is new, a report and the tour.
+    await expect(page.locator('[data-testid^="help-entry-"]')).toHaveCount(3);
+    await expect(page.getByTestId("help-search")).toHaveCount(0);
+    await page.getByTestId("help-entry-work").click();
     await expect(page.locator(".hints")).toContainText("Data access: the Data access button");
     await expect(page.getByTestId("help-link-hint-data-access-page")).toHaveCount(0);
-    // The snapshot has no search of dp's help, and says so.
-    await page.getByTestId("help-search").fill("apply a draft");
-    await expect(page.getByTestId("help-search-problem")).toHaveText("Search is not available in this snapshot.");
-    await expect(page.getByTestId("help-result-0")).toHaveCount(0);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
   });
@@ -501,10 +502,13 @@ test.describe("an exported page", () => {
     await expect(page.getByTestId("findings-reload")).toHaveCount(0);
     await page.getByTestId("findings-close").click();
     await page.keyboard.press("?");
+    await page.getByTestId("help-entry-work").click();
     const hints = page.locator(".hints");
     await expect(hints).toContainText("Findings: the Findings button");
     await expect(hints).toContainText("characteristic, cost or findings;");
     for (const gone of ["Metrics:", "Rules:", "Checklist:", "Comments:", "Your own agent", "Add: drag"]) await expect(hints).not.toContainText(gone);
+    await page.getByTestId("help-back").click();
+    await page.getByTestId("help-entry-keys").click();
     const keys = page.getByTestId("help-shortcuts");
     await expect(keys).toContainText("Search this project for anything");
     for (const gone of ["Undo", "Rename", "Delete the selected", "Copy, paste", "checklist"]) await expect(keys).not.toContainText(gone);
@@ -555,6 +559,32 @@ for (const form of FORMS)
     await page.getByTestId("theme-system").check();
     await expect.poll(theme).toEqual(["light", "rgb(243, 244, 246)"]);
     expect(await stopped()).toEqual([]);
+  });
+
+for (const form of FORMS)
+  test(`${form}: the logos of its technologies are in it and are drawn, also in a downloaded picture, and the page policy stops nothing`, async ({ page, site }) => {
+    const w = watch(page);
+    const stopped = await watchPolicy(page);
+    const url = form === "one file" ? site.oneFile : site.url;
+    await page.goto(`${url}#/d/components-payments-service`);
+    const label = page.getByTestId("edge-event-publisher--payment-events");
+    expect(await logosIn(label)).toEqual(["Kafka", "JSON"]);
+    await page.getByTestId("dock-tech").click();
+    await page.getByTestId("overlay-@tech").click();
+    expect(await logosIn(page.getByTestId("badge-session-cache"))).toEqual(["Redis"]);
+    const onScreen = await page.locator(".react-flow__viewport img.tech-logo").evaluateAll((all) => all.map((i) => i.getAttribute("src")!));
+    const file = await take(page, "svg");
+    const [svg, inFile] = [await readSvg(page, file), logoAddressesIn(fs.readFileSync(file, "utf-8"))];
+    expect(inFile).toEqual(expect.arrayContaining(onScreen));
+    expect(svg.logos).toHaveLength(inFile.length);
+    // Each is drawn in the PNG: a place without its logo has the one colour of what is behind it.
+    const png = await readPng(page, await take(page, "png"), svg.logos);
+    expect(Math.min(...png.colours)).toBeGreaterThan(20);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    expect(await misses(page)).toEqual([]);
+    expect(w.seen.filter((r) => !/^GET (data|blob|file):/.test(r))).toEqual([]);
+    expect(await stopped()).toEqual([]);
+    expect(w.errors).toEqual([]);
   });
 
 test.describe("an export as one file", () => {

@@ -135,9 +135,10 @@ test.describe("light", () => {
     for (const id of ["web-application", "mainframe-banking-system"]) {
       const texts = await node(page, id)
         .locator(".c4-name, .c4-desc, .c4-type, .c4-tech, .badge.subtle, .drill-mark, .c4-icon")
-        .evaluateAll((all) => all.map((e) => [e.className, getComputedStyle(e).color] as const));
+        .evaluateAll((all) => all.map((e) => [e.className, getComputedStyle(e).color, e.matches(".open-mark") ? getComputedStyle(e).backgroundColor : null] as const));
       expect(texts.length).toBeGreaterThan(3);
-      for (const [name, color] of texts) expect(contrast(hex(color), "#08427b")!, `${id} ${name}`).toBeGreaterThanOrEqual(4.5);
+      // "open" stands on the edge of the box, on a ground of its own.
+      for (const [name, color, own] of texts) expect(contrast(hex(color), own ? hex(own) : "#08427b")!, `${id} ${name}`).toBeGreaterThanOrEqual(4.5);
     }
     const file = await take(page, "svg");
     expect((await readSvg(page, file)).looks).toEqual(await looksOf(page));

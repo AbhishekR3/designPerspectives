@@ -32,6 +32,7 @@ import type {
   CredentialTestAnswer,
   Decision,
   DecisionComplianceResponse,
+  DecisionHistory,
   DecisionInput,
   DecisionStatus,
   HistoryList,
@@ -94,6 +95,7 @@ import type {
   FindKind,
   FindResponse,
   FindResponseNoFiles,
+  HelpNewsResponse,
   HelpSearchResponse,
   HandoffOffer,
   ImportCardsResult,
@@ -274,9 +276,12 @@ async function exportRequest<T>(method: string, path: string, opts: { main?: boo
   }
 }
 
-let changes = 0;
+let onTheirWay = 0;
+/** Whether something was sent, a change or a file, that the server has not answered yet: the page is not loaded again meanwhile. */
+export const changesOnTheirWay = (): boolean => onTheirWay > 0;
+let soFar = 0;
 /** How many changes this page has asked for so far, each counted as it is sent: what was worked out before one of them can be out of date. */
-export const changesSoFar = (): number => changes;
+export const changesSoFar = (): number => soFar;
 
 async function request<T>(
   method: string,
@@ -298,14 +303,16 @@ async function request<T>(
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
+  const sends = method !== "GET";
+  if (sends) onTheirWay++;
   // An export changes nothing. A diagram that dp lays out by itself when it is opened does: its places are in the export too.
-  if (method !== "GET" && path !== "/export") changes++;
+  if (sends && path !== "/export") soFar++;
   const res = await fetch(`/api${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: opts.signal,
-  });
+  }).finally(() => sends && onTheirWay--);
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     let conflicts: Conflict[] = [];
@@ -358,13 +365,18 @@ async function failure(res: Response, method: string): Promise<ApiError> {
 /** Store a file (Wave 16a): the bytes as the body, the name URL-encoded in a header. The server decides what is accepted. */
 async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer> {
   if (isExport()) throw new ApiError("This is a read-only snapshot: nothing can be changed here.", 405);
-  const res = await fetch("/api/attachments", {
-    method: "POST",
-    body: file,
-    headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
-  });
-  if (!res.ok) throw await failure(res, "POST");
-  return (await res.json()) as UploadAnswer;
+  onTheirWay++;
+  try {
+    const res = await fetch("/api/attachments", {
+      method: "POST",
+      body: file,
+      headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
+    });
+    if (!res.ok) throw await failure(res, "POST");
+    return (await res.json()) as UploadAnswer;
+  } finally {
+    onTheirWay--;
+  }
 }
 
 /** The export that `made.hash` names, as a file (PRO-18): dp gives it once. A page can be tens of MB, so it comes as it is, not as JSON. */
@@ -574,6 +586,10 @@ export const api = {
   /** What a draft changes, whatever version is shown. */
   draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),
+  /** One decision as it is stored now, in the version a change is made in. */
+  decision: (id: string, at?: MadeIn) => request<Decision>("GET", `/decisions/${enc(id)}`, undefined, { at }),
+  /** The commits that changed it. Never asked in a static export. */
+  decisionHistory: (id: string) => request<DecisionHistory>("GET", `/decisions/${enc(id)}/history`),
   /** What dp's checks find for the accepted decisions that name a rule. Never asked in a static export. */
   decisionCompliance: () => request<DecisionComplianceResponse>("GET", "/decisions/compliance"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
@@ -657,8 +673,8 @@ export const api = {
   /** Wave 20b: adds a text after what an element's or a line's note holds, in the version shown. */
   addNote: (target: { type: "element" | "relationship"; id: string }, text: string) => request("POST", "/notes", { target, text }),
   createDecision: (body: DecisionInput & { attachments?: AttachmentChange }) => request<{ id: string }>("POST", "/decisions", body),
-  updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }) => request("PUT", `/decisions/${enc(id)}`, body),
-  setDecisionStatus: (id: string, status: DecisionStatus) => request("PATCH", `/decisions/${enc(id)}/status`, { status }),
+  updateDecision: (id: string, body: DecisionInput & { attachments?: AttachmentChange }, at?: MadeIn) => request("PUT", `/decisions/${enc(id)}`, body, { at }),
+  setDecisionStatus: (id: string, status: DecisionStatus, at?: MadeIn) => request("PATCH", `/decisions/${enc(id)}/status`, { status }, { at }),
   deleteDecision: (id: string) => request("DELETE", `/decisions/${enc(id)}`),
   createDraft: (body: { title: string; description?: string }) => request<{ id: string }>("POST", "/drafts", body),
   updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string; deprecated?: DeprecatedChange }) => request("PATCH", `/drafts/${enc(id)}`, body),
@@ -725,6 +741,7 @@ export const api = {
   bmoAcceptCommand: (hash: string) => request<BmoStatus>("POST", "/bmo/command/accept", { hash }, { project: null, hubLevel: true }),
   /** A line typed in the chat, run as one of BMO's fixed commands (find, help, show, notes, decisions about): computed, no LLM. */
   bmoCommand: (line: string) => request<BmoCommandResult>("GET", `/bmo/command?line=${enc(line)}`),
+  helpNews: () => request<HelpNewsResponse>("GET", "/help/news", undefined, { project: null, hubLevel: true }),
   helpSearch: (q: string, limit?: number) => request<HelpSearchResponse>("GET", `/help/search?q=${enc(q)}${limit ? `&limit=${limit}` : ""}`),
   /**
    * The search of the page (CAN-14): everything but files, the best of all kinds (null) or of these together, or as many as there can be of a

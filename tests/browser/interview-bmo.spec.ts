@@ -744,6 +744,18 @@ test("the own agent chosen in this browser while the project has an LLM: a line 
   await swap.click();
   // The steps are back with what was typed there.
   await expect(page.getByTestId("iv-own-reply")).toHaveValue("What my agent said");
+  // It is asked about before the page is loaded again for a new version of dp, also while its field is not on the page.
+  await openAt(page, "c1|c1:ask:support");
+  await expect(page.getByTestId("iv-own-reply")).toHaveCount(0);
+  await page.route(/\/api\/state(\?|$)/, async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...((await response.json()) as object), dp: "99.1.0" } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByTestId("report-action").click();
+  await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+  await page.getByTestId("dialog-cancel").click();
+  await openAt(page, "c1");
   // There and back inside the sheet: the page's own steps take its place, and it asks for nothing that is refused.
   await swap.click();
   await expect(sheet.getByTestId("bmo-send")).toBeVisible();

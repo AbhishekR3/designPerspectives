@@ -68,7 +68,10 @@ describe("package guard fails on bad lists", () => {
     "dist/export/exportProcess.js",
     "dist/help/corpus.json",
     "static/index.html",
+    "static/assets/licences.txt",
+    "static/assets/logos.json",
     "static-export/assets/app.js",
+    "static-export/assets/licences.txt",
     "demo/workspace.json",
   ];
   it("names the planted or missing path", () => {

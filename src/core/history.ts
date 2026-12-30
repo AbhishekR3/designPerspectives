@@ -18,7 +18,7 @@ import { BASE_DIR, DRAFT_FILE } from "./draftFiles.js";
 import { readMarks } from "./draftStatus.js";
 import { REFERENCE_DIR } from "./reference.js";
 import { diffModels, type Snapshot } from "./diff.js";
-import { type GitSnapshot, isModelFile, logFor, modelFilesAt, modelFrom, parentOf, resolveRef, textsAt, type GitModels, type Repo } from "./git.js";
+import { type GitSnapshot, isModelFile, logWithParents, modelFilesAt, modelFrom, parentOf, resolveRef, textsAt, type GitModels, type Repo } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
 import { gitText, GitTimeout } from "./gitRun.js";
 import { emptySidecar } from "./designPerspectivesFile.js";
@@ -31,39 +31,67 @@ import { isObj } from "./util.js";
 import { emptyWorkspace } from "./workspace.js";
 import { HIDDEN_COMMIT } from "../shared/hidingWords.js";
 import type { RoleDef } from "../shared/permissions.js";
-import type { ChangeSummary, HistoryChange, HistoryEntry, HistoryItem } from "../shared/types.js";
+import { HISTORY_ITEMS_MAX, type ChangeSummary, type DecisionStatus, type HistoryChange, type HistoryEntry, type HistoryItem, type ObjectChange } from "../shared/types.js";
 
-const MAX_ITEMS = 12;
+/** The commits whose changes are remembered, the ones asked for last. */
+const CHANGES_KEPT = 500;
 const cache = new Map<string, HistoryChange>();
 const empty = (): Snapshot => ({ workspace: emptyWorkspace("(none)"), sidecar: emptySidecar(), decisions: [], roles: null });
 
-/** What one commit changed in the model under `models` (a project's model folder); with `sight`, of what that person sees. */
-export function commitChange(project: string, models: GitModels, sha: string, sight: Sight | null = null): HistoryChange {
+/** What one commit changed in the model under `models` (a project's model folder); with `sight`, of what that person sees. `first`: its first parent, for who knows it. */
+export function commitChange(project: string, models: GitModels, sha: string, sight: Sight | null = null, first?: string | null): HistoryChange {
   const kept = sight ? (seenChanges.get(sight) ?? new Map<string, HistoryChange>()) : cache;
   if (sight) seenChanges.set(sight, kept);
   const key = `${models.modelDir}|${sha}${sight ? `|${hiddenNow(sight).key}` : ""}`;
   const hit = kept.get(key);
-  if (hit) return { ...hit, project };
+  if (hit) {
+    kept.delete(key);
+    kept.set(key, hit);
+    return { ...hit, project };
+  }
   const repo = models.need();
-  const parent = parentOf(repo.cwd, sha);
+  const parent = first === undefined ? parentOf(repo.cwd, sha) : first;
   const at = models.at(sha);
   const was = parent ? models.at(parent) : null;
   const [before, after]: Snapshot[] = [was ?? empty(), at.present ? at : empty()];
   const cs = diffModels(sight ? seenSnapshot(sight, before!, at) : before!, sight ? seenSnapshot(sight, after!, was) : after!, parent ?? "empty");
-  const items: HistoryItem[] = [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies, ...cs.acks, ...cs.marks]
-    .slice(0, MAX_ITEMS)
-    .map((c) => ({ type: c.type, name: c.name, change: c.change }));
+  // The design first, then what is set for it and what is beside it; in each group what was added, changed, removed.
+  const items = [cs.elements, cs.relationships, cs.flows, cs.decisions, cs.settings, cs.stickies, cs.acks, cs.marks]
+    .flatMap((group) => (["added", "changed", "removed"] as const).flatMap((change) => group.filter((c) => c.change === change)))
+    .slice(0, HISTORY_ITEMS_MAX)
+    .map(itemOf);
   const out: HistoryChange = { project, parent, summary: cs.summary, items };
   kept.set(key, out);
-  if (kept.size > 2000) kept.delete(kept.keys().next().value!);
+  if (kept.size > CHANGES_KEPT) kept.delete(kept.keys().next().value!);
   return out;
+}
+
+/** A change as the history tells it: which fields differ, and never what is in them, but for a decision's status and whether a rule is on. */
+function itemOf(c: ObjectChange): HistoryItem {
+  const after = (field: string) => c.fields.find((f) => f.field === field);
+  const [status, off] = [c.type === "decision" ? after("status") : undefined, c.kind === "rules" ? after("off") : undefined];
+  // "On, whatever the presets say" and "On" are the same place of the switch.
+  const word = (v: unknown) => (String(v).startsWith("Off") ? ("off" as const) : String(v).startsWith("On") ? ("on" as const) : null);
+  const now = off && word(off.after);
+  return {
+    id: c.id,
+    type: c.type,
+    kind: c.kind,
+    name: c.name,
+    change: c.change,
+    // A limit of a rule has a label for the form it is set in ("Boxes that depend on it, from"), which says nothing in a sentence.
+    fields: c.change === "changed" ? [...new Set(c.fields.map((f) => (c.kind === "rules" && f.field.startsWith("param:") ? "Its limits" : f.label)))] : [],
+    homeKey: c.homeKey,
+    ...(status ? { status: status.after as DecisionStatus } : {}),
+    ...(now && now !== word(off.before) ? { switched: now } : {}),
+  };
 }
 
 /** The same for a person with a rule, by what was hidden then. */
 const seenChanges = new WeakMap<Sight, Map<string, HistoryChange>>();
 
 /** A version as a person with a rule sees it beside `other`. What the roles cannot see is not told: a list says which tags hide something. */
-function seenSnapshot(sight: Sight, version: Snapshot, other: ModelSource | null): Snapshot {
+export function seenSnapshot(sight: Sight, version: Snapshot, other: ModelSource | null): Snapshot {
   const { workspace, sidecar, decisions } = sight.filter({ workspace: version.workspace, sidecar: version.sidecar, decisions: version.decisions ?? [] }, other);
   return { workspace, sidecar, decisions, roles: version.roles && version.roles.map((r) => ({ ...r, cannotSee: [] })) };
 }
@@ -75,7 +103,7 @@ const touched = new WeakMap<Sight, Map<string, boolean>>();
 const TOUCHED_KEPT = 4000;
 
 /** What main hides now, for this sight. Its key is the same as long as main hides the same things. */
-const hiddenNow = (sight: Sight): HiddenSet => sight.hiddenIn({ workspace: emptyWorkspace(), decisions: [] });
+export const hiddenNow = (sight: Sight): HiddenSet => sight.hiddenIn({ workspace: emptyWorkspace(), decisions: [] });
 
 /**
  * Whether a commit touches a part that a person with a rule cannot see. If so (`partial`), show HIDDEN_COMMIT (shared/hidingWords.ts) in
@@ -285,11 +313,11 @@ export function history(projects: { id: string; project: Project; models: GitMod
   const logs: string[][] = [];
   for (const p of projects) {
     if (!p.models.get()) continue;
-    const log = logFor(p.project.dir, ["."], limit);
-    logs.push(log.map((e) => e.sha));
+    const log = logWithParents(p.project.dir, ["."], limit);
+    logs.push(log.map(({ entry }) => entry.sha));
     const common = hidden.length ? repositoryOf(p.project.dir) : null;
     const here = hidden.filter((h) => common === null || h.repositories.includes(common));
-    for (const e of log) {
+    for (const { entry: e, parent } of log) {
       let entry = bySha.get(e.sha);
       if (!entry) {
         const partial = here.some((h) => h.partial(e.sha));
@@ -297,7 +325,7 @@ export function history(projects: { id: string; project: Project; models: GitMod
         bySha.set(e.sha, entry);
       }
       try {
-        entry.changes.push(commitChange(p.id, p.models, e.sha, p.sight));
+        entry.changes.push(commitChange(p.id, p.models, e.sha, p.sight, parent));
       } catch {
         /* a commit whose model cannot be read: listed without its changes */
       }

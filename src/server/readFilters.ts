@@ -99,6 +99,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/decisions": "model",
   "GET /api/decisions/compliance": { own: "findingsRun.ts for what dp says; the decisions as the person sees them" },
   "GET /api/decisions/:id": "model",
+  "GET /api/decisions/:id/history": { own: "core/decisionHistory.ts: main and each commit as the person sees them, up to the first one that hides the decision; always marked as the visible parts" },
   "GET /api/decisions/:id/markdown": "model",
   "GET /api/backtrack": { own: "routes/readModel.ts seesOf: older versions as the person sees them, commits by commitForRole; the code as in routes/code.ts" },
 
@@ -245,6 +246,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/bmo/conversations/:id/cards": "whole",
   "POST /api/bmo/conversations/:id/draft": "whole",
   "GET /api/help/search": "none",
+  "GET /api/help/news": "none",
   "GET /api/find": {
     own: "routes/help.ts: the version as the person sees it; comments without what they do not see; docs and reference notes are words; files as code search, attached ones by seenFiles.ts",
   },

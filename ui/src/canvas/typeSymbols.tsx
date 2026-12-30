@@ -1,46 +1,11 @@
-/** Symbols for the architecture types. Drawn as SVG behind a box's text; `inset` is the text padding each needs. */
+/** Symbols for the architecture types. Drawn as SVG behind a box's text; the room that each leaves for it is in boxFit.ts, which has the measures of both. */
 import { useColours } from "../hooks/useTheme";
+import { endOf, foldOf, lidOf, pointOf, ringOf, taperOf } from "./boxFit";
 export interface ShapeStyle {
   fill: string;
   stroke: string;
   strokeWidth: number;
   dash?: string;
-}
-
-export interface ShapeInset {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-}
-
-const base = { top: 10, bottom: 10, left: 12, right: 12 };
-
-export function shapeInset(type: string, w: number, h: number): ShapeInset {
-  switch (type) {
-    case "database":
-    case "cache":
-    case "storage":
-      return { ...base, top: Math.min(36, h * 0.28), bottom: 18 };
-    case "queue":
-      return { ...base, left: 16, right: Math.min(44, w * 0.2) };
-    case "web":
-      return { ...base, top: 30 };
-    case "mobile":
-      return { ...base, top: 26, bottom: 24, left: 20, right: 20 };
-    case "pipeline":
-      return { ...base, left: 14, right: Math.min(36, w * 0.18) };
-    case "document":
-      return { ...base, top: 14, right: 28 };
-    case "service":
-      return { ...base, left: 24 };
-    case "cloud":
-      return { top: h * 0.22, bottom: h * 0.14, left: w * 0.14, right: w * 0.14 };
-    case "person":
-      return { ...base, top: 40 };
-    default:
-      return base;
-  }
 }
 
 export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s: ShapeStyle }) {
@@ -55,20 +20,21 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
   switch (type) {
     case "database":
     case "cache": {
-      const ry = Math.min(16, h * 0.11);
+      const ry = lidOf(type, h);
+      const ring = y0 + ringOf(ry);
       const rx = (x1 - x0) / 2;
       body = (
         <>
           <path {...p} d={`M${x0},${y0 + ry} A${rx},${ry} 0 0 1 ${x1},${y0 + ry} V${y1 - ry} A${rx},${ry} 0 0 1 ${x0},${y1 - ry} Z`} />
           <path {...line} d={`M${x0},${y0 + ry} A${rx},${ry} 0 0 0 ${x1},${y0 + ry}`} />
-          {type === "cache" && <path {...line} d={`M${x0},${y0 + ry * 3} A${rx},${ry} 0 0 0 ${x1},${y0 + ry * 3}`} />}
+          {type === "cache" && <path {...line} d={`M${x0},${ring} A${rx},${ry} 0 0 0 ${x1},${ring}`} />}
         </>
       );
       break;
     }
     case "storage": {
-      const ry = Math.min(14, h * 0.1);
-      const inset = Math.min(22, w * 0.1);
+      const ry = lidOf(type, h);
+      const inset = taperOf(w);
       const rx = (x1 - x0 - inset * 2) / 2;
       body = (
         <>
@@ -79,7 +45,7 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
       break;
     }
     case "queue": {
-      const rx = Math.min(24, w * 0.11);
+      const rx = endOf(w);
       const ry = (y1 - y0) / 2;
       body = (
         <>
@@ -90,7 +56,7 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
       break;
     }
     case "pipeline": {
-      const tip = Math.min(36, w * 0.18);
+      const tip = pointOf(w);
       body = <path {...p} d={`M${x0},${y0} H${x1 - tip} L${x1},${h / 2} L${x1 - tip},${y1} H${x0} L${x0 + tip * 0.45},${h / 2} Z`} />;
       break;
     }
@@ -115,7 +81,7 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
       );
       break;
     case "document": {
-      const f = Math.min(24, w * 0.12);
+      const f = foldOf(w);
       body = (
         <>
           <path {...p} d={`M${x0},${y0} H${x1 - f} L${x1},${y0 + f} V${y1} H${x0} Z`} />
@@ -136,7 +102,7 @@ export function Shape({ type, w, h, s }: { type: string; w: number; h: number; s
     case "cloud":
       body = (
         <svg className="shape-svg" viewBox="0 0 100 62" preserveAspectRatio="none" width={w} height={h}>
-          <path {...p} vectorEffect="non-scaling-stroke" d="M26,56 C10,56 3,44 8,34 C10,26 17,22 24,22 C25,10 36,3 48,5 C58,6 64,12 66,19 C78,15 94,22 94,36 C94,48 86,56 74,56 Z" />
+          <path {...p} vectorEffect="non-scaling-stroke" d="M25,59 C9,59 3,48 5.5,37 C7,26 13,18.5 22,18 C25,8 36,2.5 48,3.5 C58,4 65.5,9 68.5,15 C82,11.5 95.5,20 95.5,36 C95.5,50 87,59 75,59 Z" />
         </svg>
       );
       break;

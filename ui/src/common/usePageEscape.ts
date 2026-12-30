@@ -13,15 +13,15 @@ interface PageEscapeOptions {
 /**
  * Escape closes a page over the diagram, or goes one step back in it: the one reading of the key for these pages. It is taken on the way
  * down, because the app's own Escape (it clears the selection) marks the key as used, and which of the two would hear it first changes with
- * each redraw. Only for the page's own focus, so that what lies over the page (a dialog, a menu, the chat) keeps its key; and never while a
- * character is being composed, where Escape belongs to the input method.
+ * each redraw. Only for the page's own focus, so that what lies over the page (a dialog, a menu, the chat, the help card) keeps its key; and never
+ * while a character is being composed, where Escape belongs to the input method.
  */
 export function usePageEscape(root: RefObject<HTMLElement | null>, close: (e: KeyboardEvent) => void, options: PageEscapeOptions = {}): void {
   const now = useRef({ close, options });
   now.current = { close, options };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen()) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen() || document.querySelector(".help-card")) return;
       const { button, not, notFromFields } = now.current.options;
       const t = e.target instanceof Element ? e.target : null;
       if (t !== document.body && !root.current?.contains(t) && !(button && t?.closest(button))) return;

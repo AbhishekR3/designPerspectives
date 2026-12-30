@@ -282,19 +282,19 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
     );
   if (!part && !state.elements.some((e) => e.kind === "softwareSystem"))
     return (
-      <EmptyPage title="No part to rate yet" testId="characteristics-empty">
+      <EmptyPage title="No part to rate yet" picture="stars" testId="characteristics-empty">
         Add a software system to the model. Its stars go in this table.
       </EmptyPage>
     );
   if (!state.characteristics.length && !rows.length)
     return (
-      <EmptyPage title="No characteristic in the list" testId="characteristics-empty">
+      <EmptyPage title="No characteristic in the list" picture="stars" testId="characteristics-empty">
         {`Add them with Characteristics in the sidebar, or with the gear of the Characteristics tab at the bottom left of the diagram.${asksBmo ? " BMO can be asked for ratings once the list has one." : ""}`}
       </EmptyPage>
     );
   if (!part && !rows.length && !found.length)
     return (
-      <EmptyPage title="Nothing is rated yet" testId="characteristics-empty">
+      <EmptyPage title="Nothing is rated yet" picture="stars" testId="characteristics-empty">
         Pick a software system or a container above, and give it stars.
       </EmptyPage>
     );

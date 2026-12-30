@@ -165,7 +165,7 @@ export function ResultNotice({
           )}
         </p>
       )}
-      <button className="primary" onClick={() => onOpenDraft(result.draftId)} data-testid="import-open-draft">
+      <button onClick={() => onOpenDraft(result.draftId)} data-testid="import-open-draft">
         Open the draft
       </button>
     </div>
@@ -222,7 +222,9 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
     setProblems(null);
     try {
       const { task, level, container } = request;
-      onDraft(await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined));
+      const made = await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined);
+      setPasted("");
+      onDraft(made);
     } catch (e) {
       setProblems(problemsOf(e));
     } finally {
@@ -266,10 +268,17 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
             <span>
               Then bring the result back: paste what the agent wrote, or leave this empty to read <code>result.json</code> from that folder
             </span>
-            <textarea rows={4} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder='{"schemaVersion": 1, ...}' data-testid={t("handoff-result-text")} />
+            <textarea
+              rows={4}
+              value={pasted}
+              data-typed={pasted.trim() ? "true" : undefined}
+              onChange={(e) => setPasted(e.target.value)}
+              placeholder='{"schemaVersion": 1, ...}'
+              data-testid={t("handoff-result-text")}
+            />
           </label>
           <div className="row">
-            <button className="primary" onClick={() => void read()} disabled={disabled || busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+            <button onClick={() => void read()} disabled={disabled || busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
               Read result.json
             </button>
           </div>
@@ -337,6 +346,7 @@ export function PastePanel({ example, disabled, onDraft }: { example: string | n
           rows={8}
           className={`paste-box${drag ? " drag" : ""}`}
           value={text}
+          data-typed={text.trim() ? "true" : undefined}
           onChange={(e) => change(e.target.value)}
           onDragOver={(e) => {
             e.preventDefault();
@@ -376,7 +386,7 @@ export function PastePanel({ example, disabled, onDraft }: { example: string | n
         <button onClick={() => void doCheck()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "check"} data-testid="paste-check">
           Check
         </button>
-        <button className="primary" onClick={() => void create()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "create"} data-testid="paste-create">
+        <button onClick={() => void create()} disabled={disabled || !text.trim() || busy !== null} aria-busy={busy === "create"} data-testid="paste-create">
           Create draft
         </button>
       </div>

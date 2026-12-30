@@ -46,6 +46,8 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 const current = () => queue[0] ?? null;
+/** A question of dp's own waits for its answer. */
+export const questionOpen = (): boolean => queue.length > 0;
 
 export function confirmDialog(o: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {

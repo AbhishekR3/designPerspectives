@@ -72,7 +72,7 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-rename",
     needs: "edit",
-    text: "Rename on the canvas: select a box, then click its name (or press F2). The bar above a selected box also changes its symbol, opens it, duplicates or deletes it.",
+    text: "Rename on the canvas: select a box, then press F2 or the pencil in the bar above it, or click its name (from far away a click only selects). The bar also changes its symbol, opens it, duplicates or deletes it.",
   },
   { id: "hint-resize-and-bend", needs: "edit", text: "Select a box to resize it; select a line to drag its ends, bend it, or slide its label along it." },
   { id: "hint-open-connector", text: "Double-click a line to open the connector behind it." },
@@ -183,7 +183,7 @@ export const SHORTCUT_HINTS: ShortcutHint[] = [
   { id: "hint-key-select-several", keys: "Shift+click or {MOD}+click, Shift+drag", text: "Select several boxes" },
   { id: "hint-key-copy-paste", needs: "edit", keys: "{MOD}+C, {MOD}+V, {MOD}+D", text: "Copy, paste, duplicate the selected box" },
   { id: "hint-key-undo-redo", needs: "edit", keys: "{MOD}+Z, {MOD}+Shift+Z", text: "Undo, redo" },
-  { id: "hint-key-save", needs: "edit", keys: "{MOD}+S", text: "Nothing to save: every change is saved at once" },
+  { id: "hint-key-save", needs: "edit", keys: "{MOD}+S", text: "Save what you are typing; every other change is saved at once" },
   { id: "hint-key-zoom", keys: "{MOD}+0, {MOD}+plus, {MOD}+minus", text: "Fit the diagram to the window, zoom in, zoom out" },
   { id: "hint-key-menu", keys: "Shift+F10, Menu key", text: "Open the right-click menu for the selection" },
   { id: "hint-key-back-forward", keys: "Alt+Left, Alt+Right", text: "Back, forward between diagrams and pages" },

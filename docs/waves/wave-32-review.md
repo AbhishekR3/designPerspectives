@@ -95,7 +95,7 @@ The owner got a private page with pictures of 72 screens and dialogs and 31 numb
 
 ### The plan of the revamp
 
-24. **[Wave 38](wave-38-ui-revamp.md)** is the rest of the UI revamp, for 0.15.0 and before Wave 28b. It starts with a discussion.
+24. **[Wave 38](wave-38-review.md)** is the rest of the UI revamp, for 0.15.0 and before Wave 28b. It starts with a discussion.
 
 ### Decisions and plans
 

@@ -130,6 +130,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
   const nRows = shown.rows.length;
   const nCols = shown.columns.length;
   const empty = nRows && nCols ? null : accessEmpty(tab, full, !!state.partial);
+  const onlyFiltered = full.columns.length > 0 && full.rows.some((r) => r.kind === tab);
   const at = { r: Math.min(pos.r, Math.max(nRows - 1, 0)), c: Math.min(pos.c, Math.max(nCols - 1, 0)) };
   cellAt.current = at;
 
@@ -342,7 +343,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
           )}
         </details>
         {empty ? (
-          <EmptyPage title={empty.title} testId="access-empty">
+          <EmptyPage title={empty.title} picture={onlyFiltered ? undefined : "matrix"} testId="access-empty">
             {empty.next}
           </EmptyPage>
         ) : (

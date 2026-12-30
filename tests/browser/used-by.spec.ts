@@ -19,8 +19,9 @@ test("on the landscape the Mainframe Banking System shows Used by 6, the E-mail 
   await expect(page.getByTestId("used-by-e-mail-system")).toHaveText("Used by 3");
   await expect(page.getByTestId("used-by-e-mail-system")).toHaveAttribute("aria-label", TIP(3));
   await expect(page.getByTestId("used-by-monitoring-platform")).toHaveText("Used by 3");
+  await expect(page.getByTestId("used-by-monitoring-platform")).toHaveAttribute("aria-label", TIP(3));
   // Exactly the shared resources the demo has: the landscape draws these three of them and nothing else is marked.
-  await expect(page.locator("[data-testid^=used-by-]")).toHaveCount(3);
+  await expect(page.locator('[data-testid^="used-by-"], [data-testid^="more-marks-"][aria-label*="Used by"]')).toHaveCount(3);
   // The badge is on the box.
   await expect(node(page, "mainframe-banking-system").locator("[data-testid=used-by-mainframe-banking-system]")).toBeVisible();
   expect((await api(server, "/state")).elements.length).toBeGreaterThan(50);

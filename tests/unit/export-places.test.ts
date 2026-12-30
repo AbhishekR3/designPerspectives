@@ -178,7 +178,7 @@ describe("a text of the model", () => {
 describe("the records and the settings", () => {
   it.each<[ExportPlace, string]>([
     [at("decision", "0001-keep-it.md", ["context"], 3), "decision:0001 context line 3"],
-    [at("decision", "0001-keep-it.md", ["alternatives", 1, "text"]), "decision:0001 alternatives:1"],
+    [at("decision", "0001-keep-it.md", ["alternatives", 1, "text"]), "decision:0001 alternatives alternatives:1"],
     [at("decision", "0001-keep-it.md", ["attachments", 0, "name"]), "decision:0001 attachments 0"],
     [at("decision", "0001-keep-it.md", ["extraMeta", 0]), "architecture/decisions/0001-keep-it.md"],
     // What dp could not read of it stands in its file only.

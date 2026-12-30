@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
-import { api, callAs, expect, node, openDiagram, plain, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
+import { api, callAs, expect, node, openDiagram, openPart, plain, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
 import {
   APP,
@@ -1046,7 +1046,7 @@ test.describe("expected impact in a decision", () => {
 
   test("is added, changed and removed in the editor and saved in the decision file", async ({ page, server }) => {
     await openDecision(page, "0007");
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "impacts");
     await page.getByTestId("impact-0-value").fill("2");
     await page.getByTestId("impact-1-remove").click();
     await page.getByTestId("impact-add").click();
@@ -1062,7 +1062,7 @@ test.describe("expected impact in a decision", () => {
     const file = decisionFile(server, "0007");
     const before = fs.readFileSync(file, "utf-8");
     await openDecision(page, "0007");
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "impacts");
     await page.getByTestId("impact-add").click();
     await page.getByTestId("impact-2-value").fill("1");
     await page.getByTestId("decision-save").click();
@@ -1091,17 +1091,17 @@ test.describe("expected impact in a decision", () => {
     fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace(/^impacts: .*$/m, "impacts: nonsense"));
     await openDecision(page, "0007");
     await expect(page.getByTestId("decision-impacts")).toContainText("nonsense");
-    await page.getByTestId("decision-edit").click();
-    await expect(page.getByTestId("impact-unread")).toContainText("nonsense");
+    await openPart(page, "title");
     await page.getByTestId("decision-title").fill("Keep sessions in the shared cache");
-    await page.getByTestId("decision-save").click();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("decision-editor")).toHaveCount(0);
     const text = fs.readFileSync(file, "utf-8");
     expect(text).toContain("Keep sessions in the shared cache");
     expect(text).toMatch(/^impacts: nonsense$/m);
 
-    // Replaced with nothing it goes, and the editor says so before.
-    await page.getByTestId("decision-edit").click();
+    // Replaced with nothing it goes, and its fields say so before.
+    await openPart(page, "impacts");
+    await expect(page.getByTestId("impact-unread")).toContainText("nonsense");
     await page.getByTestId("impact-replace").click();
     await expect(page.getByTestId("impact-gone")).toContainText("saving takes away what is written");
     await page.getByTestId("impact-add").click();
@@ -1117,8 +1117,11 @@ test.describe("expected impact in a decision", () => {
     const file = decisionFile(server, "0007");
     fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace(/^impacts: .*$/m, "impacts: [Speed:+1]"));
     await openDecision(page, "0007");
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "title");
     await page.getByTestId("decision-title").fill("Keep sessions elsewhere");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+    await openPart(page, "impacts");
     await page.getByTestId("impact-add").click();
     await page.getByTestId("impact-1-name").selectOption("Security");
     await page.getByTestId("impact-1-value").fill("1");

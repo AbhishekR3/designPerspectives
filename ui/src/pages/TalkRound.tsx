@@ -115,7 +115,8 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
   const askButton = (a: Ask, text: string, testId: string, primary = true) => (
     <button
       type="button"
-      className={primary ? "primary" : undefined}
+      // With no LLM the card below has the step that comes first.
+      className={primary && !(connect && mode === "connect") ? "primary" : undefined}
       onClick={() => ask(a)}
       aria-disabled={!!off || !mode || api.busy || undefined}
       aria-describedby={off || (statusError && !status) || mode === "connect" ? `${ids}-llm` : undefined}

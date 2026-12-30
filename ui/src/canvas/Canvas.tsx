@@ -13,6 +13,7 @@ import {
   type Node,
   type NodeChange,
   type NodeSelectionChange,
+  ViewportPortal,
 } from "@xyflow/react";
 import type { DiagramContractMarks } from "../common/contractsText";
 import { leadsElsewhere, type LeadsTo } from "../common/leadsTo";
@@ -21,19 +22,36 @@ import { viewToShow } from "./viewToShow";
 import { selectionFocus } from "./selectionFocus";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import type { PillStatus } from "../common/draftStatus";
 import { inPicture, pictureLines, pictureNodes } from "./asPicture";
 import { joinBounds, saveBlob } from "./picture";
-import { PictureHeads, pictureFile, takePicture } from "./PictureFrame";
+import { PictureHeads, pictureFile, pictureFont, takePicture } from "./PictureFrame";
+import { useLayoutLimits } from "../hooks/useLayoutLimits";
 import { useColours } from "../hooks/useTheme";
+import { detailAt, type Detail } from "./detail";
 import { CUSTOM_HEADS, edgeColor } from "./looks";
-import { FOCUS_WORDS, MarkerDefs, edgeTypes, layoutPoints, lineShape, nodeTypes, pointAlong, type C4EdgeData, type C4NodeData, type NodeActions, type OverlayInfo, type Rect4 } from "./BoxesAndLines";
+import {
+  EdgeLights,
+  FOCUS_WORDS,
+  MarkerDefs,
+  edgeTypes,
+  layoutPoints,
+  lineShape,
+  nodeTypes,
+  pointAlong,
+  type C4EdgeData,
+  type C4NodeData,
+  type NodeActions,
+  type OverlayInfo,
+  type Rect4,
+} from "./BoxesAndLines";
 import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
 import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
+import { logosSettled } from "../common/logoDrawings";
 import { changeColour } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
@@ -228,9 +246,6 @@ function variant<T extends object>(made: WeakMap<T, { key: string; value: T }>, 
   return value;
 }
 
-/** How long the glow of a focus runs (canvas.css draws it in this time). */
-const GLOW_MS = 5000;
-
 /** Kinds of box that can be part of a selection of several. */
 const MULTI_KINDS = new Set(["person", "softwareSystem", "container", "component"]);
 
@@ -243,6 +258,36 @@ function ZoomVar() {
     return () => window.clearTimeout(settled);
   }, [dom, zoom]);
   return null;
+}
+
+/**
+ * How much the boxes and lines say at this zoom (detail.ts), as `data-detail` on the canvas: the stylesheet shows and hides, and nothing is drawn again.
+ * `whole`: everything, however far out: in a picture, and in System Testing.
+ */
+function DetailLevel({ whole }: { whole: boolean }) {
+  const limits = useLayoutLimits();
+  const dom = useStore((s) => s.domNode);
+  const last = useRef<Detail>("near");
+  const level = useStore((s) => detailAt(s.transform[2], last.current, limits));
+  const shown = whole ? "near" : level;
+  // Before the browser paints, and before a picture is measured.
+  useLayoutEffect(() => {
+    last.current = level;
+    dom?.closest(".canvas")?.setAttribute("data-detail", shown);
+  }, [dom, level, shown]);
+  return null;
+}
+
+/** Between two dots of the canvas, in its own units. */
+const DOT_GAP = 22;
+/**
+ * The dots of the canvas. On the screen they are of one size and 16 to 32 pixels apart, however far the diagram is zoomed: where they would come closer
+ * or go further apart, every second one goes or a new one comes between. Whole pixels between them, else some would be drawn paler than others.
+ */
+function DotGrid() {
+  const zoom = useStore((s) => s.transform[2]);
+  const apart = DOT_GAP * zoom;
+  return <Background gap={Math.round(apart * 2 ** Math.ceil(Math.log2(16 / apart))) / zoom} size={1.6 / zoom} color="var(--dots)" />;
 }
 
 const groupedIds = (d: Diagram) => (d.boundary ? d.nodes.filter((n) => n.inScope).map((n) => n.id) : []);
@@ -591,6 +636,7 @@ export function Canvas({
         type: "c4",
         position: p,
         data,
+        ariaLabel: n.name,
         width: sz.w,
         height: sz.h,
         selected: false, // set below, with the focus: selecting does not make the boxes again
@@ -816,6 +862,8 @@ export function Canvas({
       }
       lineGeometry.current = { routes: routes2, labels };
     }
+    const names = new Map(diagram.nodes.map((n) => [n.id, n.name]));
+    const ends = (e: (typeof visible)[number]) => [e.source, e.target].map((id) => names.get(id) ?? id).join(" to ");
     /** A line as it is drawn. A call paused on it looks like the current flow step (and a paused reply runs backwards); a line a trace passed is drawn like a step already played. */
     const lineAs = (e: (typeof visible)[number], mark: EdgeMark | null): Edge => {
       const offset = offsetOf(e);
@@ -842,7 +890,7 @@ export function Canvas({
         highlight: current ? "current" : pastSteps.has(e.id) || mark?.watched ? "past" : null,
         testing: mark,
         contract: e.ghost ? null : (contracts?.edges.get(e.id)?.kind ?? null),
-        contractEnds: contracts?.edges.has(e.id) ? [e.source, e.target].map((id) => diagram.nodes.find((n) => n.id === id)?.name ?? id).join(" to ") : "",
+        contractEnds: contracts?.edges.has(e.id) ? ends(e) : "",
         onContract,
         response: !!reverse,
         dimmed: (!!step && !current && !pastSteps.has(e.id)) || unfocused.has(e.source) || unfocused.has(e.target),
@@ -854,6 +902,7 @@ export function Canvas({
         hasNotes: e.hasNotes,
         stageCount: e.stageCount,
         variantOnly: !!onlyHereSteps && !!e.steps?.some((n) => onlyHereSteps.includes(n)),
+        steps: e.steps?.length ? e.steps.join(", ") : undefined,
         chip: conditionChipText(e.conditions),
         chipTitle: e.conditions.chips.length ? [...new Set(e.relationshipIds.map((id) => conditionTexts[id]).filter(Boolean))].join("; ") : undefined,
         comments: commentsOf(e),
@@ -877,6 +926,7 @@ export function Canvas({
         target: e.target,
         type: "c4",
         data,
+        ariaLabel: `Line from ${ends(e)}${label ? `: ${label}` : ""}`,
         markerEnd: reverse ? undefined : mode === "end" || mode === "both" ? arrow : undefined,
         markerStart: reverse || mode === "start" || mode === "both" ? arrow : undefined,
         selected: false, // set below, as for a box
@@ -933,16 +983,11 @@ export function Canvas({
     const drawn = edges.map((e) => ({ id: e.id, source: e.source, target: e.target, backwards: (e.data as C4EdgeData).style.arrow === "start" }));
     return selectionFocus(drawn, new Set(nodes.filter((n) => n.type === "c4").map((n) => n.id)), selection);
   }, [noFocus, selection, nodes, edges]);
-  // The glow runs once for a selection: what is drawn again later (after a drag, or a picture) does not start it again.
   const selectedBox = selection?.type === "node" ? selection.id : null;
-  const [glowOver, setGlowOver] = useState<string | null>(null);
-  useEffect(() => {
-    setGlowOver(null);
-    if (!selectedBox) return;
-    const over = window.setTimeout(() => setGlowOver(selectedBox), GLOW_MS);
-    return () => window.clearTimeout(over);
-  }, [selectedBox]);
-  const glow = selectedBox === glowOver ? null : selectedBox;
+  /** Where the lights on the lines of the selected box are drawn (`EdgeLight`). */
+  const [lights, setLights] = useState<SVGSVGElement | null>(null);
+  /** The line that has the keyboard: far out its label is shown while it does. */
+  const [keyedLine, setKeyedLine] = useState<string | null>(null);
   const madeNodes = useRef(new WeakMap<Node, { key: string; value: Node }>());
   const madeEdges = useRef(new WeakMap<Edge, { key: string; value: Edge }>());
   const shownNodes = useMemo(
@@ -961,17 +1006,17 @@ export function Canvas({
       edges.map((e) => {
         const selected = selection?.type === "edge" && selection.id === e.id;
         const of = focus?.lines.get(e.id) ?? null;
-        if (!selected && !of) return e;
+        const keyed = keyedLine === e.id;
+        if (!selected && !of && !keyed) return e;
         const lit = of !== null && of !== "faded";
-        return variant(madeEdges.current, e, `${selected} ${of} ${lit ? glow : ""}`, () => {
-          if (!of) return { ...e, selected };
-          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, glow: lit ? glow : null };
+        return variant(madeEdges.current, e, `${selected} ${of} ${keyed}`, () => {
+          if (!of) return { ...e, selected, data: keyed ? { ...e.data, keyed } : e.data };
+          const data: C4EdgeData = { ...(e.data as C4EdgeData), focus: of, keyed };
           if (!lit) return { ...e, selected, data };
-          // The words in front of the canvas library's own name of a line.
-          return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}Edge from ${e.source} to ${e.target}` };
+          return { ...e, selected, data, ariaLabel: `${FOCUS_WORDS[of]}${e.ariaLabel}` };
         });
       }),
-    [edges, selection, focus, glow],
+    [edges, selection, focus, keyedLine],
   );
 
   /** A picture is being taken: for that moment the boxes and lines are drawn as the picture shows them (asPicture.ts). `nodes`, `edges` and the planning behind them stay as they are, so afterwards everything is back. */
@@ -1143,6 +1188,7 @@ export function Canvas({
           if (toldOfPicture) notify.clearReport(toldOfPicture);
           if (!nodes.length) return tell("There is nothing to download: the diagram shows no boxes.");
           let picture;
+          await Promise.all([pictureFont(drawnNow.current.pictureFrame()), logosSettled()]);
           flushSync(() => setCapturing(true));
           try {
             await painted();
@@ -1188,7 +1234,11 @@ export function Canvas({
       className="canvas"
       ref={wrapper}
       tabIndex={-1}
-      onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
+      onFocusCapture={(e) => {
+        focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null;
+        setKeyedLine(e.target.matches(".react-flow__edge:focus-visible") ? e.target.getAttribute("data-id") : null);
+      }}
+      onBlurCapture={() => setKeyedLine(null)}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"
@@ -1208,143 +1258,149 @@ export function Canvas({
         onSelect({ type: on!.matches(".react-flow__edge") ? "edge" : "node", id });
       }}
     >
-      <ReactFlow
-        nodes={pictured?.nodes ?? shownNodes}
-        edges={pictured?.edges ?? shownEdges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onNodeDragStart={(_, __, dragged) => {
-          dragging.current = new Set(dragged.filter((n) => !n.id.startsWith("boundary:")).map((n) => n.id));
-          dragFrom.current = Object.fromEntries(dragged.map((n) => [n.id, { ...n.position }]));
-          setBoxDragged(true);
-        }}
-        onNodeDragStop={(_, node, dragged) => {
-          dragging.current = null;
-          setBoxDragged(false);
-          setDragEpoch((n) => n + 1);
-          const moved: P = {};
-          for (const n of dragged) if (!n.id.startsWith("boundary:") && !ghosts.has(n.id)) moved[n.id] = n.position;
-          // A box dropped on top of (or too close to) another goes to the nearest free spot.
-          if (dragged.length === 1 && moved[node.id]) {
-            const sz = sizeOf(node.id);
-            const spot = findFreeSpot(moved[node.id], sz, rects(node.id));
-            if (spot.x !== Math.round(moved[node.id].x) || spot.y !== Math.round(moved[node.id].y)) {
-              moved[node.id] = spot;
-              setPositions((p) => ({ ...p, [node.id]: spot }));
+      <EdgeLights.Provider value={lights}>
+        <ReactFlow
+          nodes={pictured?.nodes ?? shownNodes}
+          edges={pictured?.edges ?? shownEdges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onNodeDragStart={(_, __, dragged) => {
+            dragging.current = new Set(dragged.filter((n) => !n.id.startsWith("boundary:")).map((n) => n.id));
+            dragFrom.current = Object.fromEntries(dragged.map((n) => [n.id, { ...n.position }]));
+            setBoxDragged(true);
+          }}
+          onNodeDragStop={(_, node, dragged) => {
+            dragging.current = null;
+            setBoxDragged(false);
+            setDragEpoch((n) => n + 1);
+            const moved: P = {};
+            for (const n of dragged) if (!n.id.startsWith("boundary:") && !ghosts.has(n.id)) moved[n.id] = n.position;
+            // A box dropped on top of (or too close to) another goes to the nearest free spot.
+            if (dragged.length === 1 && moved[node.id]) {
+              const sz = sizeOf(node.id);
+              const spot = findFreeSpot(moved[node.id], sz, rects(node.id));
+              if (spot.x !== Math.round(moved[node.id].x) || spot.y !== Math.round(moved[node.id].y)) {
+                moved[node.id] = spot;
+                setPositions((p) => ({ ...p, [node.id]: spot }));
+              }
             }
-          }
-          if (Object.keys(moved).length && !frozen) {
-            onPositions(moved);
-            // A line whose two boxes moved together keeps its corners set by hand where they were on it.
-            const by = (id: string) => (moved[id] && dragFrom.current[id] ? { x: moved[id].x - dragFrom.current[id].x, y: moved[id].y - dragFrom.current[id].y } : null);
-            carryPoints((e, pts) => {
-              const [a, b] = [by(e.source), by(e.target)];
-              if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || (Math.abs(a.x) < 0.5 && Math.abs(a.y) < 0.5)) return null;
-              return pts.map((p) => ({ x: Math.round((p.x + a.x) * 10) / 10, y: Math.round((p.y + a.y) * 10) / 10 }));
+            if (Object.keys(moved).length && !frozen) {
+              onPositions(moved);
+              // A line whose two boxes moved together keeps its corners set by hand where they were on it.
+              const by = (id: string) => (moved[id] && dragFrom.current[id] ? { x: moved[id].x - dragFrom.current[id].x, y: moved[id].y - dragFrom.current[id].y } : null);
+              carryPoints((e, pts) => {
+                const [a, b] = [by(e.source), by(e.target)];
+                if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || (Math.abs(a.x) < 0.5 && Math.abs(a.y) < 0.5)) return null;
+                return pts.map((p) => ({ x: Math.round((p.x + a.x) * 10) / 10, y: Math.round((p.y + a.y) * 10) / 10 }));
+              });
+            }
+          }}
+          onNodeClick={(e, n) => {
+            const id = n.id.startsWith("boundary:") ? n.id.slice(9) : n.id;
+            if (addsToSelection(e) && multiOk(id)) {
+              // Shift+click, and Ctrl+click (Cmd+click on a Mac), add the box to the selection, or takes it out.
+              const cur = selectedNodeIds(selRef.current).filter(multiOk);
+              commitSelection(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+            } else onSelect({ type: "node", id });
+          }}
+          onNodeDoubleClick={(_, n) => {
+            const el = diagram.nodes.find((x) => x.id === n.id);
+            if (el?.filePath) onOpenFile(el.filePath);
+            else if (el?.drillKey) onDrill(el.drillKey);
+          }}
+          onEdgeClick={(_, e) => onSelect({ type: "edge", id: e.id })}
+          onEdgeDoubleClick={(_, e) => openEdge(e.id)}
+          onPaneClick={() => onSelect(null)}
+          onNodeContextMenu={(e, n) => {
+            // Keep the browser's own menu inside a text field (e.g. while renaming).
+            if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+            e.preventDefault();
+            if (n.id.startsWith("boundary:")) return;
+            onContextMenu({ type: "node", id: n.id }, { x: e.clientX, y: e.clientY });
+          }}
+          onEdgeContextMenu={(e, edge) => {
+            e.preventDefault();
+            onContextMenu({ type: "edge", id: edge.id }, { x: e.clientX, y: e.clientY });
+          }}
+          onPaneContextMenu={(e) => {
+            e.preventDefault();
+            onContextMenu({ type: "pane", at: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) }, { x: e.clientX, y: e.clientY });
+          }}
+          onConnect={(c: Connection) => {
+            if (!c.source || !c.target || c.source === c.target || !canConnect) return;
+            onConnect(c.source, c.target, {
+              sourceAnchor: c.sourceHandle ? HANDLE_ANCHOR[c.sourceHandle] : undefined,
+              targetAnchor: c.targetHandle ? HANDLE_ANCHOR[c.targetHandle] : undefined,
             });
-          }
-        }}
-        onNodeClick={(e, n) => {
-          const id = n.id.startsWith("boundary:") ? n.id.slice(9) : n.id;
-          if (addsToSelection(e) && multiOk(id)) {
-            // Shift+click, and Ctrl+click (Cmd+click on a Mac), add the box to the selection, or takes it out.
-            const cur = selectedNodeIds(selRef.current).filter(multiOk);
-            commitSelection(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
-          } else onSelect({ type: "node", id });
-        }}
-        onNodeDoubleClick={(_, n) => {
-          const el = diagram.nodes.find((x) => x.id === n.id);
-          if (el?.filePath) onOpenFile(el.filePath);
-          else if (el?.drillKey) onDrill(el.drillKey);
-        }}
-        onEdgeClick={(_, e) => onSelect({ type: "edge", id: e.id })}
-        onEdgeDoubleClick={(_, e) => openEdge(e.id)}
-        onPaneClick={() => onSelect(null)}
-        onNodeContextMenu={(e, n) => {
-          // Keep the browser's own menu inside a text field (e.g. while renaming).
-          if ((e.target as HTMLElement).closest("input, textarea, select")) return;
-          e.preventDefault();
-          if (n.id.startsWith("boundary:")) return;
-          onContextMenu({ type: "node", id: n.id }, { x: e.clientX, y: e.clientY });
-        }}
-        onEdgeContextMenu={(e, edge) => {
-          e.preventDefault();
-          onContextMenu({ type: "edge", id: edge.id }, { x: e.clientX, y: e.clientY });
-        }}
-        onPaneContextMenu={(e) => {
-          e.preventDefault();
-          onContextMenu({ type: "pane", at: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) }, { x: e.clientX, y: e.clientY });
-        }}
-        onConnect={(c: Connection) => {
-          if (!c.source || !c.target || c.source === c.target || !canConnect) return;
-          onConnect(c.source, c.target, {
-            sourceAnchor: c.sourceHandle ? HANDLE_ANCHOR[c.sourceHandle] : undefined,
-            targetAnchor: c.targetHandle ? HANDLE_ANCHOR[c.targetHandle] : undefined,
-          });
-        }}
-        onConnectEnd={(event, cs) => {
-          // A line dropped on empty canvas creates a new box there, connected to the box it came from.
-          if (cs.isValid || !cs.fromNode || !canConnect || cs.fromNode.id.startsWith("boundary:")) return;
-          const target = (event.target as HTMLElement | null)?.closest?.(".react-flow__node");
-          if (target) return;
-          const pt = "changedTouches" in event ? event.changedTouches[0] : (event as MouseEvent);
-          const at = rf.screenToFlowPosition({ x: pt.clientX, y: pt.clientY });
-          onConnectToEmpty(cs.fromNode.id, at, cs.fromHandle?.id ? HANDLE_ANCHOR[cs.fromHandle.id] : undefined, { x: pt.clientX, y: pt.clientY });
-        }}
-        onDragOver={(e) => {
-          if (!editable || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-        }}
-        onDrop={(e) => {
-          const raw = e.dataTransfer.getData(DRAG_TYPE);
-          if (!raw || !editable) return;
-          e.preventDefault();
-          const item = JSON.parse(raw) as PaletteItem;
-          const c = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-          const sz = defaultSize(item.kind);
-          const spot = findFreeSpot({ x: c.x - sz.w / 2, y: c.y - sz.h / 2 }, sz, rects());
-          onDropItem(item, spot);
-        }}
-        connectionMode={ConnectionMode.Loose}
-        connectionRadius={90}
-        deleteKeyCode={null}
-        selectionKeyCode="Shift"
-        multiSelectionKeyCode={null}
-        onSelectionStart={() => {
-          boxing.current = true;
-        }}
-        onSelectionEnd={() => {
-          boxing.current = false;
-        }}
-        onMoveStart={(event) => {
-          // A move with an event is the person's (drag, wheel, pinch); fitting the view has none.
-          if (event) touched.current = true;
-        }}
-        zoomOnDoubleClick={false}
-        minZoom={0.1}
-        maxZoom={2.5}
-        proOptions={{ hideAttribution: true }}
-      >
-        <MarkerDefs />
-        {pictured && (
-          <svg className="marker-defs" aria-hidden="true">
-            <PictureHeads colours={colours} heads={pictured.heads} />
-          </svg>
-        )}
-        <ZoomVar />
-        <Background gap={22} size={1.2} color="var(--dots)" />
-        <Controls
-          showInteractive={false}
-          position="bottom-right"
-          // The buttons zoom without an event for `onMove`.
-          onZoomIn={() => void (touched.current = true)}
-          onZoomOut={() => void (touched.current = true)}
-          onFitView={() => fitView(200)}
-        />
-        {children}
-      </ReactFlow>
+          }}
+          onConnectEnd={(event, cs) => {
+            // A line dropped on empty canvas creates a new box there, connected to the box it came from.
+            if (cs.isValid || !cs.fromNode || !canConnect || cs.fromNode.id.startsWith("boundary:")) return;
+            const target = (event.target as HTMLElement | null)?.closest?.(".react-flow__node");
+            if (target) return;
+            const pt = "changedTouches" in event ? event.changedTouches[0] : (event as MouseEvent);
+            const at = rf.screenToFlowPosition({ x: pt.clientX, y: pt.clientY });
+            onConnectToEmpty(cs.fromNode.id, at, cs.fromHandle?.id ? HANDLE_ANCHOR[cs.fromHandle.id] : undefined, { x: pt.clientX, y: pt.clientY });
+          }}
+          onDragOver={(e) => {
+            if (!editable || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(e) => {
+            const raw = e.dataTransfer.getData(DRAG_TYPE);
+            if (!raw || !editable) return;
+            e.preventDefault();
+            const item = JSON.parse(raw) as PaletteItem;
+            const c = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+            const sz = defaultSize(item.kind);
+            const spot = findFreeSpot({ x: c.x - sz.w / 2, y: c.y - sz.h / 2 }, sz, rects());
+            onDropItem(item, spot);
+          }}
+          connectionMode={ConnectionMode.Loose}
+          connectionRadius={90}
+          deleteKeyCode={null}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode={null}
+          onSelectionStart={() => {
+            boxing.current = true;
+          }}
+          onSelectionEnd={() => {
+            boxing.current = false;
+          }}
+          onMoveStart={(event) => {
+            // A move with an event is the person's (drag, wheel, pinch); fitting the view has none.
+            if (event) touched.current = true;
+          }}
+          zoomOnDoubleClick={false}
+          minZoom={0.1}
+          maxZoom={2.5}
+          proOptions={{ hideAttribution: true }}
+        >
+          <MarkerDefs />
+          <ViewportPortal>
+            <svg ref={setLights} className="edge-lights" aria-hidden="true" />
+          </ViewportPortal>
+          {pictured && (
+            <svg className="marker-defs" aria-hidden="true">
+              <PictureHeads colours={colours} heads={pictured.heads} />
+            </svg>
+          )}
+          <ZoomVar />
+          <DetailLevel whole={capturing || !!testing} />
+          <DotGrid />
+          <Controls
+            showInteractive={false}
+            position="bottom-right"
+            // The buttons zoom without an event for `onMove`.
+            onZoomIn={() => void (touched.current = true)}
+            onZoomOut={() => void (touched.current = true)}
+            onFitView={() => fitView(200)}
+          />
+          {children}
+        </ReactFlow>
+      </EdgeLights.Provider>
       {(hiddenByFilter > 0 || hiddenFiles > 0) && (
         <div className="canvas-notices">
           {hiddenByFilter > 0 && (

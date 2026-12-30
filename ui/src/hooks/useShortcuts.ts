@@ -164,6 +164,7 @@ export function useShortcuts(p: {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
       if (dialogOpen() || isTyping(e.target)) return;
+      if (e.target instanceof Element && e.target.closest(".help-card, .diagram-key-card")) return; // a card above the diagram has rows of its own
       if (!selection || !state || !diagramEditable(state, diagram)) return;
       if (selection.type === "nodes") {
         // Several boxes: one question, one undo step. Only boxes that a single Delete would also remove.

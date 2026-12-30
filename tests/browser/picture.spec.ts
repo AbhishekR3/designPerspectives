@@ -6,10 +6,10 @@ import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { api, callAs, expect, node, openDiagram, test, type Server } from "./fixtures.js";
 import { HIDDEN, makePartner, openAs, PEOPLE, tagHidden } from "./hidingHelpers.js";
-import { differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
+import { asNear, differentPixels, downloaded, keyOnScreen, looksOf, readPng, readSvg, sameFile, take, type Area, type SvgPicture } from "./pictureHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 const PAY = "components-payments-service";
@@ -32,6 +32,8 @@ async function openAgain(page: Page, key: string): Promise<void> {
   await page.reload();
   await openDiagram(page, key);
 }
+/** A picture carries dp's own typeface, and reads it from dp: the file with the Latin letters, which is all that the demo needs. */
+const ofTypeface = (r: Request) => new URL(r.url()).pathname === "/assets/inter-latin.woff2";
 const ids = (svg: SvgPicture) => svg.key!.rows.map((r) => r.id);
 const inside = (svg: SvgPicture, a: Area) => a.x >= 0 && a.y >= 0 && a.x + a.w <= svg.w && a.y + a.h <= svg.h;
 const drawnBoxes = (page: Page) => page.locator(".c4-node").evaluateAll((all) => all.map((n) => n.getAttribute("data-testid")!.slice("node-".length)).sort());
@@ -105,29 +107,33 @@ test.describe("nothing in the file that the picture does not show", () => {
       const text = all.slice(all.indexOf("<foreignObject"), all.lastIndexOf("</foreignObject>"));
       const svg = await readSvg(page, file);
       expect(svg.looks).toEqual(await looksOf(page));
-      expect(svg.attributes.filter((a) => /^(title|id|class|role|tabindex|href|src|alt|data-.*|aria-.*)$/.test(a))).toEqual(["id"]);
+      expect(svg.attributes.filter((a) => /^(title|id|class|role|tabindex|href|data-.*|aria-.*)$/.test(a))).toEqual(["id"]);
+      // The only pictures are the logos beside the names of technologies: each holds its whole drawing, and says nothing.
+      const pictures = text.match(/<img\b[^>]*>/g) ?? [];
+      expect(pictures.filter((p) => !/ src="data:image\/svg\+xml,[^"]+"/.test(p) || !p.includes(' alt=""'))).toEqual([]);
+      expect(text.replace(/<img\b[^>]*>/g, "")).not.toMatch(/ (src|alt)="/);
 
       const shown = svg.texts.join("\n");
       const inFile = (words: string[]) => words.filter((w) => !shown.includes(w) && [w, w.replace(/&/g, "&amp;")].some((x) => text.includes(x)));
-      const onScreen = await page.evaluate(() => {
-        const all = [...document.querySelectorAll<HTMLElement>(".react-flow__viewport *")];
-        const cut = (e: HTMLElement) => e.matches(".c4-name, .c4-desc") && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
-        return {
-          tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
-          whole: all.filter(cut).map((e) => e.textContent!),
-          // The marks that their box has no room for: all of them is below its edge.
-          noRoom: all
-            .filter((e) => e.matches(".c4-badges .badge") && e.getBoundingClientRect().top >= e.closest(".c4-content")!.getBoundingClientRect().bottom)
-            .map((e) => ({ box: e.closest(".react-flow__node")!.getAttribute("data-id")!, text: e.textContent! })),
-        };
-      });
+      const lookNow = () =>
+        page.evaluate(() => {
+          const all = [...document.querySelectorAll<HTMLElement>(".react-flow__viewport *")];
+          const cut = (e: HTMLElement) => e.matches(".c4-name, .c4-desc") && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1);
+          return {
+            tooltips: [...new Set(all.flatMap((e) => ["title", "data-tip", "aria-label", "aria-description"].map((a) => e.getAttribute(a) ?? "")))].filter((t) => t.length > 12),
+            whole: all.filter(cut).map((e) => e.textContent!),
+            // The texts that their box has no room for: on the screen a screen reader still says them.
+            noRoom: all.filter((e) => e.matches(".no-room")).map((e) => ({ box: e.closest(".react-flow__node")!.getAttribute("data-id")!, text: e.textContent! })),
+          };
+        });
+      const onScreen = await asNear(page, lookNow);
       expect(onScreen.tooltips.length).toBeGreaterThan(5);
       expect(inFile(onScreen.tooltips)).toEqual([]);
       // What is cut on the screen is cut in the file, and whole on the screen again.
       if (key !== "code-payments-controller") expect(onScreen.whole.length).toBeGreaterThan(2);
       expect(svg.texts.filter((t) => onScreen.whole.includes(t))).toEqual([]);
       for (const whole of onScreen.whole) expect(whole).not.toContain("\u00a0\u00a0");
-      if (key === PAY) expect(onScreen.noRoom).toContainEqual({ box: "session-cache", text: "Sensitive: restricted" });
+      if (key === KEY) expect(onScreen.noRoom.map((t) => t.box)).toContain("push-notification-service");
       expect(onScreen.noRoom.filter((m) => svg.boxes[m.box]!.text.includes(m.text))).toEqual([]);
 
       const { elements, relationships } = (await api(server, "/state")) as { elements: { id: string; codePaths?: string[] }[]; relationships: { id: string }[] };
@@ -173,7 +179,7 @@ test.describe("nothing in the file that the picture does not show", () => {
     fs.writeFileSync(sidecar, JSON.stringify(sc, null, 2));
     await openAgain(page, KEY);
     const asked: string[] = [];
-    page.on("request", (r) => asked.push(r.url().slice(0, 100)));
+    page.on("request", (r) => ofTypeface(r) || asked.push(r.url().slice(0, 100)));
     expect(sameFile(await take(page, "png"), plain)).toBe(true);
     // The values of a tag group on the boxes, in the dock and in the key.
     await page.getByTestId("dock-tags").click();
@@ -233,6 +239,14 @@ test.describe("what belongs to the app", () => {
     await page.locator(".react-flow__controls-zoomin").click();
     expect(sameFile(await byKeyboard(() => node(page, "database").hover()), plain)).toBe(true);
     expect(sameFile(await byKeyboard(() => page.getByTestId(`edge-${LINE}`).hover()), plain)).toBe(true);
+    // On the screen the chip of an overlay gives way to "open".
+    await page.getByTestId("lens-select").selectOption("devops");
+    const chip = node(page, "database").locator(".ov-chip");
+    await expect(chip).toHaveText("Oracle Database Schema");
+    const [width, chips] = [await chip.evaluate((e) => e.getBoundingClientRect().width), await take(page, "svg")];
+    await node(page, "database").hover();
+    await expect.poll(() => chip.evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(width);
+    expect(sameFile(await byKeyboard(() => node(page, "database").hover()), chips)).toBe(true);
   });
 
   test("a breakpoint, an intercept point and a paused call of the testing mode are not in it", async ({ page, server }) => {
@@ -603,7 +617,7 @@ test.describe("the PNG and the screen", () => {
     const styled = await styles();
     const placesSince = await watchPlaces(page);
     const sent: string[] = [];
-    page.on("request", (r) => sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
+    page.on("request", (r) => ofTypeface(r) || sent.push(`${r.method()} ${r.url().slice(0, 100)}`));
     await take(page, "svg");
     await expect.poll(() => onScreen(page)).toEqual(withBox);
     expect(await styles()).toEqual(styled);

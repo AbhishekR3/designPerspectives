@@ -1,6 +1,7 @@
 dist
 static
 static-export
+**/ui/public
 demo
 node_modules
 ui/node_modules

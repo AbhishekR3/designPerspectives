@@ -14,3 +14,8 @@ export function menuArrows(e: KeyboardEvent<HTMLElement>): void {
   e.stopPropagation();
   rows[to]?.focus();
 }
+
+/** The arrow keys of a card above the diagram scroll it. They stay in it: a selected box would move with them. */
+export function keepArrows(e: KeyboardEvent): void {
+  if (/^Arrow/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) e.stopPropagation();
+}

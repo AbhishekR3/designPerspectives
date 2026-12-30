@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import type { Colours } from "../colours";
 import { Icon, iconFor } from "../common/icons";
 import type { KeyHead, KeySampleData } from "../common/keyTypes";
+import { useLogo } from "../common/TechLogo";
 import { OUTLINE_SHAPES } from "./looks";
+import { PICTURE_FONT } from "./picture";
 import { Shape } from "./typeSymbols";
 
 /** The size of a sample, the same for each kind, so that the words of a key stand under one another. */
@@ -12,7 +14,6 @@ export const KEY_SAMPLE_H = 20;
 const W = KEY_SAMPLE_W;
 const H = KEY_SAMPLE_H;
 const MID = H / 2;
-const FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
 /** An icon of `size` with its middle at (x, y). Its colour is set here, because the icon draws with `currentColor`. */
 const IconAt = ({ name, size, x, y, color }: { name: string; size: number; x: number; y: number; color: string }) => (
@@ -45,6 +46,21 @@ function Box({ s, c }: { s: Extract<KeySampleData, { type: "box" }>; c: Colours 
       {s.icon && !person && <IconAt name={iconFor(s.icon)} size={11} x={W / 2} y={MID} color={s.iconColor ?? c.muted} />}
       {s.struck && <path d={`M7 ${MID} H${W - 7}`} fill="none" stroke={c.boxText} strokeWidth={1.4} />}
     </g>
+  );
+}
+
+const DOT = 5.5;
+const LOGO = 15;
+
+/** A value of an overlay, with the logo of its technology at the other side of the sample: the words of all rows stand under one another then too. */
+function Dot({ s, c }: { s: Extract<KeySampleData, { type: "dot" }>; c: Colours }) {
+  const address = useLogo(s.logo ?? "");
+  if (!s.color) return <circle cx={W / 2} cy={MID} r={5} fill="none" stroke={c.muted} strokeWidth={1.2} strokeDasharray="2.5 2" />;
+  return (
+    <>
+      <circle cx={address === null ? W / 2 : DOT + 1} cy={MID} r={DOT} fill={s.color} />
+      {address && <image href={address} x={W - LOGO} y={MID - LOGO / 2} width={LOGO} height={LOGO} />}
+    </>
   );
 }
 
@@ -96,14 +112,14 @@ function drawing(s: KeySampleData, c: Colours): ReactNode {
         <IconAt name={iconFor("softwareSystem", s.archType)} size={16} x={W / 2} y={MID} color={c.symbolStroke} />
       );
     case "dot":
-      return s.color ? <circle cx={W / 2} cy={MID} r={5.5} fill={s.color} /> : <circle cx={W / 2} cy={MID} r={5} fill="none" stroke={c.muted} strokeWidth={1.2} strokeDasharray="2.5 2" />;
+      return <Dot s={s} c={c} />;
     case "mark":
       return (
         <>
           <rect x={1} y={2.5} width={W - 2} height={15} rx={4} fill={s.fill ?? "none"} stroke={s.border} strokeWidth={1} strokeDasharray={s.dashed ? "3 2" : undefined} />
           {s.icon && <IconAt name={s.icon} size={11} x={W / 2} y={MID} color={s.color} />}
           {s.text && (
-            <text x={W / 2} y={MID + 3.2} textAnchor="middle" fontSize={9} fontWeight={500} fontFamily={FONT} fill={s.color}>
+            <text x={W / 2} y={MID + 3.2} textAnchor="middle" fontSize={9} fontWeight={500} fontFamily={PICTURE_FONT} fill={s.color}>
               {s.text}
             </text>
           )}

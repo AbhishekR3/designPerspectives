@@ -163,7 +163,9 @@ test("Escape closes a menu or a page that is open beside the Key first, and the 
   await expect(button).toBeFocused();
 });
 
-test("one Escape closes one thing: a page or a menu before the help, the help before the Key, a value's menu and the list of flows, each opened beside the Key with the keyboard", async ({ page }) => {
+test("one Escape closes one thing: a menu before the help, the help before a page and before the Key, a value's menu and the list of flows, each opened beside the Key with the keyboard", async ({
+  page,
+}) => {
   await openDiagram(page, "containers-internet-banking-system");
   const button = page.getByTestId("key-toggle");
   const rows = page.getByTestId("key-rows");
@@ -172,11 +174,16 @@ test("one Escape closes one thing: a page or a menu before the help, the help be
   await button.press("Enter");
   await page.keyboard.press("?");
   await expect(help).toBeVisible();
-  // A page covers both, and a menu was opened after them.
+  // The help lies over a page, which covers the Key. A menu was opened after the help.
   await page.getByTestId("open-decisions").press("Enter");
   await expect(page.locator(".page h1")).toBeFocused();
   await escape();
+  await expect(help).toHaveCount(0);
+  await expect(page.locator(".page h1")).toBeVisible();
+  await escape();
   await expect(page.locator(".page")).toHaveCount(0);
+  await expect(rows).toBeVisible();
+  await page.keyboard.press("?");
   await expect(help).toBeVisible();
   await page.getByTestId("export").press("Enter");
   await expect(page.getByTestId("export-svg")).toBeVisible();

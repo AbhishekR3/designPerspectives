@@ -201,7 +201,8 @@
   color: var(--muted);
   font-size: 11px;
 }
-.dock-group.on {
+.dock-group.on,
+.dock-group.on:hover {
   color: var(--accent);
   background: var(--accent-bg);
   border-color: var(--accent-line);
@@ -271,9 +272,11 @@
 .dock-reading button + button {
   border-left: 1px solid var(--line-strong);
 }
+/* The one that is chosen, not a button to press: the soft look of a choice, never that of the main button. */
 .dock-reading button.active {
-  background: var(--accent-fill);
-  color: var(--on-primary);
+  background: var(--accent-bg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--accent);
 }
 .dock-note {
   padding: 0 var(--space-1);

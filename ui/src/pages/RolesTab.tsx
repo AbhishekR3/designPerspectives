@@ -196,7 +196,8 @@ function RolesEditor({
               Reset to presets
             </button>
             <button
-              className="primary"
+              // While a change on disk waits, Accept is the step that comes first.
+              className={waiting ? undefined : "primary"}
               // Not `disabled`: after a save there is nothing left to save, and the keyboard comes back here from the dialog.
               onClick={() => dirty && !waiting && setSaving(true)}
               aria-disabled={!dirty || waiting || undefined}

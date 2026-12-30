@@ -18,7 +18,7 @@ import { allHiddenOf, hiddenOf, history, noCommitYet, uncommitted, type HiddenOf
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
 import { CANNOT_FILTER, NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import { ARCH_DIR, type Project } from "../../core/project.js";
+import { ARCH_DIR, version, type Project } from "../../core/project.js";
 import { usedRoles } from "../../core/roles.js";
 import type { HideRule } from "../../core/visibility.js";
 import { sightOf, type Sight } from "../../core/visibleModel.js";
@@ -316,6 +316,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
     loginRequired: who.loginRequired,
     me: who.user,
     readOnly: !!who.readOnlyServer,
+    dp: version(),
     projects: visibleEntries(hub, c).map((e) => {
       const r = who.user && !who.readOnlyServer ? (hub.mode === "hub" ? (hub.auth.roleIn(who.user.name, e.id) ?? who.role) : who.role) : who.user ? "viewer" : null;
       const role = r === "none" ? null : r; // not listed (visibleEntries); narrows the type

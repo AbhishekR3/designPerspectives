@@ -2,9 +2,10 @@ import { useEffect, useRef, type RefObject } from "react";
 
 /**
  * The help card and the Key of a diagram stay open while a person does other things. Is something open now whose Escape comes before theirs: a menu, a
- * dialog, a page? (Between the two of them the help card goes first.)
+ * dialog, a page? (Between the two of them the help card goes first.) `abovePages`: where a page is what the card lies on, not what covers it.
  */
-export const othersOpen = (): boolean => document.querySelector('[role="menu"], [role="dialog"]:not(.diagram-key-card), .page, .overlay-page, .bmo-conv-panel') !== null;
+export const othersOpen = (abovePages = false): boolean =>
+  document.querySelector(`[role="menu"], [role="dialog"]:not(.diagram-key-card)${abovePages ? "" : ", .page, .overlay-page, .bmo-conv-panel"}`) !== null;
 
 /**
  * A small menu under a button: Escape and a press outside close it. Returns the ref for the element that holds the

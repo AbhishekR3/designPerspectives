@@ -2244,6 +2244,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/decisions/:id/history",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/decisions/:id/markdown",
       "permission": "open"
     },
@@ -2490,6 +2495,11 @@
     {
       "method": "GET",
       "path": "/api/health",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/help/news",
       "permission": "open"
     },
     {

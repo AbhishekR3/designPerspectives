@@ -14,6 +14,8 @@
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
  *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
  *                         SHA-256 of the path
+ *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/logos"] = {"<id>":{"box":…,"art":…},…};   the drawings of the logos of the technologies
+ *                         that the answers name (logosNamed.ts); not there when none has one
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/attachments/<sha256>"] = {"mime":…,"base64":…};   one per stored file, only
  *                         with `--with attachments` (`ExportedFile`)
  *
@@ -104,6 +106,8 @@ import { attachmentRefsIn } from "../shared/markdown.js";
 import { filesSeen } from "../core/attachmentRefs.js";
 import { ATTACHMENT_TYPE_INFO, ATTACHMENT_TYPES, isAttachmentHash } from "../core/attachments.js";
 import { isObj } from "../core/util.js";
+import { LOGOS_ANSWER } from "../shared/logos.js";
+import { drawingsOf, logosNamed } from "./logosNamed.js";
 import type { SeenVersion } from "./materialise.js";
 
 export type { ExportMeta } from "../shared/types.js";
@@ -180,6 +184,7 @@ const STATE: Clean<AppState> = {
   permissions: () => ["open"],
   model: () => ({ ref: "main", title: "Main model" }),
   version: () => "export",
+  dp: () => undefined, // there is no server that could have another one by now
   drafts: () => [],
   compare: () => null,
   git: () => null,
@@ -201,6 +206,7 @@ const HUB: Clean<HubInfo> = {
   loginRequired: () => false,
   me: () => null,
   readOnly: () => true,
+  dp: () => undefined,
 };
 
 /** `/findings`: no stale acknowledgements (see the file header). */
@@ -589,6 +595,12 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
     const refers = filesSeen([ctx.project], ctx, () => checklist.items.flatMap((i) => [i.text, i.answer ?? ""]));
     attached = await attachedFiles(app, new Set([...named].filter(refers)));
   }
+
+  const logos = new Set<string>();
+  // Not those that dp only suggests to somebody who types: nobody types here.
+  for (const v of [...Object.values({ ...answers, "/state": { ...state, technologies: [] } }), ...lazyAnswers.values()]) logosNamed(v, logos);
+  const drawings = drawingsOf(logos);
+  if (Object.keys(drawings).length) lazyAnswers.set(LOGOS_ANSWER, drawings);
 
   const files = new Map<string, string>();
   for (const [apiPath, v] of lazyAnswers) files.set(lazyFile(apiPath), lazyText(apiPath, v));

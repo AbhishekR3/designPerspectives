@@ -35,11 +35,11 @@ Most pictures show one problem: a payment that looks like fraud waits for a chec
 
 ### See what a part touches
 
-Click a box: what it has nothing to do with fades.
+Click a box: what it has nothing to do with fades. Come closer: boxes say more. Known technologies show their logo.
 
 ### Read it as a table
 
-**Model** lists every part and every line. Sort them, find what is missing, and fill it in there.
+**Model** lists every part and every line. Sort them, and fill in what is missing.
 
 ![The Model page, a table of the bank's parts, those with the most lines first. Each row gives the name, the kind, what the part is inside, its technology, its owner and what it does. "Internet Banking System" has 20 lines. Above the table are tabs for elements, lines, technologies and flows, and two buttons for gaps, "No code path" and "In no flow".](docs/images/model.png)
 
@@ -51,7 +51,7 @@ A **lens** shows the same boxes with the details that matter to one group. Five 
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_Tier 1 must never stop. Costs are per month._
+_Tier 1 must never stop._
 
 If people sign in, you can choose parts that a group, such as a partner, **cannot see**. The app says when something is left out.
 
@@ -141,7 +141,7 @@ A web browser on a computer is enough if a colleague has the app. They can:
 - **Send you a read-only copy,** one file that opens in your browser. You can break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can comment.
 
-Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
+Nobody has it? Send this page to a developer: _"Please install this, run the demo and send me the read-only copy."_
 
 ## Install it and try the demo
 

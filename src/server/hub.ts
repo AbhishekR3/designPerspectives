@@ -1147,7 +1147,7 @@ export function createHubApp(dir: string, given: ServerOptions = {}): { app: Hon
   registerHubBmo(app, hubCtx, hub.credentials, !!opts.bmoBackend, opts.fetch, opts.bmoCommand);
   // The accounts are the hub's (one users file for every project): answered here, before requests go to a project.
   registerPeople(app, hubCtx);
-  registerHelpSearch(app); // the help search needs no project: it works on the hub pages too
+  registerHelpSearch(app); // the help search and what is new need no project: they work on the hub pages too
 
   app.post("/api/hub/projects", async (c) => {
     needAdmin(hubCtx, c);

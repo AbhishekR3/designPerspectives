@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 export type Format = "svg" | "png";
 
@@ -49,6 +49,8 @@ export interface SvgPicture {
   boxes: Record<string, Area & { text: string }>;
   lines: Record<string, Area & { stroke: string; ends: string[]; tip: { x: number; y: number }; before: { x: number; y: number } }>;
   labels: string[];
+  /** Where each logo of a technology stands, in the boxes, on the lines and in the key. */
+  logos: Area[];
   /** Every arrowhead in the file by its ID, with the colours it is drawn in. */
   heads: Record<string, string[]>;
   /** Each text of the diagram's part of the page that is in the file, on its own. */
@@ -85,8 +87,24 @@ const placesOf = (page: Page) =>
     };
   });
 
-/** How each box and each label of a line is drawn on the page, without what belongs to the app and what has no room to be drawn. */
-export const looksOf = (page: Page): Promise<Looks> =>
+/** Looks at the diagram as it is drawn near, which is how a picture always shows it: on the page a diagram says less when it is zoomed out (Wave 38c). */
+export async function asNear<T>(page: Page, look: () => Promise<T>): Promise<T> {
+  const set = (level: string | null) =>
+    page.evaluate((level) => {
+      const canvas = document.querySelector<HTMLElement>(".canvas[data-detail]");
+      const was = canvas?.dataset.detail ?? null;
+      if (canvas && level) canvas.dataset.detail = level;
+      return was;
+    }, level);
+  const was = await set("near");
+  const seen = await look();
+  await set(was);
+  return seen;
+}
+
+/** How each box and each label of a line is drawn on the page near, without what belongs to the app and what has no room to be drawn. */
+export const looksOf = (page: Page): Promise<Looks> => asNear(page, () => looksNow(page));
+const looksNow = (page: Page): Promise<Looks> =>
   page.evaluate((app) => {
     const styles = ["opacity", "color", "font-size", "font-weight", "background-color", "border-top-color", "border-top-style", "border-top-width", "border-top-left-radius"];
     const look = (root: HTMLElement) =>
@@ -190,6 +208,7 @@ export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
         }),
       ),
       labels: labels.map(([id]) => id),
+      logos: all('[src^="data:image/svg+xml,"], [href^="data:image/svg+xml,"]').map(area),
       heads: Object.fromEntries(all("marker").map((m) => [m.id, [...new Set([...m.children].flatMap((c) => [getComputedStyle(c).stroke, getComputedStyle(c).fill]))].filter((c) => c !== "none")])),
       texts,
       attributes,
@@ -271,3 +290,27 @@ export async function readPng(page: Page, file: string, areas: readonly Area[] =
     { bytes, areas: [...areas], ratio },
   );
 }
+
+/** The logos inside `of`, once they are drawn: which technology each stands before, by the word behind it, and what is wrong with it. A logo of which no part shows may be cut off with its name. */
+export async function logosIn(of: Locator): Promise<string[]> {
+  await expect(of.locator(".tech-logo").first()).toBeAttached();
+  await expect(of.locator("span.tech-logo")).toHaveCount(0);
+  return of.locator("img.tech-logo").evaluateAll(async (all) => {
+    await Promise.all((all as HTMLImageElement[]).map((i) => i.decode()));
+    return (all as HTMLImageElement[]).map((i) => {
+      const { left, right, top, bottom, height } = i.getBoundingClientRect();
+      const cut = (e: Element | null): boolean => {
+        if (!e) return false;
+        const r = e.getBoundingClientRect();
+        // Below or beside what is seen of a list that can be scrolled: that is no cut.
+        const scrolls = /auto|scroll/.test(getComputedStyle(e).overflowY);
+        const part = left < r.right && right > r.left && (top < r.top - height * 0.03 || bottom > r.bottom + height * 0.03);
+        return (getComputedStyle(e).overflowY !== "visible" && !scrolls && part) || cut(e.parentElement);
+      };
+      return `${i.parentElement!.textContent}${i.alt === "" && i.naturalWidth > 0 ? "" : " (not drawn, or named)"}${cut(i.parentElement) ? " (cut through)" : ""}`;
+    });
+  });
+}
+
+/** The addresses of the logos in the text of a downloaded SVG, in its order. Each is a whole drawing. */
+export const logoAddressesIn = (svg: string): string[] => [...svg.matchAll(/(?:src|href)="(data:image\/svg\+xml,[^"]+)"/g)].map((m) => m[1]!);

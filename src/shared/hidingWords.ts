@@ -28,6 +28,9 @@ export const HIDDEN_TARGET = "something that is not in what you can see";
 export const HIDDEN_COMMIT = "A change with parts you cannot see";
 export const HIDDEN_DRAFT = "A draft with parts you cannot see";
 
+/** Under the history of a decision, for every role with a list, also where nothing was left out: it must not tell that something was. */
+export const HISTORY_ENDS = "The list ends at the first change that your role does not show you, if there is one.";
+
 /** In place of the reason a rule was not checked, when it names something hidden. */
 export const HIDDEN_NOT_CHECKED = "Some of this could not be checked in the parts you can see.";
 

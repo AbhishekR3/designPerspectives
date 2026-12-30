@@ -32,11 +32,15 @@ export type Leaves = readonly (GuardScope | "*")[];
 
 export interface GuardEntry {
   scope: GuardScope;
+  /** What the text is about, for one that cannot be saved without it. */
+  about?(): string | undefined;
   /** Has unsaved changes, and they were not discarded already. */
   isDirty(): boolean;
   message(): string;
   /** What to do about it, said by Ctrl/Cmd+S, for a field that has no Save button of its own. */
   fix?(): string | undefined;
+  /** Save it: Ctrl/Cmd+S does so for a form that takes the key, also while the focus is not in it. */
+  save?(): (() => void) | undefined;
   /** Bring the form into sight, where it can be hidden (a tab that is not shown). */
   reveal?(): void;
   /** The person chose Discard: stop counting as unsaved (until the form changes again), and close or reset the form. */
@@ -67,6 +71,9 @@ export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDi
 /** What to do about the first of them, when that is not its Save button. */
 export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
 
+/** How to save the first of them, when it takes Ctrl/Cmd+S. */
+export const unsavedSave = (): (() => void) | undefined => [...entries].find((e) => e.isDirty())?.save?.();
+
 /** Bring the first form with unsaved changes into sight. */
 export const revealUnsaved = (): void => [...entries].find((e) => e.isDirty())?.reveal?.();
 
@@ -74,6 +81,9 @@ const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (le
 
 /** True while a form that lives in `scope` has unsaved changes. */
 export const unsavedIn = (scope: GuardScope): boolean => dirtyIn([scope]).length > 0;
+
+/** True while a form holds unsaved changes of this one thing. */
+export const unsavedAbout = (what: string): boolean => [...entries].some((e) => e.about?.() === what && e.isDirty());
 
 /**
  * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
@@ -163,6 +173,9 @@ async function confirmLeaving(left: Leaves, also?: string): Promise<boolean> {
 
 /** The own close of what holds the forms of `scope` (a dialog with several forms in it): asks as a move that leaves them does. `also`: what else is lost. */
 export const confirmScope = (scope: GuardScope, also?: string): Promise<boolean> => confirmLeaving([scope], also);
+
+/** Before the page is loaded again: everything on it goes. `also`: what else is lost, which no form with a guard holds. One question for all of it. */
+export const confirmReload = (also?: string): Promise<boolean> => (also && !dirtyIn(["*"]).length ? askDiscard(also) : confirmLeaving(["*"], also));
 
 /**
  * A move the person started to `to` (the parts of the place it changes): `go` runs at once when it leaves nothing

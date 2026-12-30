@@ -1,14 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { licencesPlugin } from "../scripts/licences";
 
 // The build goes into ../static, which ships in the npm package, so users never build the UI.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), licencesPlugin()],
   define: { __DP_EXPORT_BUILD__: "false" },
   build: {
     outDir: "../static",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 2200,
+    chunkSizeWarningLimit: 2300,
     // Readable, fixed file names (no content hash): the server makes the browser revalidate them (ETag).
     rollupOptions: {
       output: {

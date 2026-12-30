@@ -12,7 +12,7 @@ import { AttachmentStore, attachmentsPath } from "./attachments.js";
 import { checklistPath, ChecklistStore, wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
 import { indexOrNull } from "./designReview.js";
-import { diagram as staticDiagram } from "./diagrams.js";
+import { diagram as staticDiagram, drawnFrom, type DrawnFrom } from "./diagrams.js";
 import { diskCodeOf, NO_CODE } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import type { Drafts } from "./drafts.js";
@@ -24,7 +24,7 @@ import { repositoryOf } from "./gitPlace.js";
 import type { HiddenOf } from "./history.js";
 import { flowDiagram, listFlows } from "./flows.js";
 import { logError } from "./logContext.js";
-import { buildIndex, CATALOG_KEY, getProps, type Index } from "./modelEdits.js";
+import { CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject, type CheckResult } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import { diagramNamed, pinnedDiagrams, type NamedDiagram } from "./pins.js";
@@ -118,11 +118,14 @@ function shownCommit(dir: string, hidden: readonly HiddenOf[]): ProjectCard["las
   return partial ? { ...last, subject: HIDDEN_COMMIT } : last;
 }
 
-/** A diagram or a flow as boxes and lines scaled into a small frame (stored positions; a grid where there are none). Null when there is nothing to draw: no code is read here, so a code diagram has no boxes. */
-export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">, key = "landscape"): Thumb | null {
+/**
+ * A diagram or a flow as boxes and lines scaled into a small frame (stored positions; a grid where there are none). Null when there is nothing to draw: no code
+ * is read here, so a code diagram has no boxes. `from`: for who draws several of `main`.
+ */
+export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">, key = "landscape", from?: DrawnFrom): Thumb | null {
   let d;
   try {
-    d = staticDiagram(main.workspace, key, main.sidecar, NO_CODE) ?? flowDiagram(main.workspace, key, main.sidecar);
+    d = staticDiagram(main.workspace, key, main.sidecar, NO_CODE, from) ?? flowDiagram(main.workspace, key, main.sidecar);
   } catch {
     return null;
   }
@@ -159,7 +162,7 @@ export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">, key 
   return { w: THUMB_W, h: THUMB_H, boxes, lines };
 }
 
-const pictureOf = (main: ModelSource, d: NamedDiagram): DiagramPicture => ({ ...d, thumb: thumbnail(main, d.key) });
+const pictureOf = (main: ModelSource, d: NamedDiagram, from?: DrawnFrom): DiagramPicture => ({ ...d, thumb: thumbnail(main, d.key, from) });
 
 /** The decision summaries, read afresh each time: the checklist (assumptions marked wrong) is not part of the model's revision. */
 const summaries = (root: string, main: ModelSource): DecisionSummary[] => {
@@ -256,8 +259,10 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   let counts: ProjectCard["counts"] = { people: 0, systems: 0, containers: 0, components: 0, relationships: 0, flows: 0, decisions: main.decisions.length };
   let linked = 0;
   let pinned: NamedDiagram[] = [];
+  let from: DrawnFrom | undefined;
   try {
-    const idx = buildIndex(ws);
+    from = drawnFrom(ws);
+    const { idx } = from;
     for (const id of idx.elements.keys()) {
       const k = idx.kindOf(id);
       if (k === "person") counts.people++;
@@ -267,10 +272,13 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
       if (getProps(idx.el(id))[CATALOG_KEY]) linked++;
     }
     counts = { ...counts, relationships: idx.relationships.size, flows: listFlows(ws).length };
-    pinned = pinnedDiagrams(ws, main.sidecar);
+    pinned = pinnedDiagrams(ws, main.sidecar, undefined, from);
   } catch {
     /* duplicate IDs: reported as an error below */
   }
+  // Before the checks: they can read a model that has just changed on disk again, and the pictures are of the version that was counted.
+  const thumb = thumbnail(main, "landscape", from);
+  const pins = pinned.slice(0, PINS_ON_CARD).map((d) => pictureOf(main, d, from));
   const given = { contracts: contracts?.(), noLinesExpected };
   const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, given) : checkProject(project, given);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
@@ -289,8 +297,8 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
     drafts: { open: draftList.length, behind: draftList.filter((d) => d.behind > 0).length },
     problems: { errors: check.modelErrors.length, warnings: open.length },
     lastCommit: null,
-    thumb: thumbnail(main),
-    pins: pinned.slice(0, PINS_ON_CARD).map((d) => pictureOf(main, d)),
+    thumb,
+    pins,
     morePins: Math.max(0, pinned.length - PINS_ON_CARD),
     noticeScope: noticeScope(p.root),
     ...(seen ? { partial: true as const } : {}),
@@ -334,7 +342,7 @@ function errorCard(p: HomeProject, error: string): ProjectCard {
  */
 export function homeDiagrams(projects: readonly HomeProject[], asked: readonly { project: string; key: string }[]): HomeDiagrams["diagrams"] {
   /** The main model of a project as they see it; null when it cannot be read. */
-  const mainOf = (p: HomeProject | undefined): { name: string; main: ModelSource; idx: Index } | null => {
+  const mainOf = (p: HomeProject | undefined): { name: string; main: ModelSource; from: DrawnFrom } | null => {
     if (!p) return null;
     try {
       const { project, seen } = p.load();
@@ -342,7 +350,7 @@ export function homeDiagrams(projects: readonly HomeProject[], asked: readonly {
       const view = seen && seen.sight.see(project);
       if (view?.hidden.everything) return null;
       const main = view ?? project;
-      return { name: p.name || main.workspace.name, main, idx: buildIndex(main.workspace) };
+      return { name: p.name || main.workspace.name, main, from: drawnFrom(main.workspace) };
     } catch {
       return null; // its card says so
     }
@@ -356,8 +364,8 @@ export function homeDiagrams(projects: readonly HomeProject[], asked: readonly {
     let at = read.get(project);
     if (at === undefined) read.set(project, (at = mainOf(projects.find((p) => p.id === project))));
     try {
-      const d = at && diagramNamed(at.main.workspace, at.idx, key);
-      return at && d ? [{ project, projectName: at.name, ...pictureOf(at.main, d) }] : [];
+      const d = at && diagramNamed(at.main.workspace, at.from.idx, key);
+      return at && d ? [{ project, projectName: at.name, ...pictureOf(at.main, d, at.from) }] : [];
     } catch {
       return []; // a file that is broken there takes no other diagram with it
     }

@@ -471,7 +471,7 @@ export function Composer({
       <div className="composer-actions">
         {attach && <AttachButton onUploaded={(done) => insertFiles(done, spot.current)} />}
         {local && <ReferenceLocalButton onAdd={(l) => void setFiles((f) => [...f, localAsUploaded(l)])} />}
-        <button className="primary small" disabled={!text.trim() || busy} onClick={() => void submit()} data-testid={`${testId}-submit`} title="Ctrl/Cmd+Enter">
+        <button className="small" disabled={!text.trim() || busy} onClick={() => void submit()} data-testid={`${testId}-submit`} title="Ctrl/Cmd+Enter">
           {submitLabel}
         </button>
         {onCancel && (

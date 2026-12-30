@@ -405,11 +405,29 @@ export function connectRequiredKinds(r: DiagramRef): string[] {
 
 // --------------------------------------------------------------------------- diagram payload
 
-export function diagram(ws: Workspace, key: string, sidecar?: Sidecar | null, codeRoot?: CodeInput): Diagram | null {
+/** What every diagram of a version is drawn from. Who draws several of them makes it once: on a large model it takes longer than the drawing. */
+export interface DrawnFrom {
+  readonly idx: Index;
+  /** `drawnInMap`, worked out when it is first asked for. */
+  readonly drawn: Map<string, string>;
+}
+
+export function drawnFrom(ws: Workspace): DrawnFrom {
   const idx = buildIndex(ws);
+  let drawn: Map<string, string> | undefined;
+  return {
+    idx,
+    get drawn() {
+      return (drawn ??= drawnInMap(idx));
+    },
+  };
+}
+
+export function diagram(ws: Workspace, key: string, sidecar?: Sidecar | null, codeRoot?: CodeInput, from: DrawnFrom = drawnFrom(ws)): Diagram | null {
+  const { idx } = from;
   const r = parseKey(key);
   if (!r || !validRef(idx, r)) return null;
-  const drawn = drawnInMap(idx);
+  const { drawn } = from;
   let d: RawDiagram;
   if (r.level === "connector") d = connectorDiagram(idx, r);
   else if (r.level === "code") d = codeDiagram(idx, r, codeRoot ?? null);
@@ -520,9 +538,8 @@ export function diagramRefs(idx: Index): DiagramRef[] {
  *  Every software system is listed with its context and containers diagrams (the one that opens
  *  when the system is double-clicked), even before it has containers; only those stored as views
  *  (`diagramRefs`) are written to the workspace. */
-export function diagramList(ws: Workspace): DiagramInfo[] {
-  const idx = buildIndex(ws);
-  const drawn = drawnInMap(idx);
+export function diagramList(ws: Workspace, from: DrawnFrom = drawnFrom(ws)): DiagramInfo[] {
+  const { idx, drawn } = from;
   const refs = new Map<string, DiagramRef>();
   const put = (r: DiagramRef) => refs.set(r.key, r);
   put(ref("landscape", null));

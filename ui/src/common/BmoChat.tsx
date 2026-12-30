@@ -809,6 +809,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               handlers={handlers}
               nameOf={nameOf}
               busy={waiting || opening || phase.name === "previewing"}
+              previewing={!!previewShown && (!!target || !asCommand)}
               unfit={unfit?.conversation === conversation.id ? unfit.group : null}
               canAdmin={status?.canAdmin ?? false}
               askAgain={askAgainOf}
@@ -1024,12 +1025,12 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onKeyUp={syncCaret}
               onClick={syncCaret}
               onSelect={syncCaret}
+              data-typed={text.trim() ? "true" : undefined}
               data-testid="bmo-chat-input"
             />
           </div>
           <div className="bmo-chat-do">
             <button
-              className={boxPreview && !needed ? "primary" : undefined}
               disabled={!text.trim() || waiting}
               aria-disabled={submitOff || undefined}
               aria-describedby={searching ? keysId : tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}

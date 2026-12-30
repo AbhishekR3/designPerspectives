@@ -4,10 +4,11 @@
  * a person asks it to (DRF-07, `CommitPanel.tsx`, `PushPanel.tsx`, `RemoteDialog.tsx`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/commitText";
-import { pageDoes, seenInPart } from "../common/historyText";
+import { layoutLine, moreThan, pageDoes, seenInPart, SENTENCES_FIRST, sentenceOf, type SentenceLink } from "../common/historyText";
+import { Icon } from "../common/icons";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
 import { useColours } from "../hooks/useTheme";
@@ -44,15 +45,71 @@ function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }
   );
 }
 
-/** How many changed objects the list of a commit leaves out: the summary counts every one, the list holds the first few. */
-const leftOut = (ch: HistoryChange): number => Math.max(0, ch.summary.added + ch.summary.changed + ch.summary.removed - ch.items.length);
+const CHANGE_ICON = { added: "plus", changed: "edit", removed: "minus" } as const;
+
+/** What a commit changed in one project, in sentences: the first few, and the rest when it is asked for. */
+function Sentences({ ch, sha, project, inPart }: { ch: HistoryChange; sha: string; project: string | null; inPart: boolean }) {
+  const colours = useColours();
+  const [all, setAll] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  // The button stands below the list and keeps the focus: a longer list would take it out of the sight of a person with a keyboard.
+  useLayoutEffect(() => {
+    if (more.current?.matches(":focus-visible")) more.current.scrollIntoView({ block: "nearest" });
+  }, [all]);
+  const shown = all ? ch.items : ch.items.slice(0, SENTENCES_FIRST);
+  const layout = layoutLine(ch);
+  const rest = moreThan(ch, SENTENCES_FIRST);
+  const beyond = moreThan(ch, ch.items.length);
+  const address = ({ version, ...to }: SentenceLink) => projectLink(project, { ...to, model: `ref:${version === "before" && ch.parent ? ch.parent : sha}` });
+  if (!ch.items.length && !layout) return <p className="muted small">{inPart ? "No change in the parts you can see." : "No change to the main model (drafts or other files)."}</p>;
+  return (
+    <ul className="hist-says" role="list">
+      {shown.map((it, i) => {
+        const { change, before, name, after, kind, to } = sentenceOf(it);
+        return (
+          <li key={i}>
+            <span className="hist-mark" style={{ color: colours.change[change] }}>
+              <Icon name={CHANGE_ICON[change]} size={12} />
+            </span>
+            <span>
+              {before}
+              {to ? <a href={address(to)}>{name}</a> : name}
+              {after}
+              {kind && <span className="muted small"> {kind}</span>}
+            </span>
+          </li>
+        );
+      })}
+      {(all || !rest) && beyond > 0 && (
+        <li className="muted" data-testid={`history-more-${ch.project}`}>
+          <span className="hist-mark" />
+          <span>and {beyond} more: open this version to see them</span>
+        </li>
+      )}
+      {rest > 0 && (
+        <li>
+          <span className="hist-mark" />
+          <button ref={more} type="button" className="link small hist-rest" onClick={() => setAll(!all)} aria-expanded={all} data-testid={`history-rest-${ch.project}`}>
+            {all ? "Show fewer" : `${rest} more`}
+          </button>
+        </li>
+      )}
+      {layout && (
+        <li className="muted">
+          <span className="hist-mark">
+            <Icon name="layout" size={12} />
+          </span>
+          <span>{layout}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
 
 export function HistoryPage({ hub }: { hub: HubInfo }) {
-  const colours = useColours();
   const [only, setOnly] = useState<string | null>(null);
   const [data, setData] = useState<HistoryList | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
   const isHub = hub.mode === "hub";
   const name = useMemo(() => new Map(hub.projects.map((p) => [p.id, p.name])), [hub]);
   const pr = (id: string) => (isHub ? id : null);
@@ -116,11 +173,11 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
       </header>
       {isHub && (
         <div className="dec-chips" role="group" aria-label="Project">
-          <button className={`tiny${only === null ? " on" : ""}`} onClick={() => setOnly(null)}>
+          <button className={`tiny${only === null ? " on" : ""}`} aria-pressed={only === null} onClick={() => setOnly(null)}>
             Every project
           </button>
           {hub.projects.map((p) => (
-            <button key={p.id} className={`tiny${only === p.id ? " on" : ""}`} onClick={() => setOnly(p.id)} data-testid={`history-filter-${p.id}`}>
+            <button key={p.id} className={`tiny${only === p.id ? " on" : ""}`} aria-pressed={only === p.id} onClick={() => setOnly(p.id)} data-testid={`history-filter-${p.id}`}>
               {p.name}
             </button>
           ))}
@@ -132,7 +189,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
         <>
           {noGit.length > 0 &&
             (noGit.length === data.projects.length ? (
-              <EmptyPage title="No history yet" testId="history-no-git">
+              <EmptyPage title="No history yet" picture="history" testId="history-no-git">
                 <NoGit names={noGit} />
               </EmptyPage>
             ) : (
@@ -212,53 +269,38 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             </p>
           )}
           {data.commits.length === 0 && data.projects.some((p) => p.git) && <EmptyNote>No commit has changed the model yet.</EmptyNote>}
-          <ol className="hist" data-testid="history-list">
+          <ol className="hist" role="list" data-testid="history-list">
             {data.commits.map((c) => (
               <li key={c.sha} className="hist-item" data-testid={`commit-${c.sha.slice(0, 7)}`}>
-                <button className="hist-head" onClick={() => setOpen(open === c.sha ? null : c.sha)} aria-expanded={open === c.sha}>
-                  <span className="hist-subject">{c.subject}</span>
-                  <span className="muted small">
+                <div className="hist-head">
+                  <h2 className="hist-subject">{c.subject}</h2>
+                  {/* In a hub the numbers stand beside the name of each project. */}
+                  {!isHub && c.changes.map((ch) => <Summary key={ch.project} s={ch.summary} partial={seenInPart(c, ch.project, data.projects)} />)}
+                  <p className="muted small">
                     {c.author} · {ago(c.date)} · <code>{c.sha.slice(0, 7)}</code>
-                  </span>
-                  <span className="hist-projects">
-                    {c.changes.map((ch) => (
-                      <span key={ch.project} className="hist-proj">
-                        {isHub && <span className="muted small">{name.get(ch.project) ?? ch.project} </span>}
-                        <Summary s={ch.summary} partial={seenInPart(c, ch.project, data.projects)} />
-                      </span>
-                    ))}
-                  </span>
-                </button>
-                {open === c.sha && (
-                  <div className="hist-body">
-                    {c.changes.map((ch) => (
-                      <div key={ch.project}>
-                        {isHub && <h3>{name.get(ch.project) ?? ch.project}</h3>}
-                        {ch.items.length ? (
-                          <ul>
-                            {ch.items.map((it, i) => (
-                              <li key={i}>
-                                <span className="dot" style={{ background: colours.change[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
-                              </li>
-                            ))}
-                            {leftOut(ch) > 0 && (
-                              <li className="muted" data-testid={`history-more-${ch.project}`}>
-                                and {leftOut(ch)} more
-                              </li>
-                            )}
-                          </ul>
-                        ) : (
-                          <p className="muted small">
-                            {seenInPart(c, ch.project, data.projects) ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}
-                          </p>
-                        )}
-                        <a href={projectLink(pr(ch.project), { model: `ref:${c.sha}`, compare: ch.parent ? `ref:${ch.parent}` : undefined })} data-testid={`open-commit-${c.sha.slice(0, 7)}`}>
-                          Open this version{ch.parent ? ", compared with the one before" : ""} →
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                  </p>
+                </div>
+                {c.changes.map((ch) => {
+                  const inPart = seenInPart(c, ch.project, data.projects);
+                  return (
+                    <div key={ch.project} className="hist-part">
+                      {isHub && (
+                        <div className="hist-part-head">
+                          <h3>{name.get(ch.project) ?? ch.project}</h3>
+                          <Summary s={ch.summary} partial={inPart} />
+                        </div>
+                      )}
+                      <Sentences ch={ch} sha={c.sha} project={pr(ch.project)} inPart={inPart} />
+                      <a
+                        className="hist-open small"
+                        href={projectLink(pr(ch.project), { model: `ref:${c.sha}`, compare: ch.parent ? `ref:${ch.parent}` : undefined })}
+                        data-testid={`open-commit-${c.sha.slice(0, 7)}`}
+                      >
+                        Open this version{ch.parent ? ", compared with the one before" : ""} →
+                      </a>
+                    </div>
+                  );
+                })}
               </li>
             ))}
           </ol>
