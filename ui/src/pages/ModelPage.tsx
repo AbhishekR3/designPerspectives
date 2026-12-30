@@ -41,6 +41,7 @@ import {
 import { plural } from "../common/plural";
 import { SaidLater } from "../common/SaidLater";
 import { nextSort, sortedBy, sortSaid } from "../common/tableSort";
+import { Technologies, TechName } from "../common/TechLogo";
 import { usePageEscape } from "../common/usePageEscape";
 import { VisibleOnly } from "../common/Visibility";
 import { KIND_LABEL, type AppState, type ChangesResponse } from "../types";
@@ -378,6 +379,7 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
 // ------------------------------------------------------------------ the columns
 
 const textOr = (value: string) => (value.trim() ? value : <Nothing />);
+const technologiesOr = (names: readonly string[]) => (names.length ? <Technologies names={names} /> : <Nothing />);
 
 interface ElementCells extends Pick<Props, "onReveal" | "onDependencies" | "onRename" | "onElement"> {
   canEdit: boolean;
@@ -411,9 +413,9 @@ function elementColumns({ canEdit, known, onReveal, onDependencies, onRename, on
       label: "Technology",
       text: (r) => r.element.technology,
       cell: (r) => {
-        const { id, name, kind, technology, technologies } = r.element;
-        if (!needsTechnology(kind)) return technology || null;
-        if (!own(r)) return textOr(technology);
+        const { id, name, kind, technologies } = r.element;
+        if (!needsTechnology(kind)) return <Technologies names={technologies} />;
+        if (!own(r)) return technologiesOr(technologies);
         return <TagsCell what={`technology of ${name}`} value={technologies} suggestions={known} testId={`model-technology-${id}`} onSave={(v) => onElement(id, { technology: v })} />;
       },
     },
@@ -499,8 +501,8 @@ function lineColumns({ canEdit, known, onReveal, onLine }: Pick<Props, "onReveal
       label: "Technology",
       text: (r) => r.line.technology,
       cell: (r) => {
-        const { id, technology, technologies } = r.line;
-        if (!canEdit) return textOr(technology);
+        const { id, technologies } = r.line;
+        if (!canEdit) return technologiesOr(technologies);
         return <TagsCell what={`technology of ${said(r)}`} value={technologies} suggestions={known} testId={`model-technology-${id}`} onSave={(v) => onLine(id, { technology: v })} />;
       },
     },
@@ -526,7 +528,7 @@ function technologyColumns(onPick: (tab: "elements" | "lines", technology: strin
       cell: (r) => (
         // Some are only on lines (a protocol): their name leads to those.
         <button className="link" onClick={() => onPick(r.elements ? "elements" : "lines", r.id)} title={`Show the ${r.elements ? "elements" : "lines"} that have it`}>
-          {r.id}
+          <TechName name={r.id} />
         </button>
       ),
     },

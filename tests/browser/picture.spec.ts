@@ -107,7 +107,11 @@ test.describe("nothing in the file that the picture does not show", () => {
       const text = all.slice(all.indexOf("<foreignObject"), all.lastIndexOf("</foreignObject>"));
       const svg = await readSvg(page, file);
       expect(svg.looks).toEqual(await looksOf(page));
-      expect(svg.attributes.filter((a) => /^(title|id|class|role|tabindex|href|src|alt|data-.*|aria-.*)$/.test(a))).toEqual(["id"]);
+      expect(svg.attributes.filter((a) => /^(title|id|class|role|tabindex|href|data-.*|aria-.*)$/.test(a))).toEqual(["id"]);
+      // The only pictures are the logos beside the names of technologies: each holds its whole drawing, and says nothing.
+      const pictures = text.match(/<img\b[^>]*>/g) ?? [];
+      expect(pictures.filter((p) => !/ src="data:image\/svg\+xml,[^"]+"/.test(p) || !p.includes(' alt=""'))).toEqual([]);
+      expect(text.replace(/<img\b[^>]*>/g, "")).not.toMatch(/ (src|alt)="/);
 
       const shown = svg.texts.join("\n");
       const inFile = (words: string[]) => words.filter((w) => !shown.includes(w) && [w, w.replace(/&/g, "&amp;")].some((x) => text.includes(x)));

@@ -36,6 +36,7 @@ import { errorMessage, notify, run } from "../common/notify";
 import { edgeCommentTarget, type CommentCount } from "../common/comments";
 import type { KeyRow, PictureHeading } from "../common/keyTypes";
 import { boxDrawn, linesDrawn, stepsPlayed } from "../common/diagramKey";
+import { logosSettled } from "../common/logoDrawings";
 import { changeColour } from "../colourOverlays";
 import { DRAG_TYPE, type PaletteItem } from "./Palette";
 import { isSharedResource } from "../../../src/shared/usedBy";
@@ -1182,7 +1183,7 @@ export function Canvas({
           if (toldOfPicture) notify.clearReport(toldOfPicture);
           if (!nodes.length) return tell("There is nothing to download: the diagram shows no boxes.");
           let picture;
-          await pictureFont(drawnNow.current.pictureFrame());
+          await Promise.all([pictureFont(drawnNow.current.pictureFrame()), logosSettled()]);
           flushSync(() => setCapturing(true));
           try {
             await painted();

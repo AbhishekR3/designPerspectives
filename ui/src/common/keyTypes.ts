@@ -27,8 +27,8 @@ export type KeySampleData =
   | { type: "symbol"; archType: string }
   /** A line. More than one colour: a kind of line that is drawn in several (a colour for each pipeline). */
   | { type: "line"; colors: readonly string[]; width: number; dash?: string; head?: KeyHead; opacity?: number; backwards?: boolean }
-  /** A value of an overlay. Null: the dashed ring of "no value". */
-  | { type: "dot"; color: string | null }
+  /** A value of an overlay. Null: the dashed ring of "no value". `logo`: the technology whose logo stands beside it. */
+  | { type: "dot"; color: string | null; logo?: string }
   /** A mark on a box or a line: its frame, with an icon or a short text. */
   | { type: "mark"; icon?: string; text?: string; color: string; border: string; fill?: string; dashed?: boolean };
 

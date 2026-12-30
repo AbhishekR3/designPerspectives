@@ -31,7 +31,7 @@ export function ConnectorPanel(p: Common & { pin?: ReactNode }) {
             ))}
           </select>
         </label>
-        <TagInput label="Technology / protocol" value={rel.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} />
+        <TagInput technologies label="Technology / protocol" value={rel.technologies} suggestions={state.technologies} onChange={(v) => save({ technology: v })} />
       </Fields>
       <h4>Data through this connector</h4>
       <PipelineData

@@ -8,6 +8,7 @@
  *
  * A drawing is `<collection>:<its name there>`: "logos" (SVG Logos), "devicon" (Devicon) or "simple" (Simple Icons, one shape in the official
  * colour). Take the sign and not the written name where there are both, and the smallest drawing of the same logo. Look at it at 14 pixels.
+ * What it needs in a theme is found by tests/browser/logos.spec.ts, which names each logo that cannot be seen.
  *
  * Which text gets which logo is in logos.ts: capital letters, spaces, dots, hyphens and a version number behind a name make no difference there,
  * so they need no spelling of their own. A name that people also use for something else gets no logo by itself: no logo is better than a wrong one.
@@ -88,7 +89,7 @@ export const LOGO_ROWS: readonly LogoRow[] = [
   ["Bootstrap", "logos:bootstrap", "", { dark: "tile" }],
   ["Tailwind CSS", "logos:tailwindcss-icon", "Tailwind", { light: "tile" }],
   ["Material UI", "logos:material-ui", "MUI"],
-  ["Ant Design", "logos:ant-design"],
+  ["Ant Design", "logos:ant-design", "", { light: "tile" }],
   ["Redux", "logos:redux", "Redux Toolkit", { dark: "tile" }],
   ["RxJS", "devicon:rxjs"],
   ["htmx", "logos:htmx-icon", "", { dark: "tile" }],
@@ -96,7 +97,7 @@ export const LOGO_ROWS: readonly LogoRow[] = [
   ["Three.js", "simple:threedotjs", "", { dark: "white" }],
   ["D3.js", "logos:d3", "D3", { light: "tile" }],
   ["Vite", "simple:vite", "", { dark: "tile" }],
-  ["webpack", "logos:webpack"],
+  ["webpack", "logos:webpack", "", { light: "tile" }],
 
   // On the server
   ["Express", "simple:express", "Express.js", { dark: "white" }],
@@ -211,7 +212,7 @@ export const LOGO_ROWS: readonly LogoRow[] = [
   // Queues, streams and workflows
   ["Apache Kafka", "devicon:apachekafka", "Kafka, Kafka Streams, Kafka Connect, Kafka protocol", { dark: "white" }],
   ["RabbitMQ", "logos:rabbitmq-icon", "", { light: "tile" }],
-  ["NATS", "logos:nats-icon", "NATS JetStream"],
+  ["NATS", "logos:nats-icon", "NATS JetStream", { light: "tile" }],
   ["Apache Pulsar", "simple:apachepulsar", "Pulsar", { light: "tile" }],
   ["MQTT", "simple:mqtt", "MQTTS", { dark: "tile" }],
   ["Temporal", "simple:temporal", "Temporal.io", { dark: "white" }],
@@ -293,7 +294,7 @@ export const LOGO_ROWS: readonly LogoRow[] = [
   ["Amazon MQ", "logos:aws-mq"],
   ["Amazon Redshift", "logos:aws-redshift", "Redshift"],
   ["Amazon Athena", "logos:aws-athena"],
-  ["AWS Glue", "logos:aws-glue"],
+  ["AWS Glue", "logos:aws-glue", "", { dark: "tile" }],
   ["AWS Lake Formation", "logos:aws-lake-formation"],
   ["Amazon QuickSight", "logos:aws-quicksight", "QuickSight"],
   ["Amazon ElastiCache", "logos:aws-elasticache", "ElastiCache, ElastiCache for Redis, Amazon ElastiCache for Redis"],

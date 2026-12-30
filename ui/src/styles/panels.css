@@ -295,6 +295,35 @@
   padding: 3px;
   background: transparent;
 }
+/* The known technologies below the field where one is typed (TechnologyInput.tsx, which says where it stands). */
+.suggestions {
+  position: fixed;
+  z-index: var(--z-pop-menu);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--float);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+}
+.suggestions li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.suggestions li:hover {
+  background: var(--raise);
+}
+.suggestions li.on {
+  background: var(--raise);
+  outline: 1px solid var(--accent);
+}
 .p-section {
   border-top: 1px solid var(--line);
   margin-top: 2px;

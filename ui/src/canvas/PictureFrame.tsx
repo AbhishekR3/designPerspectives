@@ -203,6 +203,27 @@ function cutTexts(viewport: HTMLElement): () => void {
   };
 }
 
+/**
+ * The logos that stand where an element around them cuts its text, so that nothing of the name behind them is drawn. The file must not say either
+ * which technology that is.
+ */
+function cutLogos(viewport: HTMLElement): ReadonlySet<HTMLElement> {
+  const cut = new Set<HTMLElement>();
+  for (const logo of viewport.querySelectorAll<HTMLElement>(".tech-logo")) {
+    const at = logo.getBoundingClientRect();
+    for (let el = logo.parentElement; el && el !== viewport; el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) continue;
+      const { overflow, textOverflow } = getComputedStyle(el);
+      if (overflow === "visible" && textOverflow !== "ellipsis") continue;
+      const box = el.getBoundingClientRect();
+      // The "…" takes about as much room as the logo has: with less than that behind it, no name follows.
+      const right = textOverflow === "ellipsis" ? box.right - at.width : box.right;
+      if (at.right > right || at.top >= box.bottom || at.right <= box.left) cut.add(logo);
+    }
+  }
+  return cut;
+}
+
 /** A text of one line, or an element that would cut its text and has room for all of it, with what a picture needs of its style and what it has of its own. */
 interface Held {
   el: HTMLElement;
@@ -273,6 +294,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
   const plan = planPicture({ bounds: o.bounds, heading: o.heading, rows: o.rows, sample: { w: KEY_SAMPLE_W, h: KEY_SAMPLE_H }, measure: browserMeasure() });
   const { width, height, shift } = plan;
   // As large as the whole picture and moved to its place inside it: Safari misplaces a captured part that is put into another SVG.
+  const hiddenLogos = cutLogos(o.viewport);
   const freeTexts = holdTexts(o.viewport);
   const wholeTexts = cutTexts(o.viewport);
   const capture = await toSvg(o.viewport, {
@@ -281,7 +303,7 @@ export async function takePicture(o: PictureRequest): Promise<Picture> {
     style: { width: `${width}px`, height: `${height}px`, transform: `translate(${shift.x}px, ${shift.y}px) scale(1)` },
     includeStyleProperties: copiedStyles(),
     skipFonts: true, // It would look for them in the stylesheets, and the app's is not there: `withFont` puts it in.
-    filter: o.keep,
+    filter: (el) => o.keep(el) && !hiddenLogos.has(el),
   }).finally(() => {
     wholeTexts();
     freeTexts();

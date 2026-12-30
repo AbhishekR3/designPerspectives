@@ -15,7 +15,7 @@ import { lazyFile } from "../../src/export/snapshot.js";
 import type { AppState, Diagram } from "../../src/shared/types.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
 import { plain as base, sizeTo } from "./fixtures.js";
-import { asNear, keyOnScreen, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
+import { asNear, keyOnScreen, logoAddressesIn, logosIn, looksOf, readPng, readSvg, take } from "./pictureHelpers.js";
 
 /** The two forms of an export, by the name a test gives them. */
 const FORMS = ["a folder", "one file"] as const;
@@ -559,6 +559,32 @@ for (const form of FORMS)
     await page.getByTestId("theme-system").check();
     await expect.poll(theme).toEqual(["light", "rgb(243, 244, 246)"]);
     expect(await stopped()).toEqual([]);
+  });
+
+for (const form of FORMS)
+  test(`${form}: the logos of its technologies are in it and are drawn, also in a downloaded picture, and the page policy stops nothing`, async ({ page, site }) => {
+    const w = watch(page);
+    const stopped = await watchPolicy(page);
+    const url = form === "one file" ? site.oneFile : site.url;
+    await page.goto(`${url}#/d/components-payments-service`);
+    const label = page.getByTestId("edge-event-publisher--payment-events");
+    expect(await logosIn(label)).toEqual(["Kafka", "JSON"]);
+    await page.getByTestId("dock-tech").click();
+    await page.getByTestId("overlay-@tech").click();
+    expect(await logosIn(page.getByTestId("badge-session-cache"))).toEqual(["Redis"]);
+    const onScreen = await page.locator(".react-flow__viewport img.tech-logo").evaluateAll((all) => all.map((i) => i.getAttribute("src")!));
+    const file = await take(page, "svg");
+    const [svg, inFile] = [await readSvg(page, file), logoAddressesIn(fs.readFileSync(file, "utf-8"))];
+    expect(inFile).toEqual(expect.arrayContaining(onScreen));
+    expect(svg.logos).toHaveLength(inFile.length);
+    // Each is drawn in the PNG: a place without its logo has the one colour of what is behind it.
+    const png = await readPng(page, await take(page, "png"), svg.logos);
+    expect(Math.min(...png.colours)).toBeGreaterThan(20);
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    expect(await misses(page)).toEqual([]);
+    expect(w.seen.filter((r) => !/^GET (data|blob|file):/.test(r))).toEqual([]);
+    expect(await stopped()).toEqual([]);
+    expect(w.errors).toEqual([]);
   });
 
 test.describe("an export as one file", () => {

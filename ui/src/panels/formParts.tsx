@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { isPickedFromList } from "./tagText";
+import { TechnologyInput } from "./TechnologyInput";
 import { notify } from "../common/notify";
+import { TechTag } from "../common/TechLogo";
 
 /**
  * For a button that starts a request: `busy` is true while it runs (show it with aria-busy, which draws a spinner and
@@ -361,7 +363,7 @@ const FieldHint = ({ id, text }: { id: string; text: string }) => (
   </p>
 );
 
-/** Technology as tags: pick from known technologies (type to filter) or add a new one. */
+/** A list of short names as tags: pick a known one (type to filter) or add a new one. */
 export function TagInput({
   label,
   hideLabel = false,
@@ -371,6 +373,7 @@ export function TagInput({
   testId,
   placeholder = "Add a technology…",
   hint,
+  technologies = false,
 }: {
   label: string;
   /** As in `TextField`. */
@@ -382,11 +385,14 @@ export function TagInput({
   placeholder?: string;
   /** What to add here, shown below the field while there is nothing in it. */
   hint?: string;
+  /** What stands here are technologies: each with its logo, in the tags and in the list of known ones. */
+  technologies?: boolean;
 }) {
   const [text, setText] = useState("");
   const hintId = useId();
   const listId = useRef(`tags-${Math.random().toString(36).slice(2)}`).current;
   const input = useRef<HTMLInputElement>(null);
+  const known = useMemo(() => suggestions.filter((s) => !value.includes(s)), [suggestions, value]);
   const add = (t: string) => {
     const v = t.trim();
     if (v && !value.includes(v)) onChange([...value, v]);
@@ -399,7 +405,7 @@ export function TagInput({
       <div className="chips">
         {value.map((t) => (
           <span className="chip" key={t}>
-            {t}
+            {technologies ? <TechTag name={t} /> : t}
             <button
               type="button"
               className="icon edit-only"
@@ -415,36 +421,51 @@ export function TagInput({
             </button>
           </span>
         ))}
-        <input
-          ref={input}
-          className="chip-input edit-only"
-          list={listId}
-          value={text}
-          placeholder={value.length ? "Add…" : placeholder}
-          onChange={(e) => {
-            const v = e.target.value;
-            setText(v);
-            // Picking a suggestion from the list adds it at once. Typing never does: "SQL Server" starts with "SQL".
-            if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && suggestions.includes(v) && !value.includes(v)) add(v);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === ",") {
-              e.preventDefault();
-              add(text);
-            } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
-          }}
-          onBlur={() => add(text)}
-          aria-label={label}
-          aria-describedby={hint ? hintId : undefined}
-          data-testid={testId ? `${testId}-input` : undefined}
-        />
-        <datalist id={listId}>
-          {suggestions
-            .filter((s) => !value.includes(s))
-            .map((s) => (
-              <option key={s} value={s} />
-            ))}
-        </datalist>
+        {technologies ? (
+          <TechnologyInput
+            input={input}
+            label={label}
+            text={text}
+            onText={setText}
+            known={known}
+            onAdd={add}
+            onBackspace={() => value.length && onChange(value.slice(0, -1))}
+            placeholder={value.length ? "Add…" : placeholder}
+            describedBy={hint ? hintId : undefined}
+            testId={testId ? `${testId}-input` : undefined}
+          />
+        ) : (
+          <>
+            <input
+              ref={input}
+              className="chip-input edit-only"
+              list={listId}
+              value={text}
+              placeholder={value.length ? "Add…" : placeholder}
+              onChange={(e) => {
+                const v = e.target.value;
+                setText(v);
+                // Picking a suggestion from the list adds it at once. Typing never does: "SQL Server" starts with "SQL".
+                if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && suggestions.includes(v) && !value.includes(v)) add(v);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === ",") {
+                  e.preventDefault();
+                  add(text);
+                } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
+              }}
+              onBlur={() => add(text)}
+              aria-label={label}
+              aria-describedby={hint ? hintId : undefined}
+              data-testid={testId ? `${testId}-input` : undefined}
+            />
+            <datalist id={listId}>
+              {known.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </>
+        )}
       </div>
       {hint && <FieldHint id={hintId} text={hint} />}
     </div>

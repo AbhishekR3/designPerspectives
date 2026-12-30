@@ -61,6 +61,11 @@
   overflow: hidden;
   flex: none;
 }
+.c4-type,
+.edge-tech,
+.ov-chip {
+  --logo: 1.3em; /* LOGO_WIDTH in labelSize.ts: with the space behind it */
+}
 .c4-type {
   font-size: 10px;
   color: var(--on-fill, var(--muted));

@@ -22,6 +22,7 @@ import { estimateLabelSize } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
 import { Icon, iconFor } from "../common/icons";
 import { plural } from "../common/plural";
+import { Technologies } from "../common/TechLogo";
 import {
   defaultLabelT,
   handleBesideLabel,
@@ -52,6 +53,7 @@ import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import { badgeWords, STATE_ICON, type ContractMarkKind } from "../common/contractsText";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
 import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords";
+import { logoOf } from "../../../src/shared/logos";
 
 const FREQ_ORDER = ["rarely", "monthly", "weekly", "daily", "hourly", "continuous"];
 
@@ -92,6 +94,8 @@ export interface OverlayInfo {
   group: string;
   value: string | null; // null: no value
   chip: string;
+  /** What the chip names, when that is technologies: each has its logo. */
+  technologies?: readonly string[];
   color: string | null;
   /** The words of the chip's tooltip, when the value is not one (the findings overlay). */
   title?: string;
@@ -601,7 +605,13 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           {...(overlay.spoken ? { role: "img", "aria-label": overlay.spoken } : {})}
         >
           {overlay.color && <span className="dot" style={{ background: overlay.color }} />}
-          {overlay.chip}
+          {overlay.technologies ? (
+            <span className="truncate">
+              <Technologies names={overlay.technologies} />
+            </span>
+          ) : (
+            overlay.chip
+          )}
         </div>
       )}
       {data.status && (
@@ -1424,7 +1434,10 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
           <div className="edge-text">{data.label}</div>
           {techs && (
             <div className="edge-tech">
-              <Icon name="code" size={10} /> {techs}
+              {!logoOf(data.technologies[0]!) && <Icon name="code" size={10} />}
+              <span>
+                <Technologies names={data.technologies} />
+              </span>
             </div>
           )}
           {data.chip && (

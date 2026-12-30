@@ -9,6 +9,7 @@ import { EmptyNote } from "./Empty";
 import { plural } from "./plural";
 import { SaidLater } from "./SaidLater";
 import { exactFirst, idleGroups, instantGroups, laterGroups, noRows, searchIndex, type SearchRow, type SearchTarget } from "./searchRows";
+import { Technologies } from "./TechLogo";
 import { VisibleOnly } from "./Visibility";
 
 /** The longest text that the server searches for (`GET /api/find`). */
@@ -172,7 +173,15 @@ export function SearchBox({
                   >
                     <Icon name={r.icon} size={15} />
                     <span className="truncate">{r.label}</span>
-                    <span className="muted small truncate search-kind">{r.kind}</span>
+                    <span className="muted small truncate search-kind">
+                      {r.kind}
+                      {!!r.technologies?.length && (
+                        <>
+                          {" · "}
+                          <Technologies names={r.technologies} />
+                        </>
+                      )}
+                    </span>
                     <span className="muted small truncate search-where">{r.where}</span>
                   </button>
                 ))}

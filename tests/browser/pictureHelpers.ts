@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 export type Format = "svg" | "png";
 
@@ -49,6 +49,8 @@ export interface SvgPicture {
   boxes: Record<string, Area & { text: string }>;
   lines: Record<string, Area & { stroke: string; ends: string[]; tip: { x: number; y: number }; before: { x: number; y: number } }>;
   labels: string[];
+  /** Where each logo of a technology stands, in the boxes, on the lines and in the key. */
+  logos: Area[];
   /** Every arrowhead in the file by its ID, with the colours it is drawn in. */
   heads: Record<string, string[]>;
   /** Each text of the diagram's part of the page that is in the file, on its own. */
@@ -206,6 +208,7 @@ export async function readSvg(page: Page, file: string): Promise<SvgPicture> {
         }),
       ),
       labels: labels.map(([id]) => id),
+      logos: all('[src^="data:image/svg+xml,"], [href^="data:image/svg+xml,"]').map(area),
       heads: Object.fromEntries(all("marker").map((m) => [m.id, [...new Set([...m.children].flatMap((c) => [getComputedStyle(c).stroke, getComputedStyle(c).fill]))].filter((c) => c !== "none")])),
       texts,
       attributes,
@@ -287,3 +290,16 @@ export async function readPng(page: Page, file: string, areas: readonly Area[] =
     { bytes, areas: [...areas], ratio },
   );
 }
+
+/** The logos inside `of`, once they are drawn: which technology each stands before, by the word behind it. */
+export async function logosIn(of: Locator): Promise<string[]> {
+  await expect(of.locator(".tech-logo").first()).toBeAttached();
+  await expect(of.locator("span.tech-logo")).toHaveCount(0);
+  return of.locator("img.tech-logo").evaluateAll(async (all) => {
+    await Promise.all((all as HTMLImageElement[]).map((i) => i.decode()));
+    return (all as HTMLImageElement[]).map((i) => `${i.parentElement!.textContent}${i.alt === "" && i.naturalWidth > 0 ? "" : " (not drawn, or named)"}`);
+  });
+}
+
+/** The addresses of the logos in the text of a downloaded SVG, in its order. Each is a whole drawing. */
+export const logoAddressesIn = (svg: string): string[] => [...svg.matchAll(/(?:src|href)="(data:image\/svg\+xml,[^"]+)"/g)].map((m) => m[1]!);

@@ -204,6 +204,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
         />
         {has("technology") && (
           <TagInput
+            technologies
             label="Technology / protocol"
             value={r.technologies}
             suggestions={state.technologies}

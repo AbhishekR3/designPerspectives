@@ -35,6 +35,7 @@ import { buildIndex, slugify, splitTech } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
 import { matchesNothing } from "../core/visibility.js";
 import { builtFor } from "../shared/hidingWords.js";
+import { LOGOS_ANSWER } from "../shared/logos.js";
 import { isRuleId, ruleDef } from "../shared/rules.js";
 import {
   ATTACHMENT_TYPE_INFO,
@@ -104,7 +105,7 @@ export interface ReportInput {
 
 const INDEX_RE = /^window\.__DP_EXPORT__ = ([\s\S]*);\n$/;
 
-/** The answers the data files hold, by API path (`/state`, `/diagrams/<key>`), and the meta of `data/index.js`. A stored file is no answer: it is left out unread. */
+/** The answers the data files hold, by API path (`/state`, `/diagrams/<key>`), and the meta of `data/index.js`. Left out unread: a stored file, which is no answer, and the logos, which are dp's own and say nothing of the project. */
 export function readAnswers(files: ReadonlyMap<string, Buffer>): { meta: ExportMeta; answers: Map<string, unknown> } {
   const index = files.get("data/index.js");
   const m = index ? INDEX_RE.exec(index.toString("utf8")) : null;
@@ -115,7 +116,7 @@ export function readAnswers(files: ReadonlyMap<string, Buffer>): { meta: ExportM
     if (!rel.startsWith("data/") || rel === "data/index.js") continue;
     const lazy = readLazy(buf);
     if (!lazy) throw new Error(`The export's ${rel} is not a data file it can read.`);
-    if (!isStoredFilePath(lazy.apiPath)) answers.set(lazy.apiPath, JSON.parse(lazy.json.toString("utf8")));
+    if (!isStoredFilePath(lazy.apiPath) && lazy.apiPath !== LOGOS_ANSWER) answers.set(lazy.apiPath, JSON.parse(lazy.json.toString("utf8")));
   }
   return { meta: data.meta, answers };
 }

@@ -1,12 +1,14 @@
 import { isExport } from "../exportMode";
 import { codePanelNote, notFoundPaths } from "../common/codeOff";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
 import { Fields, Section } from "./formParts";
 import { colourUpdates, commonValue, fieldPatches, resetColourUpdates, listChips, listPatches, symbolEditable, tagPatches, technologyEditable, type ElementPatch, type ListChip } from "./multiEdit";
 import { ColorField, StylePanel } from "./StylePanel";
+import { TechnologyInput } from "./TechnologyInput";
 import { plural } from "../common/plural";
+import { TechTag } from "../common/TechLogo";
 import type { LinkedFilesOnly } from "../hooks/useLinkedFilesOnly";
 import { CODE_COVERAGE, type AmbiguousImport, type AppState, type DiagramNode, type ElementSummary, type Lens } from "../types";
 import type { Common } from "./panelProps";
@@ -49,7 +51,7 @@ function MultiText({ label, value, mixed, onCommit, testId }: { label: string; v
   );
 }
 
-/** Chips for a list every selected element may have a part of: on all, or faded with "on 2 of 3" (a click adds it to all). */
+/** The technologies of the selected elements as chips: on all, or faded with "on 2 of 3" (a click adds it to all). */
 function MultiChips({
   label,
   chips,
@@ -66,7 +68,6 @@ function MultiChips({
   testId: string;
 }) {
   const [text, setText] = useState("");
-  const listId = useRef(`multi-${Math.random().toString(36).slice(2)}`).current;
   const add = (t: string) => {
     if (t.trim()) onAdd(t.trim());
     setText("");
@@ -81,13 +82,13 @@ function MultiChips({
             <span className={`chip${some ? " some" : ""}`} key={c.item} data-testid={`${testId}-chip-${c.item}`}>
               {some ? (
                 <button className="link" onClick={() => onAdd(c.item)} title={`On ${c.count} of ${c.total}. Click to add it to all ${c.total}.`} data-testid={`${testId}-addall-${c.item}`}>
-                  {c.item}{" "}
+                  <TechTag name={c.item} />{" "}
                   <span className="muted small">
                     on {c.count} of {c.total}
                   </span>
                 </button>
               ) : (
-                c.item
+                <TechTag name={c.item} />
               )}
               <button
                 className="icon"
@@ -100,28 +101,15 @@ function MultiChips({
             </span>
           );
         })}
-        <input
-          className="chip-input"
-          list={listId}
-          value={text}
+        <TechnologyInput
+          label={label}
+          text={text}
+          onText={setText}
+          known={suggestions.filter((s) => !chips.some((c) => c.item === s))}
+          onAdd={add}
           placeholder={chips.length ? "Add to all…" : "Add a technology…"}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === ",") {
-              e.preventDefault();
-              add(text);
-            }
-          }}
-          onBlur={() => add(text)}
-          data-testid={`${testId}-input`}
+          testId={`${testId}-input`}
         />
-        <datalist id={listId}>
-          {suggestions
-            .filter((s) => !chips.some((c) => c.item === s))
-            .map((s) => (
-              <option key={s} value={s} />
-            ))}
-        </datalist>
       </div>
     </div>
   );

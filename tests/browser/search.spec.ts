@@ -660,7 +660,7 @@ test.describe("characters that are composed, and other windows", () => {
       const over = await options(page).evaluateAll((rows) =>
         rows
           .filter((row) => {
-            const [name, kind, where] = [...row.querySelectorAll("span")].map((s) => s.getBoundingClientRect());
+            const [name, kind, where] = [...row.querySelectorAll(":scope > span")].map((s) => s.getBoundingClientRect());
             return name!.right > kind!.left + 0.5 || where!.top < name!.bottom - 2 || kind!.right > row.getBoundingClientRect().right + 0.5;
           })
           .map((row) => row.textContent),

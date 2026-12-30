@@ -528,3 +528,16 @@ table,
   font-family: var(--font-mono);
   font-size: 12px;
 }
+/* The logo of a technology before its name (common/TechLogo.tsx). It is higher than the letters and never makes a line higher: what is over goes into the
+   space above and below it. Its middle is the middle of the small letters. */
+.tech-logo {
+  --size: var(--logo, 14px);
+  display: inline-block;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) * -0.2) 0.3em calc(var(--size) * -0.2) 0;
+  vertical-align: calc(0.36em - var(--size) * 0.3);
+}
+.tech-first {
+  white-space: nowrap;
+}

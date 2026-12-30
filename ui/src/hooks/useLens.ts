@@ -93,6 +93,7 @@ export function useLens(p: {
           group: specLabel(activeOverlay),
           value: o.key,
           chip: off ? OFF_DIAGRAM : o.chip,
+          technologies: activeOverlay.kind === "tech" && o.key ? n.technologies : undefined,
           color: o.color,
           spoken: o.spoken,
           lit: activeOverlay.kind === "changes" && status === "deprecated",
