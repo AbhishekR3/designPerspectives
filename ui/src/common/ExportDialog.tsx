@@ -126,7 +126,8 @@ export function ExportDialog({
   const goesTo = useRef<string | null>(left && step.at === "report" ? `show-${left.row}` : null);
   useLayoutEffect(() => {
     if (goesTo.current === null) return;
-    document.getElementById(`${uid}-${goesTo.current}`)?.focus();
+    // A text that has no button any more: the head of the report.
+    (document.getElementById(`${uid}-${goesTo.current}`) ?? document.getElementById(`${uid}-report`))?.focus();
     goesTo.current = null;
   });
 

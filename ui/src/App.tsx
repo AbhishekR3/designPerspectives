@@ -1071,6 +1071,8 @@ export default function App({
   const backNotice = useRef("");
   /** How the page that is open leaves a form that stands in place of its records (`leavePageForm`). */
   const pageForm = useRef<(() => Promise<boolean>) | null>(null);
+  /** The way back asks first, and its button can be pressed again meanwhile: that is no second way. */
+  const askingForExport = useRef(false);
   /** What the export found that led here: the browser's history keeps the title of the page, which must not say a name that looks like a secret. */
   const [exportedFrom, setExportedFrom] = useState<ExportKnown | null>(null);
   // The tab title names the project and the diagram, so tabs and the Back list can be told apart.
@@ -1540,8 +1542,13 @@ export default function App({
     notify.report(backNotice.current, { label: "Back to the export", run: () => void openExport() }, { passing: true });
   };
   const openExport = async () => {
+    if (askingForExport.current) return;
+    askingForExport.current = true;
     // A dialog that the export led to can hold typed text, and so can the question for the project's name.
-    if (!(await confirmScope("dialog")) || (promptTyped() && !(await askDiscard("What you typed is not saved.", true)))) return;
+    const may = await confirmScope("dialog")
+      .then((ok) => ok && (!promptTyped() || askDiscard("What you typed is not saved.", true)))
+      .finally(() => (askingForExport.current = false));
+    if (!may) return;
     notify.clearReport(backNotice.current);
     flushSync(cancelPrompt);
     flushSync(() => setModal(null));

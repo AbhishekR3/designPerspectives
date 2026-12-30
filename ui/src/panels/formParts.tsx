@@ -254,14 +254,14 @@ export function useTellClosed(): void {
  * The behaviour every modal dialog shares; attach the returned ref to the element that has role="dialog": focus
  * moves in on open (to the element marked data-autofocus or autoFocus, else the first control) and back to the
  * previous element on close, Tab stays inside, and Escape closes only the top dialog (the event stops there, so
- * it does not also clear the canvas selection).
+ * it does not also clear the canvas selection). `from`: what gets the focus back, when that is not what had it as the dialog opened.
  */
-export function useModalBehavior(onClose: () => void) {
+export function useModalBehavior(onClose: () => void, from?: Element | null) {
   const box = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // Read while rendering, before any child effect (such as an autoFocus) moves the focus.
-  const [opener] = useState(() => document.activeElement);
+  const [opener] = useState(() => from ?? document.activeElement);
 
   useEffect(() => {
     const token = {};
@@ -327,8 +327,11 @@ export function Modal({
   testId,
   describedBy,
   spot,
+  opener,
 }: {
   title: string;
+  /** As `from` of `useModalBehavior`. */
+  opener?: Element | null;
   /** What a way leads to (`common/spot.ts`). */
   spot?: string;
   onClose(): void;
@@ -345,7 +348,7 @@ export function Modal({
     if (!guard) return onClose();
     void guard().then((ok) => ok && onClose());
   };
-  const box = useModalBehavior(close);
+  const box = useModalBehavior(close, opener);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>

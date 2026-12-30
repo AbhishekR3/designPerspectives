@@ -124,7 +124,7 @@ Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting 
 
 ## Part 38b as built
 
-Built on `feat/w38b-pages` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE.
+Built on `feat/w38b-ui` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE. 38c is not built.
 
 ### What was built
 
