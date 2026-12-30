@@ -173,7 +173,13 @@ To try a live pause on a service of your own: set its **Address it runs at**, op
 
 ### 10. Find anything
 
-Press **Ctrl/Cmd+K** and type `redis`, `fraud` or `kafka`. Search covers names, descriptions and technology; it opens as a dialog. Press **?** for every keyboard shortcut.
+Press **Ctrl/Cmd+K**. Before you type, the list shows the two diagrams that the bank has pinned (stop 39). Now try some words. What the model says shows at once, the rest a moment later:
+
+- `redis` finds the **Session Cache**, although its name does not say Redis, and the two lines to it. Below them are the decision to keep sessions there and the two files that name it.
+- `runbook` is in no name and no description. It finds a note, a sticky note, a line of code and the runbook itself, which is a file attached to the model.
+- `gateway` also finds a question that Sam asked in a comment, and a reference note.
+
+Use the arrow keys and Enter to open a row, or Escape to close the search. Press **?** for every keyboard shortcut.
 
 To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••. To look for words instead of a name, type `/find fraud score`: after what the model says about it, **In files** lists the parts of the code that fit best.
 
@@ -591,6 +597,19 @@ If an AI app writes code for you, it can ask dp about the bank and propose chang
 10. When you are done, run `dp mcp revoke` in the demo folder. The agent gets nothing from dp any more, whatever is in the settings of its app.
 
 Your agent will use other words than these, and its draft will differ a little each time. What it says about the model comes from dp, and what it makes of that is its own. So look at a draft before you apply it, as you would look at one from a colleague.
+
+### 39. The model as tables, and what depends on what
+
+A diagram shows how a few parts fit together. A table shows all of them. The numbers below are those of a fresh demo.
+
+1. Press **Model** in the toolbar. The bank has 56 elements, 58 lines, 32 technologies and 6 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 20, then **API Application** with 13.
+2. Press **No code path**. It keeps 14 containers that dp cannot connect to code. For the **Database** that is fine: the team did not write it. The **Payments Service** has its code paths on the components inside it.
+3. Fill in a cell. The owner of **Statement Job** says "from Internet Banking System", because the job has none of its own. Press that cell, type _Payments team_ and press Enter. Press Ctrl+Z (Cmd+Z on a Mac) and it is as before.
+4. Open the tab **Technologies**. **TypeScript** is at the top. Press its number, 18, to see the elements that would need work if the bank left it. **Back** (Alt+Left) brings you to the technologies again.
+5. What would a change of the **Payments Service** touch? On the tab **Elements**, press its number under **Lines**. Two apps use it, and it uses five others. Under **Mainframe Banking System**, press "2 lines from parts inside it": one part of the service checks the balance there, another one sends the payment. Press **Mobile App** to go on from there, and **Back** to return.
+6. Open the draft _Tell customers when a payment is held_ (stop 11) and press **Model**, then **Changed in this draft**. Two elements stay: the **Payments Service** and the new **Held Payment Notifier**.
+7. Go back to the main model and press **Home**. The card of the bank shows its two pinned diagrams, and **Last opened** the ones that you looked at in this browser.
+8. Pin one more. Open the **System landscape**, right-click an empty place and choose **Pin this diagram**. It is on the card for everybody who opens this model. **Unpin this diagram**, in the same menu, takes it away.
 
 ### Start your own
 
