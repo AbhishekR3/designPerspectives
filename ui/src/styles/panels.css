@@ -189,6 +189,10 @@
 .steps li.current {
   background: var(--current-bg);
 }
+/* The shown step is not told by its ground alone, which high contrast takes away. */
+.steps li.current :is(.step-no, .step-what > .link) {
+  font-weight: 700;
+}
 /* Where a dragged step lands: a line inside the step's edge, so that nothing moves while dragging. */
 .steps li.drop-before {
   box-shadow: inset 0 3px 0 var(--accent);

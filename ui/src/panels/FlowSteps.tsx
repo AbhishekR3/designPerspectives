@@ -106,7 +106,9 @@ export function FlowSteps({
     }
   });
 
-  const [said, setSaid] = useState("");
+  // Counted, so that the same words twice in a row are a new node, which is read out again.
+  const [said, setWords] = useState({ words: "", n: 0 });
+  const setSaid = (words: string) => setWords((s) => ({ words, n: s.n + 1 }));
   const save = (next: StepRow[]) => {
     const at = madeIn(state.model.ref);
     const steps = next.map(({ step: s }) => ({ relationshipId: s.relationshipId, description: s.description, response: s.response, example: s.example ?? "", format: s.format ?? "" }));
@@ -379,7 +381,7 @@ export function FlowSteps({
       {editable && adding && addForm}
       {editable && (
         <div className="visually-hidden" aria-live="polite" data-testid="step-moved">
-          {said}
+          <span key={said.n}>{said.words}</span>
         </div>
       )}
       <ol className="steps" role="list" data-testid="flow-steps" ref={list}>
@@ -427,6 +429,8 @@ export function FlowSteps({
                   className="link"
                   onClick={(e) => press(key, i, e.currentTarget.closest("li"))}
                   aria-expanded={isOpen(key)}
+                  aria-controls={`${formId}-${key}`}
+                  aria-current={flowStep === i ? "step" : undefined}
                   title={isOpen(key) ? "Show this step and fold it" : "Show this step and open it"}
                   data-step-control="link"
                 >
@@ -464,20 +468,27 @@ export function FlowSteps({
               )}
               {editable && (
                 <span className="step-tools">
-                  <button className="icon" disabled={i === 0} onClick={() => moveTo(key, (from) => from - 1, "up")} aria-label="Move up" title="Move up" data-step-control="up">
+                  <button className="icon" disabled={i === 0} onClick={() => moveTo(key, (from) => from - 1, "up")} aria-label={`Move up, step ${i + 1}`} title="Move up" data-step-control="up">
                     ↑
                   </button>
-                  <button className="icon" disabled={i === rows.length - 1} onClick={() => moveTo(key, (from) => from + 1, "down")} aria-label="Move down" title="Move down" data-step-control="down">
+                  <button
+                    className="icon"
+                    disabled={i === rows.length - 1}
+                    onClick={() => moveTo(key, (from) => from + 1, "down")}
+                    aria-label={`Move down, step ${i + 1}`}
+                    title="Move down"
+                    data-step-control="down"
+                  >
                     ↓
                   </button>
-                  <button className="icon" onClick={() => remove(key)} aria-label="Remove step" title="Remove step">
+                  <button className="icon" onClick={() => remove(key)} aria-label={`Remove step ${i + 1}`} title="Remove step">
                     ×
                   </button>
                 </span>
               )}
             </div>
             {/* What is folded stays here, so that a text being typed is kept. */}
-            <div className="step-body" hidden={!isOpen(key)} onFocus={() => setOpen(key, true)}>
+            <div className="step-body" id={`${formId}-${key}`} hidden={!isOpen(key)} onFocus={() => setOpen(key, true)}>
               {summaries[i] && (
                 <div className="step-summary muted small" data-testid={`step-summary-${i}`}>
                   {summaries[i]}

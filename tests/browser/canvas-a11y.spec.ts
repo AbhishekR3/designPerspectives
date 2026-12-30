@@ -1,4 +1,4 @@
-/** Keyboard and names on the canvas work of Wave 38a: the focus is not lost after a link, a delete, a step change or a menu entry, a faded box can be read, and tabs, the mark Deprecated and the small links are told and sized as they should be. */
+/** Keyboard and names on the canvas work of Wave 38a: the focus is not lost after a link, a delete, a step change or a menu entry, a faded box can be read, and tabs, the mark Deprecated and the small links are told and sized as they should be; a moved bar of quick edits and the steps of a flow say what happened and which step is meant. */
 
 import type { Page } from "@playwright/test";
 import { expect, node, openDiagram, test } from "./fixtures.js";
@@ -110,4 +110,56 @@ test("the row Deprecated of the right-click menu is a checkbox that says whether
     await expect(row).toHaveAttribute("aria-checked", checked);
     if (checked === "false") await row.click();
   }
+});
+
+test("the arrow keys and the button back of the bar of quick edits say what they did", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await pick(page, API);
+  const said = page.getByTestId("qb-said");
+  await page.getByTestId("qb-grip").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(said).toHaveText("Buttons moved down");
+  // The same words again are a new node, which is read out again.
+  const first = await said.locator("span").elementHandle();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => first!.evaluate((e) => e.isConnected)).toBe(false);
+  await expect(said).toHaveText("Buttons moved down");
+  for (let i = 0; i < 40; i++) await page.keyboard.press("Shift+ArrowRight");
+  await expect(said).toHaveText("The buttons cannot go further");
+  // The dock lies over the bottom of the canvas: the bar goes beside the box then, and the words say so.
+  await page.getByTestId("qb-back").click();
+  await page.getByTestId("qb-grip").focus();
+  const words = new Set<string | null>();
+  for (let n = 0; n < 40; n++) {
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    words.add(await said.textContent());
+  }
+  expect([...words]).toContain("That place is covered. The buttons are beside the box");
+  await page.getByTestId("qb-back").focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText("Buttons are beside the box again");
+});
+
+test("the buttons of a step name their step, the title says what it opens and which step is shown, and equal words are read twice", async ({ page }) => {
+  await openDiagram(page, "flow-sign-in");
+  const rows = page.getByTestId("flow-steps").locator(":scope > li");
+  const title = rows.nth(1).locator('[data-step-control="link"]');
+  for (const name of ["Move up, step 2", "Move down, step 2", "Remove step 2"]) await expect(rows.nth(1).getByRole("button", { name, exact: true })).toBeVisible();
+  await title.focus();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveAttribute("aria-current", "step");
+  await expect(page.locator('[data-step-control="link"][aria-current]')).toHaveCount(1);
+  const body = await title.getAttribute("aria-controls");
+  await expect(page.locator(`[id="${body}"]`)).toBeVisible();
+  await expect.poll(() => title.evaluate((e) => getComputedStyle(e).fontWeight)).toBe("700");
+  const said = page.getByTestId("step-moved");
+  await rows.nth(1).getByRole("button", { name: "Move up, step 2" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText("Step moved to place 1 of 6");
+  const first = await said.locator("span").elementHandle();
+  await rows.nth(1).getByRole("button", { name: "Move up, step 2" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => first!.evaluate((e) => e.isConnected)).toBe(false);
+  await expect(said).toHaveText("Step moved to place 1 of 6");
 });
