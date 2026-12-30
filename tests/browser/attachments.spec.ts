@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { RoleDef } from "../../src/shared/permissions.js";
 import { docx, PDF, PNG } from "../unit/attachmentFiles.js";
-import { callAs, expect, node, openDiagram, signIn, test, uploadAs, waitUntil } from "./fixtures.js";
+import { callAs, expect, node, openDiagram, openPart, savePart, signIn, test, uploadAs, waitUntil } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
@@ -95,11 +95,11 @@ test.describe("attached files", () => {
     await page.getByTestId("decision-new").click();
     await page.getByTestId("decision-new-title").fill("Keep the board photo");
     await page.getByTestId("decision-new-create").click();
+    await openPart(page, "attachments");
     const editor = page.getByTestId("decision-editor");
-    await expect(editor).toBeVisible();
     await editor.getByTestId("attach-input").setInputFiles({ name: "board.png", mimeType: "image/png", buffer: bytes });
     await expect(editor.getByTestId(`attachment-${hash}`)).toBeVisible();
-    await page.getByTestId("decision-save").click();
+    await savePart(page);
     const record = page.getByTestId("decision-record");
     await expect(record).toContainText("Keep the board photo");
     await expect(record.getByTestId(`attachment-${hash}`)).toBeVisible();
@@ -117,6 +117,7 @@ test.describe("attached files", () => {
     await page.getByTestId("decision-new").click();
     await page.getByTestId("decision-new-title").fill("Keep one photo");
     await page.getByTestId("decision-new-create").click();
+    await openPart(page, "attachments");
     const editor = page.getByTestId("decision-editor");
     await editor.getByTestId("attach-input").setInputFiles({ name: "first.png", mimeType: "image/png", buffer: first });
     await expect(editor.getByTestId(`attachment-${sha(first)}`)).toBeVisible();
@@ -137,7 +138,7 @@ test.describe("attached files", () => {
     release();
     await expect(editor.getByTestId(`attachment-${sha(second)}`)).toBeVisible();
     await expect(editor.getByTestId(`attachment-${sha(first)}`)).toHaveCount(0);
-    await page.getByTestId("decision-save").click();
+    await savePart(page);
     await expect(page.getByTestId("decision-record")).toContainText("Keep one photo");
     const file = fs.readdirSync(path.join(server.root, "architecture", "decisions")).find((f) => f.includes("keep-one-photo"))!;
     const text = fs.readFileSync(path.join(server.root, "architecture", "decisions", file), "utf-8");

@@ -167,6 +167,9 @@ function comparedElement(idx: Index, id: string): Record<string, unknown> {
 /** A decision as it is compared: an `impacts:` that is no list shows as it is written, so a change of it has a name. */
 const comparedDecision = (d: Decision): Record<string, unknown> => ({ ...d, impacts: d.impactsRaw ?? d.impacts });
 
+/** The names of the fields that differ between two versions of a decision. */
+export const decisionFieldLabels = (a: Decision, b: Decision): string[] => fieldChanges(comparedDecision(a), comparedDecision(b), DECISION_FIELDS).map((f) => f.label);
+
 /** Compare `before` (e.g. a draft's base) with `after` (the draft). */
 export function diffModels(before: Snapshot, after: Snapshot, against: string, code?: CodePair): ChangeSet {
   const withRoles = before.roles !== undefined && after.roles !== undefined;

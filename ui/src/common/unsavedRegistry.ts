@@ -37,6 +37,8 @@ export interface GuardEntry {
   message(): string;
   /** What to do about it, said by Ctrl/Cmd+S, for a field that has no Save button of its own. */
   fix?(): string | undefined;
+  /** Save it: Ctrl/Cmd+S does so for a form that takes the key, also while the focus is not in it. */
+  save?(): (() => void) | undefined;
   /** Bring the form into sight, where it can be hidden (a tab that is not shown). */
   reveal?(): void;
   /** The person chose Discard: stop counting as unsaved (until the form changes again), and close or reset the form. */
@@ -66,6 +68,9 @@ export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDi
 
 /** What to do about the first of them, when that is not its Save button. */
 export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
+
+/** How to save the first of them, when it takes Ctrl/Cmd+S. */
+export const unsavedSave = (): (() => void) | undefined => [...entries].find((e) => e.isDirty())?.save?.();
 
 /** Bring the first form with unsaved changes into sight. */
 export const revealUnsaved = (): void => [...entries].find((e) => e.isDirty())?.reveal?.();

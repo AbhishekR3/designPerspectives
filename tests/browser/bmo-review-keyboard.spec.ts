@@ -117,7 +117,7 @@ test("a rule chosen with keys is added only when the person says so", async ({ p
   await send(server, "PUT", "/decisions/0005", { compliance: "" });
   await openDiagram(page, "landscape");
   await page.evaluate(() => (window.location.hash = "#/d/landscape?p=decisions/0005"));
-  await enter(page, page.getByTestId("decision-edit"));
+  await enter(page, page.getByTestId("decision-add-compliance"));
   const list = page.getByTestId("decision-add-rule");
   await tabTo(page, list);
   // Which key changes a closed list is the system's: a key is pressed, then the value changes as it would.

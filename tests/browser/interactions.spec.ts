@@ -1,7 +1,7 @@
 /** Small interactions in a project that must just work: panel fields, shortcuts, selection after undo, history, menus, messages over a page. */
 
 import type { Page } from "@playwright/test";
-import { api, expect, node, openDiagram, openTab, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, openPart, openTab, test, waitUntil, type Server } from "./fixtures.js";
 
 const KEY = "landscape";
 const elements = async (server: Server) =>
@@ -189,14 +189,13 @@ test.describe("decisions", () => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "tags");
     const editor = page.getByTestId("decision-editor");
-    await expect(editor).toBeVisible();
     let writes = 0;
     page.on("request", (r) => {
       if (r.method() !== "GET" && /\/api\/decisions/.test(r.url())) writes++;
     });
-    const tags = editor.getByPlaceholder(/Add a tag…|Add…/).last();
+    const tags = page.getByTestId("decision-tags-input");
     await tags.fill("temporary-tag");
     await tags.press("Enter");
     const remove = editor.getByRole("button", { name: "Remove temporary-tag" });
@@ -212,7 +211,7 @@ test.describe("decisions", () => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
+    await openPart(page, "context");
     await page.getByTestId("decision-context").fill("Half a sentence that must not be lost without a word");
     await page.getByTestId("decision-0002").click();
     await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");

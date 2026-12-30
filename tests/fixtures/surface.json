@@ -2244,6 +2244,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/decisions/:id/history",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/decisions/:id/markdown",
       "permission": "open"
     },

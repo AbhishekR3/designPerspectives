@@ -11,6 +11,8 @@
  * (Wave 11). It uses the run of the Findings page (findingsRun.ts), code included, so a rule says the same in both places. A
  * static export does not carry it.
  *
+ * `GET /api/decisions/:id/history` is the git history of one decision. A static export does not carry it either.
+ *
  * A person who does not see the whole project gets the decisions of the version they see: one about something hidden, or whose file cannot
  * be read, is not there (404).
  *
@@ -21,6 +23,7 @@
 import type { Context, Hono } from "hono";
 import { isDeepStrictEqual } from "node:util";
 import { wrongIds } from "../../core/checklist.js";
+import { decisionHistory } from "../../core/decisionHistory.js";
 import * as decisions from "../../core/decisions.js";
 import { decisionChecker, notInForce, reviewRules } from "../../core/designReview.js";
 import { gitUserName } from "../../core/git.js";
@@ -29,7 +32,7 @@ import { readRules } from "../../core/rules/settings.js";
 import type { Sidecar } from "../../core/designPerspectivesFile.js";
 import type { Workspace } from "../../core/workspace.js";
 import { complianceRules } from "../../shared/compliance.js";
-import type { Decision, DecisionComplianceResponse } from "../../shared/types.js";
+import type { Decision, DecisionComplianceResponse, DecisionHistory } from "../../shared/types.js";
 import { asSeen, findingsRunner } from "../findingsRun.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { attachOptionsOf } from "../seenFiles.js";
@@ -135,6 +138,13 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
   });
 
   app.get("/api/decisions/:id", (c) => c.json(shown(one(c.req.param("id")), wrong())));
+
+  /** The commits that changed it (core/decisionHistory.ts): main's for main and for a draft, for an older version those up to it. */
+  app.get("/api/decisions/:id/history", (c) => {
+    const { file } = one(c.req.param("id"));
+    const { ref, sight } = sel();
+    return c.json(decisionHistory(ctx.gitModels, file, { from: ref.startsWith("ref:") ? ref.slice("ref:".length) : null, now: ref === "main" ? project : null }, sight) satisfies DecisionHistory);
+  });
 
   /** The file as it is (or would be) written, for "view source" and copying. */
   app.get("/api/decisions/:id/markdown", (c) => {

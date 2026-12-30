@@ -10,7 +10,7 @@ import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { sampleTooLong } from "../../src/shared/samples.js";
-import { api, expect, node, openDiagram, plain as base, type Server, test, waitUntil } from "./fixtures.js";
+import { api, expect, node, openDiagram, openPart, plain as base, type Server, test, waitUntil } from "./fixtures.js";
 import { openSite, test as siteTest } from "./exportSite.js";
 
 const NOTHING = "Everything is saved; nothing to do";
@@ -125,22 +125,33 @@ test.describe("a form with its own Save button", () => {
     expect(await keys()).toEqual([true]);
   });
 
-  test("a decision being edited is named, and nothing is saved", async ({ page, server }) => {
+  test("the open part of a decision is saved with the key, also when the focus is not in it, and the Save dialog stays shut", async ({ page, server }) => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-decisions").click();
     await page.getByTestId("decision-0003").click();
-    await page.getByTestId("decision-edit").click();
     const context = page.getByTestId("decision-context");
-    const before = await context.inputValue();
+    const stored = async () => ((await api(server, "/decisions/0003")) as { context: string }).context;
+    const before = await stored();
+    const keys = await recordKeys(page, false);
+    await openPart(page, "context");
     await context.fill(`${before} and a half sentence`);
+    await page.keyboard.press("Control+s");
+    await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+    expect(await stored()).toBe(`${before} and a half sentence`);
+    await openPart(page, "context");
+    await context.fill(`${before} and a whole one.`);
+    await context.blur();
+    await page.keyboard.press("Control+s");
+    await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+    expect(await stored()).toBe(`${before} and a whole one.`);
+    expect(await keys()).toEqual([true, true]);
+    // With nothing changed the key says so, and sends nothing.
+    await openPart(page, "context");
     const writes = writesOf(page);
     await page.keyboard.press("Control+s");
-    await expect(page.getByTestId("toast-info")).toHaveText("This decision has changes that are not saved. Use its Save button.");
-    await expect(context).toHaveValue(`${before} and a half sentence`);
+    await expect(page.getByTestId("toast-success")).toHaveText(NOTHING);
     await page.waitForTimeout(300);
     expect(writes).toEqual([]);
-    const decisions = await api(server, "/decisions");
-    expect(JSON.stringify(decisions)).not.toContain("and a half sentence");
   });
 });
 

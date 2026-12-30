@@ -600,31 +600,23 @@ a.home-link:hover {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--float);
+  padding: var(--space-3) var(--space-4) var(--space-4);
 }
 .hist-head {
-  width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px var(--space-4);
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: var(--space-3) var(--space-4);
+  align-items: baseline;
 }
-.hist-head:hover:not(:disabled) {
-  background: var(--raise);
-  border: none;
+.hist-head p {
+  margin: 0;
+  grid-column: 1 / -1;
 }
 .hist-subject {
-  font-weight: 500;
-}
-.hist-projects {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .hist-sum {
   display: inline-flex;
@@ -632,26 +624,60 @@ a.home-link:hover {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.hist-body {
-  padding: 0 var(--space-4) var(--space-4);
-  display: grid;
-  gap: var(--space-3);
+.hist-part {
+  margin-top: var(--space-3);
 }
-.hist-body h3 {
-  font-size: 12px;
+.hist-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+.hist-part-head h3 {
   margin: 0;
-  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
-.hist-body ul {
+.hist-part > p {
+  margin: 0;
+}
+.hist-says {
   list-style: none;
-  margin: var(--space-1) 0 var(--space-2);
+  margin: 0;
   padding: 0;
+  max-width: 80ch;
 }
-.hist-body .dot {
+.hist-says li {
+  display: flex;
+  gap: var(--space-3);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* As high as a line of the sentence, so that the mark stands beside its first one. */
+.hist-mark {
+  flex: none;
+  width: 12px;
+  height: 1.6em;
+  display: inline-flex;
+  align-items: center;
+}
+.hist-says a {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.hist-says a:hover {
+  color: var(--link);
+  text-decoration-color: currentColor;
+}
+.hist-rest {
+  min-height: 24px;
+}
+.hist-open {
   display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  margin-top: var(--space-2);
 }
 .hist-pending {
   flex-direction: row;
