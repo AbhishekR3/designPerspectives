@@ -224,9 +224,9 @@ export function registerExport(app: Hono, ctx: Ctx): void {
       drop();
       throw new HttpError(409, ROLES_CHANGED);
     }
-    const refused = page.facts.refused.map((r) => r.field);
-    if (allow.some((field) => !refused.includes(field))) throw new HttpError(422, '"allow" names a field that the report does not list as one that looks like a secret.');
-    const open = refused.filter((field) => !allow.includes(field)).length;
+    const refused = new Set(page.facts.refused.map((r) => r.field));
+    if (allow.some((field) => !refused.has(field))) throw new HttpError(422, '"allow" names a field that the report does not list as one that looks like a secret.');
+    const open = refused.size - new Set(allow).size;
     if (open)
       throw new HttpError(
         422,

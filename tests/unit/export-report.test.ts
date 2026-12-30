@@ -245,6 +245,44 @@ describe("the secret check", () => {
     expect((await runExport(dir)).report.secrets.refused.map((h) => h.field)).toEqual(["element:web.dp.notes"]);
   });
 
+  it("asks for each of two texts that share a name: two steps side by side in a file of another tool", async () => {
+    const { dir, ids } = await smallProject();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf8")) as { views: Record<string, unknown> };
+    const step = (id: string, order: string, description: string) => ({ id, order, description });
+    const [one, two] = [TOKEN, TOKEN.replace("a1B2", "z9Y8")];
+    ws.views.dynamicViews = [{ key: "flow-side", title: "Side by side", relationships: [step(ids.r1!, "1", "Asks"), step(ids.r2!, "2", `First with ${one}`), step(ids.r3!, "2", `Then with ${two}`)] }];
+    fs.writeFileSync(file, JSON.stringify(ws));
+    const fields = (await runExport(dir)).report.secrets.refused.map((h) => h.field);
+    expect(fields).toEqual(["view:flow-side.step2.description", "view:flow-side.step2.description#2"]);
+    const { secrets } = (await runExport(dir, { allowSecretLooking: [fields[0]!] })).report;
+    expect(secrets.refused.map((h) => h.field)).toEqual([fields[1]]);
+  });
+
+  it("never prints a name that looks like a secret in front of what a row says", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(
+      c.patch(`/api/elements/${ids.web}`, {
+        name: `Vault ${TOKEN}`,
+        owner: "Payments team",
+        url: "https://wiki.example.org/vault",
+        links: [{ label: "Runbook", url: "https://wiki.example.org/runbook" }],
+        cost: [{ item: "Hosting", monthly: 5 }],
+        runUrl: "http://localhost:4710",
+        data: [{ name: "Orders", kind: "table", description: "", owner: "", sensitive: false }],
+        sensitive: [{ item: "Card numbers", level: "restricted" }],
+      }),
+    );
+    await ok(c.patch(`/api/relationships/${ids.r2}`, { sensitive: [{ item: "Card numbers", level: "restricted" }] }));
+    const { report } = await runExport(dir);
+    const rows = report.mayNotLeave.flatMap((m) => m.examples);
+    for (const h of ["Cost lines", "Sensitive-data markers", "Data and its owners", "Run addresses", "Links", "Owners"])
+      expect(heading(report, h).examples.join(), h).toContain("(hidden: it looks like a secret)");
+    expect(rows.length).toBeGreaterThan(6);
+    expect(JSON.stringify(report)).not.toContain(TOKEN);
+    expect(formatReport(report)).not.toContain(TOKEN);
+  });
+
   it("says when an allowed name matches nothing", async () => {
     const { dir } = await smallProject();
     const { report } = await runExport(dir, { allowSecretLooking: ["element:nothing.dp.notes"] });

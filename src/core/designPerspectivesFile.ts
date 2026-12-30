@@ -212,15 +212,16 @@ export function emptyLayout(): DiagramLayout {
 export interface Pins {
   /** The diagram keys, each once and sorted, so that a list says the same whoever pinned first. */
   keys: string[];
-  /** What else somebody typed there: the entries that are no text, or the whole value when it is no list. Undefined: nothing. dp keeps it and never reads it. */
+  /** What else somebody typed there: the entries that are no text, or the whole value when it is neither a list nor a text. Undefined: nothing. dp keeps it and never reads it. */
   other?: unknown;
 }
 
 /** The pinned diagrams of a sidecar. A file edited by hand can hold anything here: that never stops a project from opening. */
 export function readPins({ pinned }: { pinned?: unknown }): Pins {
   if (pinned === undefined || pinned === null) return { keys: [] };
-  if (!Array.isArray(pinned)) return { keys: [], other: pinned };
-  const list: unknown[] = pinned;
+  if (typeof pinned !== "string" && !Array.isArray(pinned)) return { keys: [], other: pinned };
+  // One text alone is a list of one, as it is once another pin stands beside it.
+  const list: unknown[] = typeof pinned === "string" ? [pinned] : pinned;
   const other = list.filter((x) => typeof x !== "string");
   return { keys: [...new Set(list.filter((x) => typeof x === "string"))].sort(), ...(other.length ? { other } : {}) };
 }
