@@ -49,6 +49,23 @@ export function textWidth(text: string, size: number): number {
   return w * size;
 }
 
+/**
+ * How wide each letter from the space to "~" is in a mark, in thousandths of the size of the font and rounded up: Inter at the weight 500, read from
+ * the font file (`unit/letter-widths.test.ts` reads it again). For the marks of a box: in the groups above a mark is up to a tenth wider than it is
+ * drawn, and one that has room beside the others would be left out.
+ */
+const MARK_LETTERS = [
+  267, 305, 495, 639, 646, 994, 654, 313, 369, 369, 521, 668, 304, 463, 304, 370, 646, 415, 617, 627, 657, 603, 630, 572, 630, 630, 304, 316, 668, 668, 668, 528, 983, 709, 657, 734, 722, 604, 590,
+  748, 745, 273, 576, 688, 566, 913, 757, 767, 642, 769, 648, 646, 653, 741, 709, 1003, 701, 697, 641, 369, 370, 369, 477, 463, 337, 568, 619, 578, 619, 588, 380, 620, 602, 252, 252, 560, 252, 889,
+  602, 605, 619, 619, 387, 539, 341, 602, 575, 829, 558, 576, 560, 441, 346, 441, 668,
+];
+/** The same for the letters of a mark. */
+export function markTextWidth(text: string, size: number): number {
+  let w = 0;
+  for (const c of text) w += (MARK_LETTERS[c.charCodeAt(0) - 32] ?? widthOf(c) * 1000) / 1000;
+  return w * size;
+}
+
 /** Technologies as a diagram writes them, with room for their logos: only to be measured. */
 export const withLogos = (technologies: readonly string[]): string => technologies.map((t) => (logoOf(t) ? LOGO + t : t)).join(", ");
 

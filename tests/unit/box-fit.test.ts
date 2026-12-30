@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { boxFit, cornerOf, descSize, kindSize, roomIn, techWidth, type BoxFit, type BoxRoom, type BoxTexts, type MarkId } from "../../ui/src/canvas/boxFit.js";
-import { textWidth, wrapLines } from "../../ui/src/canvas/labelSize.js";
+import { markTextWidth, textWidth, wrapLines } from "../../ui/src/canvas/labelSize.js";
 
 const SHAPES = ["box", "person", "database", "cache", "storage", "queue", "pipeline", "document", "cloud"];
 
@@ -44,8 +44,8 @@ function height(t: BoxTexts, f: BoxFit): number {
 /** How many rows these marks take, laid side by side by hand. */
 function rowsBy(marks: BoxTexts["marks"], counted: boolean, w: number): number {
   let [rows, used] = [0, 0];
-  const widths = marks.map((m) => textWidth(m.text, 10) + 12 + (m.icon ? 13 : 0));
-  for (const width of counted ? [...widths, textWidth("+0", 10) + 12] : widths) {
+  const widths = marks.map((m) => markTextWidth(m.text, 10) + 10 + (m.icon ? 13 : 0));
+  for (const width of counted ? [...widths, markTextWidth("+0", 10) + 10] : widths) {
     if (!rows || used + 4 + Math.min(width, w) > w) [rows, used] = [rows + 1, Math.min(width, w)];
     else used += 4 + width;
   }
@@ -103,6 +103,14 @@ describe("what gives way in a box that gets lower", () => {
     expect(f).toMatchObject({ nameLines: 1, descLines: 1, kind: true, rows: 1, onEdge: false });
     expect(f.marks).toContain("sensitive");
     expect(f.left.length).toBe(3);
+  });
+
+  it("the cost is there before the notes, which tell less, in the owner's Database and Session Cache", () => {
+    const some = (cost: string, ids: MarkId[]) => MARKS.filter((m) => ids.includes(m.id)).map((m) => (m.id === "cost" ? { ...m, text: cost } : m));
+    const database = boxFit({ ...DATABASE, marks: some("$4,580/mo", ["cost", "characteristics", "sensitive", "notes", "tradeoffs"]) }, roomIn("database", 225, 120));
+    expect(database).toMatchObject({ rows: 1, marks: ["cost", "sensitive"], left: ["characteristics", "notes", "tradeoffs"] });
+    const cache = boxFit({ ...DATABASE, name: "Session Cache", marks: some("$540/mo", ["cost", "characteristics", "sensitive", "notes"]) }, roomIn("cache", 225, 120));
+    expect(cache).toMatchObject({ rows: 1, marks: ["cost", "sensitive"], left: ["characteristics", "notes"] });
   });
 
   it("among the marks notes go first, then code, use, tradeoffs and driving characteristics, and cost last", () => {

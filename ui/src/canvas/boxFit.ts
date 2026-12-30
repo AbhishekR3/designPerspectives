@@ -2,10 +2,10 @@
  * What of its texts a box shows close up (CAN-13): the room that its shape leaves, and what fits into it. Nothing in a box is cut through: a line that
  * has no room is left out whole. What gives way first is the second line of the description, then the marks that only tell more, then the rest of the
  * description. The name, the technology and the marks that warn stay as long as there is room, and "+2" counts the marks that are left out.
- * Worked out once with the box from its texts, not measured in the page. The heights are exact, because canvas.css has the same ones; the widths are
- * estimated a little wide (labelSize.ts). Pure: no React and no DOM.
+ * Worked out once with the box from its texts, not measured in the page. The heights are exact, because canvas.css has the same ones, and so are the
+ * widths of the marks; those of the other texts are estimated a little wide (labelSize.ts). Pure: no React and no DOM.
  */
-import { textWidth, withLogos, wrapLines } from "./labelSize.js";
+import { markTextWidth, textWidth, withLogos, wrapLines } from "./labelSize.js";
 
 // ------------------------------------------------------------------ the room in a shape
 
@@ -100,9 +100,9 @@ const NAME_LINES = 3;
 const DESC_LINES = 2;
 /** The name is bolder than the texts that the widths of the letters were measured with. */
 const BOLD = 1.02;
-/** Beside the words of a mark: its padding and its border, and an icon with its gap. */
+/** Beside the words of a mark: its padding and its border, with a hair more for what the browser does between two letters, and an icon with its gap. */
 const MARK_SIZE = 10;
-const MARK_FRAME = 12;
+const MARK_FRAME = 10.1;
 const MARK_ICON = 13;
 /** The gap between the symbol and the name. */
 const SYMBOL_GAP = 7;
@@ -158,9 +158,9 @@ export interface BoxFit {
   sideRight: number;
 }
 
-const markWidth = (m: { text: string; icon?: boolean }): number => textWidth(m.text, MARK_SIZE) + MARK_FRAME + (m.icon ? MARK_ICON : 0);
-/** "+2": never more than one digit. */
-const COUNT_W = textWidth("+0", MARK_SIZE) + MARK_FRAME;
+const markWidth = (m: { text: string; icon?: boolean }): number => markTextWidth(m.text, MARK_SIZE) + MARK_FRAME + (m.icon ? MARK_ICON : 0);
+/** "+4": never more than one digit, and 4 is the widest. */
+const COUNT_W = markWidth({ text: "+4" });
 
 /** How many rows things of these widths take, side by side. */
 function rowsOf(widths: readonly number[], room: number): number {
