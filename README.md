@@ -12,7 +12,7 @@ _The demo that comes with the app: a made-up bank. The app can be dark or light 
 
 ## What it is
 
-Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages. Few people know how it fits together.
+Even one product is many pieces: internet banking is an app, a website, databases, and companies that send the text messages.
 
 In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change.
 
@@ -33,6 +33,10 @@ Costs and owners are typed in, not measured.
 
 Most pictures show one problem of the bank: a payment that looks like fraud waits for a person's check, and customers ask where it is.
 
+### See what a part touches
+
+Click a box: what it has nothing to do with fades, and colours show which lines go in and which go out.
+
 ### Show each person what they need
 
 A **lens** shows the same boxes with the details that matter to one group. A project starts with five, such as Security, and you add your own.
@@ -41,7 +45,7 @@ A **lens** shows the same boxes with the details that matter to one group. A pro
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_Tier 1 must never stop. Costs are for a month._
+_Tier 1 must never stop. Costs are per month._
 
 If people sign in, you can choose parts that a group, such as a partner, **cannot see**. The app says when something is left out.
 
@@ -59,19 +63,19 @@ Run your services on your computer, and the app can hold a call between two of t
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy where you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it if your team agrees, or throw it away.
+A **draft** is a copy where you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it, or throw it away. Mark a part **Deprecated**, and applying offers a task to retire it.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
 ### Remember why
 
-Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can put a question on any box, and others reply.
+Each decision is kept: the reason, what else was considered and which parts it is about. You can put a question on any box, and others reply.
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
 ### Keep every version
 
-Press **Commit** to save a version of your model, with your reason and what changed. **History** shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git.
+**Commit** saves a version of your model, with your reason. **History** shows them all. **Push** sends them to your team's shared copy. This uses git.
 
 ![The window "Commit the model". The title is "the fraud analyst releases held payments", and the reason is "Customers asked who decides about a payment that waits." Below, the app lists what changed: one connection was added, from Fraud Analyst to Payments Service. At the bottom are the buttons Cancel and Commit.](docs/images/history.png)
 
@@ -91,13 +95,13 @@ When the file that describes a message changes, the app marks each part that rea
 
 ### See which parts lean on each other
 
-The app counts how many others need each part, how many it needs, and which need each other in a circle.
+The app counts how many others need each part, how many it needs, and which form a circle.
 
 ![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
 
 ### Say how good each part must be
 
-How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows both, and what a draft would change.
+How fast must a part be, how safe, how easy to change? Your team gives stars for the need and for today. A table shows both.
 
 ![The Characteristics page of the "API Application", a table with stars for what is needed and what there is today. Scalability needs 4 stars and has 3. Performance needs 4 and has 3.25. Availability and Security need 4.5 and have 4. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
 
@@ -143,7 +147,7 @@ mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-Your browser opens your copy of the bank:
+Your browser opens the bank:
 
 1. Click **Payments Service**, then **Details** at the right. Double-click the box to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
