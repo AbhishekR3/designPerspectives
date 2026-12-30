@@ -534,7 +534,7 @@ function Report({
         </section>
       )}
       <section aria-labelledby={`${uid}-leave`}>
-        <h4 id={`${uid}-leave`}>Should this leave?</h4>
+        <h4 id={`${uid}-leave`}>Check before you share it</h4>
         {some.length > 0 && (
           <div className="export-concerns">
             {some.map((c) => (
