@@ -17,6 +17,7 @@ export const ALLOWED_FILES = ["package.json", "README.md", "LICENSE"];
 export const REQUIRED_FILES = [
   "static/index.html",
   "static/assets/licences.txt",
+  "static/assets/logos.json",
   "static-export/assets/app.js",
   "static-export/assets/licences.txt",
   "dist/cli.js",
