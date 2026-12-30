@@ -169,19 +169,22 @@ Built on `feat/w38c-look` and merged with PR #NNN, merge commit `XXXXXXXX`, DATE
 
 ### What was built
 
-Of the seven items of "38c. The look" these: the visual language (item 1), the pictures in empty places (4), decisions as documents (5), History in sentences (6) and the help menu (7). The rules are in [decisions.md](../decisions.md): MOD-14 (typeface, accent, main button), REC-04 (decisions), DRF-06 (History), CAN-11 (help, the notice of another version), CAN-12 (Ctrl/Cmd+S), COD-14, HUB-03, PRO-01 (licences), PRO-18 and PRO-25.
+Of the seven items of "38c. The look" six: the visual language (item 1), boxes by zoom (2), the pictures in empty places (4), decisions as documents (5), History in sentences (6) and the help menu (7). The rules are in [decisions.md](../decisions.md): MOD-14 (typeface, accent, main button), CAN-13 (boxes by zoom), REC-04 (decisions), DRF-06 (History), CAN-11 (help, the notice of another version), CAN-12 (Ctrl/Cmd+S), COD-14, HUB-03, PRO-01 (licences), PRO-18, PRO-25, MOD-15 and CAN-05.
 
-<!-- 38c, boxes by zoom, to be written when it is built: item 2, with its differences (no switch) and its limits. -->
+Boxes by zoom has three levels, with borders at 65% and 40%: near everything, in the middle the symbol, the name and the technology, far only the name. The sizes are worked out once with each box and the stylesheet does the rest, so zooming draws no box again. In a window of 1440 x 900 the demo's landscape and the containers of Internet Banking System open far, the context of that system in the middle, and most small diagrams and every code diagram near.
 
 Added to the routes, both reads with no new permission: `GET /api/decisions/:id/history` and `GET /api/help/news`; the surface snapshot holds them for that reason. `GET /api/state` and `GET /api/hub` name the version of dp that runs, and `GET /api/history` names what changed. No file format changed. New for a developer: `npm run licences`.
 
 ### What is left out
 
-- The technology logos (item 3): of the 26 that were looked at, only 7 have a licence that allows it. The owner is asked.
+- The technology logos (item 3): of the 26 that were looked at, the terms of 7 allow small use in one colour. The owners of the others ask for permission first, forbid another colour, or allow only the name. The owner of dp is asked. Signs of dp's own are written down as [planned feature A50](../planned_features.md).
 
 ### Differences from the plan
 
 - The typeface is set up by code and not by the stylesheet, because a picture and an export need its bytes. Words in italics are the upright letters, slanted by the browser. The part of the font with arrows and stars is not shipped, so these are drawn in a font of the computer, as are code and alphabets that the font does not have. An export holds the Latin letters only.
+- Boxes by zoom has no switch, as the owner chose, and a person cannot set the two borders; the tuning panel of a development build can.
+- Far away not every label of a line is gone: the ones of the step that plays, of the line that is selected or has the keyboard, and of the lines of the selected box show, larger, and a flow keeps the numbers of its steps. The place of a label that is not shown still takes a click, a double-click and the right-click menu, and its tooltip says the label.
+- System Testing always shows a diagram as near, whatever its zoom.
 - What replaced a decision stands under its title, beside the status, and not at the side.
 - A decision goes by the name of its file: its history starts again where the file got another name.
 - A new decision asks for a title and a kind first, and then opens as a document with its first empty part.
@@ -197,6 +200,10 @@ Added to the routes, both reads with no new permission: `GET /api/decisions/:id/
 - A decision shows at most 30 commits, History at most 100 changes of a commit; the rest is in git or in the opened version.
 - A role with a "Cannot see" list gets at most 10 commits of a decision. Each is judged by the two versions as that person sees them, and the list ends at the first commit of which a version has the decision and does not show it. The answer always says "visible parts only". It never says that a commit added the decision, which fields changed, that there are older commits, or what the status was before the oldest one shown. When nothing is listed although main holds a committed decision, the person can tell that something was left out, and never what.
 - When two people change the same part, the second one is asked at the save and not while typing.
+- Far away the larger labels of a selected box's lines can partly cover each other; the one that is pointed at comes to the front.
+- Far away the chip "No cost" of the overlay **Cost** covers more than half of the small figure at the top of a person's box.
+- Far away the labels of a selected box's lines belong to the focus on that box: with **Focus on the selected box** switched off they do not show.
+- Far away the name fills most of a box, so a second click in the middle of a selected box starts to rename it. The owner is asked whether that is wanted.
 - The typeface makes the package about 0.4 MB larger, and a one-file export of the demo is 4.7 MB instead of 4.5 MB.
 
 ## Stop and ask if
