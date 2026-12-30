@@ -5,7 +5,7 @@
 | **Wave** | 38, UI revamp, in three parts: 38a (the canvas), 38b (the pages) and 38c (the look); CAN-13, CAN-14, MOD-14, MOD-22, MOD-23, DRF-08, HUB-03, PRO-18, REC-04, DRF-06, CAN-11 |
 | **Release** | 0.15.0, with Waves 32b, 35 and 28b |
 | **Branches** | 38a: `feat/w38a-canvas`. 38b: `feat/w38b-ui`. 38c: `feat/w38c-look` |
-| **Merges** | 38a: PR #133, merge commit `ba5efd27`, December 29, 2026. 38b: PR #135, merge commit `c44d3d95`, December 30, 2026. 38c: PR #@@PRC@@, merge commit `@@MERGEC@@`, @@DATEC@@ |
+| **Merges** | 38a: PR #133, merge commit `ba5efd27`, December 29, 2026. 38b: PR #135, merge commit `c44d3d95`, December 30, 2026. 38c: PR #136, December 30, 2026 |
 | **Size** | planned L (38a M, 38b M–L, 38c M); built L. 38a: about 3,400 lines added in `src/` and `ui/src/`, and 2,900 in `tests/`. 38b: 8,700 and 15,800. 38c: 8,200 and 11,300 |
 | **Real runs** | none with an LLM: nothing here changes what BMO is sent |
 
@@ -74,7 +74,7 @@ New: CAN-13 and DRF-08 (38a), MOD-22 and CAN-14 (38b), MOD-23 (38c). Edited: MOD
 - **More in an answer:** `GET /api/find` has `counts` and takes `files=0` and `files=all`; `GET /api/state` and `GET /api/hub` name the version of dP that runs; `GET /api/history` names what changed.
 - **In files, additive only:** `pinned` in `designperspectives.json` and `deprecated` in a draft's `draft.json`, both written only when there is one.
 - **New in the browser:** `dp.focus`, `dp.quickBar` and the diagrams opened last.
-- **For developers:** `npm run licences` and `npm run make-logos`, which CI runs too.
+- **For developers:** `npm run licences` and `npm run make-logos`; the CI fails when what they write is not up to date.
 
 **README:** a new part, "Read it as a table", with a picture of **Model**; one search over everything; the export from the **Download** menu in place of a command; and, under "See what a part touches", that boxes say more close up and that known technologies show their logo. All 15 pictures were taken again, because of the typeface, the logos and the larger names, and each was looked at. About 15 other sentences are shorter, so that the page stays within its limit of 1,500 words.
 
