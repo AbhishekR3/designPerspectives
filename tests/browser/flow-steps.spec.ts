@@ -173,6 +173,7 @@ test("another flow starts over: its form is closed, its steps are folded, and a 
   const r = await fetch(server.url + "api/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Close an account", steps: [] }) });
   expect(r.status).toBeLessThan(300);
   const empty = ((await r.json()) as { key: string }).key;
+  await page.reload();
   await open(page);
   await title(page, 1).click();
   await expect(rows(page).nth(1).locator('[data-step-control="link"]')).toHaveAttribute("aria-expanded", "true");

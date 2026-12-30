@@ -94,6 +94,7 @@ test('with ten or more diagrams the flows wait for "Show all": no empty list of 
     const { id } = await add("/elements", { kind: "softwareSystem", name });
     await add("/relationships", { sourceId: id, destinationId: MAINFRAME, description: "Reads bookings from" });
   }
+  await page.reload();
   await openDiagram(page, "landscape");
   await useLens(page, "architect");
   await node(page, MAINFRAME).click();

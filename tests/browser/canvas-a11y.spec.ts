@@ -6,6 +6,7 @@ import { expect, node, openDiagram, test } from "./fixtures.js";
 const KEY = "containers-internet-banking-system";
 const API = "api-application";
 
+const frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const box = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
 async function pick(page: Page, id: string) {
@@ -126,19 +127,47 @@ test("the arrow keys and the button back of the bar of quick edits say what they
   await expect(said).toHaveText("Buttons moved down");
   for (let i = 0; i < 40; i++) await page.keyboard.press("Shift+ArrowRight");
   await expect(said).toHaveText("The buttons cannot go further");
-  // The dock lies over the bottom of the canvas: the bar goes beside the box then, and the words say so.
-  await page.getByTestId("qb-back").click();
+  // A bar that comes back says nothing old.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".quick-bar")).toHaveCount(0);
+  await frames(page); // the canvas takes the focus off the box one frame after Escape
+  await pick(page, API);
+  await expect(said).toHaveText("");
+
+  // The open Add list covers the left of the canvas: the bar goes beside the box then, and the words say so.
+  await expect(page.getByTestId("palette")).not.toHaveClass(/closed/);
   await page.getByTestId("qb-grip").focus();
-  const words = new Set<string | null>();
-  for (let n = 0; n < 40; n++) {
-    await page.keyboard.press("Shift+ArrowDown");
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    words.add(await said.textContent());
+  let covered = false;
+  for (let n = 0; n < 40 && !covered; n++) {
+    await page.keyboard.press("Shift+ArrowLeft");
+    await frames(page);
+    covered = (await said.textContent()) === "That place is covered. The buttons are beside the box";
   }
-  expect([...words]).toContain("That place is covered. The buttons are beside the box");
+  expect(covered).toBe(true);
   await page.getByTestId("qb-back").focus();
   await page.keyboard.press("Enter");
   await expect(said).toHaveText("Buttons are beside the box again");
+});
+
+test("near the right edge the first arrow key widens the bar with the button back, and still says which way it moved", async ({ page }) => {
+  await openDiagram(page, KEY);
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  const ids = await page.locator(".react-flow__node").evaluateAll((all) =>
+    all
+      .map((n) => ({ id: n.getAttribute("data-id")!, right: n.getBoundingClientRect().right }))
+      .sort((a, b) => b.right - a.right)
+      .map((n) => n.id),
+  );
+  await pick(page, ids[0]!);
+  const before = (await page.locator(".quick-bar").boundingBox())!;
+  // The case is there: less room at its right than the button back needs.
+  expect(canvas.x + canvas.width - before.x - before.width).toBeLessThan(25);
+  await page.getByTestId("qb-grip").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("qb-said")).toHaveText("Buttons moved down");
+  expect((await page.locator(".quick-bar").boundingBox())!.x).toBeLessThan(before.x - 5);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("qb-said")).toHaveText("The buttons cannot go further");
 });
 
 test("the buttons of a step name their step, the title says what it opens and which step is shown, and equal words are read twice", async ({ page }) => {

@@ -242,10 +242,18 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   const held = useRef<{ pointer: number; dx: number; dy: number; from: Pt; active: boolean } | null>(null);
   /** The place nearest to `p` where the bar is whole inside the canvas, as the bar was measured last. */
   const inside = useRef((p: BarPlace) => p);
+  /** Its own place is covered, so the bar stands beside the box for now. */
+  const aside = useRef(false);
   const own = dragged ?? kept;
   // What a key or the button back did, for a screen reader. Counted, so that the same words twice are read out twice.
   const [said, setWords] = useState({ words: "", n: 0 });
   const say = (words: string) => setWords((s) => ({ words, n: s.n + 1 }));
+  // A bar that comes back has nothing old to say.
+  const [was, setWas] = useState(visible);
+  if (was !== visible) {
+    setWas(visible);
+    setWords({ words: "", n: 0 });
+  }
   const nx = node?.internals.positionAbsolute.x;
   const ny = node?.internals.positionAbsolute.y;
   const nw = node?.measured.width ?? node?.width ?? 0;
@@ -268,7 +276,8 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     if (own) {
       const at = inside.current(own);
       // Under the open Add list, say, it could not be reached: then it stands beside the box until its place is free again.
-      if (dragged || !gripCovered(at, { width: grip.current?.offsetWidth ?? 0, height: H }, coversOf(area, canvas))) {
+      aside.current = !dragged && gripCovered(at, { width: grip.current?.offsetWidth ?? 0, height: H }, coversOf(area, canvas));
+      if (!aside.current) {
         return put(Position.Top, Math.round(at.x - (cx - W / 2)), Math.round(at.y - (top - BAR_OFFSET - H)));
       }
     }
@@ -284,17 +293,27 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
   };
   const drop = (e?: React.PointerEvent) => {
     const h = held.current;
+    if (e && h?.pointer !== e.pointerId) return; // another finger
     held.current = null;
     setDragged(null);
     // From the pointer, not from the bar on screen: the last move may not be drawn yet.
     if (h?.active && e?.type === "pointerup") setKept(inside.current({ x: e.clientX + h.dx, y: e.clientY + h.dy }));
   };
-  const gripKeys = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" && held.current) {
+  // Escape takes a drag back wherever the focus is: Safari takes it from a button that is pressed.
+  const dragging = !!dragged;
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      return drop();
-    }
+      held.current = null;
+      setDragged(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+  const gripKeys = (e: React.KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const step = e.shiftKey ? BAR_STEP_LARGE : BAR_STEP;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
@@ -308,10 +327,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
     requestAnimationFrame(() => {
       const now = standing();
       if (!now) return;
-      const [x, y] = [now.x - at.x, now.y - at.y];
-      // Under the Add list, say, the bar stands beside the box instead: it then went another way than the key.
-      const along = x * d[0]! + y * d[1]! > 0 && Math.abs(x * d[1]!) + Math.abs(y * d[0]!) < step;
-      say(Math.hypot(x, y) < 1 ? "The buttons cannot go further" : along ? `Buttons moved ${e.key.slice(5).toLowerCase()}` : "That place is covered. The buttons are beside the box");
+      // Only the key's own way counts: with the button back the bar is wider, and near the edge that moves it too.
+      const along = ((now.x - at.x) * d[0]! + (now.y - at.y) * d[1]!) / step;
+      say(aside.current ? "That place is covered. The buttons are beside the box" : along < 1 ? "The buttons cannot go further" : `Buttons moved ${e.key.slice(5).toLowerCase()}`);
     });
   };
   const back = () => {
@@ -332,7 +350,8 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
           onPointerDown={(e) => {
             const at = standing();
             if (e.button !== 0 || !at) return;
-            e.currentTarget.focus(); // not every browser does it, and Escape has to come here
+            e.preventDefault(); // else Safari takes the focus away again
+            e.currentTarget.focus();
             e.currentTarget.setPointerCapture(e.pointerId);
             held.current = { pointer: e.pointerId, dx: at.x - e.clientX, dy: at.y - e.clientY, from: { x: e.clientX, y: e.clientY }, active: false };
           }}

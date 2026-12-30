@@ -122,7 +122,6 @@ Two new ones hold on the large model (`tests/browser/scale.spec.ts`): selecting 
 - Only elements can be marked Deprecated, not lines, and `dp plan` and `dp diff` do not list the marks ([planned feature A48](../planned_features.md)).
 - If main removes a marked element and later uses the same ID again, the mark counts for the new one.
 - While a draft is compared with something else than its start, Future and Removed have no pill.
-- Setting or taking away the mark does not count as a change of the version, so another open window shows it after its next reload or change.
 - The bar of quick edits is moved by dragging or with the arrow keys; there is no way to move it with single clicks (WCAG 2.5.7, dragging). **Put these buttons back beside the box** is one click, and every action of the bar is also in the right-click menu or the panel.
 - Moved with the arrow keys to a place that something covers, the bar stands beside the box, and the next key moves it from there. A screen reader is told why.
 - The badge of a box is about 19 px high. The same menu is in the quick bar and the right-click menu.

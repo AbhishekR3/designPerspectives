@@ -99,14 +99,13 @@ test("the arrow keys on the grip move the bar and not the box, and Escape during
   expect((await api(server, "/state")).canUndo ?? false).toBe(false);
 });
 
-test("a browser that does not focus a pressed button: Escape during a drag still belongs to the bar", async ({ page }) => {
+test("Escape during a drag belongs to the bar also when the grip has lost the focus, as a pressed button does in Safari", async ({ page }) => {
   await openDiagram(page, KEY);
   await node(page, API).click();
   const beside = await at(page);
-  // As Safari and Firefox do on a Mac: a press gives a button no focus.
-  await page.getByTestId("qb-grip").evaluate((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
+  await page.getByTestId("qb-grip").evaluate((b) => b.addEventListener("pointermove", () => b.blur()));
   await dragTo(page, 560, 660);
-  await expect(page.getByTestId("qb-grip")).toBeFocused();
+  await expect(page.getByTestId("qb-grip")).not.toBeFocused();
   await page.keyboard.press("Escape");
   await selected(page, API);
   await standsAt(page, beside);
