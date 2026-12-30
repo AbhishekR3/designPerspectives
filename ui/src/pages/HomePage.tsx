@@ -478,15 +478,7 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           </p>
         </div>
       </a>
-      {p.pins.length > 0 && (
-        <div className="p-pins">
-          <div className="p-pins-head muted small">
-            <span>Pinned</span>
-            {p.morePins > 0 && <span>{p.morePins} more</span>}
-          </div>
-          <DiagramPictures list={p.pins.map((d) => ({ ...d, project: hub.mode === "hub" ? p.id : null }))} label={`Pinned diagrams of ${p.name}`} testId={`pins-${p.id}`} />
-        </div>
-      )}
+      {/* Before the pins, as on the screen: they lie over the top of the card. */}
       {canManage(hub, p) && (
         <div className="p-card-tools">
           <button
@@ -501,6 +493,15 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           <button className="ghost small p-card-settings" aria-label={`Settings… (${p.name})`} onClick={() => onSettings({ id: p.id, name: p.name })} data-testid={`project-settings-${p.id}`}>
             Settings…
           </button>
+        </div>
+      )}
+      {p.pins.length > 0 && (
+        <div className="p-pins">
+          <div className="p-pins-head muted small">
+            <span>Pinned</span>
+            {p.morePins > 0 && <span>{p.morePins} more</span>}
+          </div>
+          <DiagramPictures list={p.pins.map((d) => ({ ...d, project: hub.mode === "hub" ? p.id : null }))} label={`Pinned diagrams of ${p.name}`} testId={`pins-${p.id}`} />
         </div>
       )}
     </div>

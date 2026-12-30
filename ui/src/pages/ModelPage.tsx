@@ -4,7 +4,7 @@
  * alone (common/modelTables.ts), so it asks the server for nothing. Each table has its own address: `p=model`, `p=model/lines`, ...
  */
 
-import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { needsTechnology } from "../../../src/shared/emptyFields";
 import { SettledContext } from "../common/chosen";
 import { Nothing, TagsCell, TextCell } from "../common/EditCell";
@@ -39,7 +39,8 @@ import {
   type Views,
 } from "../common/modelTables";
 import { plural } from "../common/plural";
-import { nextSort, sortedBy } from "../common/tableSort";
+import { SaidLater } from "../common/SaidLater";
+import { nextSort, sortedBy, sortSaid } from "../common/tableSort";
 import { usePageEscape } from "../common/usePageEscape";
 import { VisibleOnly } from "../common/Visibility";
 import { KIND_LABEL, type AppState, type ChangesResponse } from "../types";
@@ -220,6 +221,11 @@ interface TableProps<Row> {
   onArrived(): void;
 }
 
+/** What the keyboard goes to comes into sight whole: a browser leaves a cell as it is that stands half past the edge of the table's box. */
+const intoSight = ({ target }: FocusEvent<HTMLElement>) => {
+  if (target.matches(":focus-visible")) (target.closest(".cell-field") ?? target).scrollIntoView({ block: "nearest", inline: "nearest" });
+};
+
 function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts, technologies, partial, view, onView, arrived, onArrived }: TableProps<Row>) {
   const { query, sort, on, technology, all } = view;
   const tableRef = useRef<HTMLTableElement>(null);
@@ -241,6 +247,7 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
   if (now !== order) setOrder(now);
   const list = placed(now, rows, keeps);
   const shown = all ? list : list.slice(0, SHOWN);
+  const count = list.length === rows.length ? plural(rows.length, one, many) : `${list.length} of ${plural(rows.length, one, many)}`;
 
   // A filter that finds nothing is left out. One that found something stays while the page is open, so that it can be seen to reach 0.
   const [offered, setOffered] = useState<ReadonlySet<FilterId>>(new Set());
@@ -308,9 +315,10 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
               ))}
           </div>
         )}
-        <span className="muted small" role="status" data-testid="model-count">
-          {list.length === rows.length ? plural(rows.length, one, many) : `${list.length} of ${plural(rows.length, one, many)}`}
+        <span className="muted small" data-testid="model-count">
+          {count}
         </span>
+        <SaidLater of={of} text={`${count}, ${sortSaid(by ? { label: by.label, descending: sort!.descending, isText: !by.number } : null)}`} testId="model-said" />
       </div>
       {filters.note && (
         <p className="muted small" data-testid="model-note">
@@ -319,7 +327,7 @@ function Table<Row extends { id: string }>({ tab, rows, columns, filters, texts,
       )}
       {/* A box that can scroll sideways is reachable by keyboard. */}
       <div className="table-wrap" role="region" aria-label={`Table of the ${many}`} tabIndex={0}>
-        <table ref={tableRef} className={`metrics-table model-table model-${tab}`} data-testid="model-table" aria-label={TAB_LABEL[tab]}>
+        <table ref={tableRef} className={`metrics-table model-table model-${tab}`} data-testid="model-table" aria-label={TAB_LABEL[tab]} onFocus={intoSight}>
           <thead>
             <tr>
               {columns.map((c) => (
@@ -393,7 +401,7 @@ function elementColumns({ canEdit, known, onReveal, onDependencies, onRename, on
           </button>
         );
         if (!own(r)) return link(name);
-        return <TextCell what={`name of ${name}`} label="Name" value={name} testId={`model-name-${id}`} beside={link} onSave={(v) => onRename(id, v)} />;
+        return <TextCell what={`name of ${name}`} value={name} testId={`model-name-${id}`} beside={link} onSave={(v) => onRename(id, v)} />;
       },
     },
     { id: "kind", label: "Kind", text: (r) => KIND_LABEL[r.element.kind], cell: (r) => KIND_LABEL[r.element.kind] },
@@ -406,9 +414,7 @@ function elementColumns({ canEdit, known, onReveal, onDependencies, onRename, on
         const { id, name, kind, technology, technologies } = r.element;
         if (!needsTechnology(kind)) return technology || null;
         if (!own(r)) return textOr(technology);
-        return (
-          <TagsCell what={`technology of ${name}`} label="Technology" value={technologies} suggestions={known} testId={`model-technology-${id}`} onSave={(v) => onElement(id, { technology: v })} />
-        );
+        return <TagsCell what={`technology of ${name}`} value={technologies} suggestions={known} testId={`model-technology-${id}`} onSave={(v) => onElement(id, { technology: v })} />;
       },
     },
     {
@@ -425,7 +431,6 @@ function elementColumns({ canEdit, known, onReveal, onDependencies, onRename, on
         return (
           <TextCell
             what={`owner of ${name}`}
-            label="Owner"
             value={owner}
             placeholder={ownerFrom !== null ? shown : undefined}
             testId={`model-owner-${id}`}
@@ -442,7 +447,7 @@ function elementColumns({ canEdit, known, onReveal, onDependencies, onRename, on
       cell: (r) => {
         const { id, name, description } = r.element;
         if (!own(r)) return textOr(description);
-        return <TextCell what={`description of ${name}`} label="Description" value={description} multiline testId={`model-description-${id}`} onSave={(v) => onElement(id, { description: v })} />;
+        return <TextCell what={`description of ${name}`} value={description} multiline testId={`model-description-${id}`} onSave={(v) => onElement(id, { description: v })} />;
       },
     },
     {
@@ -484,7 +489,7 @@ function lineColumns({ canEdit, known, onReveal, onLine }: Pick<Props, "onReveal
           </button>
         );
         if (!canEdit) return link(description);
-        return <TextCell what={`label of ${said(r)}`} label="Label" value={description} testId={`model-label-${id}`} beside={link} onSave={(v) => onLine(id, { description: v })} />;
+        return <TextCell what={`label of ${said(r)}`} value={description} testId={`model-label-${id}`} beside={link} onSave={(v) => onLine(id, { description: v })} />;
       },
     },
     { id: "from", label: "From", text: (r) => r.from, cell: (r) => r.from },
@@ -496,16 +501,7 @@ function lineColumns({ canEdit, known, onReveal, onLine }: Pick<Props, "onReveal
       cell: (r) => {
         const { id, technology, technologies } = r.line;
         if (!canEdit) return textOr(technology);
-        return (
-          <TagsCell
-            what={`technology of ${said(r)}`}
-            label="Technology / protocol"
-            value={technologies}
-            suggestions={known}
-            testId={`model-technology-${id}`}
-            onSave={(v) => onLine(id, { technology: v })}
-          />
-        );
+        return <TagsCell what={`technology of ${said(r)}`} value={technologies} suggestions={known} testId={`model-technology-${id}`} onSave={(v) => onLine(id, { technology: v })} />;
       },
     },
     { id: "flows", label: "Flows", number: (r) => r.flows, cell: (r) => (r.flows ? r.flows : <span className="muted">0</span>) },

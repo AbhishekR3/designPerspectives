@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { MetricRow } from "../../src/shared/types.js";
 import { nextSort as nextInMetrics, sortRows as sortMetrics, type TableRow } from "../../ui/src/common/metricsText.js";
-import { nextSort, sortedBy, type Sort } from "../../ui/src/common/tableSort.js";
+import { nextSort, sortedBy, sortSaid, type Sort } from "../../ui/src/common/tableSort.js";
 
 type Column = "name" | "lines";
 const isText = (c: Column): boolean => c === "name";
@@ -27,6 +27,15 @@ describe("a header pressed", () => {
       expect(press({ column: "name", descending }, "lines")).toEqual({ column: "lines", descending: true });
       expect(press({ column: "lines", descending }, "name")).toEqual({ column: "name", descending: false });
     }
+  });
+});
+
+describe("in words", () => {
+  it("says the column, and which end comes first in the word that fits a text or a number", () => {
+    const said = (isText: boolean) => [false, true].map((descending) => sortSaid({ label: "Owner", descending, isText }));
+    expect(said(true)).toEqual(["sorted by Owner, A first", "sorted by Owner, Z first"]);
+    expect(said(false)).toEqual(["sorted by Owner, lowest first", "sorted by Owner, highest first"]);
+    expect(sortSaid(null)).toBe("not sorted");
   });
 });
 

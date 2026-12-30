@@ -571,7 +571,10 @@ kbd {
   /* Below the heading when the arrow keys bring it into sight. */
   scroll-margin-top: 36px;
 }
+/* The keyboard is on this row while the field has the focus: the bar shows it where the ground alone is too faint. */
 .search-results button.on {
+  border-left: 3px solid var(--accent);
+  padding-left: calc(var(--space-3) - 3px);
   background: var(--raise);
 }
 .search-results .search-kind {

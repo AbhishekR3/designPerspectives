@@ -10,6 +10,10 @@ export function nextSort<Column extends string>(sort: Sort<Column>, column: Colu
   return sort.descending === first ? { column, descending: !first } : null;
 }
 
+/** How a table is sorted, for a screen reader: some do not say it when a header is pressed. `label`: the name of the column. */
+export const sortSaid = (by: { label: string; descending: boolean; isText: boolean } | null): string =>
+  by ? `sorted by ${by.label}, ${by.isText ? (by.descending ? "Z" : "A") : by.descending ? "highest" : "lowest"} first` : "not sorted";
+
 const missing = (value: unknown): value is null | undefined => value === null || value === undefined;
 
 /**

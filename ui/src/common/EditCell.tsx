@@ -137,10 +137,11 @@ function Cell({ what, children, beside = false, testId, field }: CellProps) {
   );
 }
 
+/** The name of the field says what it is about too: whoever comes back to it from another window hears no row before it. */
+const named = (what: string) => what.charAt(0).toUpperCase() + what.slice(1);
+
 interface TextCellProps {
   what: string;
-  /** The label of the field. */
-  label: string;
   value: string;
   multiline?: boolean;
   placeholder?: string;
@@ -152,7 +153,7 @@ interface TextCellProps {
   empty?: ReactNode;
 }
 
-export function TextCell({ what, label, value, multiline, placeholder, testId, onSave, beside, empty }: TextCellProps) {
+export function TextCell({ what, value, multiline, placeholder, testId, onSave, beside, empty }: TextCellProps) {
   // What was typed shows at once, until the model holds it or the save is refused.
   const { value: now, choose } = useChosen(value);
   const save = (typed: string) => {
@@ -165,7 +166,7 @@ export function TextCell({ what, label, value, multiline, placeholder, testId, o
       what={what}
       beside={!!beside}
       testId={testId}
-      field={<TextField label={label} hideLabel value={now} multiline={multiline} enterSaves placeholder={placeholder} onCommit={save} testId={`${testId}-field`} />}
+      field={<TextField label={named(what)} hideLabel value={now} multiline={multiline} enterSaves placeholder={placeholder} onCommit={save} testId={`${testId}-field`} />}
     >
       {beside ? beside(now) : now.trim() ? now : (empty ?? <Nothing />)}
     </Cell>
@@ -174,17 +175,16 @@ export function TextCell({ what, label, value, multiline, placeholder, testId, o
 
 interface TagsCellProps {
   what: string;
-  label: string;
   value: string[];
   suggestions: string[];
   testId: string;
   onSave(value: string[]): Promise<boolean>;
 }
 
-export function TagsCell({ what, label, value, suggestions, testId, onSave }: TagsCellProps) {
+export function TagsCell({ what, value, suggestions, testId, onSave }: TagsCellProps) {
   const { value: now, choose } = useChosen(value);
   return (
-    <Cell what={what} testId={testId} field={<TagInput label={label} hideLabel value={now} suggestions={suggestions} onChange={(v) => choose(v, onSave(v))} testId={`${testId}-field`} />}>
+    <Cell what={what} testId={testId} field={<TagInput label={named(what)} hideLabel value={now} suggestions={suggestions} onChange={(v) => choose(v, onSave(v))} testId={`${testId}-field`} />}>
       {now.length ? now.join(", ") : <Nothing />}
     </Cell>
   );

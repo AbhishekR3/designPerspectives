@@ -3134,7 +3134,7 @@ button.metric-more {
   field-sizing: content;
   resize: vertical;
 }
-/* The pencil shows in the row that is looked at. It takes no room of the text: it stands past its end, and never on a line of its own. */
+/* The pencil shows in the row that is looked at, and in every row on a touch screen. It takes no room of the text: it stands past its end, and never on a line of its own. */
 .model-table tbody th {
   padding-right: calc(var(--space-6) + var(--space-1));
 }
@@ -3149,8 +3149,13 @@ button.metric-more {
   opacity: 0;
 }
 .model-table tr:hover .cell-pencil,
-.model-table .cell-pencil:focus-visible {
+.model-table .cell-pencil:focus-visible,
+:where(:root[data-no-hover]) .model-table .cell-pencil {
   opacity: 1;
+}
+/* Room for the focus ring where the keyboard goes past the edge of the table's box or of the window. */
+.model-table :is(button, .cell-field) {
+  scroll-margin: var(--space-2);
 }
 
 /* ---------------------------------------------------------------- what one element depends on (Wave 38b) */
