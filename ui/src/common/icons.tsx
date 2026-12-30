@@ -1,4 +1,4 @@
-/** Small line icons (24×24 grid, drawn with currentColor). No brand logos. */
+/** Small line icons (24×24 grid, drawn with currentColor). The logos of technologies are not among them: TechLogo.tsx. */
 const P: Record<string, string> = {
   home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
   back: "M19 12H5m6-6-6 6 6 6",

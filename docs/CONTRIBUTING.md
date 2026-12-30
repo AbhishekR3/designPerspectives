@@ -69,6 +69,7 @@ Run these from the repository root unless a line says otherwise.
 - [ ] `npx playwright install chromium` (once per machine)
 - [ ] `npm run test:browser`
 - [ ] `npm run make-demo` (then commit any change in `demo/`)
+- [ ] `npm run make-logos` if you changed the table of logos (then commit any change in `ui/public/`)
 - [ ] `npm run dp -- check --strict` on the demo (`npm run dp -- init --demo my-check`, then `npm run dp -- check --strict my-check`)
 
 `npm run ci` runs all of the above, plus the package install test, in one go on this machine (about two minutes);
@@ -169,9 +170,10 @@ See PRO-11. `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org
 
 ## Rules that surprise people
 
-- The built UI in `static/` is committed. After a UI change, run `cd ui && npm run build` and commit the new `static/` files. The file names are fixed (`app.js`, `app.css`, `diagram-layout.js`, `inter-*.woff2`, `licences.txt`). CI fails if `static/` is out of date. Skip `static/` in review: `.gitattributes` folds it, so review the sources in `ui/src/` instead.
+- The built UI in `static/` is committed. After a UI change, run `cd ui && npm run build` and commit the new `static/` files. The file names are fixed (`app.js`, `app.css`, `diagram-layout.js`, `inter-*.woff2`, `logos.json`, `licences.txt`). CI fails if `static/` is out of date. Skip `static/` in review: `.gitattributes` folds it, so review the sources in `ui/src/` instead.
 - A change to a BMO task, template, pack or the demo model refreshes its evaluation cases in `demo/bmo-eval/`; run `npm run dp -- bmo eval --canned` and make it pass.
 - **A package or a font of the page has a licence that dp has to pass on.** After you add, update or remove one in `ui/package.json`, run `npm run licences` from the repository root (with the packages of `ui/` installed), look at what changed in `ui/src/licences.txt`, then build the page and commit both. The build stops when that text does not fit what is in the page, and when a package has no licence text. A font has its licence as a `.txt` file beside it in `ui/src/fonts/`. If dp cannot use the licence, do not add the package.
+- **The logo of a technology is one row in `src/shared/logoTable.ts`**; to add, change or remove one, change its row, run `npm run make-logos`, then `npm run licences`, build the page, and commit the results (`ui/public/assets/logos.json`, `ui/src/licences.txt`, `static/` and `static-export/`). The top of that file says which drawing to take. Look at it at 14 pixels in both themes; `tests/browser/logos.spec.ts` names a logo that cannot be seen. A logo with a licence of its own gets a line in `scripts/logoLicences.ts`. When the owner of a logo asks for it to go, take it out: MOD-23 in [decisions.md](decisions.md) says why.
 - `demo/` must be regenerated (`npm run make-demo`) when model code changes. CI fails if it is out of date.
 - Everything is TypeScript. Do not add code in other languages.
 - Teaching dp to read another language adds data, not code: one file in `src/core/languagePacks/`, listed in its `index.ts`, whose top comment is the guide. It describes the language's comments and strings, and patterns for its imports and definitions; tests reject a pattern that could be slow and any code in a pack.

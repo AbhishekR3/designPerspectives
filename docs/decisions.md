@@ -36,7 +36,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | STK  | Stack, files and repo layout      | Stack and delivery      | STK-01                                 |
 |      |                                   | Model file format       | STK-04                                 |
 | MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16, MOD-17, MOD-18, MOD-19, MOD-20, MOD-21 |
-|      |                                   | Diagram content         | MOD-08, MOD-09, MOD-10, MOD-22         |
+|      |                                   | Diagram content         | MOD-08, MOD-09, MOD-10, MOD-22, MOD-23 |
 |      |                                   | Lenses                  | MOD-12, MOD-13                         |
 |      |                                   | Colour and overlays     | MOD-14, MOD-15                         |
 | CAN  | Canvas, editing and layout        | Editing behaviour       | CAN-01, CAN-02, CAN-04                 |
@@ -81,7 +81,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Why: the project is open source for all types of users.
 - Technical Notes:
   - Not every feature uses an LLM; the ones that do are labelled (COD-10). Nothing is sent without a connected LLM and a previewed prompt (COD-08). There is no real-time co-editing: the last write wins, and others see a change when their window regains focus (CAN-09).
-  - The page that dp ships holds code of other packages and a typeface (MOD-14), and the demo model follows an example with a licence of its own. All their licences are shown and shipped: under **Licences** in the help of the app (CAN-11), and beside the built page in `static/assets/licences.txt` and `static-export/assets/licences.txt`, which are in the npm package. `npm run licences` (`scripts/licences.ts`) writes the text, `ui/src/licences.txt`, from the packages that the finished scripts really hold code of. The build of the page stops when the text does not fit them, so nobody has to remember it.
+  - The page that dp ships holds code of other packages and a typeface (MOD-14), and the demo model follows an example with a licence of its own. All their licences are shown and shipped: under **Licences** in the help of the app (CAN-11), and beside the built page in `static/assets/licences.txt` and `static-export/assets/licences.txt`, which are in the npm package. `npm run licences` (`scripts/licences.ts`) writes the text, `ui/src/licences.txt`, from the packages that the finished scripts really hold code of. The build of the page stops when the text does not fit them, so nobody has to remember it. The logos of technologies that dp shows (MOD-23) have an entry there too: whose they are, and what their licences ask for (`scripts/logoLicences.ts`).
 - Non-Technical Notes:
   - Hosted accounts and working together online are planned after 1.0.0 ([planned_features.md](planned_features.md) A6).
 
@@ -432,6 +432,29 @@ A trade-off is written only when it is worth knowing for developing or using dp,
   - Dependencies counts the lines of the element itself and the lines of parts inside it apart, for each side. A neighbour is the element at the other end of a line itself, never the box around it, as on the Connections tab (CAN-13). Nothing is stored: no positions, and no diagram of its own.
 - Non-Technical Notes:
   - What depends on an element through others is found by walking: pressing a neighbour puts it in the middle. dp does not list everything that a change could reach, because a line does not say that a change travels along it.
+
+### MOD - 23 - A technology shows its logo, in its own colours, before its name
+
+- Decision: where a technology stands in the app, its logo stands before its name: in a box, on a line, in the tags and the suggestions of the Technology field, in the tables of **Model**, in the overlay Technology with its key, and in the search. dp has the logos of 442 well-known technologies: languages, frameworks, databases, queues, clouds and their services. They have the shapes and the colours of their owners. The name always stands beside the logo, and a technology that has none shows its name only.
+- Why: most people know PostgreSQL or AWS by the logo before they have read the name, so a large diagram and a long table are read faster. The owner of dp chose all the well-known logos on 2026-12-30, those of services such as Azure, AWS and Databricks too, knowing that some of their owners ask for permission first. A small logo in one colour, which was planned before, is what many of those owners forbid.
+- Technical Notes:
+  - Nothing is stored: a technology stays the text that people type, and a CSV file, a prompt of BMO, a coding agent and the commands get that text only. `logoOf` in `src/shared/logos.ts` (pure) finds the logo by the table `src/shared/logoTable.ts`.
+  - The whole tag decides, never a word in it: "Go" has a logo and "Go live" has none. Capital letters, spaces, dots, hyphens and a version number behind the name make no difference. A name that people also use for something else ("Flux", "Play", "SWIFT") has no logo by itself, because a wrong logo says something untrue and a missing one says nothing. A service of AWS, Azure or Google Cloud that has no drawing of its own has the logo of its cloud.
+  - The drawings come from three collections (SVG Logos, Simple Icons and Devicon), which are packages for building dp only. `npm run make-logos` (`scripts/make-logos.ts`) writes them into one file, `ui/public/assets/logos.json`, and CI fails when that file does not fit the table. The script lets only shapes and colours through: no script, no text, no address.
+  - The file has 790 KB (300 KB compressed), so it is one of its own, like the code that lays out a diagram, and the page asks for it only when it shows the first technology with a logo. The names stand there at once, with the room for the logos, so nothing moves when they come.
+  - Each logo is a picture (`img`) whose address holds the whole drawing (`data:`), which the page policy of the app and of an export allowed already for downloads (SEC-01, PRO-18). Drawn as part of the page, two logos could use each other's colours by the same name, and one would lose them when the box with the other goes.
+  - A logo has to be seen in both themes (MOD-14): at least 3:1 to its ground for what makes its shape. One that is black is drawn in white on dark, a white one in black on light, and one that would not be seen in another way stands on a small tile of the other tone. On a colour that an overlay gives or a person set, every logo stands on a tile. `tests/browser/logos.spec.ts` measures all of them.
+  - A logo comes and goes with its name (CAN-13) and is counted in what fits a box. It says nothing to a screen reader, which reads the name.
+  - A downloaded picture (PRO-25) holds the logos that it shows. A static export (PRO-18) holds those of the technologies that its model names, and no others.
+- Non-Technical Notes:
+  - **The logos belong to their owners.** dp shows them only to name the technologies of a diagram, and that does not mean that their owners support dp. **Licences** in the help (CAN-11) says so, with the licences of the drawings and of the logos that have one.
+  - **Trade-off: some owners ask for permission first, and dp has not asked.** What the owners of 26 logos say was read on 2026-12-30:
+    - 7 allow a use like this one: Angular, C, JavaScript, Kotlin, OpenJDK (its mascot Duke), Python, and Rust, which for most commercial uses asks for permission.
+    - 19 ask for permission first, allow the name but not the logo, or set terms that dp does not meet, such as a size or the same licence for what holds the logo: .NET and TypeScript (Microsoft, whose terms count for all its logos), Apache Airflow and Apache Kafka (the terms count for every project of the Apache Software Foundation), C++, Express and Node.js (OpenJS Foundation), Go, OpenTelemetry (Linux Foundation), PHP, PostgreSQL, React, Redis, Ruby, Scala, Snowflake, Spring and Spring Boot, Swift.
+    - Java and OpenJDK have the cup of Java in dp, which Oracle wants used only with a written licence. Oracle recommends Duke instead, which fewer people know.
+    - The terms for the other logos have not been read one by one.
+  - The licence of the drawing is a second question. By theirs, the logos of Vue.js, Sass and Let's Encrypt are for non-commercial use, and those of Debian, Jenkins, PHP, R, Ruby, Sidekiq and Zig are to be passed on under the same licence. Whoever sells something that is made from dp should read **Licences** first.
+  - **How one is taken out**: whoever owns a logo opens an issue on dp's page. Its row in the table goes, `npm run make-logos` writes the file again ([CONTRIBUTING.md](CONTRIBUTING.md)), and the next version of dp shows the name only. A picture or an export that was made before keeps the logo.
 
 ## Lenses
 

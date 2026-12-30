@@ -2,7 +2,7 @@
  * The logos of technologies (Wave 38c, MOD-23): one row for each, written by hand. A row says what the technology is called, which drawing is
  * its logo, how else people write its name, and what the logo needs to be seen in each theme.
  *
- * To add or to remove one: change the row, then `npm run make-logos` (scripts/make-logos.ts) and `npm run build` in ui/. The drawings are not
+ * To add or to remove one: change the row, then `npm run make-logos` (scripts/make-logos.ts), `npm run licences` and `npm run build` in ui/. The drawings are not
  * here: the script takes them out of the collections and puts them into ui/public/assets/logos.json. Shapes and colours stay as their owners drew
  * them, but for "white" and "black" below.
  *

@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22 and CAN-14 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19, MOD-21, PRO-25, CAN-13, DRF-08, MOD-22, CAN-14 and MOD-23 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -1528,6 +1528,13 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | 2026-12-29 | Added as a new entry (Wave 38b). No entry held the search before: it looked at names, descriptions and technologies of elements, at diagrams and pages. |
 | 2026-12-29 | Built (Wave 38b), and the entry says what the code settled: a part of a word is found in descriptions and technologies too, not only in names; roles are listed only for who may manage people; at most 8 diagrams a project are kept as opened last, of the main model only; owners, tags and characteristics are not searched. |
 | 2026-12-30 | Changed (Wave 38b): what is called exactly what was typed stands above all other groups, also when a later answer brings it; before, an answer only added groups below. The help rows are from the user guide, the how-to for drafts, the README, the commands and the help card (`docs=use`); before, also from the security model, the changelog and these decisions. |
+
+## MOD-23 - A technology shows its logo, in its own colours, before its name
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-30 | Added as a new entry (Wave 38c), from the owner's answer of this day: "Bring in all the official logos of famous technologies not just coding languages but also services such as Azure, AWS, Databricks, etc". So they are shown unchanged, in their own colours. Before, the wave planned small logos in one colour, and left them out when the terms of 26 owners had been read and only 7 allowed that. Trade-off: some owners ask for permission first, and dp has not asked. |
+| 2026-12-30 | Built (Wave 38c), and the entry says what the code settled: 442 logos in a file of its own, the exact name decides, a tile behind a logo that could not be seen, and an export has only the logos of its model. |
 
 ## Old DEC numbers
 
