@@ -3,6 +3,10 @@
  * word index keeps of a text. Pure: no file, network or clock access, and every step is linear in the text, because code is not trusted.
  */
 
+import { foldAccents, STOPWORDS } from "../shared/words.js";
+
+export { foldAccents, STOPWORDS };
+
 const upper = (c: string | undefined): boolean => c !== undefined && /\p{Lu}/u.test(c);
 const digit = (c: string | undefined): boolean => c !== undefined && /\p{N}/u.test(c);
 const letterOrDigit = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
@@ -64,8 +68,6 @@ export function styleVariants(words: readonly string[]): string[] {
 
 // ------------------------------------------------------------------ the words of code (Wave 14b)
 
-/** Words too common to tell one text from another: those of `tokenize` (wordIndex.ts). */
-export const STOPWORDS: readonly string[] = ["a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "in", "is", "it", "of", "on", "or", "that", "the", "to", "was", "with"];
 const STOP = new Set(STOPWORDS);
 
 /** An identifier longer than this is not kept: it is generated, or encoded data. */
@@ -76,16 +78,6 @@ const MEMO_MAX = 200_000;
 /** An identifier as code spells it, `_` and `$` included. */
 const IDENTIFIER = /[\p{L}\p{N}_$]+/gu;
 const PLAIN = /^[a-z]+$/;
-// eslint-disable-next-line no-control-regex
-const ASCII = /^[\u0000-\u007f]*$/;
-
-const MARKS = /\p{M}+/gu;
-/**
- * Text without its accents, the letter case kept, since the case says where a name is split. The marks go before the text is taken apart
- * and after: normalising puts a run of marks in order, in quadratic time when it is long, and all of them are dropped anyway.
- */
-export const foldAccents = (text: string): string => (ASCII.test(text) ? text : text.replace(MARKS, "").normalize("NFKD").replace(MARKS, ""));
-
 /** What an identifier gives: its words (none of one letter, no stopword), and the whole of it when it has several. */
 export interface IdentifierWords {
   /** The words joined, so `parseOrder`, `parse_order` and `PARSE_ORDER` are the same whole. Null for a name of one word. */

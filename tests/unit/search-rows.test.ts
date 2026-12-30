@@ -99,7 +99,17 @@ function losesNothing(index: SearchIndex, typed: string): void {
   const old = before(state, typed);
   const { groups, found } = instantGroups(index, typed, []);
   expect(ids(groups, "pages"), typed).toEqual(old.pages);
-  expect(ids(groups, "diagrams").slice(0, old.diagrams.length), typed).toEqual(old.diagrams.slice(0, 5));
+  const diagrams = ids(groups, "diagrams");
+  if (old.diagrams.length > 5)
+    expect(
+      diagrams.filter((d) => old.diagrams.includes(d)),
+      typed,
+    ).toHaveLength(5);
+  else
+    expect(
+      old.diagrams.filter((d) => !diagrams.includes(d)),
+      typed,
+    ).toEqual([]);
   const elements = groups.find((g) => g.id === "elements");
   const shown = elements?.rows.map((r) => r.id) ?? [];
   expect(

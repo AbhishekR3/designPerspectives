@@ -61,8 +61,8 @@ test.describe("the home page of a hub", () => {
       await expect(page.getByTestId("node-payments-api")).toBeVisible();
       await expect(mark(page, "containers-payments")).toBeVisible();
       await page.goBack();
-      // By keyboard: the pictures are links after the link of the card.
-      await page.getByTestId("project-payments").focus();
+      // By keyboard: the pictures are links after the buttons of the card.
+      await page.getByTestId("project-settings-payments").focus();
       await page.keyboard.press("Tab");
       await expect(pins.getByRole("link").first()).toBeFocused();
       await page.keyboard.press("Enter");
@@ -78,6 +78,22 @@ test.describe("the home page of a hub", () => {
       await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveCount(6);
       await expect(page.getByText("2 more", { exact: true })).toBeVisible();
     });
+  });
+
+  test("a project whose files name a diagram with half of a character pair does not take the page of all projects down", async ({ page, hub }) => {
+    const file = path.join(hub.root, "payments", "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf-8")) as { model: { softwareSystems: { id: string; name: string }[] } };
+    ws.model.softwareSystems.push({ id: "half-\ud83d", name: "Half a sign" });
+    fs.writeFileSync(file, JSON.stringify(ws, null, 2));
+    setPins(path.join(hub.root, "payments"), ["context-half-\ud83d"]);
+    await page.goto(`${hub.url}#/home`);
+    await expect(page.getByTestId("project-onboarding")).toBeVisible();
+    await expect(page.getByTestId("pins-payments").getByRole("link")).toHaveAccessibleName("Half a sign — context");
+    await page.evaluate(() => (window.location.hash = "#/d/landscape?pr=payments"));
+    await expect(page.getByTestId("canvas")).toBeVisible();
+    await openSearch(page, "half a sign");
+    await expect(group(page, "elements").getByRole("option")).toHaveCount(1);
+    await expect(group(page, "elements").getByRole("option")).toHaveAttribute("aria-selected", "true");
   });
 
   test("“Last opened” has what was opened in two projects, newest first, and leads there; on a first visit there is nothing and nothing is asked", async ({ page, hub }) => {

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createRelationship, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { AppState, BmoFindHit, FindFile, FindResponse, FindResponseNoFiles } from "../../src/shared/types.js";
+import { tokenize } from "../../src/shared/words.js";
 import { instantGroups, laterGroups, searchIndex, type LaterAnswer, type SearchGroup, type SearchIndex, type SearchRow } from "../../ui/src/common/searchRows.js";
 import { client, demoDir, ok, type Client } from "./helpers.js";
 import { shop } from "./visibleFixture.js";
@@ -188,7 +189,11 @@ describe("the list as a whole", () => {
       const { found } = instantGroups(place.index, w, []);
       const add = later(place.index, w, whole);
       const more = add.filter((g) => g.id !== "files").reduce((n, g) => n + g.rows.length + g.more, 0);
-      const known = whole.hits.filter((h) => (h.kind === "element" || h.kind === "relationship") && found.has(h.id)).length;
+      // What matches by itself is there or counted already; only a note on one that there is no room for is a row of its own.
+      const looked = new Set(tokenize(w));
+      const { elements, relationships } = place.index.state;
+      const noted = new Set([...elements, ...relationships].filter((x) => tokenize(x.notes).some((n) => looked.has(n))).map((x) => x.id));
+      const known = whole.hits.filter((h) => (h.kind === "element" || h.kind === "relationship") && found.has(h.id) && (found.get(h.id) || !noted.has(h.id))).length;
       if (whole.all) expect(more, w).toBe(whole.hits.length - known);
       else
         expect(

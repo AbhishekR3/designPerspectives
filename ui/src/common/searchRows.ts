@@ -7,6 +7,7 @@
 
 import { inlineMarkdown, inlineText } from "../../../src/shared/markdown.js";
 import { withoutLineBreaks } from "../../../src/shared/text.js";
+import { foldAccents, tokenize } from "../../../src/shared/words.js";
 import { DECISION_STATUS_LABEL, type AppState, type BmoFindHit, type FindFile, type Relationship } from "../../../src/shared/types.js";
 import { KIND_LABEL, LEVEL_LABEL } from "../types.js";
 import { diagramNames, pathNames, type NamedDiagram } from "./diagramNames.js";
@@ -195,16 +196,17 @@ export function idleGroups(index: SearchIndex, recent: readonly string[], here: 
   ];
 }
 
-/** The things that match, the best first and else in their own order: the text in a name, then in something else of it, then each of its words somewhere. */
+/** The things that match, the best first and else in their own order: the text is a name, then it is in one, then in something else of it, then each of its words somewhere. */
 function matching<T>(things: readonly T[], text: string, fieldsOf: (thing: T) => { names: readonly string[]; others: readonly string[] }): T[] {
   const words = text.split(/\s+/);
-  const ranked: [T[], T[], T[]] = [[], [], []];
+  const ranked: [T[], T[], T[], T[]] = [[], [], [], []];
   for (const thing of things) {
     const { names, others } = fieldsOf(thing);
     const has = (part: string) => (field: string) => field.toLowerCase().includes(part);
-    if (names.some(has(text))) ranked[0].push(thing);
-    else if (others.some(has(text))) ranked[1].push(thing);
-    else if (words.length > 1 && words.every((w) => names.some(has(w)) || others.some(has(w)))) ranked[2].push(thing);
+    if (names.some((name) => searched(name) === text)) ranked[0].push(thing);
+    else if (names.some(has(text))) ranked[1].push(thing);
+    else if (others.some(has(text))) ranked[2].push(thing);
+    else if (words.length > 1 && words.every((w) => names.some(has(w)) || others.some(has(w)))) ranked[3].push(thing);
   }
   return ranked.flat();
 }
@@ -212,11 +214,15 @@ function matching<T>(things: readonly T[], text: string, fieldsOf: (thing: T) =>
 /** What is typed, as the search compares it. */
 export const searched = (typed: string): string => typed.trim().toLowerCase();
 
-/** What a part of a word finds, from what the page has. `found`: the elements and lines that match, also those there is no room for. */
-export function instantGroups(index: SearchIndex, typed: string, hidePages: readonly string[]): { groups: SearchGroup[]; found: ReadonlySet<string> } {
+/** What a part of a word finds, from what the page has. `found`: the elements and lines that match, and of each whether it has a row or there is no room for it. */
+export function instantGroups(index: SearchIndex, typed: string, hidePages: readonly string[]): { groups: SearchGroup[]; found: ReadonlyMap<string, boolean> } {
   const t = searched(typed);
   const { state } = index;
-  const pages = SEARCH_PAGES.filter((p) => !hidePages.includes(p.page) && (p.label.toLowerCase().includes(t) || p.keywords.some((k) => k.includes(t) || (t.length > 2 && t.includes(k)))));
+  const isPage = (p: (typeof SEARCH_PAGES)[number]) => p.label.toLowerCase().includes(t) || p.keywords.some((k) => k.includes(t));
+  const pages = SEARCH_PAGES.filter((p) => !hidePages.includes(p.page) && (isPage(p) || (t.length > 2 && p.keywords.some((k) => t.includes(k)))));
+  const pageGroup = group("pages", pages.map(pageRow), pages.length);
+  // A name can hold the keyword of a page ("Fraud Check Client"): what has that name comes before it.
+  const pagesFirst = pages.some(isPage);
   const elements = matching(state.elements, t, (e) => ({ names: [e.name], others: [e.description, ...e.technologies] }));
   const lines = matching(state.relationships, t, (r) => ({ names: [r.description], others: [...r.technologies, index.nameOf(r.sourceId), index.nameOf(r.destinationId)] }));
   const diagrams = matching(state.diagrams, t, (d) => ({ names: [d.title, d.label], others: [] }));
@@ -224,7 +230,7 @@ export function instantGroups(index: SearchIndex, typed: string, hidePages: read
   const named = (list: readonly { key: string }[]) => list.flatMap(({ key }) => index.diagram(key) ?? []).map(diagramRow);
   return {
     groups: [
-      ...group("pages", pages.map(pageRow), pages.length),
+      ...(pagesFirst ? pageGroup : []),
       ...group(
         "elements",
         elements.map((e) => elementRow(index, e)),
@@ -236,17 +242,19 @@ export function instantGroups(index: SearchIndex, typed: string, hidePages: read
       ),
       ...group("diagrams", named(diagrams)),
       ...group("flows", named(flows)),
+      ...(pagesFirst ? [] : pageGroup),
     ],
-    found: new Set([...elements, ...lines].map((x) => x.id)),
+    found: new Map([...elements.map((e, i) => [e.id, i < ELEMENTS_SHOWN] as const), ...lines.map((r, i) => [r.id, i < SHOWN] as const)]),
   };
 }
 
-/** The first line of a note that has one of the words, without the marks of Markdown. */
-function lineWith(note: string, words: readonly string[]): string | null {
+/** The first line of a note that has one of the words, without the marks of Markdown. The words are compared as the server does it (`tokenize`). */
+function lineWith(note: string, words: ReadonlySet<string>): string | null {
   for (const line of note.split(/[\r\n]+/)) {
-    const lower = line.toLowerCase();
-    const at = Math.min(...words.map((w) => lower.indexOf(w)).filter((i) => i >= 0));
-    if (at !== Infinity) return plain(at > 80 ? `…${line.slice(at - 40)}` : line);
+    const word = tokenize(line).find((w) => words.has(w));
+    if (word === undefined) continue;
+    const at = foldAccents(line).toLowerCase().indexOf(word);
+    return plain(at > 80 ? `…${line.slice(at - 40)}` : line);
   }
   return null;
 }
@@ -281,11 +289,9 @@ export interface LaterAnswer {
   files: readonly FindFile[];
 }
 
-/** The groups of the server's answers. `found`: what `instantGroups` lists already. `shows`: the kinds whose place this person can open. */
-export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnswer, found: ReadonlySet<string>, shows: { roles: boolean; reference: boolean }): SearchGroup[] {
-  const words = searched(typed)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
+/** The groups of the server's answers. `found`: what `instantGroups` found already. `shows`: the kinds whose place this person can open. */
+export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnswer, found: ReadonlyMap<string, boolean>, shows: { roles: boolean; reference: boolean }): SearchGroup[] {
+  const words = new Set(tokenize(typed));
   const { state } = index;
   const rows: Record<"others" | "notes" | "decisions" | "comments" | "reference" | "roles" | "help", SearchRow[]> = {
     others: [],
@@ -302,14 +308,15 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
     switch (h.kind) {
       case "element":
       case "relationship": {
-        if (found.has(h.id)) break;
+        if (found.get(h.id)) break;
         const e = h.kind === "element" ? elements.get(h.id) : undefined;
         const r = h.kind === "relationship" ? index.lines.get(h.id) : undefined;
         const row = e ? elementRow(index, e) : r ? lineRow(index, r) : null;
         if (!row) break; // the page shows an older state than the answer
         const note = lineWith((e ?? r)!.notes, words);
-        if (note === null) rows.others.push(row);
-        else
+        // One that matches by itself and has no row is counted there, but nobody knows of its note.
+        if (note === null && !found.has(h.id)) rows.others.push(row);
+        else if (note !== null)
           rows.notes.push({
             id: `note:${h.id}`,
             testId: `result-note-${h.id}`,

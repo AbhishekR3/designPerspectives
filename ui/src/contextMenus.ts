@@ -6,6 +6,7 @@ import type { CanvasHandle, ContextTarget } from "./canvas/Canvas";
 import type { NodeActions } from "./canvas/BoxesAndLines";
 import { keys, tidy, type MenuItem } from "./canvas/ContextMenu";
 import { stickableLine } from "./canvas/anchors";
+import { canBePinned } from "./common/diagramNames";
 import { iconFor } from "./common/icons";
 import { defaultSize } from "./canvas/layout";
 import { addBlockedReason } from "./canvas/connectRequired";
@@ -404,12 +405,13 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
       c.canComment && { label: "Comment on this diagram…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "diagram", id: diagram.key }, null) },
       c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!({ type: "diagram", id: diagram.key }, null) },
       !frozen && c.reviewWithBmo && { label: "Review this diagram with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ pick: "diagram" }) },
-      canEdit && {
-        label: pinned ? "Unpin this diagram" : "Pin this diagram",
-        icon: "pin",
-        testId: "ctx-pin",
-        onSelect: () => void mutate(() => api.pin(diagram.key, !pinned)),
-      },
+      canEdit &&
+        canBePinned(state, diagram) && {
+          label: pinned ? "Unpin this diagram" : "Pin this diagram",
+          icon: "pin",
+          testId: "ctx-pin",
+          onSelect: () => void mutate(() => api.pin(diagram.key, !pinned)),
+        },
       addable.length > 0 && {
         label: "Add here",
         icon: "plus",

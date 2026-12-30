@@ -104,7 +104,7 @@ import { SettledContext } from "./common/chosen";
 import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
-import { diagramNames } from "./common/diagramNames";
+import { canBePinned, diagramNames } from "./common/diagramNames";
 import type { SearchTarget } from "./common/searchRows";
 import { PinSwitch } from "./panels/PinSwitch";
 import { ExportDialog } from "./common/ExportDialog";
@@ -1252,7 +1252,7 @@ export default function App({
   const canDeleteHere = !!nodeActions && canEditHere;
   /** The switch "Pinned" in the panel of each kind of diagram. */
   const pin =
-    canEditHere && diagram ? (
+    canEditHere && diagram && canBePinned(state, diagram) ? (
       <SettledContext.Provider value={settled}>
         <PinSwitch key={diagram.key} state={state} diagram={diagram.key} mutate={mutate} />
       </SettledContext.Provider>

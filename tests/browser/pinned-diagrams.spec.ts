@@ -86,6 +86,20 @@ test.describe("pinning a diagram", () => {
     await expect(page.getByTestId("ctx-pin")).toHaveText(/Unpin/);
   });
 
+  test("a code diagram of a part whose last code was taken out has no switch and no entry: it is no diagram of the model any more", async ({ page, server }) => {
+    const { diagrams } = (await api(server, "/state")) as { diagrams: { key: string; level: string }[] };
+    const { key } = diagrams.find((d) => d.level === "code")!;
+    await openDiagram(page, key);
+    await expect(pinSwitch(page)).toBeVisible();
+    await call(server.url, "PATCH", `/elements/${key.slice("code-".length)}`, { codePaths: [] });
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(`#/d/${key}`));
+    await expect(page.getByTestId("canvas")).toBeVisible();
+    await expect(pinSwitch(page)).toHaveCount(0);
+    await menuOfCanvas(page);
+    await expect(page.getByTestId("ctx-pin")).toHaveCount(0);
+  });
+
   test("a pin is one step: undo takes it out and redo brings it back, by the key too while the switch has the focus", async ({ page, server }) => {
     await openDiagram(page, KEY);
     await pinSwitch(page).focus();

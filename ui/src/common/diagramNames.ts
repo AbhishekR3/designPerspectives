@@ -35,6 +35,9 @@ export function pathNames(elements: Names["elements"]): (id: string) => string {
   };
 }
 
+/** Whether the diagram on screen can be pinned: a code diagram stays there when the last code of its part is taken out, and is none any more then. */
+export const canBePinned = (state: Pick<AppState, "diagrams">, d: { key: string; level: DiagramLevel }): boolean => d.level !== "code" || state.diagrams.some((x) => x.key === d.key);
+
 /** The diagrams that need not be in the list: what their key starts with, whose they are, and how `titleFor` (core/diagrams.ts) ends their title. */
 const UNLISTED: readonly { prefix: string; level: DiagramLevel; c4: string; of: string; ends: string }[] = [
   { prefix: "context-", level: "context", c4: "C1", of: "softwareSystem", ends: "context" },

@@ -633,7 +633,7 @@ siteTest("a static export has what the page knows: elements, lines, diagrams, fl
     await expect(status(page)).toHaveText(/^\d+ results?$/);
   }
   await input(page).fill("zzqqzz");
-  await expect(page.getByTestId("search-empty")).toHaveText("Nothing matches “zzqqzz”.");
+  await expect(page.getByTestId("search-empty")).toHaveText(/^Nothing matches “zzqqzz”\. In an export the search looks at elements, lines, diagrams, flows and pages/);
   await input(page).fill("statement job");
   await page.keyboard.press("Enter");
   await expect(node(page, "statement-job")).toBeVisible();
