@@ -62,12 +62,12 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ### 38b. The pages
 
-1. **Model** (`p=model`): tables of elements, lines, technologies and flows. Every column sorts; a filter for each of: in no diagram, no description, no technology, no code path, changed in this draft. A row opens the element in its diagram. An edit from a table goes the same way as one in the panel.
+1. **Model** (`p=model`): tables of elements, lines, technologies and flows. Every column sorts; a filter for each of: no line, in no flow, no description, no technology, no code path, changed in this draft. A row opens the element in its diagram. An edit from a table goes the same way as one in the panel.
 2. **Dependencies** of one element: what uses it on the left, what it uses on the right, with direct lines and lines from parts inside counted apart. Worked out on request, no positions stored.
-3. **Search** through `GET /api/find`: one row for each kind of thing, with the path to it on a second line, and what was opened last while nothing is typed.
+3. **Search:** what matches a part of a name shows at once, as today, and `GET /api/find` adds notes, comments, decisions, roles, reference notes, help and files. One form of row for each kind of thing, with the path to it on a second line, and the pinned diagrams and what was opened last while nothing is typed.
 4. **Pinned and recent diagrams** on the home page and on an empty search: pinned ones are shared, recent ones are kept per browser. Small pictures drawn from the stored positions.
 5. **Settings in one place:** the pages for credentials, BMO, people and roles get one way in and one side list. No page is renamed or loses its address. The dialog **Settings** of Wave 32b (the theme, for this browser only) becomes a part of it.
-6. **Export from the app:** a dialog that shows the same report as `dp export html` (what is in, what is held back) and writes the folder or the one file.
+6. **Export from the app:** a dialog that shows the same report as `dp export html` (what is in, what is held back) and gives the one file as a download. Only where dp serves one project on this computer. The folder form stays with the command, which the dialog shows.
 
 ### 38c. The look
 
@@ -81,11 +81,9 @@ Settled before, and kept: right-angled lines (CAN-06), no live cursors, no count
 
 ## Questions still open
 
-- **For 38b and 38c:** which of their items are in, and in which order? *Recommended: 38b items 1 to 4, 38c items 1, 4, 5 and 7 first; the rest if time allows.* (38a is answered below: all five.)
-- **38b, export from the app:** it needs a new route and a permission, and it writes files on the computer that runs dp. *Recommended: only for one project on this computer, as with opening files (SEC-03); never in a hub.*
-- **38b, settings:** one page with a side list, or only one way in? *Recommended: one way in first.*
+- **For 38c:** which of its items are in, and in which order? *Recommended: items 1, 4, 5 and 7 first; the rest if time allows.* (38a and 38b are answered below: all of their items.)
 - **38c, typeface and logos:** each adds files to the package and licences to its notices. *Recommended: the typeface yes, logos only for the technologies the demo and the packs name.*
-- **After 1.0.0?** If time runs out, 38c moves first, then 38b's items 5 and 6. 38a is worth most.
+- **After 1.0.0?** If time runs out, 38c moves there.
 
 ## Part 38a as built
 
@@ -176,6 +174,8 @@ Only one agent builds the UI or runs browser tests at a time. After UI changes, 
 
 ## Questions, options and answers
 
+### Part 38a
+
 Asked on 2026-12-29, before any code of 38a. The words are the ones that were shown.
 
 **1. 38a, scope.** "Wave 38a (the canvas) has five items: (1) selecting a box highlights what it is connected to, (2) a menu of everything a box leads to, (3) tabs in the element panel, (4) flow steps edited as a list, (5) a status on objects in drafts. Which are in, and in which order?"
@@ -215,6 +215,52 @@ Asked on 2026-12-29, before any code of 38a. The words are the ones that were sh
 | 9 | With those colours on, an added box says "Added" and not "Future" as well | Keep | **"yes"** |
 
 Mark 3 was read as the toolbar above the box, which the mark was about. A box on the diagram could be moved before, and its place is saved.
+
+### Part 38b
+
+Asked on 2026-12-29, before any code of 38b. The words are the ones that were shown.
+
+**6. 38b, scope.** "Wave 38b (the pages) has six items: (1) the model as tables, (2) dependencies of one element, (3) a search over everything, (4) pinned and recent diagrams, (5) settings with one way in, (6) export from the app. Which are in, and in which order?"
+
+- Options: "1 to 4, then 5 and 6 if time allows (Recommended)" · "All six": everything is built before the merge, in the order 1 to 6; a larger branch, and 6 adds a new route that runs an export, which needs its own security review · "1 to 5, no export" · "Only 1 to 4".
+- **Answer: "All six".**
+
+**7. 38b, the walk.** "In 38a everything was built first, then you marked before and after pictures on one private page. Do it the same way for the pages?"
+
+- Options: "Build first, then you mark (Recommended)": one pause, before the merge; a page that should be laid out differently is reworked after it is built · "You mark sketches first" · "No pause".
+- **Answer: "Build first, then you mark (Recommended)".**
+
+**8. 38b, export.** "Export from the app: the dialog first shows the same report as `dp export html` (what is in, what is held back, secrets to confirm). What should it make then? A browser cannot pick a folder on the computer that runs dp, so writing to a folder means typing its path."
+
+- Options: "One file, as a download (Recommended)": dp writes nothing into any folder; only where dp serves one project on this computer, never in a hub; the folder form stays with the command · "Write a folder or a file to a typed path" · "Both" · "Download, also in a hub".
+- **Answer: "One file, as a download (Recommended)".**
+
+**9. 38b, settings.** "Settings in one place: today People and permissions, Credentials (with BMO at its foot) and the theme are reached from different buttons. What should the one way in look like? No page changes its address in either case."
+
+- Options: "One way in first (Recommended)": the Settings button opens one dialog, the theme on top and below it a list of links to the pages the person may use; after a link you are on a page without the list · "One side list on every settings page".
+- **Answer: "One way in first (Recommended)".**
+
+**10. 38b, a filter that finds nothing.** "Model page, filters: the plan has a filter 'in no diagram'. dp computes diagrams from the model, so every element is always on one, and the filter would never find anything. What should take its place?"
+
+- Options: "'No line' and 'In no flow' (Recommended)": "In no flow" matches most parts of a model that has few flows · "Only 'No line'" · "Nothing in its place".
+- **Answer: "'No line' and 'In no flow' (Recommended)".**
+
+**11. 38b, edits in the tables.** "Model page, editing: what may a person change in the tables themselves?"
+
+- Options: "One cell at a time (Recommended)": name, description, technology and owner are plain text until you press a cell or Enter on it; then it becomes the same field as in the panel, with the same rules, and saves when you leave it. No pencil or field is always there. A row keeps its place while you type, although it no longer fits the filter · "One cell, and several rows at once" · "Read only".
+- **Answer: "One cell at a time (Recommended)".**
+
+**12. 38b, dependencies.** "Dependencies of one element: how far should the view look?"
+
+- Options: "One step, press to go on (Recommended)": what depends on it through others is found by walking, not at one look · "One step, with a switch for 'everything that would notice'": in a well connected model that is nearly everything, and a line in the model does not say that a change really travels along it.
+- **Answer: "One step, press to go on (Recommended)".**
+
+**13. 38b, pins.** "Pinned diagrams are shared and stored with the model. When a person pins a diagram while a draft is shown, where does the pin go?"
+
+- Options: "Into the version shown, like lenses (Recommended)": on main it counts at once; in a draft it becomes part of the draft and arrives on main with the apply · "Always into main" · "Pin only while main is shown".
+- **Answer: "Into the version shown, like lenses (Recommended)".**
+
+**The plan of 38b** was approved by the owner on 2026-12-29. In it, named because this file did not name them: the routes `PUT /api/diagrams/:key/pin` (`edit`), `GET /api/home/diagrams`, `POST /api/export` and `POST /api/export/file` (`open`, only from this computer, only for one project and only for a person who sees the whole project), the field `pinned` of `designperspectives.json`, and no new permission. Choices of the assistant in it: today's instant search stays and `/api/find` adds to it, because that route has no diagrams, flows or pages and matches whole words only; "No line" and "In no flow" are not offered to a role with a "Cannot see" list; what was opened last is kept in the browser by its key only.
 
 ## Start prompt
 
