@@ -4,10 +4,13 @@ import { Icon } from "../common/icons";
 import type { AppState } from "../types";
 
 interface Pin {
-  state: Pick<AppState, "pinned">;
+  state: Pick<AppState, "pinned" | "model">;
   diagram: string;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
 }
+
+/** Who finds a pinned diagram: the home page shows the main model, so a pin in a draft waits for its apply. */
+const finds = ({ model }: Pin["state"]): string => `everybody finds it on the home page, and first in the search${model.ref.startsWith("draft:") ? ", once this draft is applied" : ""}`;
 
 /** The same at the end of the path above the diagram, where the panel is not open: filled while the diagram is pinned. */
 export function PinButton({ state, diagram, mutate }: Pin) {
@@ -17,9 +20,7 @@ export function PinButton({ state, diagram, mutate }: Pin) {
       className="ghost icon pin-btn"
       aria-label="Pin this diagram"
       aria-pressed={value}
-      title={
-        value ? "Pinned: everybody finds this diagram on the home page, and first in the search. Click to unpin it" : "Pin this diagram: everybody finds it on the home page, and first in the search"
-      }
+      title={value ? `Pinned: ${finds(state)}. Click to unpin it` : `Pin this diagram: ${finds(state)}`}
       onClick={() =>
         choose(
           !value,
@@ -37,7 +38,7 @@ export function PinButton({ state, diagram, mutate }: Pin) {
 export function PinSwitch({ state, diagram, mutate }: Pin) {
   const { value, choose } = useChosen(state.pinned.includes(diagram));
   return (
-    <label className="check" title="Everybody finds a pinned diagram on the home page, and first in the search">
+    <label className="check" title={`A pinned diagram: ${finds(state)}`}>
       <input
         type="checkbox"
         checked={value}

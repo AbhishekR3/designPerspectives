@@ -410,20 +410,28 @@ export function laterGroups(index: SearchIndex, typed: string, answer: LaterAnsw
       }
     }
   }
-  const of = (id: keyof typeof rows) => group(id, rows[id], SHOWN, answer.all);
+  // The server puts the best match first, which need not be the one with exactly this name: that one is never among those left out.
+  const isIt = isCalled(typed);
+  const of = (id: keyof typeof rows) => group(id, [...rows[id].filter(isIt), ...rows[id].filter((r) => !isIt(r))], SHOWN, answer.all);
   return [...of("others"), ...of("notes"), ...of("decisions"), ...of("comments"), ...of("reference"), ...of("roles"), ...of("help"), ...group("files", answer.files.map(fileRow), answer.files.length)];
 }
 
-/** What is called exactly what was typed, of all `groups` together and in their order, as a group above them; none of these rows stands in its own group any more. */
-export function exactFirst(groups: readonly SearchGroup[], typed: string): SearchGroup[] {
+/** Whether a row is called exactly what was typed. */
+const isCalled = (typed: string): ((r: SearchRow) => boolean) => {
   const t = searched(typed);
-  const isIt = (r: SearchRow): boolean => !r.unnamed && searched(r.label) === t;
+  return (r) => !r.unnamed && searched(r.label) === t;
+};
+
+/**
+ * What is called exactly what was typed, of all `groups` together and in their order, as a group above them; none of these rows stands in its
+ * own group any more. A group of which no row is left still says how many more match.
+ */
+export function exactFirst(groups: readonly SearchGroup[], typed: string): SearchGroup[] {
+  const isIt = isCalled(typed);
   const exact = groups.flatMap((g) => g.rows.filter(isIt));
   if (!exact.length) return [...groups];
   const others = groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !isIt(r)) }));
-  // A group of which nothing is left has no heading to say how many more match.
-  const more = others.reduce((n, g) => n + (g.rows.length ? 0 : g.more), 0);
-  return [{ id: "exact", title: GROUP_TITLE.exact, rows: exact, more }, ...others.filter((g) => g.rows.length)];
+  return [{ id: "exact", title: GROUP_TITLE.exact, rows: exact, more: 0 }, ...others.filter((g) => g.rows.length || g.more)];
 }
 
 /** Why there is no row. `partial`: the role of the person has a "Cannot see" list, so dp does not say that there is nothing. `exported`: a static export asks no server. */

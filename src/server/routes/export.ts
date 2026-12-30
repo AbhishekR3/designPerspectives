@@ -218,7 +218,11 @@ export function registerExport(app: Hono, ctx: Ctx): void {
     needHere(ctx, c);
     const ask = askOf(await objBody(c));
     const { signal } = c.req.raw;
-    while (making) if (!(await goneAndEnded(making))) throw new HttpError(409, BUSY);
+    while (making) {
+      const other: Making = making;
+      // The other one can also have ended by itself meanwhile.
+      if (!(await goneAndEnded(other)) && making === other) throw new HttpError(409, BUSY);
+    }
     if (signal.aborted) throw said(new NotMade("cancelled", ""));
     let end!: () => void;
     making = { signal, ended: new Promise((done) => (end = done)) };
