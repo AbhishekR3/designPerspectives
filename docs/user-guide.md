@@ -2348,7 +2348,7 @@ Escape, or the arrow at the top of the card, goes one step back; on the first sc
 - **Keyboard**: press `?` and choose **Keys** for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
   the field you are in or the open part of a decision, or says that everything is already saved. Escape closes a page over the diagram, or goes one step back in it.
 - **When dp was updated** while a page is open, the page says once which version the server now runs, and that you should reload the page. Press **Reload** when it
-  suits you: a field you are typing in is saved first, and dp asks about other text that is not saved. It never reloads by itself.
+  suits you: a field you are typing in is saved first, a file you are attaching is waited for, and dp asks once about other text that is not saved. It never reloads by itself.
 - **The typeface** is Inter. It comes with dp, so a diagram looks the same on every computer, and nothing is loaded from another
   site. Code, arrows and stars, and alphabets that it does not have, such as Chinese, use a typeface of your computer.
 - **An empty page** says in a sentence what will stand there or what to do next, most of them with a faded picture of it.
