@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "16b9fc3a8e03"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "31bae539606d"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,15 +84,15 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="360746210cbbdf74">>>
+<<<DATA name="manifest" fence="dadd034b67eb0fcf">>>
 dP wrote this manifest. The data blocks after it hold:
 - subject: 1 item, about 2,986 tokens
-- objects: 8 items, about 456 tokens (budget 23,596 tokens)
+- objects: 8 items, about 502 tokens (budget 23,596 tokens)
 - findings: 1 item, about 45 tokens (budget 7,373 tokens)
 - coupling: 6 items, about 203 tokens (budget 4,424 tokens)
 - decisions: 3 items, about 604 tokens (budget 10,323 tokens)
 - notes: 7 items, about 321 tokens (budget 10,323 tokens)
-- code: 8 items, about 1,495 tokens (budget 26,546 tokens)
+- code: 14 items, about 2,730 tokens (budget 26,546 tokens)
 - told: 2 items, about 178 tokens (budget 14,747 tokens)
 - bmo-earlier: 3 items, about 174 tokens (budget 5,899 tokens)
 - round: 1 item, about 25 tokens
@@ -103,9 +103,9 @@ Left out (5):
 - dp.run.url of payments-service — left out on purpose: the address a service runs at
 - dp.sensitive of payments-service — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="360746210cbbdf74">>>
+<<<END DATA fence="dadd034b67eb0fcf">>>
 
-<<<DATA name="subject" fence="1be2bf9ac28be99b">>>
+<<<DATA name="subject" fence="51e7d108b2fe0397">>>
 Object: container payments-service "Payments Service"
 Inside: internet-banking-system "Internet Banking System"
 Description: Validates, fraud-checks and submits customer payments, then publishes the outcome.
@@ -180,9 +180,9 @@ Also in the model, with no relationship with payments-service:
 Relationships (ID: source -> target, what flows [technology]):
 - internet-banking-system--mainframe-banking-system internet-banking-system -> mainframe-banking-system "Gets account information from, and makes payments using"
 - single-page-application--payments-controller single-page-application -> payments-controller "Makes API calls to" [JSON/HTTPS] (contract: OpenAPI file sample_code/payments/openapi.json)
-- api-client--payments-service api-client -> payments-service "Sends payments to" [JSON, HTTPS]
+- api-client--payments-service api-client -> payments-service "Sends payments to" [JSON/HTTPS]
 - mobile-app--payments-controller mobile-app -> payments-controller "Makes API calls to" [JSON/HTTPS]
-- mobile-api-client--payments-service mobile-api-client -> payments-service "Sends payments to" [JSON, HTTPS]
+- mobile-api-client--payments-service mobile-api-client -> payments-service "Sends payments to" [JSON/HTTPS]
 - payments-service--monitoring-platform payments-service -> monitoring-platform "Sends metrics, logs and traces to" [OpenTelemetry]
 - payments-controller--session-cache payments-controller -> session-cache "Looks up session tokens in" [Redis protocol]
 - payments-controller--payment-orchestrator payments-controller -> payment-orchestrator "Hands each payment to"
@@ -195,7 +195,7 @@ Relationships (ID: source -> target, what flows [technology]):
 - payment-validator--mainframe-banking-system payment-validator -> mainframe-banking-system "Checks the available balance with" [MQ]
 - payment-validator--request-router payment-validator -> request-router "Asks for the available balance through" [MQ]
 - fraud-check-client--fraud-detection-system fraud-check-client -> fraud-detection-system "Requests a risk score from" [JSON/HTTPS]
-- fraud-check-client--score-endpoint fraud-check-client -> score-endpoint "Asks for a score from" [JSON, HTTPS]
+- fraud-check-client--score-endpoint fraud-check-client -> score-endpoint "Asks for a score from" [JSON/HTTPS]
 - event-publisher--payment-events event-publisher -> payment-events "Publishes payment outcomes to" [Kafka, JSON] (data: creates "payment.outcomes") (contract: JSON Schema file sample_code/payments/events.schema.json, message)
 - event-publisher--schema-check event-publisher -> schema-check "Has each outcome checked by" [Kafka, JSON]
 
@@ -204,9 +204,9 @@ Tag groups (name: values):
 - Lifecycle: Planned, Live, Deprecated
 - Tier: Tier 1, Tier 2, Tier 3
 - Hosting: Cloud, On-premises, Third party
-<<<END DATA fence="1be2bf9ac28be99b">>>
+<<<END DATA fence="51e7d108b2fe0397">>>
 
-<<<DATA name="objects" fence="f78e89dfe283e5ab">>>
+<<<DATA name="objects" fence="d2681a8e600a8f37">>>
 Object: component event-publisher "Event Publisher"
 Characteristics:
 - {"name":"Fault tolerance","rating":3,"note":"A failed send is tried again by the client library"}
@@ -237,6 +237,7 @@ Label: "Makes API calls to"
 Technology: JSON/HTTPS
 Data format: JSON request body
 Contract: OpenAPI file sample_code/payments/openapi.json
+Arrives in the destination in: sample_code/payments/controller.ts
 Endpoints: POST /api/payments, GET /api/payments/:id
 
 Relationship: fraud-check-client--fraud-detection-system
@@ -244,6 +245,7 @@ From: fraud-check-client "Fraud Check Client"
 To: fraud-detection-system "Fraud Detection System"
 Label: "Requests a risk score from"
 Technology: JSON/HTTPS
+Leaves the source in: sample_code/payments/fraud-client.ts
 Endpoints: POST /score
 
 Relationship: event-publisher--payment-events
@@ -254,7 +256,8 @@ Technology: Kafka, JSON
 Kind: async-message
 Data it accesses: creates "payment.outcomes"
 Contract: JSON Schema file sample_code/payments/events.schema.json, message
-<<<END DATA fence="f78e89dfe283e5ab">>>
+Leaves the source in: sample_code/payments/publisher.ts
+<<<END DATA fence="d2681a8e600a8f37">>>
 
 <<<DATA name="findings" fence="813dc586abe90145">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
@@ -339,7 +342,7 @@ Answers 202 for a payment that was taken and 422 for one that was refused.
 If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.
 <<<END DATA fence="b54db861abe19b8d">>>
 
-<<<DATA name="code" fence="17cd966d19549962">>>
+<<<DATA name="code" fence="daae57d7f8a6bd0f">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/payments/controller.ts (15 lines)
@@ -504,7 +507,152 @@ File excerpts; values that looked secret are shown as •••
 10:   ••• (line hidden: it looked like it held a secret)
 11: }
 ```
-<<<END DATA fence="17cd966d19549962">>>
+
+### sample_code/web-client/api-client.ts (31 lines)
+```
+1: /** API Client: the only part of the page that talks to the bank's services. */
+2: 
+3: import { HttpClient } from "@angular/common/http";
+4: import { Injectable, inject } from "@angular/core";
+5: import type { Observable } from "rxjs";
+6: import type { Account, NewPayment, PaymentStatus } from "./models";
+7: 
+8: @Injectable({ providedIn: "root" })
+9: export class ApiClient {
+10:   private readonly http = inject(HttpClient);
+11: 
+12:   signIn(username: string, password: string): Observable<{ ok: boolean }> {
+13:     return this.http.post<{ ok: boolean }>("/api/session", { username, password });
+14:   }
+15: 
+16:   signOut(): Observable<void> {
+17:     return this.http.delete<void>("/api/session");
+18:   }
+19: 
+20:   accounts(): Observable<Account[]> {
+21:     return this.http.get<Account[]>("/api/accounts");
+22:   }
+23: 
+24:   statements(accountId: string): Observable<string[]> {
+25:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`);
+26:   }
+27: 
+28:   pay(payment: NewPayment): Observable<PaymentStatus> {
+29:     return this.http.post<PaymentStatus>("/api/payments", payment);
+30:   }
+31: }
+```
+
+### sample_code/mobile/ApiClient.cs (33 lines)
+```
+1: using System.Net.Http;
+2: using System.Net.Http.Json;
+3: using System.Threading.Tasks;
+4: 
+5: namespace Bank.Mobile
+6: {
+7:     /// <summary>API Client: calls the same API as the web app, with the session from the phone's secure storage.</summary>
+8:     public class ApiClient
+9:     {
+10:         private readonly HttpClient http;
+11:         private readonly SecureStore store;
+12: 
+13:         public ApiClient(HttpClient http, SecureStore store)
+14:         {
+15:             this.http = http;
+16:             this.store = store;
+17:         }
+18: 
+19:         public async Task<T> Get<T>(string path)
+20:         {
+21:             http.DefaultRequestHeaders.Remove("Authorization");
+22:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+23:             return await http.GetFromJsonAsync<T>(path);
+24:         }
+25: 
+26:         public async Task<HttpResponseMessage> Post(string path, object body)
+27:         {
+28:             http.DefaultRequestHeaders.Remove("Authorization");
+29:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+30:             return await http.PostAsJsonAsync(path, body);
+31:         }
+32:     }
+33: }
+```
+
+### sample_code/session-cache/sessions.yaml (7 lines)
+```
+1: # Session keys: one per signed-in customer.
+2: key: "session:<id>"
+3: value: customer ID
+4: expires: 15m
+5: renewed: on every request
+6: written_by: API Application
+7: read_by: [API Application, Payments Service]
+```
+
+### sample_code/mainframe/gateway/MSGROUTE.cbl (17 lines)
+```
+1:       * REQUEST ROUTER: READS A REQUEST AND STARTS THE PROGRAM FOR IT.
+2:        IDENTIFICATION DIVISION.
+3:        PROGRAM-ID. MSGROUTE.
+4:        DATA DIVISION.
+5:        WORKING-STORAGE SECTION.
+6:        01  WS-REQUEST-TYPE        PIC X(12).
+7:        LINKAGE SECTION.
+8:        01  LK-MESSAGE             PIC X(2048).
+9:        PROCEDURE DIVISION USING LK-MESSAGE.
+10:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
+11:            EVALUATE WS-REQUEST-TYPE
+12:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
+13:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
+14:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
+15:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
+16:            END-EVALUATE.
+17:            GOBACK.
+```
+
+### sample_code/fraud/scoring/score_endpoint.py (17 lines)
+```
+1: """Score Endpoint: takes one payment and answers with a score from 0 to 1, within 100 ms."""
+2: 
+3: from fastapi import FastAPI
+4: 
+5: from .features import build_features
+6: from .hold import decide
+7: from .rules_client import model_score, rule_score
+8: 
+9: app = FastAPI()
+10: 
+11: 
+12: @app.post("/v1/score")
+13: async def score(payment: dict) -> dict:
+14:     features = build_features(payment)
+15:     total = max(await rule_score(features), await model_score(features))
+16:     await decide(payment, total)
+17:     return {"score": round(total, 2)}
+```
+
+### sample_code/events/schema_check.ts (16 lines)
+```
+1: /** Schema Check: the broker runs this before it takes a message, so a wrong one never reaches a consumer. */
+2: 
+3: import Ajv from "ajv";
+4: import schema from "../payments/events.schema.json";
+5: 
+6: const valid = new Ajv({ allErrors: true }).compile(schema);
+7: 
+8: export function checkMessage(value: Buffer): string[] {
+9:   let message: unknown;
+10:   try {
+11:     message = JSON.parse(value.toString());
+12:   } catch {
+13:     return ["The message is not JSON."];
+14:   }
+15:   return valid(message) ? [] : (valid.errors ?? []).map((e) => `${e.instancePath || "the message"} ${e.message}`);
+16: }
+```
+<<<END DATA fence="daae57d7f8a6bd0f">>>
 
 <<<DATA name="told" fence="0a7725e87a782d32">>>
 What this person said in earlier rounds, the oldest first. The question before each answer is BMO's own, and it is no fact.

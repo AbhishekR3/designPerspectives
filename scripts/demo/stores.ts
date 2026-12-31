@@ -35,9 +35,9 @@ export function addStores(k: Kit) {
       notes: "Runs on the 2nd of each month at 03:00 UTC. It drops whole partitions, so it takes seconds.",
     },
   });
-  k.line(security, db.users, "Looks up customers in", ["SQL", "TCP"]);
-  k.line(security, db.logins, "Reads and changes password hashes in", ["SQL", "TCP"]);
-  k.line(security, db.log, "Adds each sign-in to", ["SQL", "TCP"]);
+  k.line(security, db.users, "Looks up customers in", ["SQL/TCP"]);
+  k.line(security, db.logins, "Reads and changes password hashes in", ["SQL/TCP"]);
+  k.line(security, db.log, "Adds each sign-in to", ["SQL/TCP"]);
   k.line(db.purge, db.log, "Drops old months from");
 
   // The topic of payment outcomes

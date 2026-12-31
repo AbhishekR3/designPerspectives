@@ -11,9 +11,9 @@ Each prompt is exactly as dP writes it:
 | Prompt | Template | Choices | Hash |
 | --- | --- | --- | --- |
 | `prompt.md` | `explain-object@6` | the Architect lens, no choices changed | `0ac5ac59670923b0768652a726d56588f6287d73` |
-| `review-prompt.md` | `antipattern-review@1` | the API Application, dP's list of 12, no reference note | `91b8e9aa46c92389873aa6be66d3deed8f9f4c83` |
-| `talk-1-prompt.md` | `talk-system@1` | the Internet Banking System, the first round | `f978756b29179cd093c17000e19faf03e9bf6aec` |
-| `talk-2-prompt.md` | `talk-container@1` | the Payments Service, after the answers of step 4 below | `e4357c3c2770abd6737b7bc4af1b5410770e80d5` |
+| `review-prompt.md` | `antipattern-review@1` | the API Application, dP's list of 12, no reference note | `0cfa76beb92c1569a7a906fa27bce4dbd5bd2063` |
+| `talk-1-prompt.md` | `talk-system@1` | the Internet Banking System, the first round | `14d8cf78a266d6d0756f9235d0eceda2b5fa6216` |
+| `talk-2-prompt.md` | `talk-container@1` | the Payments Service, after the answers of step 4 below | `13f3ecab4ec3302b54027dcae7262b1058459248` |
 
 ## Explain
 

@@ -2,7 +2,7 @@
 
 import type { Kit } from "./kit.js";
 
-const REST = ["JSON", "HTTPS"];
+const REST = ["JSON/HTTPS"];
 
 function addFraud(k: Kit) {
   const fraud = "fraud-detection-system";
@@ -398,7 +398,7 @@ function addMainframe(k: Kit) {
       code: ["mainframe/database/transactions.sql"],
     },
   });
-  k.line("mainframe-banking-system-facade", g.router, "Asks for balances through", ["XML", "HTTPS"]);
+  k.line("mainframe-banking-system-facade", g.router, "Asks for balances through", ["XML/HTTPS"]);
   k.line("payment-validator", g.router, "Asks for the available balance through", ["MQ"]);
   k.line("payment-orchestrator", g.router, "Sends approved payments through", ["MQ"]);
   k.line("customer-service-staff", l.enquiry, "Looks up balances with");

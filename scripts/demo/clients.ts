@@ -67,8 +67,8 @@ export function addClients(k: Kit) {
   k.line(page.payments, page.guard, "Opens only after a check by");
   k.line(page.statements, page.guard, "Opens only after a check by");
   k.line(page.guard, page.client, "Signs out through");
-  k.line(page.client, api, "Signs in, and asks for balances and statements from", ["JSON", "HTTPS"]);
-  k.line(page.client, payments, "Sends payments to", ["JSON", "HTTPS"]);
+  k.line(page.client, api, "Signs in, and asks for balances and statements from", ["JSON/HTTPS"]);
+  k.line(page.client, payments, "Sends payments to", ["JSON/HTTPS"]);
 
   k.tell(mobile, {
     notes: "New payees can be added in the web app only.\nA release takes about two days, because the app stores look at it first.",
@@ -110,8 +110,8 @@ export function addClients(k: Kit) {
   k.line(app.payment, app.client, "Sends payments through");
   k.line(app.push, app.accounts, "Opens");
   k.line(app.client, app.store, "Reads the session from");
-  k.line(app.client, api, "Signs in, and asks for balances from", ["JSON", "HTTPS"]);
-  k.line(app.client, payments, "Sends payments to", ["JSON", "HTTPS"]);
+  k.line(app.client, api, "Signs in, and asks for balances from", ["JSON/HTTPS"]);
+  k.line(app.client, payments, "Sends payments to", ["JSON/HTTPS"]);
 
   k.tell(web, {
     notes: "Serves the page and its files. It never sees an account number: the page asks the API Application for those.",

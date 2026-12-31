@@ -58,49 +58,70 @@
             "sourceId": "personal-banking-customer",
             "destinationId": "sign-in-page",
             "description": "Signs in on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/web-client/sign-in.page.ts"
+            }
           },
           {
             "id": "personal-banking-customer--accounts-page",
             "sourceId": "personal-banking-customer",
             "destinationId": "accounts-page",
             "description": "Checks balances on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/web-client/accounts.page.ts"
+            }
           },
           {
             "id": "personal-banking-customer--payments-page",
             "sourceId": "personal-banking-customer",
             "destinationId": "payments-page",
             "description": "Makes payments on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/web-client/payments.page.ts"
+            }
           },
           {
             "id": "personal-banking-customer--statements-page",
             "sourceId": "personal-banking-customer",
             "destinationId": "statements-page",
             "description": "Downloads statements from",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/web-client/statements.page.ts"
+            }
           },
           {
             "id": "personal-banking-customer--sign-in-screen",
             "sourceId": "personal-banking-customer",
             "destinationId": "sign-in-screen",
             "description": "Signs in on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mobile/SignInScreen.cs"
+            }
           },
           {
             "id": "personal-banking-customer--accounts-screen",
             "sourceId": "personal-banking-customer",
             "destinationId": "accounts-screen",
             "description": "Checks balances on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mobile/AccountsScreen.cs"
+            }
           },
           {
             "id": "personal-banking-customer--payment-screen",
             "sourceId": "personal-banking-customer",
             "destinationId": "payment-screen",
             "description": "Pays saved payees on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mobile/PaymentScreen.cs"
+            }
           },
           {
             "id": "personal-banking-customer--security-headers-filter",
@@ -108,14 +129,20 @@
             "destinationId": "security-headers-filter",
             "description": "Opens bigbank.com/ib through",
             "technology": "HTTPS",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/web/SecurityHeadersFilter.java"
+            }
           },
           {
             "id": "personal-banking-customer--withdrawal-screen",
             "sourceId": "personal-banking-customer",
             "destinationId": "withdrawal-screen",
             "description": "Asks for cash on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/atm/machine/WithdrawalScreen.cs"
+            }
           }
         ],
         "location": "External"
@@ -138,7 +165,10 @@
             "sourceId": "customer-service-staff",
             "destinationId": "balance-enquiry",
             "description": "Looks up balances with",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mainframe/ledger/BALENQ.cbl"
+            }
           }
         ]
       },
@@ -160,7 +190,10 @@
             "sourceId": "back-office-staff",
             "destinationId": "account-maintenance",
             "description": "Opens and closes accounts with",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mainframe/ledger/ACCTMNT.cbl"
+            }
           }
         ]
       },
@@ -182,14 +215,20 @@
             "sourceId": "fraud-analyst",
             "destinationId": "queue-page",
             "description": "Picks the next held payment from",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/fraud/review/QueuePage.tsx"
+            }
           },
           {
             "id": "fraud-analyst--payment-detail-page",
             "sourceId": "fraud-analyst",
             "destinationId": "payment-detail-page",
             "description": "Releases or blocks a payment on",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/fraud/review/DetailPage.tsx"
+            }
           }
         ]
       },
@@ -272,7 +311,8 @@
                 "properties": {
                   "dp.notes": "Credentials are sent in the request body, never in the URL.",
                   "dp.sensitive": "[{\"item\": \"User credentials in transit\", \"level\": \"restricted\"}]",
-                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/session\"}, {\"method\": \"DELETE\", \"path\": \"/api/session\"}]"
+                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/session\"}, {\"method\": \"DELETE\", \"path\": \"/api/session\"}]",
+                  "dp.code.to": "sample_code/api/SignInController.java"
                 }
               },
               {
@@ -283,7 +323,8 @@
                 "technology": "JSON/HTTPS",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.endpoints": "[{\"method\": \"GET\", \"path\": \"/api/accounts\"}, {\"method\": \"GET\", \"path\": \"/api/accounts/:id\"}, {\"method\": \"GET\", \"path\": \"/api/accounts/:id/statements\"}]"
+                  "dp.endpoints": "[{\"method\": \"GET\", \"path\": \"/api/accounts\"}, {\"method\": \"GET\", \"path\": \"/api/accounts/:id\"}, {\"method\": \"GET\", \"path\": \"/api/accounts/:id/statements\"}]",
+                  "dp.code.to": "sample_code/api/AccountsSummaryController.java"
                 }
               },
               {
@@ -294,7 +335,8 @@
                 "technology": "JSON/HTTPS",
                 "tags": "Relationship",
                 "properties": {
-                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/password-resets\"}]"
+                  "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/password-resets\"}]",
+                  "dp.code.to": "sample_code/api/ResetPasswordController.java"
                 }
               },
               {
@@ -308,6 +350,7 @@
                   "dp.example": "{\"fromAccount\":\"acc-1029\",\"toIban\":\"<payee IBAN>\",\"amount\":\"125.00\",\"currency\":\"EUR\",\"reference\":\"Invoice 2026-118\"}",
                   "dp.format": "JSON request body",
                   "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/api/payments\"}, {\"method\": \"GET\", \"path\": \"/api/payments/:id\"}]",
+                  "dp.code.to": "sample_code/payments/controller.ts",
                   "dp.contract": "[{\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\"}]",
                   "dp.contract.seen": "[{\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\", \"pointer\": \"/paths/~1api~1payments/post\", \"hash\": \"1:152ef3ae452f7fd643c540c5c80abe76e1f285b2948146401f0f783d63b478d2\", \"fields\": {\"request body\": {\"\": \"object!\", \"accountId\": \"string!\", \"amountPence\": \"integer!\", \"idempotencyKey\": \"string!\", \"payeeAccount\": \"string!\", \"payeeSortCode\": \"string!\", \"reference\": \"string!\"}, \"response 202\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}, \"response 401\": {\"\": \"object\", \"error\": \"string!\"}, \"response 422\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}}, \"by\": \"Ana Lima\", \"date\": \"2026-11-13\"}, {\"kind\": \"openapi\", \"file\": \"sample_code/payments/openapi.json\", \"pointer\": \"/paths/~1api~1payments~1{id}/get\", \"hash\": \"1:2f8e3f9f5f6d8a16a80692a3d8c1e91ff190d32a52c2c160cc89260f9f9fb6b9\", \"fields\": {\"request path\": {\"$1\": \"string!\"}, \"response 200\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\"}, \"response 401\": {\"\": \"object\", \"error\": \"string!\"}}, \"by\": \"Ana Lima\", \"date\": \"2026-11-13\"}]"
                 }
@@ -330,7 +373,11 @@
                     "sourceId": "sign-in-page",
                     "destinationId": "api-client",
                     "description": "Sends the user name and password through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/sign-in.page.ts",
+                      "dp.code.to": "sample_code/web-client/api-client.ts"
+                    }
                   }
                 ],
                 "technology": "Angular"
@@ -349,14 +396,22 @@
                     "sourceId": "accounts-page",
                     "destinationId": "api-client",
                     "description": "Loads balances through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/accounts.page.ts",
+                      "dp.code.to": "sample_code/web-client/api-client.ts"
+                    }
                   },
                   {
                     "id": "accounts-page--session-guard",
                     "sourceId": "accounts-page",
                     "destinationId": "session-guard",
                     "description": "Opens only after a check by",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/accounts.page.ts",
+                      "dp.code.to": "sample_code/web-client/session.guard.ts"
+                    }
                   }
                 ],
                 "technology": "Angular"
@@ -378,14 +433,22 @@
                     "sourceId": "payments-page",
                     "destinationId": "api-client",
                     "description": "Sends payments through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/payments.page.ts",
+                      "dp.code.to": "sample_code/web-client/api-client.ts"
+                    }
                   },
                   {
                     "id": "payments-page--session-guard",
                     "sourceId": "payments-page",
                     "destinationId": "session-guard",
                     "description": "Opens only after a check by",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/payments.page.ts",
+                      "dp.code.to": "sample_code/web-client/session.guard.ts"
+                    }
                   }
                 ],
                 "technology": "Angular"
@@ -404,14 +467,22 @@
                     "sourceId": "statements-page",
                     "destinationId": "api-client",
                     "description": "Asks for download links through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/statements.page.ts",
+                      "dp.code.to": "sample_code/web-client/api-client.ts"
+                    }
                   },
                   {
                     "id": "statements-page--session-guard",
                     "sourceId": "statements-page",
                     "destinationId": "session-guard",
                     "description": "Opens only after a check by",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/statements.page.ts",
+                      "dp.code.to": "sample_code/web-client/session.guard.ts"
+                    }
                   }
                 ],
                 "technology": "Angular"
@@ -432,7 +503,11 @@
                     "sourceId": "session-guard",
                     "destinationId": "api-client",
                     "description": "Signs out through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/session.guard.ts",
+                      "dp.code.to": "sample_code/web-client/api-client.ts"
+                    }
                   }
                 ],
                 "technology": "Angular"
@@ -453,16 +528,22 @@
                     "sourceId": "api-client",
                     "destinationId": "api-application",
                     "description": "Signs in, and asks for balances and statements from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/api-client.ts"
+                    }
                   },
                   {
                     "id": "api-client--payments-service",
                     "sourceId": "api-client",
                     "destinationId": "payments-service",
                     "description": "Sends payments to",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web-client/api-client.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript, Angular"
@@ -496,7 +577,10 @@
                 "destinationId": "sign-in-controller",
                 "description": "Makes API calls to",
                 "technology": "JSON/HTTPS",
-                "tags": "Relationship"
+                "tags": "Relationship",
+                "properties": {
+                  "dp.code.to": "sample_code/api/SignInController.java"
+                }
               },
               {
                 "id": "mobile-app--accounts-summary-controller",
@@ -504,7 +588,10 @@
                 "destinationId": "accounts-summary-controller",
                 "description": "Makes API calls to",
                 "technology": "JSON/HTTPS",
-                "tags": "Relationship"
+                "tags": "Relationship",
+                "properties": {
+                  "dp.code.to": "sample_code/api/AccountsSummaryController.java"
+                }
               },
               {
                 "id": "mobile-app--reset-password-controller",
@@ -512,7 +599,10 @@
                 "destinationId": "reset-password-controller",
                 "description": "Makes API calls to",
                 "technology": "JSON/HTTPS",
-                "tags": "Relationship"
+                "tags": "Relationship",
+                "properties": {
+                  "dp.code.to": "sample_code/api/ResetPasswordController.java"
+                }
               },
               {
                 "id": "mobile-app--payments-controller",
@@ -520,7 +610,10 @@
                 "destinationId": "payments-controller",
                 "description": "Makes API calls to",
                 "technology": "JSON/HTTPS",
-                "tags": "Relationship"
+                "tags": "Relationship",
+                "properties": {
+                  "dp.code.to": "sample_code/payments/controller.ts"
+                }
               }
             ],
             "technology": "Xamarin",
@@ -540,14 +633,22 @@
                     "sourceId": "sign-in-screen",
                     "destinationId": "secure-storage",
                     "description": "Keeps the session in",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/SignInScreen.cs",
+                      "dp.code.to": "sample_code/mobile/SecureStore.cs"
+                    }
                   },
                   {
                     "id": "sign-in-screen--mobile-api-client",
                     "sourceId": "sign-in-screen",
                     "destinationId": "mobile-api-client",
                     "description": "Sends the user name and password through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/SignInScreen.cs",
+                      "dp.code.to": "sample_code/mobile/ApiClient.cs"
+                    }
                   }
                 ],
                 "technology": "C#, Xamarin"
@@ -566,7 +667,11 @@
                     "sourceId": "accounts-screen",
                     "destinationId": "mobile-api-client",
                     "description": "Loads balances through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/AccountsScreen.cs",
+                      "dp.code.to": "sample_code/mobile/ApiClient.cs"
+                    }
                   }
                 ],
                 "technology": "C#, Xamarin"
@@ -585,7 +690,11 @@
                     "sourceId": "payment-screen",
                     "destinationId": "mobile-api-client",
                     "description": "Sends payments through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/PaymentScreen.cs",
+                      "dp.code.to": "sample_code/mobile/ApiClient.cs"
+                    }
                   }
                 ],
                 "technology": "C#, Xamarin"
@@ -604,7 +713,11 @@
                     "sourceId": "push-receiver",
                     "destinationId": "accounts-screen",
                     "description": "Opens",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/PushReceiver.cs",
+                      "dp.code.to": "sample_code/mobile/AccountsScreen.cs"
+                    }
                   }
                 ],
                 "technology": "C#, Xamarin"
@@ -635,23 +748,33 @@
                     "sourceId": "mobile-api-client",
                     "destinationId": "secure-storage",
                     "description": "Reads the session from",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/ApiClient.cs",
+                      "dp.code.to": "sample_code/mobile/SecureStore.cs"
+                    }
                   },
                   {
                     "id": "mobile-api-client--api-application",
                     "sourceId": "mobile-api-client",
                     "destinationId": "api-application",
                     "description": "Signs in, and asks for balances from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/ApiClient.cs"
+                    }
                   },
                   {
                     "id": "mobile-api-client--payments-service",
                     "sourceId": "mobile-api-client",
                     "destinationId": "payments-service",
                     "description": "Sends payments to",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mobile/ApiClient.cs"
+                    }
                   }
                 ],
                 "technology": "C#"
@@ -705,7 +828,11 @@
                     "sourceId": "security-headers-filter",
                     "destinationId": "page-controller",
                     "description": "Passes each request on to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web/SecurityHeadersFilter.java",
+                      "dp.code.to": "sample_code/web/PageController.java"
+                    }
                   }
                 ],
                 "technology": "Java, Spring MVC"
@@ -724,7 +851,11 @@
                     "sourceId": "page-controller",
                     "destinationId": "static-files",
                     "description": "Asks for the newest file names from",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web/PageController.java",
+                      "dp.code.to": "sample_code/web/StaticAssets.java"
+                    }
                   }
                 ],
                 "technology": "Java, Spring MVC"
@@ -744,7 +875,10 @@
                     "destinationId": "single-page-application",
                     "description": "Delivers the files of",
                     "technology": "HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/web/StaticAssets.java"
+                    }
                   }
                 ],
                 "technology": "Java, Spring MVC"
@@ -799,7 +933,10 @@
                 "destinationId": "event-check",
                 "description": "Sends usage events through",
                 "technology": "Kafka, JSON",
-                "tags": "Relationship"
+                "tags": "Relationship",
+                "properties": {
+                  "dp.code.to": "sample_code/stream/check_event.py"
+                }
               }
             ],
             "technology": "Java, Spring MVC",
@@ -846,7 +983,11 @@
                     "sourceId": "accounts-summary-controller",
                     "destinationId": "mainframe-banking-system-facade",
                     "description": "Gets account information from",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/AccountsSummaryController.java",
+                      "dp.code.to": "sample_code/api/MainframeFacade.java"
+                    }
                   },
                   {
                     "id": "accounts-summary-controller--statement-store",
@@ -854,7 +995,10 @@
                     "destinationId": "statement-store",
                     "description": "Reads statements from",
                     "technology": "HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/AccountsSummaryController.java"
+                    }
                   },
                   {
                     "id": "accounts-summary-controller--download-links",
@@ -862,7 +1006,11 @@
                     "destinationId": "download-links",
                     "description": "Asks for download links from",
                     "technology": "HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/AccountsSummaryController.java",
+                      "dp.code.to": "sample_code/statement-store/download_links.ts"
+                    }
                   }
                 ],
                 "technology": "Spring MVC Rest Controller"
@@ -883,14 +1031,22 @@
                     "sourceId": "reset-password-controller",
                     "destinationId": "security-component",
                     "description": "Changes the password with",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/ResetPasswordController.java",
+                      "dp.code.to": "sample_code/api/SecurityComponent.java"
+                    }
                   },
                   {
                     "id": "reset-password-controller--e-mail-component",
                     "sourceId": "reset-password-controller",
                     "destinationId": "e-mail-component",
                     "description": "Sends the reset link with",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/ResetPasswordController.java",
+                      "dp.code.to": "sample_code/api/EmailComponent.java"
+                    }
                   }
                 ],
                 "technology": "Spring MVC Rest Controller"
@@ -916,7 +1072,8 @@
                     "technology": "SQL/TCP",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"users\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"logins\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"access_log\", \"mode\": \"write\"}]"
+                      "dp.data.access": "[{\"asset\": \"users\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"logins\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"access_log\", \"mode\": \"write\"}]",
+                      "dp.code.from": "sample_code/api/SecurityComponent.java"
                     }
                   },
                   {
@@ -925,31 +1082,46 @@
                     "destinationId": "session-cache",
                     "description": "Stores sessions and one-time passcodes in",
                     "technology": "Redis protocol",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java"
+                    }
                   },
                   {
                     "id": "security-component--user-tables",
                     "sourceId": "security-component",
                     "destinationId": "user-tables",
                     "description": "Looks up customers in",
-                    "technology": "SQL, TCP",
-                    "tags": "Relationship"
+                    "technology": "SQL/TCP",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java",
+                      "dp.code.to": "sample_code/database/users.sql"
+                    }
                   },
                   {
                     "id": "security-component--sign-in-tables",
                     "sourceId": "security-component",
                     "destinationId": "sign-in-tables",
                     "description": "Reads and changes password hashes in",
-                    "technology": "SQL, TCP",
-                    "tags": "Relationship"
+                    "technology": "SQL/TCP",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java",
+                      "dp.code.to": "sample_code/database/logins.sql"
+                    }
                   },
                   {
                     "id": "security-component--access-log",
                     "sourceId": "security-component",
                     "destinationId": "access-log",
                     "description": "Adds each sign-in to",
-                    "technology": "SQL, TCP",
-                    "tags": "Relationship"
+                    "technology": "SQL/TCP",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java",
+                      "dp.code.to": "sample_code/database/access_log.sql"
+                    }
                   },
                   {
                     "id": "security-component--session-keys",
@@ -957,7 +1129,11 @@
                     "destinationId": "session-keys",
                     "description": "Starts and ends sessions in",
                     "technology": "Redis protocol",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java",
+                      "dp.code.to": "sample_code/session-cache/sessions.yaml"
+                    }
                   },
                   {
                     "id": "security-component--passcode-keys",
@@ -965,7 +1141,11 @@
                     "destinationId": "passcode-keys",
                     "description": "Keeps passcodes and reset codes in",
                     "technology": "Redis protocol",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/SecurityComponent.java",
+                      "dp.code.to": "sample_code/session-cache/passcodes.yaml"
+                    }
                   }
                 ],
                 "technology": "Spring Bean"
@@ -1000,8 +1180,12 @@
                     "sourceId": "mainframe-banking-system-facade",
                     "destinationId": "request-router",
                     "description": "Asks for balances through",
-                    "technology": "XML, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "XML/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/MainframeFacade.java",
+                      "dp.code.to": "sample_code/mainframe/gateway/MSGROUTE.cbl"
+                    }
                   }
                 ],
                 "technology": "Spring Bean"
@@ -1022,7 +1206,10 @@
                     "sourceId": "e-mail-component",
                     "destinationId": "e-mail-system",
                     "description": "Sends e-mail using",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/EmailComponent.java"
+                    }
                   },
                   {
                     "id": "e-mail-component--relay-rules",
@@ -1030,7 +1217,11 @@
                     "destinationId": "relay-rules",
                     "description": "Sends the reset link to",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/api/EmailComponent.java",
+                      "dp.code.to": "sample_code/mail/relay_rules.yaml"
+                    }
                   }
                 ],
                 "technology": "Spring Bean"
@@ -1113,7 +1304,11 @@
                     "sourceId": "purge-job",
                     "destinationId": "access-log",
                     "description": "Drops old months from",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/database/purge_access_log.sql",
+                      "dp.code.to": "sample_code/database/access_log.sql"
+                    }
                   }
                 ],
                 "technology": "PL/SQL"
@@ -1181,7 +1376,10 @@
                     "destinationId": "session-cache",
                     "description": "Looks up session tokens in",
                     "technology": "Redis protocol",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/controller.ts"
+                    }
                   },
                   {
                     "id": "payments-controller--payment-orchestrator",
@@ -1196,7 +1394,11 @@
                     "destinationId": "session-keys",
                     "description": "Looks up the customer of a session in",
                     "technology": "Redis protocol",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/controller.ts",
+                      "dp.code.to": "sample_code/session-cache/sessions.yaml"
+                    }
                   }
                 ],
                 "technology": "Express"
@@ -1235,7 +1437,10 @@
                     "destinationId": "mainframe-banking-system",
                     "description": "Submits approved payments to",
                     "technology": "MQ",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/orchestrator.ts"
+                    }
                   },
                   {
                     "id": "payment-orchestrator--event-publisher",
@@ -1250,7 +1455,11 @@
                     "destinationId": "request-router",
                     "description": "Sends approved payments through",
                     "technology": "MQ",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/orchestrator.ts",
+                      "dp.code.to": "sample_code/mainframe/gateway/MSGROUTE.cbl"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1272,7 +1481,10 @@
                     "destinationId": "mainframe-banking-system",
                     "description": "Checks the available balance with",
                     "technology": "MQ",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/validator.ts"
+                    }
                   },
                   {
                     "id": "payment-validator--request-router",
@@ -1280,7 +1492,11 @@
                     "destinationId": "request-router",
                     "description": "Asks for the available balance through",
                     "technology": "MQ",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/validator.ts",
+                      "dp.code.to": "sample_code/mainframe/gateway/MSGROUTE.cbl"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1305,7 +1521,8 @@
                     "tags": "Relationship",
                     "properties": {
                       "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/score\"}]",
-                      "dp.notes": "If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments."
+                      "dp.notes": "If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.",
+                      "dp.code.from": "sample_code/payments/fraud-client.ts"
                     }
                   },
                   {
@@ -1313,8 +1530,12 @@
                     "sourceId": "fraud-check-client",
                     "destinationId": "score-endpoint",
                     "description": "Asks for a score from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/fraud-client.ts",
+                      "dp.code.to": "sample_code/fraud/scoring/score_endpoint.py"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1340,6 +1561,7 @@
                     "properties": {
                       "dp.kind": "async-message",
                       "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]",
+                      "dp.code.from": "sample_code/payments/publisher.ts",
                       "dp.contract": "[{\"kind\": \"jsonschema\", \"file\": \"sample_code/payments/events.schema.json\", \"direction\": \"message\"}]"
                     }
                   },
@@ -1349,7 +1571,11 @@
                     "destinationId": "schema-check",
                     "description": "Has each outcome checked by",
                     "technology": "Kafka, JSON",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/payments/publisher.ts",
+                      "dp.code.to": "sample_code/events/schema_check.ts"
+                    }
                   }
                 ],
                 "technology": "KafkaJS"
@@ -1404,7 +1630,11 @@
                     "sourceId": "schema-check",
                     "destinationId": "outcomes-topic",
                     "description": "Lets valid messages into",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/events/schema_check.ts",
+                      "dp.code.to": "sample_code/events/outcomes_topic.yaml"
+                    }
                   }
                 ],
                 "technology": "TypeScript, JSON Schema"
@@ -1436,14 +1666,22 @@
                     "sourceId": "replay-tool",
                     "destinationId": "failed-messages-topic",
                     "description": "Reads failed messages from",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/events/replay.ts",
+                      "dp.code.to": "sample_code/events/dead_letter_topic.yaml"
+                    }
                   },
                   {
                     "id": "replay-tool--outcomes-topic",
                     "sourceId": "replay-tool",
                     "destinationId": "outcomes-topic",
                     "description": "Sends repaired messages to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/events/replay.ts",
+                      "dp.code.to": "sample_code/events/outcomes_topic.yaml"
+                    }
                   }
                 ],
                 "technology": "TypeScript, KafkaJS"
@@ -1501,6 +1739,7 @@
                     "properties": {
                       "dp.kind": "async-message",
                       "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"read\", \"ops\": \"R\"}]",
+                      "dp.code.from": "sample_code/notifications/listener.ts",
                       "dp.contract.seen": "[{\"kind\": \"jsonschema\", \"file\": \"sample_code/payments/events.schema.json\", \"direction\": \"message\", \"hash\": \"1:747607319bf703e9583e92368f89b09ad69544de7d6c18279af3182c71cd1b4e\", \"fields\": {\"message\": {\"\": \"object\", \"mainframeReference\": \"string\", \"paymentId\": \"string!\", \"reason\": \"string\", \"status\": \"string!\", \"type\": \"string!\"}}, \"by\": \"Tom Becker\", \"date\": \"2026-11-13\"}]"
                     }
                   },
@@ -1517,7 +1756,11 @@
                     "destinationId": "outcomes-topic",
                     "description": "Reads outcomes from",
                     "technology": "Kafka, JSON",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/listener.ts",
+                      "dp.code.to": "sample_code/events/outcomes_topic.yaml"
+                    }
                   },
                   {
                     "id": "event-listener--failed-messages-topic",
@@ -1525,7 +1768,11 @@
                     "destinationId": "failed-messages-topic",
                     "description": "Puts messages it cannot read in",
                     "technology": "Kafka, JSON",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/listener.ts",
+                      "dp.code.to": "sample_code/events/dead_letter_topic.yaml"
+                    }
                   }
                 ],
                 "technology": "KafkaJS"
@@ -1553,7 +1800,10 @@
                     "destinationId": "e-mail-system",
                     "description": "Sends e-mail using",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/router.ts"
+                    }
                   },
                   {
                     "id": "channel-router--sms-gateway",
@@ -1561,7 +1811,10 @@
                     "destinationId": "sms-gateway",
                     "description": "Sends text messages using",
                     "technology": "JSON/HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/router.ts"
+                    }
                   },
                   {
                     "id": "channel-router--push-notification-service",
@@ -1569,7 +1822,10 @@
                     "destinationId": "push-notification-service",
                     "description": "Sends push notifications using",
                     "technology": "JSON/HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/router.ts"
+                    }
                   },
                   {
                     "id": "channel-router--relay-rules",
@@ -1577,7 +1833,11 @@
                     "destinationId": "relay-rules",
                     "description": "Sends customer e-mails to",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/notifications/router.ts",
+                      "dp.code.to": "sample_code/mail/relay_rules.yaml"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1655,14 +1915,22 @@
                     "sourceId": "memory-settings",
                     "destinationId": "session-keys",
                     "description": "Says how long to keep",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/session-cache/memory.yaml",
+                      "dp.code.to": "sample_code/session-cache/sessions.yaml"
+                    }
                   },
                   {
                     "id": "memory-settings--passcode-keys",
                     "sourceId": "memory-settings",
                     "destinationId": "passcode-keys",
                     "description": "Says how long to keep",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/session-cache/memory.yaml",
+                      "dp.code.to": "sample_code/session-cache/passcodes.yaml"
+                    }
                   }
                 ],
                 "technology": "Redis"
@@ -1709,7 +1977,11 @@
                     "destinationId": "statement-bucket",
                     "description": "Signs links to files in",
                     "technology": "HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statement-store/download_links.ts",
+                      "dp.code.to": "sample_code/statement-store/bucket.tf"
+                    }
                   }
                 ],
                 "technology": "TypeScript, AWS SDK"
@@ -1740,7 +2012,11 @@
                     "sourceId": "retention-rule",
                     "destinationId": "statement-bucket",
                     "description": "Sets how long files stay in",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statement-store/retention.tf",
+                      "dp.code.to": "sample_code/statement-store/bucket.tf"
+                    }
                   }
                 ],
                 "technology": "Amazon S3, Terraform"
@@ -1786,7 +2062,11 @@
                     "sourceId": "batch-fetcher",
                     "destinationId": "record-parser",
                     "description": "Hands the file's lines to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/fetch_batch.ts",
+                      "dp.code.to": "sample_code/statements/parse_records.ts"
+                    }
                   },
                   {
                     "id": "batch-fetcher--month-end-extract",
@@ -1794,7 +2074,11 @@
                     "destinationId": "month-end-extract",
                     "description": "Fetches the month-end file of",
                     "technology": "SFTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/fetch_batch.ts",
+                      "dp.code.to": "sample_code/mainframe/batch/month_end_extract.yaml"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1815,7 +2099,11 @@
                     "sourceId": "record-parser",
                     "destinationId": "record-validator",
                     "description": "Passes transactions to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/parse_records.ts",
+                      "dp.code.to": "sample_code/statements/validate.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1836,7 +2124,11 @@
                     "sourceId": "record-validator",
                     "destinationId": "account-enricher",
                     "description": "Passes good transactions to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/validate.ts",
+                      "dp.code.to": "sample_code/statements/enrich.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1856,7 +2148,11 @@
                     "sourceId": "account-enricher",
                     "destinationId": "currency-converter",
                     "description": "Passes transactions with names to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/enrich.ts",
+                      "dp.code.to": "sample_code/statements/convert_currency.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1878,7 +2174,11 @@
                     "sourceId": "currency-converter",
                     "destinationId": "balance-calculator",
                     "description": "Passes converted amounts to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/convert_currency.ts",
+                      "dp.code.to": "sample_code/statements/balances.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1898,7 +2198,11 @@
                     "sourceId": "balance-calculator",
                     "destinationId": "fee-calculator",
                     "description": "Passes totals to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/balances.ts",
+                      "dp.code.to": "sample_code/statements/apply_fees.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1919,7 +2223,11 @@
                     "sourceId": "fee-calculator",
                     "destinationId": "pdf-renderer",
                     "description": "Passes final totals to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/apply_fees.ts",
+                      "dp.code.to": "sample_code/statements/render_pdf.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1939,7 +2247,11 @@
                     "sourceId": "pdf-renderer",
                     "destinationId": "statement-encryptor",
                     "description": "Passes PDF files to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/render_pdf.ts",
+                      "dp.code.to": "sample_code/statements/encrypt.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1960,7 +2272,11 @@
                     "sourceId": "statement-encryptor",
                     "destinationId": "store-uploader",
                     "description": "Passes encrypted files to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/encrypt.ts",
+                      "dp.code.to": "sample_code/statements/upload.ts"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -1981,7 +2297,11 @@
                     "destinationId": "statement-bucket",
                     "description": "Stores encrypted statements in",
                     "technology": "HTTPS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/statements/upload.ts",
+                      "dp.code.to": "sample_code/statement-store/bucket.tf"
+                    }
                   }
                 ],
                 "technology": "TypeScript"
@@ -2086,7 +2406,11 @@
                     "sourceId": "request-router",
                     "destinationId": "message-translator",
                     "description": "Has each message read by",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/gateway/MSGROUTE.cbl",
+                      "dp.code.to": "sample_code/mainframe/gateway/MSGXLATE.cbl"
+                    }
                   },
                   {
                     "id": "request-router--balance-enquiry",
@@ -2094,7 +2418,11 @@
                     "destinationId": "balance-enquiry",
                     "description": "Passes balance requests to",
                     "technology": "CICS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/gateway/MSGROUTE.cbl",
+                      "dp.code.to": "sample_code/mainframe/ledger/BALENQ.cbl"
+                    }
                   },
                   {
                     "id": "request-router--payment-check",
@@ -2102,7 +2430,11 @@
                     "destinationId": "payment-check",
                     "description": "Passes payments and withdrawals to",
                     "technology": "CICS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/gateway/MSGROUTE.cbl",
+                      "dp.code.to": "sample_code/mainframe/posting/PAYCHK.cbl"
+                    }
                   }
                 ],
                 "technology": "COBOL"
@@ -2156,7 +2488,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"read\", \"ops\": \"R\"}]",
+                      "dp.code.from": "sample_code/mainframe/ledger/BALENQ.cbl",
+                      "dp.code.to": "sample_code/mainframe/database/accounts.sql"
                     }
                   }
                 ],
@@ -2180,7 +2514,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"CRU\"}]",
+                      "dp.code.from": "sample_code/mainframe/ledger/ACCTMNT.cbl",
+                      "dp.code.to": "sample_code/mainframe/database/accounts.sql"
                     }
                   }
                 ],
@@ -2223,14 +2559,22 @@
                     "destinationId": "balance-enquiry",
                     "description": "Asks for the available balance from",
                     "technology": "CICS",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/posting/PAYCHK.cbl",
+                      "dp.code.to": "sample_code/mainframe/ledger/BALENQ.cbl"
+                    }
                   },
                   {
                     "id": "payment-check--posting-program",
                     "sourceId": "payment-check",
                     "destinationId": "posting-program",
                     "description": "Passes covered payments to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/posting/PAYCHK.cbl",
+                      "dp.code.to": "sample_code/mainframe/posting/PAYPOST.cbl"
+                    }
                   }
                 ],
                 "technology": "COBOL"
@@ -2252,7 +2596,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"C\"}]",
+                      "dp.code.from": "sample_code/mainframe/posting/PAYPOST.cbl",
+                      "dp.code.to": "sample_code/mainframe/database/transactions.sql"
                     }
                   },
                   {
@@ -2260,7 +2606,11 @@
                     "sourceId": "posting-program",
                     "destinationId": "clearing-link",
                     "description": "Passes payments to other banks to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/posting/PAYPOST.cbl",
+                      "dp.code.to": "sample_code/mainframe/posting/CLRLINK.cbl"
+                    }
                   }
                 ],
                 "technology": "COBOL"
@@ -2281,7 +2631,10 @@
                     "destinationId": "payment-network",
                     "description": "Sends payments for clearing to",
                     "technology": "ISO 20022",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mainframe/posting/CLRLINK.cbl"
+                    }
                   }
                 ],
                 "technology": "COBOL"
@@ -2326,7 +2679,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"RU\"}]"
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"RU\"}]",
+                      "dp.code.from": "sample_code/mainframe/batch/nightly_posting.yaml",
+                      "dp.code.to": "sample_code/mainframe/database/transactions.sql"
                     }
                   },
                   {
@@ -2337,7 +2692,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"RU\"}]"
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"RU\"}]",
+                      "dp.code.from": "sample_code/mainframe/batch/nightly_posting.yaml",
+                      "dp.code.to": "sample_code/mainframe/database/accounts.sql"
                     }
                   }
                 ],
@@ -2361,7 +2718,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"read\", \"ops\": \"R\"}]",
+                      "dp.code.from": "sample_code/mainframe/batch/month_end_extract.yaml",
+                      "dp.code.to": "sample_code/mainframe/database/transactions.sql"
                     }
                   }
                 ],
@@ -2482,7 +2841,11 @@
                     "sourceId": "relay-rules",
                     "destinationId": "message-signer",
                     "description": "Passes allowed e-mails to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mail/relay_rules.yaml",
+                      "dp.code.to": "sample_code/mail/signing.yaml"
+                    }
                   },
                   {
                     "id": "relay-rules--bounce-mailbox",
@@ -2490,7 +2853,11 @@
                     "destinationId": "bounce-mailbox",
                     "description": "Puts undelivered e-mails in",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mail/relay_rules.yaml",
+                      "dp.code.to": "sample_code/mail/bounce_mailbox.yaml"
+                    }
                   }
                 ],
                 "technology": "Postfix, YAML"
@@ -2511,7 +2878,10 @@
                     "destinationId": "personal-banking-customer",
                     "description": "Delivers signed e-mails to",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mail/signing.yaml"
+                    }
                   },
                   {
                     "id": "message-signer--sent-mail-archive",
@@ -2519,7 +2889,11 @@
                     "destinationId": "sent-mail-archive",
                     "description": "Keeps a copy in",
                     "technology": "SMTP",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/mail/signing.yaml",
+                      "dp.code.to": "sample_code/mail/sent_archive.yaml"
+                    }
                   }
                 ],
                 "technology": "OpenDKIM, YAML"
@@ -2637,7 +3011,11 @@
                     "sourceId": "withdrawal-screen",
                     "destinationId": "card-and-pin-check",
                     "description": "Checks the card and the PIN with",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/atm/machine/WithdrawalScreen.cs",
+                      "dp.code.to": "sample_code/atm/machine/CardCheck.cs"
+                    }
                   },
                   {
                     "id": "withdrawal-screen--withdrawal-router",
@@ -2645,14 +3023,22 @@
                     "destinationId": "withdrawal-router",
                     "description": "Asks for approval from",
                     "technology": "ISO 8583",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/atm/machine/WithdrawalScreen.cs",
+                      "dp.code.to": "sample_code/atm/switch/router.go"
+                    }
                   },
                   {
                     "id": "withdrawal-screen--cash-dispenser-driver",
                     "sourceId": "withdrawal-screen",
                     "destinationId": "cash-dispenser-driver",
                     "description": "Pays out through",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/atm/machine/WithdrawalScreen.cs",
+                      "dp.code.to": "sample_code/atm/machine/CashDispenser.cs"
+                    }
                   }
                 ],
                 "technology": "C#"
@@ -2716,14 +3102,22 @@
                     "destinationId": "request-router",
                     "description": "Sends withdrawals to",
                     "technology": "ISO 8583",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/atm/switch/router.go",
+                      "dp.code.to": "sample_code/mainframe/gateway/MSGROUTE.cbl"
+                    }
                   },
                   {
                     "id": "withdrawal-router--offline-limits",
                     "sourceId": "withdrawal-router",
                     "destinationId": "offline-limits",
                     "description": "Asks, while the mainframe is down,",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/atm/switch/router.go",
+                      "dp.code.to": "sample_code/atm/switch/limits.go"
+                    }
                   }
                 ],
                 "technology": "Go"
@@ -2813,7 +3207,11 @@
                     "sourceId": "event-check",
                     "destinationId": "usage-events-topic",
                     "description": "Lets valid events into",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/stream/check_event.py",
+                      "dp.code.to": "sample_code/stream/usage_topic.yaml"
+                    }
                   }
                 ],
                 "technology": "Python"
@@ -2870,14 +3268,22 @@
                     "destinationId": "usage-events-topic",
                     "description": "Reads batches of events from",
                     "technology": "Kafka",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/pipeline/consume.py",
+                      "dp.code.to": "sample_code/stream/usage_topic.yaml"
+                    }
                   },
                   {
                     "id": "event-consumer--pii-masker",
                     "sourceId": "event-consumer",
                     "destinationId": "pii-masker",
                     "description": "Passes events to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/pipeline/consume.py",
+                      "dp.code.to": "sample_code/pipeline/mask_pii.py"
+                    }
                   }
                 ],
                 "technology": "Python"
@@ -2898,7 +3304,11 @@
                     "sourceId": "pii-masker",
                     "destinationId": "warehouse-loader",
                     "description": "Passes masked events to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/pipeline/mask_pii.py",
+                      "dp.code.to": "sample_code/pipeline/load_warehouse.py"
+                    }
                   }
                 ],
                 "technology": "Python"
@@ -2919,7 +3329,11 @@
                     "destinationId": "staging-table",
                     "description": "Loads masked events into",
                     "technology": "SQL",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/pipeline/load_warehouse.py",
+                      "dp.code.to": "sample_code/warehouse/staging.sql"
+                    }
                   }
                 ],
                 "technology": "Python"
@@ -2963,7 +3377,11 @@
                     "sourceId": "staging-table",
                     "destinationId": "usage-events-table",
                     "description": "Is merged every night into",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/warehouse/staging.sql",
+                      "dp.code.to": "sample_code/warehouse/usage_events.sql"
+                    }
                   }
                 ],
                 "technology": "Snowflake, SQL"
@@ -2995,7 +3413,11 @@
                     "sourceId": "reporting-views",
                     "destinationId": "usage-events-table",
                     "description": "Counts events in",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/warehouse/reporting_views.sql",
+                      "dp.code.to": "sample_code/warehouse/usage_events.sql"
+                    }
                   }
                 ],
                 "technology": "Snowflake, SQL"
@@ -3063,30 +3485,46 @@
                     "sourceId": "score-endpoint",
                     "destinationId": "feature-builder",
                     "description": "Turns the payment into numbers with",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/scoring/score_endpoint.py",
+                      "dp.code.to": "sample_code/fraud/scoring/features.py"
+                    }
                   },
                   {
                     "id": "score-endpoint--rule-set",
                     "sourceId": "score-endpoint",
                     "destinationId": "rule-set",
                     "description": "Asks for the rules' score from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/scoring/score_endpoint.py",
+                      "dp.code.to": "sample_code/fraud/rules/rules.yaml"
+                    }
                   },
                   {
                     "id": "score-endpoint--risk-model",
                     "sourceId": "score-endpoint",
                     "destinationId": "risk-model",
                     "description": "Asks for the model's score from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/scoring/score_endpoint.py",
+                      "dp.code.to": "sample_code/fraud/rules/model.py"
+                    }
                   },
                   {
                     "id": "score-endpoint--hold-decision",
                     "sourceId": "score-endpoint",
                     "destinationId": "hold-decision",
                     "description": "Passes the score to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/scoring/score_endpoint.py",
+                      "dp.code.to": "sample_code/fraud/scoring/hold.py"
+                    }
                   }
                 ],
                 "technology": "Python, FastAPI"
@@ -3117,8 +3555,12 @@
                     "sourceId": "hold-decision",
                     "destinationId": "case-endpoint",
                     "description": "Opens a case in",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/scoring/hold.py",
+                      "dp.code.to": "sample_code/fraud/cases/CaseEndpoint.kt"
+                    }
                   }
                 ],
                 "technology": "Python"
@@ -3187,7 +3629,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"read\", \"ops\": \"R\"}]",
+                      "dp.code.from": "sample_code/fraud/rules/train.py",
+                      "dp.code.to": "sample_code/fraud/cases/decisions.sql"
                     }
                   },
                   {
@@ -3195,7 +3639,11 @@
                     "sourceId": "model-trainer",
                     "destinationId": "risk-model",
                     "description": "Makes a new version of",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/rules/train.py",
+                      "dp.code.to": "sample_code/fraud/rules/model.py"
+                    }
                   }
                 ],
                 "technology": "Python, scikit-learn"
@@ -3241,7 +3689,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"cases\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                      "dp.data.access": "[{\"asset\": \"cases\", \"mode\": \"write\", \"ops\": \"CRU\"}]",
+                      "dp.code.from": "sample_code/fraud/cases/CaseEndpoint.kt",
+                      "dp.code.to": "sample_code/fraud/cases/cases.sql"
                     }
                   },
                   {
@@ -3249,7 +3699,11 @@
                     "sourceId": "case-endpoint",
                     "destinationId": "decision-history",
                     "description": "Hands each decision to",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/cases/CaseEndpoint.kt",
+                      "dp.code.to": "sample_code/fraud/cases/DecisionHistory.kt"
+                    }
                   }
                 ],
                 "technology": "Kotlin, Ktor"
@@ -3272,7 +3726,9 @@
                     "technology": "SQL",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"write\", \"ops\": \"C\"}]",
+                      "dp.code.from": "sample_code/fraud/cases/DecisionHistory.kt",
+                      "dp.code.to": "sample_code/fraud/cases/decisions.sql"
                     }
                   }
                 ],
@@ -3316,15 +3772,23 @@
                     "sourceId": "queue-page",
                     "destinationId": "payment-detail-page",
                     "description": "Opens a payment on",
-                    "tags": "Relationship"
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/review/QueuePage.tsx",
+                      "dp.code.to": "sample_code/fraud/review/DetailPage.tsx"
+                    }
                   },
                   {
                     "id": "queue-page--case-endpoint",
                     "sourceId": "queue-page",
                     "destinationId": "case-endpoint",
                     "description": "Lists open cases from",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/review/QueuePage.tsx",
+                      "dp.code.to": "sample_code/fraud/cases/CaseEndpoint.kt"
+                    }
                   }
                 ],
                 "technology": "React"
@@ -3344,8 +3808,12 @@
                     "sourceId": "payment-detail-page",
                     "destinationId": "case-endpoint",
                     "description": "Sends the decision to",
-                    "technology": "JSON, HTTPS",
-                    "tags": "Relationship"
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.code.from": "sample_code/fraud/review/DetailPage.tsx",
+                      "dp.code.to": "sample_code/fraud/cases/CaseEndpoint.kt"
+                    }
                   }
                 ],
                 "technology": "React"
@@ -3429,7 +3897,10 @@
             "destinationId": "nightly-posting-run",
             "description": "Sends the file of incoming payments to",
             "technology": "ISO 20022",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mainframe/batch/nightly_posting.yaml"
+            }
           }
         ],
         "location": "External"
@@ -3489,7 +3960,10 @@
             "destinationId": "push-receiver",
             "description": "Hands notifications to",
             "technology": "HTTPS",
-            "tags": "Relationship"
+            "tags": "Relationship",
+            "properties": {
+              "dp.code.to": "sample_code/mobile/PushReceiver.cs"
+            }
           }
         ],
         "location": "External"

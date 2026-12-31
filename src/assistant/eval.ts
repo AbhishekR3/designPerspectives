@@ -1,5 +1,5 @@
 /**
- * BMO's evaluation (Wave 30): a fixed set of cases per task, run on the demo model and its sample code, scored only on
+ * BMO's evaluation (Wave 30): a fixed set of cases per task, run on a frozen copy of the demo bank and its sample code (`BANK_DIR`), scored only on
  * what dp can check (`evalScore.ts`). `dp bmo eval` runs it: with the canned answers that ship with the cases (no
  * settings, no network: the scorer's own test), or with the configured backend after a combined preview.
  *

@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "0c5c012c0fd9"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "218298ebddba"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,9 +84,9 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="af5e018d6799456f">>>
+<<<DATA name="manifest" fence="73db3f9a70a08904">>>
 dP wrote this manifest. The data blocks after it hold:
-- subject: 2 items, about 2,703 tokens
+- subject: 2 items, about 2,681 tokens
 - objects: 18 items, about 3,010 tokens (budget 36,866 tokens)
 - findings: 1 item, about 58 tokens (budget 7,373 tokens)
 - coupling: 20 items, about 497 tokens (budget 4,423 tokens)
@@ -94,16 +94,24 @@ dP wrote this manifest. The data blocks after it hold:
 - notes: 15 items, about 666 tokens (budget 10,322 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,423 tokens)
 - comments: 1 item, about 87 tokens (budget 7,373 tokens)
-- code: 1 item, about 303 tokens (budget 13,271 tokens)
+- code: 24 items, about 5,278 tokens (budget 13,271 tokens)
 - round: 1 item, about 30 tokens
 
-Left out (3):
+Left out (11):
+- the file sample_code/notifications/listener.ts — budget: only 24 files are read for one question
+- the file sample_code/events/dead_letter_topic.yaml — budget: only 24 files are read for one question
+- the file sample_code/events/outcomes_topic.yaml — budget: only 24 files are read for one question
+- the file sample_code/notifications/router.ts — budget: only 24 files are read for one question
+- the file sample_code/statements/fetch_batch.ts — budget: only 24 files are read for one question
+- the file sample_code/mainframe/batch/month_end_extract.yaml — budget: only 24 files are read for one question
+- the file sample_code/statements/upload.ts — budget: only 24 files are read for one question
+- the file sample_code/statement-store/bucket.tf — budget: only 24 files are read for one question
 - dp.acks of internet-banking-system — left out on purpose: an acknowledgement of a finding names who wrote it
 - dp.links of internet-banking-system — left out on purpose: a link may hold a token
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="af5e018d6799456f">>>
+<<<END DATA fence="73db3f9a70a08904">>>
 
-<<<DATA name="subject" fence="e3180ddf3a515a52">>>
+<<<DATA name="subject" fence="42383afa9bfcce3d">>>
 Object: system internet-banking-system "Internet Banking System"
 Description: Allows customers to view information about their bank accounts, and make payments.
 Owner: Digital Channels team
@@ -185,19 +193,19 @@ Lines (source -> target: what flows):
 - "Mainframe Banking System" -> "Statement Store": "Delivers month-end statements to" [SFTP, Node.js] (id mainframe-banking-system--statement-store)
   kind: data-pipeline
 - "Push Notification Service" -> "Mobile App": "Delivers notifications to" [HTTPS] (id push-notification-service--mobile-app)
-- "Single-Page Application" -> "API Application": "4 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: api-client--api-application, single-page-application--accounts-summary-controller, single-page-application--reset-password-controller, single-page-application--sign-in-controller)
-- "Single-Page Application" -> "Payments Service": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: api-client--payments-service, single-page-application--payments-controller)
-- "Mobile App" -> "API Application": "4 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: mobile-api-client--api-application, mobile-app--accounts-summary-controller, mobile-app--reset-password-controller, mobile-app--sign-in-controller)
-- "Mobile App" -> "Payments Service": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: mobile-api-client--payments-service, mobile-app--payments-controller)
+- "Single-Page Application" -> "API Application": "4 relationships" [JSON/HTTPS] (summarises lower-level relationships: api-client--api-application, single-page-application--accounts-summary-controller, single-page-application--reset-password-controller, single-page-application--sign-in-controller)
+- "Single-Page Application" -> "Payments Service": "2 relationships" [JSON/HTTPS] (summarises lower-level relationships: api-client--payments-service, single-page-application--payments-controller)
+- "Mobile App" -> "API Application": "4 relationships" [JSON/HTTPS] (summarises lower-level relationships: mobile-api-client--api-application, mobile-app--accounts-summary-controller, mobile-app--reset-password-controller, mobile-app--sign-in-controller)
+- "Mobile App" -> "Payments Service": "2 relationships" [JSON/HTTPS] (summarises lower-level relationships: mobile-api-client--payments-service, mobile-app--payments-controller)
 - "API Application" -> "Analytics Platform": "2 relationships" [Kafka, JSON] (summarises lower-level relationships: api-application--event-check, api-application--event-stream)
 - "API Application" -> "Statement Store": "2 relationships" [HTTPS] (summarises lower-level relationships: accounts-summary-controller--download-links, accounts-summary-controller--statement-store)
-- "API Application" -> "Database": "4 relationships" [SQL/TCP, SQL, TCP] (summarises lower-level relationships: security-component--access-log, security-component--database, security-component--sign-in-tables, security-component--user-tables)
+- "API Application" -> "Database": "4 relationships" [SQL/TCP] (summarises lower-level relationships: security-component--access-log, security-component--database, security-component--sign-in-tables, security-component--user-tables)
 - "API Application" -> "Session Cache": "3 relationships" [Redis protocol] (summarises lower-level relationships: security-component--passcode-keys, security-component--session-cache, security-component--session-keys)
-- "API Application" -> "Mainframe Banking System": "2 relationships" [XML/HTTPS, XML, HTTPS] (summarises lower-level relationships: mainframe-banking-system-facade--mainframe-banking-system, mainframe-banking-system-facade--request-router)
+- "API Application" -> "Mainframe Banking System": "2 relationships" [XML/HTTPS] (summarises lower-level relationships: mainframe-banking-system-facade--mainframe-banking-system, mainframe-banking-system-facade--request-router)
 - "API Application" -> "E-mail System": "2 relationships" [SMTP] (summarises lower-level relationships: e-mail-component--e-mail-system, e-mail-component--relay-rules)
 - "Payments Service" -> "Session Cache": "2 relationships" [Redis protocol] (summarises lower-level relationships: payments-controller--session-cache, payments-controller--session-keys)
 - "Payments Service" -> "Mainframe Banking System": "4 relationships" [MQ] (summarises lower-level relationships: payment-orchestrator--mainframe-banking-system, payment-orchestrator--request-router, payment-validator--mainframe-banking-system, payment-validator--request-router)
-- "Payments Service" -> "Fraud Detection System": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: fraud-check-client--fraud-detection-system, fraud-check-client--score-endpoint)
+- "Payments Service" -> "Fraud Detection System": "2 relationships" [JSON/HTTPS] (summarises lower-level relationships: fraud-check-client--fraud-detection-system, fraud-check-client--score-endpoint)
 - "Payments Service" -> "Payment Events": "2 relationships" [Kafka, JSON] (summarises lower-level relationships: event-publisher--payment-events, event-publisher--schema-check)
 - "Notification Service" -> "Payment Events": "3 relationships" [Kafka, JSON] (summarises lower-level relationships: event-listener--failed-messages-topic, event-listener--outcomes-topic, event-listener--payment-events)
 - "Notification Service" -> "E-mail System": "2 relationships" [SMTP] (summarises lower-level relationships: channel-router--e-mail-system, channel-router--relay-rules)
@@ -205,7 +213,7 @@ Lines (source -> target: what flows):
 - "Notification Service" -> "Push Notification Service": "Sends push notifications using" [JSON/HTTPS] (summarises lower-level relationships: channel-router--push-notification-service)
 - "Statement Job" -> "Mainframe Banking System": "Fetches the month-end file of" [SFTP] (summarises lower-level relationships: batch-fetcher--month-end-extract)
 - "Statement Job" -> "Statement Store": "Stores encrypted statements in" [HTTPS] (summarises lower-level relationships: store-uploader--statement-bucket)
-<<<END DATA fence="e3180ddf3a515a52">>>
+<<<END DATA fence="42383afa9bfcce3d">>>
 
 <<<DATA name="objects" fence="30cd1712b554b25c">>>
 Object: container single-page-application "Single-Page Application"
@@ -646,8 +654,374 @@ Started by Sam (architect) on 2026-11-10T09:30:00.000Z:
 Should the mobile app call the API Application directly, or go through the gateway?
 <<<END DATA fence="a5d6f7704b9a0bae">>>
 
-<<<DATA name="code" fence="48517b6130e3a911">>>
+<<<DATA name="code" fence="da7ce38413a6b96a">>>
 File excerpts; values that looked secret are shown as •••
+
+### sample_code/web-client/api-client.ts (31 lines)
+```
+1: /** API Client: the only part of the page that talks to the bank's services. */
+2: 
+3: import { HttpClient } from "@angular/common/http";
+4: import { Injectable, inject } from "@angular/core";
+5: import type { Observable } from "rxjs";
+6: import type { Account, NewPayment, PaymentStatus } from "./models";
+7: 
+8: @Injectable({ providedIn: "root" })
+9: export class ApiClient {
+10:   private readonly http = inject(HttpClient);
+11: 
+12:   signIn(username: string, password: string): Observable<{ ok: boolean }> {
+13:     return this.http.post<{ ok: boolean }>("/api/session", { username, password });
+14:   }
+15: 
+16:   signOut(): Observable<void> {
+17:     return this.http.delete<void>("/api/session");
+18:   }
+19: 
+20:   accounts(): Observable<Account[]> {
+21:     return this.http.get<Account[]>("/api/accounts");
+22:   }
+23: 
+24:   statements(accountId: string): Observable<string[]> {
+25:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`);
+26:   }
+27: 
+28:   pay(payment: NewPayment): Observable<PaymentStatus> {
+29:     return this.http.post<PaymentStatus>("/api/payments", payment);
+30:   }
+31: }
+```
+
+### sample_code/api/AccountsSummaryController.java (37 lines)
+```
+1: package bank.api;
+2: 
+3: import bank.api.MainframeFacade;
+4: import bank.api.SecurityComponent;
+5: import java.util.List;
+6: import org.springframework.web.bind.annotation.*;
+7: 
+8: /** Accounts Summary Controller: the accounts page's data, and the links to past statements. */
+9: @RestController
+10: @RequestMapping("/api/accounts")
+11: public class AccountsSummaryController {
+12:   private final MainframeFacade mainframe;
+13:   private final SecurityComponent security;
+14:   private final StatementLinks statements;
+15: 
+16:   public AccountsSummaryController(MainframeFacade mainframe, SecurityComponent security, StatementLinks statements) {
+17:     this.mainframe = mainframe;
+18:     this.security = security;
+19:     this.statements = statements;
+20:   }
+21: 
+22:   @GetMapping
+23:   public List<MainframeFacade.Balance> summary(@RequestHeader("Authorization") String session) {
+24:     return mainframe.balances(security.customerOf(session));
+25:   }
+26: 
+27:   @GetMapping("/{id}/statements")
+28:   public List<String> statements(@PathVariable String id, @RequestHeader("Authorization") String session) {
+29:     security.requireOwner(session, id);
+30:     return statements.linksFor(id);
+31:   }
+32: 
+33:   /** Signed download links, made by the Statement Store. */
+34:   public interface StatementLinks {
+35:     List<String> linksFor(String accountId);
+36:   }
+37: }
+```
+
+### sample_code/api/ResetPasswordController.java (36 lines)
+```
+1: package bank.api;
+2: 
+3: import bank.api.EmailComponent;
+4: import bank.api.SecurityComponent;
+5: import org.springframework.http.HttpStatus;
+6: import org.springframework.web.bind.annotation.*;
+7: 
+8: /** Reset Password Controller: a link that works once, sent to the address the bank already has. */
+9: @RestController
+10: @RequestMapping("/api/password-resets")
+11: public class ResetPasswordController {
+12:   private final SecurityComponent security;
+13:   private final EmailComponent email;
+14: 
+15:   public ResetPasswordController(SecurityComponent security, EmailComponent email) {
+16:     this.security = security;
+17:     this.email = email;
+18:   }
+19: 
+20:   /** Answers the same whether the customer exists or not, so nobody can find out who banks here. */
+21:   @PostMapping
+22:   @ResponseStatus(HttpStatus.ACCEPTED)
+23:   public void requestReset(@RequestBody ResetRequest request) {
+24:     String code = security.startReset(request.username());
+25:     if (code != null) email.sendResetLink(request.username(), code);
+26:   }
+27: 
+28:   @PutMapping("/{code}")
+29:   public void applyReset(@PathVariable String code, @RequestBody NewPassword body) {
+30:     security.changePassword(code, body.password());
+31:   }
+32: 
+33:   public record ResetRequest(String username) {}
+34: 
+35:   public record NewPassword(String password) {}
+36: }
+```
+
+### sample_code/api/SignInController.java (31 lines; 2 values hidden)
+```
+1: package bank.api;
+2: 
+3: import bank.api.SecurityComponent;
+4: import org.springframework.http.ResponseEntity;
+5: import org.springframework.web.bind.annotation.*;
+6: 
+7: /** Sign In Controller: starts and ends a customer's session. */
+8: @RestController
+9: public class SignInController {
+10:   private final SecurityComponent security;
+11: 
+12:   public SignInController(SecurityComponent security) {
+13:     this.security = security;
+14:   }
+15: 
+16:   @PostMapping("/api/session")
+17:   public ResponseEntity<SignInReply> signIn(@RequestBody SignInRequest request) {
+18:     String session = •••), request.password());
+19:     if (session =••• null) return ResponseEntity.status(401).body(new SignInReply(false, null));
+20:     return ResponseEntity.ok(new SignInReply(true, session));
+21:   }
+22: 
+23:   @DeleteMapping("/api/session")
+24:   public void signOut(@RequestHeader("Authorization") String session) {
+25:     security.endSession(session);
+26:   }
+27: 
+28:   public record SignInRequest(String username, String password) {}
+29: 
+30:   public record SignInReply(boolean ok, String session) {}
+31: }
+```
+
+### sample_code/payments/controller.ts (15 lines)
+```
+1: /** Payments Controller: HTTP entry point for payment requests. */
+2: 
+3: import { Router } from "express";
+4: import { runPayment } from "./orchestrator";
+5: import { sessionUser } from "./session";
+6: import type { PaymentRequest } from "./types";
+7: 
+8: export const payments = Router();
+9: 
+10: payments.post("/api/payments", async (req, res) => {
+11:   const user = await sessionUser(req.header("Authorization"));
+12:   if (!user) return res.status(401).json({ error: "Session expired. Sign in again." });
+13:   const outcome = await runPayment(user, req.body as PaymentRequest);
+14:   res.status(outcome.status === "rejected" ? 422 : 202).json(outcome);
+15: });
+```
+
+### sample_code/mobile/ApiClient.cs (33 lines)
+```
+1: using System.Net.Http;
+2: using System.Net.Http.Json;
+3: using System.Threading.Tasks;
+4: 
+5: namespace Bank.Mobile
+6: {
+7:     /// <summary>API Client: calls the same API as the web app, with the session from the phone's secure storage.</summary>
+8:     public class ApiClient
+9:     {
+10:         private readonly HttpClient http;
+11:         private readonly SecureStore store;
+12: 
+13:         public ApiClient(HttpClient http, SecureStore store)
+14:         {
+15:             this.http = http;
+16:             this.store = store;
+17:         }
+18: 
+19:         public async Task<T> Get<T>(string path)
+20:         {
+21:             http.DefaultRequestHeaders.Remove("Authorization");
+22:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+23:             return await http.GetFromJsonAsync<T>(path);
+24:         }
+25: 
+26:         public async Task<HttpResponseMessage> Post(string path, object body)
+27:         {
+28:             http.DefaultRequestHeaders.Remove("Authorization");
+29:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+30:             return await http.PostAsJsonAsync(path, body);
+31:         }
+32:     }
+33: }
+```
+
+### sample_code/stream/check_event.py (10 lines)
+```
+1: """Event Check: keeps an event out of the topic when it lacks a field the nightly job needs."""
+2: 
+3: NEEDED = ("event_id", "type", "ts", "user_id")
+4: 
+5: 
+6: def problems(event: dict) -> list[str]:
+7:     missing = [f"{name} is missing" for name in NEEDED if not event.get(name)]
+8:     if "balance" in event:
+9:         missing.append("a balance does not belong in a usage event")
+10:     return missing
+```
+
+### sample_code/statement-store/download_links.ts (14 lines)
+```
+1: /** Download Links: signs an address for one statement that works for five minutes. */
+2: 
+3: import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+4: import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+5: 
+6: const BUCKET = "bigbank-ib-statements";
+7: const VALID_SECONDS = 300;
+8: const s3 = new S3Client({});
+9: 
+10: /** `period`: the month of the statement, like 2026-10. */
+11: export function downloadLink(account: string, period: string): Promise<string> {
+12:   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error(`Not a month: ${period}`);
+13:   return getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: `${account}/${period}.pdf.enc` }), { expiresIn: VALID_SECONDS });
+14: }
+```
+
+### sample_code/api/SecurityComponent.java (57 lines; 1 value hidden)
+```
+1: package bank.api;
+2: 
+3: import bank.api.UserStore;
+4: import java.util.UUID;
+5: import org.springframework.security.crypto.password.PasswordEncoder;
+6: import org.springframework.stereotype.Component;
+7: 
+8: /** Security Component: signing in, sessions and password changes. */
+9: @Component
+10: public class SecurityComponent {
+11:   private final UserStore users;
+12:   private final SessionCache sessions;
+13:   private final PasswordEncoder passwords;
+14: 
+15:   public SecurityComponent(UserStore users, SessionCache sessions, PasswordEncoder passwords) {
+16:     this.users = users;
+17:     this.sessions = •••;
+18:     this.passwords = passwords;
+19:   }
+20: 
+21:   /** The new session's ID, or null when the customer or the password is wrong. Both are written to the access log. */
+22:   public String authenticate(String username, String password) {
+23:     UserStore.User user = users.find(username);
+24:     boolean ok = user != null && passwords.matches(password, user.passwordHash());
+25:     users.logAccess(username, ok);
+26:     return ok ? sessions.start(user.id()) : null;
+27:   }
+28: 
+29:   public String customerOf(String session) {
+30:     return sessions.customer(session);
+31:   }
+32: 
+33:   public void requireOwner(String session, String accountId) {
+34:     if (!users.owns(customerOf(session), accountId)) throw new SecurityException("Not your account.");
+35:   }
+36: 
+37:   public void endSession(String session) {
+38:     sessions.end(session);
+39:   }
+40: 
+41:   public String startReset(String username) {
+42:     return users.find(username) == null ? null : sessions.startReset(username, UUID.randomUUID().toString());
+43:   }
+44: 
+45:   public void changePassword(String code, String password) {
+46:     users.setPassword(sessions.useReset(code), passwords.encode(password));
+47:   }
+48: 
+49:   /** What the Session Cache does for this service. */
+50:   public interface SessionCache {
+51:     String start(String customerId);
+52:     String customer(String session);
+53:     void end(String session);
+54:     String startReset(String username, String code);
+55:     String useReset(String code);
+56:   }
+57: }
+```
+
+### sample_code/database/access_log.sql (9 lines)
+```
+1: -- Access log: who tried to sign in, when, and whether it worked. Rows are only ever added.
+2: create table access_log (
+3:   id        number        generated always as identity primary key,
+4:   username  varchar2(64)  not null,
+5:   outcome   varchar2(10)  not null check (outcome in ('ok', 'refused', 'locked')),
+6:   at        timestamp     not null
+7: )
+8: partition by range (at) interval (numtoyminterval(1, 'MONTH'))
+9: (partition first_month values less than (timestamp '2025-01-01 00:00:00'));
+```
+
+### sample_code/database/logins.sql (9 lines)
+```
+1: -- Sign-in tables: kept apart from the users, so that few people and programs can read them.
+2: create table logins (
+3:   user_id        number         primary key references users (user_id),
+4:   password_hash  varchar2(128)  not null, -- salted; the password itself is never stored
+5:   passcode_seed  varchar2(128),
+6:   failed_count   number(3)      default 0 not null,
+7:   locked_until   timestamp,
+8:   last_login     timestamp
+9: );
+```
+
+### sample_code/database/users.sql (13 lines)
+```
+1: -- User tables: one row per customer who uses internet banking, and the accounts each may see.
+2: create table users (
+3:   user_id     number        primary key,
+4:   username    varchar2(64)  not null unique,
+5:   email       varchar2(254) not null,
+6:   created_at  timestamp     default systimestamp not null
+7: );
+8: 
+9: create table user_accounts (
+10:   user_id     number        not null references users (user_id),
+11:   account_id  varchar2(20)  not null, -- the mainframe's account number; balances are never copied here
+12:   primary key (user_id, account_id)
+13: );
+```
+
+### sample_code/session-cache/passcodes.yaml (8 lines)
+```
+1: # Passcode keys: one-time passcodes and password reset codes. Each works once and is then deleted.
+2: keys:
+3:   - key: "passcode:<customer>"
+4:     expires: 5m
+5:     tries: 3
+6:   - key: "reset:<code>"
+7:     expires: 15m
+8:     tries: 1
+```
+
+### sample_code/session-cache/sessions.yaml (7 lines)
+```
+1: # Session keys: one per signed-in customer.
+2: key: "session:<id>"
+3: value: customer ID
+4: expires: 15m
+5: renewed: on every request
+6: written_by: API Application
+7: read_by: [API Application, Payments Service]
+```
 
 ### sample_code/api/MainframeFacade.java (26 lines)
 ```
@@ -678,7 +1052,195 @@ File excerpts; values that looked secret are shown as •••
 25:   public record BalanceList(List<Balance> accounts) {}
 26: }
 ```
-<<<END DATA fence="48517b6130e3a911">>>
+
+### sample_code/mainframe/gateway/MSGROUTE.cbl (17 lines)
+```
+1:       * REQUEST ROUTER: READS A REQUEST AND STARTS THE PROGRAM FOR IT.
+2:        IDENTIFICATION DIVISION.
+3:        PROGRAM-ID. MSGROUTE.
+4:        DATA DIVISION.
+5:        WORKING-STORAGE SECTION.
+6:        01  WS-REQUEST-TYPE        PIC X(12).
+7:        LINKAGE SECTION.
+8:        01  LK-MESSAGE             PIC X(2048).
+9:        PROCEDURE DIVISION USING LK-MESSAGE.
+10:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
+11:            EVALUATE WS-REQUEST-TYPE
+12:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
+13:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
+14:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
+15:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
+16:            END-EVALUATE.
+17:            GOBACK.
+```
+
+### sample_code/api/EmailComponent.java (23 lines)
+```
+1: package bank.api;
+2: 
+3: import org.springframework.mail.SimpleMailMessage;
+4: import org.springframework.mail.javamail.JavaMailSender;
+5: import org.springframework.stereotype.Component;
+6: 
+7: /** E-mail Component: the last e-mails that do not go through the Notification Service yet. */
+8: @Component
+9: public class EmailComponent {
+10:   private final JavaMailSender mail;
+11: 
+12:   public EmailComponent(JavaMailSender mail) {
+13:     this.mail = mail;
+14:   }
+15: 
+16:   public void sendResetLink(String to, String code) {
+17:     SimpleMailMessage message = new SimpleMailMessage();
+18:     message.setTo(to);
+19:     message.setSubject("Reset your password");
+20:     message.setText("Open https://bigbank.example/reset/" + code + " within 15 minutes. The link works once.");
+21:     mail.send(message);
+22:   }
+23: }
+```
+
+### sample_code/mail/relay_rules.yaml (11 lines)
+```
+1: # Relay Rules: who may send, how fast, and where it goes.
+2: listen: smtp.internal.bigbank.example:587
+3: senders:
+4:   - name: api-application
+5:     from: security@bigbank.example
+6:     per_minute: 600
+7:   - name: notification-service
+8:     from: news@bigbank.example
+9:     per_minute: 6000
+10: undelivered: bounces@bigbank.example
+11: retry: [1m, 10m, 1h, 6h]
+```
+
+### sample_code/payments/orchestrator.ts (21 lines)
+```
+1: /** Payment Orchestrator: validate, fraud-check, submit, publish. */
+2: 
+3: import { fraudScore } from "./fraud-client";
+4: import { submitToMainframe } from "./mainframe";
+5: import { publishOutcome } from "./publisher";
+6: import type { PaymentOutcome, PaymentRequest } from "./types";
+7: import { validate } from "./validator";
+8: 
+9: const HOLD_THRESHOLD = 0.8;
+10: 
+11: export async function runPayment(user: string, payment: PaymentRequest): Promise<PaymentOutcome> {
+12:   const paymentId = payment.idempotencyKey;
+13:   const problem = await validate(user, payment);
+14:   if (problem) return publishOutcome({ paymentId, status: "rejected", reason: problem });
+15: 
+16:   const score = await fraudScore(payment);
+17:   if (score >= HOLD_THRESHOLD) return publishOutcome({ paymentId, status: "held-for-review" });
+18: 
+19:   const mainframeReference = await submitToMainframe(payment);
+20:   return publishOutcome({ paymentId, status: "completed", mainframeReference });
+21: }
+```
+
+### sample_code/payments/validator.ts (14 lines)
+```
+1: /** Payment Validator: limits, payee details and available balance. */
+2: 
+3: import { availableBalance } from "./mainframe";
+4: import type { PaymentRequest } from "./types";
+5: 
+6: const DAILY_LIMIT_PENCE = 25_000_00;
+7: 
+8: export async function validate(user: string, p: PaymentRequest): Promise<string | null> {
+9:   if (p.amountPence <= 0) return "The amount must be more than zero.";
+10:   if (p.amountPence > DAILY_LIMIT_PENCE) return "The amount is over the daily limit.";
+11:   if (!/^\d{6}$/.test(p.payeeSortCode) || !/^\d{8}$/.test(p.payeeAccount)) return "The payee details are not valid.";
+12:   if ((await availableBalance(user, p.accountId)) < p.amountPence) return "Not enough money in the account.";
+13:   return null;
+14: }
+```
+
+### sample_code/payments/fraud-client.ts (19 lines)
+```
+1: /** Fraud Check Client: asks the Fraud Detection System for a risk score. */
+2: 
+3: import type { PaymentRequest } from "./types";
+4: 
+5: const TIMEOUT_MS = 300;
+6: const FALLBACK_SCORE = 0.5; // used when the fraud system does not answer in time
+7: 
+8: export async function fraudScore(p: PaymentRequest): Promise<number> {
+9:   try {
+10:     const res = await fetch(`${process.env.FRAUD_URL}/v1/score`, {
+11:       method: "POST",
+12:       body: JSON.stringify({ account: p.accountId, amountPence: p.amountPence, payee: `${p.payeeSortCode}-${p.payeeAccount}` }),
+13:       signal: AbortSignal.timeout(TIMEOUT_MS),
+14:     });
+15:     return ((await res.json()) as { score: number }).score;
+16:   } catch {
+17:     return FALLBACK_SCORE;
+18:   }
+19: }
+```
+
+### sample_code/fraud/scoring/score_endpoint.py (17 lines)
+```
+1: """Score Endpoint: takes one payment and answers with a score from 0 to 1, within 100 ms."""
+2: 
+3: from fastapi import FastAPI
+4: 
+5: from .features import build_features
+6: from .hold import decide
+7: from .rules_client import model_score, rule_score
+8: 
+9: app = FastAPI()
+10: 
+11: 
+12: @app.post("/v1/score")
+13: async def score(payment: dict) -> dict:
+14:     features = build_features(payment)
+15:     total = max(await rule_score(features), await model_score(features))
+16:     await decide(payment, total)
+17:     return {"score": round(total, 2)}
+```
+
+### sample_code/payments/publisher.ts (14 lines)
+```
+1: /** Event Publisher: writes payment outcomes to the Payment Events topic. */
+2: 
+3: import { Kafka } from "kafkajs";
+4: import type { PaymentOutcome } from "./types";
+5: 
+6: const producer = new Kafka({ brokers: (process.env.KAFKA_BROKERS ?? "").split(",") }).producer();
+7: 
+8: export async function publishOutcome(outcome: PaymentOutcome): Promise<PaymentOutcome> {
+9:   await producer.send({
+10:     topic: "payments.outcomes.v1",
+11:     messages: [{ key: outcome.paymentId, value: JSON.stringify({ type: `payment.${outcome.status}`, ...outcome }) }],
+12:   });
+13:   return outcome;
+14: }
+```
+
+### sample_code/events/schema_check.ts (16 lines)
+```
+1: /** Schema Check: the broker runs this before it takes a message, so a wrong one never reaches a consumer. */
+2: 
+3: import Ajv from "ajv";
+4: import schema from "../payments/events.schema.json";
+5: 
+6: const valid = new Ajv({ allErrors: true }).compile(schema);
+7: 
+8: export function checkMessage(value: Buffer): string[] {
+9:   let message: unknown;
+10:   try {
+11:     message = JSON.parse(value.toString());
+12:   } catch {
+13:     return ["The message is not JSON."];
+14:   }
+15:   return valid(message) ? [] : (valid.errors ?? []).map((e) => `${e.instancePath || "the message"} ${e.message}`);
+16: }
+```
+<<<END DATA fence="da7ce38413a6b96a">>>
 
 <<<DATA name="round" fence="42046b2390119d63">>>
 This round is about the software system "Internet Banking System" (internet-banking-system).

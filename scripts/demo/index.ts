@@ -3,15 +3,18 @@
 import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
 import type { Workspace } from "../../src/core/workspace.js";
 import { addClients } from "./clients.js";
-import { kit, lineBetween } from "./kit.js";
+import { buildIndex } from "../../src/core/modelEdits.js";
+import { fillCodeEnds, kit, lineBetween } from "./kit.js";
 import { addStores } from "./stores.js";
 import { addSystems } from "./systems.js";
 
 export function addInsides(ws: Workspace, sc: Sidecar): void {
+  const before = new Set(buildIndex(ws).relationships.keys());
   const k = kit(ws, sc);
   addClients(k);
   const stores = addStores(k);
   const { fraud, main, atm, mail } = addSystems(k);
+  fillCodeEnds(ws, before);
   const line = (from: string, to: string) => lineBetween(ws, from, to);
   const [spa, reset, accounts, security] = ["single-page-application", "reset-password-controller", "accounts-summary-controller", "security-component"];
 

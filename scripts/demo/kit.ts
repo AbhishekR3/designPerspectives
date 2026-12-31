@@ -129,6 +129,23 @@ export function kit(ws: Workspace, sc: Sidecar): Kit {
   };
 }
 
+/**
+ * Where each call leaves and arrives in the code: the main file of the component at that end, for each line that does not say it yet, so that the
+ * code diagrams draw every line to a file. A line of make-demo.ts between two parts with code is left alone: there dP finds the file by the imports (but for
+ * the Java files of the API Application: they are in one package, where no import is needed).
+ */
+export function fillCodeEnds(ws: Workspace, before: ReadonlySet<string>): void {
+  const idx = ops.buildIndex(ws);
+  const mainFile = (id: string) => (ops.getJson(idx.el(id), ops.CODE_KEY) as string[])[0];
+  for (const [id, r] of idx.relationships) {
+    const [from, to] = [mainFile(r.sourceId), mainFile(r.destinationId)];
+    if (before.has(id) && from && to && !from.endsWith(".java")) continue;
+    const set = ops.relationshipSummary(r);
+    const patch = { ...(from && !set.codeFrom ? { codeFrom: from } : {}), ...(to && !set.codeTo ? { codeTo: to } : {}) };
+    if (Object.keys(patch).length) ops.updateRelationship(ws, id, patch);
+  }
+}
+
 /** A line of the model by its two ends, for one that make-demo.ts drew. */
 export function lineBetween(ws: Workspace, from: string, to: string): string {
   const found = [...ops.buildIndex(ws).relationships.values()].filter((r) => r.sourceId === from && r.destinationId === to);

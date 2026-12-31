@@ -72,16 +72,16 @@ Material for this task follows, in 10 data blocks.
 
 
 
-<<<DATA name="manifest" fence="7bd1b20aaf26f205">>>
+<<<DATA name="manifest" fence="e45992cd88cfa10d">>>
 dP wrote this manifest. The data blocks after it hold:
-- subject: 1 item, about 3,641 tokens
-- objects: 10 items, about 585 tokens (budget 29,630 tokens)
+- subject: 1 item, about 3,639 tokens
+- objects: 10 items, about 641 tokens (budget 29,630 tokens)
 - findings: 1 item, about 45 tokens (budget 11,852 tokens)
 - coupling: 7 items, about 237 tokens (budget 5,926 tokens)
 - decisions: 3 items, about 532 tokens (budget 11,852 tokens)
 - notes: 8 items, about 339 tokens (budget 11,852 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,444 tokens)
-- code: 7 items, about 2,486 tokens (budget 44,445 tokens)
+- code: 18 items, about 4,320 tokens (budget 44,445 tokens)
 - to-check: 12 items, about 1,064 tokens
 
 Left out (5):
@@ -90,9 +90,9 @@ Left out (5):
 - dp.run.url of api-application — left out on purpose: the address a service runs at
 - dp.sensitive of api-application — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a review does not read them
-<<<END DATA fence="7bd1b20aaf26f205">>>
+<<<END DATA fence="e45992cd88cfa10d">>>
 
-<<<DATA name="subject" fence="88de2f0fc3617394">>>
+<<<DATA name="subject" fence="435f8071899bafbe">>>
 Object: container api-application "API Application"
 Inside: internet-banking-system "Internet Banking System"
 Description: Provides Internet banking functionality via a JSON/HTTPS API.
@@ -178,11 +178,11 @@ Relationships (ID: source -> target, what flows [technology]):
 - single-page-application--sign-in-controller single-page-application -> sign-in-controller "Makes API calls to" [JSON/HTTPS]
 - single-page-application--accounts-summary-controller single-page-application -> accounts-summary-controller "Makes API calls to" [JSON/HTTPS]
 - single-page-application--reset-password-controller single-page-application -> reset-password-controller "Makes API calls to" [JSON/HTTPS]
-- api-client--api-application api-client -> api-application "Signs in, and asks for balances and statements from" [JSON, HTTPS]
+- api-client--api-application api-client -> api-application "Signs in, and asks for balances and statements from" [JSON/HTTPS]
 - mobile-app--sign-in-controller mobile-app -> sign-in-controller "Makes API calls to" [JSON/HTTPS]
 - mobile-app--accounts-summary-controller mobile-app -> accounts-summary-controller "Makes API calls to" [JSON/HTTPS]
 - mobile-app--reset-password-controller mobile-app -> reset-password-controller "Makes API calls to" [JSON/HTTPS]
-- mobile-api-client--api-application mobile-api-client -> api-application "Signs in, and asks for balances from" [JSON, HTTPS]
+- mobile-api-client--api-application mobile-api-client -> api-application "Signs in, and asks for balances from" [JSON/HTTPS]
 - api-application--event-stream api-application -> event-stream "Publishes usage events to" [Kafka, JSON]
 - api-application--monitoring-platform api-application -> monitoring-platform "Sends metrics, logs and traces to" [OpenTelemetry]
 - api-application--event-check api-application -> event-check "Sends usage events through" [Kafka, JSON]
@@ -194,13 +194,13 @@ Relationships (ID: source -> target, what flows [technology]):
 - reset-password-controller--e-mail-component reset-password-controller -> e-mail-component "Sends the reset link with"
 - security-component--database security-component -> database "Reads from and writes to" [SQL/TCP] (data: creates, reads and updates "users"; creates, reads and updates "logins"; writes "access_log" (letters not chosen))
 - security-component--session-cache security-component -> session-cache "Stores sessions and one-time passcodes in" [Redis protocol]
-- security-component--user-tables security-component -> user-tables "Looks up customers in" [SQL, TCP]
-- security-component--sign-in-tables security-component -> sign-in-tables "Reads and changes password hashes in" [SQL, TCP]
-- security-component--access-log security-component -> access-log "Adds each sign-in to" [SQL, TCP]
+- security-component--user-tables security-component -> user-tables "Looks up customers in" [SQL/TCP]
+- security-component--sign-in-tables security-component -> sign-in-tables "Reads and changes password hashes in" [SQL/TCP]
+- security-component--access-log security-component -> access-log "Adds each sign-in to" [SQL/TCP]
 - security-component--session-keys security-component -> session-keys "Starts and ends sessions in" [Redis protocol]
 - security-component--passcode-keys security-component -> passcode-keys "Keeps passcodes and reset codes in" [Redis protocol]
 - mainframe-banking-system-facade--mainframe-banking-system mainframe-banking-system-facade -> mainframe-banking-system "Makes API calls to" [XML/HTTPS]
-- mainframe-banking-system-facade--request-router mainframe-banking-system-facade -> request-router "Asks for balances through" [XML, HTTPS]
+- mainframe-banking-system-facade--request-router mainframe-banking-system-facade -> request-router "Asks for balances through" [XML/HTTPS]
 - e-mail-component--e-mail-system e-mail-component -> e-mail-system "Sends e-mail using"
 - e-mail-component--relay-rules e-mail-component -> relay-rules "Sends the reset link to" [SMTP]
 - mainframe-banking-system--statement-store mainframe-banking-system -> statement-store "Delivers month-end statements to" [SFTP, Node.js]
@@ -210,9 +210,9 @@ Tag groups (name: values):
 - Lifecycle: Planned, Live, Deprecated
 - Tier: Tier 1, Tier 2, Tier 3
 - Hosting: Cloud, On-premises, Third party
-<<<END DATA fence="88de2f0fc3617394">>>
+<<<END DATA fence="435f8071899bafbe">>>
 
-<<<DATA name="objects" fence="bc8339a011d773fe">>>
+<<<DATA name="objects" fence="f4c094bb27794d5b">>>
 Object: component mainframe-banking-system-facade "Mainframe Banking System Facade"
 Characteristics:
 - {"name":"Testability","rating":2,"note":"Needs a mainframe test region"}
@@ -241,6 +241,7 @@ From: single-page-application "Single-Page Application"
 To: sign-in-controller "Sign In Controller"
 Label: "Makes API calls to"
 Technology: JSON/HTTPS
+Arrives in the destination in: sample_code/api/SignInController.java
 Endpoints: POST /api/session, DELETE /api/session
 
 Relationship: single-page-application--accounts-summary-controller
@@ -248,6 +249,7 @@ From: single-page-application "Single-Page Application"
 To: accounts-summary-controller "Accounts Summary Controller"
 Label: "Makes API calls to"
 Technology: JSON/HTTPS
+Arrives in the destination in: sample_code/api/AccountsSummaryController.java
 Endpoints: GET /api/accounts, GET /api/accounts/:id, GET /api/accounts/:id/statements
 
 Relationship: single-page-application--reset-password-controller
@@ -255,6 +257,7 @@ From: single-page-application "Single-Page Application"
 To: reset-password-controller "Reset Password Controller"
 Label: "Makes API calls to"
 Technology: JSON/HTTPS
+Arrives in the destination in: sample_code/api/ResetPasswordController.java
 Endpoints: POST /api/password-resets
 
 Relationship: api-application--event-stream
@@ -271,7 +274,7 @@ Label: "Makes API calls to"
 Technology: XML/HTTPS
 Leaves the source in: sample_code/api/MainframeFacade.java
 Endpoints: GET /accounts/:id/balance
-<<<END DATA fence="bc8339a011d773fe">>>
+<<<END DATA fence="f4c094bb27794d5b">>>
 
 <<<DATA name="findings" fence="813dc586abe90145">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
@@ -367,7 +370,7 @@ Sticky notes, written by people who edit the model (cite one with kind "sticky" 
 See the runbook before changing them.
 <<<END DATA fence="2192db9b62d1e690">>>
 
-<<<DATA name="code" fence="d3aa0cc70aaedd0c">>>
+<<<DATA name="code" fence="d496319a7a9eefb7">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SignInController.java (31 lines; 2 values hidden)
@@ -643,7 +646,213 @@ File excerpts; values that looked secret are shown as •••
 36:   }
 37: }
 ```
-<<<END DATA fence="d3aa0cc70aaedd0c">>>
+
+### sample_code/web-client/api-client.ts (31 lines)
+```
+1: /** API Client: the only part of the page that talks to the bank's services. */
+2: 
+3: import { HttpClient } from "@angular/common/http";
+4: import { Injectable, inject } from "@angular/core";
+5: import type { Observable } from "rxjs";
+6: import type { Account, NewPayment, PaymentStatus } from "./models";
+7: 
+8: @Injectable({ providedIn: "root" })
+9: export class ApiClient {
+10:   private readonly http = inject(HttpClient);
+11: 
+12:   signIn(username: string, password: string): Observable<{ ok: boolean }> {
+13:     return this.http.post<{ ok: boolean }>("/api/session", { username, password });
+14:   }
+15: 
+16:   signOut(): Observable<void> {
+17:     return this.http.delete<void>("/api/session");
+18:   }
+19: 
+20:   accounts(): Observable<Account[]> {
+21:     return this.http.get<Account[]>("/api/accounts");
+22:   }
+23: 
+24:   statements(accountId: string): Observable<string[]> {
+25:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`);
+26:   }
+27: 
+28:   pay(payment: NewPayment): Observable<PaymentStatus> {
+29:     return this.http.post<PaymentStatus>("/api/payments", payment);
+30:   }
+31: }
+```
+
+### sample_code/mobile/ApiClient.cs (33 lines)
+```
+1: using System.Net.Http;
+2: using System.Net.Http.Json;
+3: using System.Threading.Tasks;
+4: 
+5: namespace Bank.Mobile
+6: {
+7:     /// <summary>API Client: calls the same API as the web app, with the session from the phone's secure storage.</summary>
+8:     public class ApiClient
+9:     {
+10:         private readonly HttpClient http;
+11:         private readonly SecureStore store;
+12: 
+13:         public ApiClient(HttpClient http, SecureStore store)
+14:         {
+15:             this.http = http;
+16:             this.store = store;
+17:         }
+18: 
+19:         public async Task<T> Get<T>(string path)
+20:         {
+21:             http.DefaultRequestHeaders.Remove("Authorization");
+22:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+23:             return await http.GetFromJsonAsync<T>(path);
+24:         }
+25: 
+26:         public async Task<HttpResponseMessage> Post(string path, object body)
+27:         {
+28:             http.DefaultRequestHeaders.Remove("Authorization");
+29:             http.DefaultRequestHeaders.Add("Authorization", await store.Session());
+30:             return await http.PostAsJsonAsync(path, body);
+31:         }
+32:     }
+33: }
+```
+
+### sample_code/stream/check_event.py (10 lines)
+```
+1: """Event Check: keeps an event out of the topic when it lacks a field the nightly job needs."""
+2: 
+3: NEEDED = ("event_id", "type", "ts", "user_id")
+4: 
+5: 
+6: def problems(event: dict) -> list[str]:
+7:     missing = [f"{name} is missing" for name in NEEDED if not event.get(name)]
+8:     if "balance" in event:
+9:         missing.append("a balance does not belong in a usage event")
+10:     return missing
+```
+
+### sample_code/statement-store/download_links.ts (14 lines)
+```
+1: /** Download Links: signs an address for one statement that works for five minutes. */
+2: 
+3: import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+4: import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+5: 
+6: const BUCKET = "bigbank-ib-statements";
+7: const VALID_SECONDS = 300;
+8: const s3 = new S3Client({});
+9: 
+10: /** `period`: the month of the statement, like 2026-10. */
+11: export function downloadLink(account: string, period: string): Promise<string> {
+12:   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error(`Not a month: ${period}`);
+13:   return getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: `${account}/${period}.pdf.enc` }), { expiresIn: VALID_SECONDS });
+14: }
+```
+
+### sample_code/database/users.sql (13 lines)
+```
+1: -- User tables: one row per customer who uses internet banking, and the accounts each may see.
+2: create table users (
+3:   user_id     number        primary key,
+4:   username    varchar2(64)  not null unique,
+5:   email       varchar2(254) not null,
+6:   created_at  timestamp     default systimestamp not null
+7: );
+8: 
+9: create table user_accounts (
+10:   user_id     number        not null references users (user_id),
+11:   account_id  varchar2(20)  not null, -- the mainframe's account number; balances are never copied here
+12:   primary key (user_id, account_id)
+13: );
+```
+
+### sample_code/database/logins.sql (9 lines)
+```
+1: -- Sign-in tables: kept apart from the users, so that few people and programs can read them.
+2: create table logins (
+3:   user_id        number         primary key references users (user_id),
+4:   password_hash  varchar2(128)  not null, -- salted; the password itself is never stored
+5:   passcode_seed  varchar2(128),
+6:   failed_count   number(3)      default 0 not null,
+7:   locked_until   timestamp,
+8:   last_login     timestamp
+9: );
+```
+
+### sample_code/database/access_log.sql (9 lines)
+```
+1: -- Access log: who tried to sign in, when, and whether it worked. Rows are only ever added.
+2: create table access_log (
+3:   id        number        generated always as identity primary key,
+4:   username  varchar2(64)  not null,
+5:   outcome   varchar2(10)  not null check (outcome in ('ok', 'refused', 'locked')),
+6:   at        timestamp     not null
+7: )
+8: partition by range (at) interval (numtoyminterval(1, 'MONTH'))
+9: (partition first_month values less than (timestamp '2025-01-01 00:00:00'));
+```
+
+### sample_code/session-cache/sessions.yaml (7 lines)
+```
+1: # Session keys: one per signed-in customer.
+2: key: "session:<id>"
+3: value: customer ID
+4: expires: 15m
+5: renewed: on every request
+6: written_by: API Application
+7: read_by: [API Application, Payments Service]
+```
+
+### sample_code/session-cache/passcodes.yaml (8 lines)
+```
+1: # Passcode keys: one-time passcodes and password reset codes. Each works once and is then deleted.
+2: keys:
+3:   - key: "passcode:<customer>"
+4:     expires: 5m
+5:     tries: 3
+6:   - key: "reset:<code>"
+7:     expires: 15m
+8:     tries: 1
+```
+
+### sample_code/mainframe/gateway/MSGROUTE.cbl (17 lines)
+```
+1:       * REQUEST ROUTER: READS A REQUEST AND STARTS THE PROGRAM FOR IT.
+2:        IDENTIFICATION DIVISION.
+3:        PROGRAM-ID. MSGROUTE.
+4:        DATA DIVISION.
+5:        WORKING-STORAGE SECTION.
+6:        01  WS-REQUEST-TYPE        PIC X(12).
+7:        LINKAGE SECTION.
+8:        01  LK-MESSAGE             PIC X(2048).
+9:        PROCEDURE DIVISION USING LK-MESSAGE.
+10:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
+11:            EVALUATE WS-REQUEST-TYPE
+12:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
+13:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
+14:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
+15:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
+16:            END-EVALUATE.
+17:            GOBACK.
+```
+
+### sample_code/mail/relay_rules.yaml (11 lines)
+```
+1: # Relay Rules: who may send, how fast, and where it goes.
+2: listen: smtp.internal.bigbank.example:587
+3: senders:
+4:   - name: api-application
+5:     from: security@bigbank.example
+6:     per_minute: 600
+7:   - name: notification-service
+8:     from: news@bigbank.example
+9:     per_minute: 6000
+10: undelivered: bounces@bigbank.example
+11: retry: [1m, 10m, 1h, 6h]
+```
+<<<END DATA fence="d496319a7a9eefb7">>>
 
 <<<DATA name="to-check" fence="a639f4f09d9e90ce">>>
 ### list:no-clear-job
