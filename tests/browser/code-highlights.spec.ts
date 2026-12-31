@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { expect, openDiagram, test, type Server } from "./fixtures.js";
 
 const CONNECTOR = "connector-mainframe-banking-system--statement-store";
@@ -46,7 +46,7 @@ async function tabTo(page: Page, target: Locator, key = "Tab"): Promise<void> {
 
 test.describe("on the demo with its history", () => {
   test.beforeEach(async ({ page, server }) => {
-    writeDemoHistory(server.root, readDemoHistory(DEMO_DIR)!);
+    writeDemoHistory(server.root, readDemoHistory(BANK_DIR)!);
     await page.reload();
   });
 

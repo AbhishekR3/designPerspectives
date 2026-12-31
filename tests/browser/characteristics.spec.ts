@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
 import { api, callAs, expect, node, openDiagram, openPart, plain, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
@@ -1201,7 +1201,7 @@ const exported = plain.extend<object, { sites: { dated: string; undated: string 
       if (!exportAssetsDir()) return use(null);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-chars-"));
       const root = path.join(dir, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       const make = async (name: string, date?: string) => {
         const result = await exportHtml({ root, out: path.join(dir, name), ...(date ? { date } : {}) });

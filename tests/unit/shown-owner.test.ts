@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { diffMarkdown } from "../../src/core/cliReports.js";
 import { diffModels } from "../../src/core/diff.js";
-import { Project, DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR, Project } from "../../src/core/project.js";
 import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
 import { materialise } from "../../src/export/materialise.js";
 import { parseChoices } from "../../src/export/exportHtml.js";
@@ -125,7 +125,7 @@ describe("with the demo, through the API", () => {
 
   it("backtracking from a stage does not see a changed system owner as a change to its component", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, Date.parse("2026-11-15T12:00:00Z"))).toBe(5);
+    expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!, Date.parse("2026-11-15T12:00:00Z"))).toBe(5);
     const c = client(dir);
     const url = "/api/backtrack?connector=mainframe-banking-system--statement-store&stage=8&days=365";
     const first = await ok(c.get(url));

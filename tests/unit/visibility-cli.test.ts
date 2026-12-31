@@ -7,7 +7,7 @@ import { defaultSettings } from "../../src/assistant/settings.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { exportCsv } from "../../src/core/exportCsv.js";
 import * as ops from "../../src/core/modelEdits.js";
-import { initProject, Project } from "../../src/core/project.js";
+import { BANK_DIR, initProject, Project } from "../../src/core/project.js";
 import { changeRules } from "../../src/core/rules/settings.js";
 import { acceptRoles, presetRoles, rolesPath, saveRoles, serializeRoles } from "../../src/core/roles.js";
 import { sightOf } from "../../src/core/visibleModel.js";
@@ -71,7 +71,7 @@ describe("the demo, exported for a role that cannot see two of its systems", () 
   /** The demo with everything it ships, two of its parts tagged, and the names and IDs of all that is hidden then. */
   function demo(): { root: string; words: string[] } {
     const root = tmpDir();
-    initProject(root, { demo: true });
+    initProject(root, { demo: true, from: BANK_DIR });
     const p = new Project(root);
     p.edit((ws, sc) => {
       sc.tagGroups.push({ name: "Access", values: ["Closed", "Open"].map((name) => ({ name, color: "#aabbcc" })) });

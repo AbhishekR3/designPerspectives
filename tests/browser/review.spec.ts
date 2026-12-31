@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { createApp } from "../../src/server/app.js";
 import type { ChecklistItem, ChecklistResponse, CommentList, DesignReviewRequest, DesignReviewResponse, FindingsResponse } from "../../src/shared/types.js";
@@ -659,7 +659,7 @@ plain.describe("a static export with the checklist", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-review-export-"));
     try {
       const root = path.join(dir, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       const made = await answeredReview(root);
       const out = path.join(dir, "site");

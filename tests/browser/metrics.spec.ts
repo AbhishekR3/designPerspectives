@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse, ScanMetricsResponse } from "../../src/shared/types.js";
 import { api, expect, node, openDiagram, openTab, plain, test } from "./fixtures.js";
@@ -317,7 +317,7 @@ const exported = plain.extend<object, { sites: { without: string; with: string }
       if (!exportAssetsDir()) return use(null);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-metrics-"));
       const root = path.join(dir, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       const sidecar = path.join(root, "architecture", "designperspectives.json");
       const data = JSON.parse(fs.readFileSync(sidecar, "utf-8"));

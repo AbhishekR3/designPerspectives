@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { PRESET_IDS } from "../../src/shared/rules.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
@@ -23,7 +23,7 @@ const architecture = (server: Server) => path.join(server.root, "architecture");
 /** The rules as they are stored. */
 const stored = (server: Server, folder = architecture(server)) => JSON.parse(fs.readFileSync(sidecarPath(folder), "utf-8")).rules;
 /** Those the demo comes with: "Structure" is on, the rule about layers is off, and the one about names has a list of its own. */
-const SHIPPED = JSON.parse(fs.readFileSync(sidecarPath(DEMO_DIR), "utf-8")).rules as { presets: string[]; overrides: Record<string, unknown> };
+const SHIPPED = JSON.parse(fs.readFileSync(sidecarPath(BANK_DIR), "utf-8")).rules as { presets: string[]; overrides: Record<string, unknown> };
 /** The demo's rules with these rules changed, and nothing else. */
 const shippedWith = (overrides: Record<string, unknown>) => ({ ...SHIPPED, overrides: { ...SHIPPED.overrides, ...overrides } });
 

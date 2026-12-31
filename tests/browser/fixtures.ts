@@ -7,7 +7,7 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { test as playwright, expect, type Page } from "@playwright/test";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
-import { initProject, staticDir } from "../../src/core/project.js";
+import { BANK_DIR, initProject, staticDir } from "../../src/core/project.js";
 import { deleteSticky } from "../../src/core/stickies.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
@@ -149,7 +149,7 @@ export const test = plain.extend<{
   server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener, loopbackCalls, localAdmin }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
-    initProject(root, { demo: project === "demo" });
+    initProject(root, { demo: project === "demo", from: BANK_DIR });
     if (!sampleDraft) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
     if (!sampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(root, "architecture", sub), { recursive: true, force: true });
     if (project === "demo" && !sampleNotes && !sampleDraft) {

@@ -55,7 +55,7 @@ import { CommentStore, commentsPath } from "../core/comments.js";
 import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
-import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
+import { BANK_DIR, DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { dumpWorkspace } from "../core/workspace.js";
 import { analyse, snapshotModel } from "../import/analysis.js";
@@ -577,11 +577,11 @@ export interface EvalFixture {
   dispose(): void;
 }
 
-/** The demo model, decisions, sample draft and sample code in a new temporary folder, scanned once. `dispose` removes it. */
+/** The frozen bank (`BANK_DIR`: the demo as the cases were written for) with its decisions, sample draft and sample code in a new temporary folder, scanned once. `dispose` removes it. */
 export function makeFixture(): EvalFixture {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dp-bmo-eval-")));
   try {
-    initProject(root, { demo: true });
+    initProject(root, { demo: true, from: BANK_DIR });
     const project = new Project(root, null);
     const drafts = new Drafts(project, null);
     const disk = diskCodeOf(project);

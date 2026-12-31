@@ -40,7 +40,7 @@ import {
   setProp,
   updateElement,
 } from "../../src/core/modelEdits.js";
-import { initProject, Project } from "../../src/core/project.js";
+import { BANK_DIR, initProject, Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { loadInterview, scanMark } from "../../src/import/importStatus.js";
@@ -1275,7 +1275,7 @@ describe("a call with two bodies of 1 MB, sent to BMO (Wave 29)", () => {
       response: maskMessage({ status: 200, headers, body: bytes }),
     });
     const root = tmp();
-    initProject(root, { demo: true });
+    initProject(root, { demo: true, from: BANK_DIR });
     const env = callEnv(root, call);
     const settings = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m" }).settings!;
     return () => previewOf(planTask(env, CALL, planOptionsOf(settings)), settings, destinationOf(settings, null));

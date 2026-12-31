@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmedFolder } from "../../src/core/codeFolderRecord.js";
 import { keyDir } from "../../src/core/credentials.js";
 import { gitJob } from "../../src/core/gitWriteRun.js";
-import { initProject } from "../../src/core/project.js";
+import { BANK_DIR, initProject } from "../../src/core/project.js";
 import { removalPlan } from "../../src/core/projectRemoval.js";
 import { acceptHubCode, codeFromHub, createHubApp, HUB_FILE, HubError, readHubFile, writeHubFile } from "../../src/server/hub.js";
 import type { ServerOptions } from "../../src/server/app.js";
@@ -280,7 +280,7 @@ describe("choosing the code folder", () => {
     const target = await startStandIn();
     cleanup.push(() => target.close());
     const dir = path.join(tmpDir(), "hub");
-    initProject(path.join(dir, "shop"), { demo: true });
+    initProject(path.join(dir, "shop"), { demo: true, from: BANK_DIR });
     fs.mkdirSync(path.join(dir, "code"));
     fs.writeFileSync(path.join(dir, HUB_FILE), JSON.stringify({ version: 1, projects: [{ id: "shop", path: "shop" }] }));
     const { c, here } = serveHub(dir);

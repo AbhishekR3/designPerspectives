@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { plain as base } from "./fixtures.js";
 
@@ -23,7 +23,7 @@ export const test = base.extend<{ site: Site }, { siteFolder: Site | null }>({
       if (!exportAssetsDir()) return use(null);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export27-"));
       const root = path.join(dir, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       const out = path.join(dir, "site");
       const result = await exportHtml({ root, out, date: "2026-12-01" });

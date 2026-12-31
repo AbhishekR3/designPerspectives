@@ -1,11 +1,11 @@
 /** Browser tests of backtracking: from stage 8 of the demo's statement job back to the recent change that caused it. */
 
 import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { expect, openDiagram, test } from "./fixtures.js";
 
 test("backtrack from a pipeline stage: the steps, a field's values, recent code and model changes", async ({ page, server }) => {
-  writeDemoHistory(server.root, readDemoHistory(DEMO_DIR)!);
+  writeDemoHistory(server.root, readDemoHistory(BANK_DIR)!);
   await page.reload();
   await openDiagram(page, "connector-mainframe-banking-system--statement-store");
   await page.getByTestId("pd-backtrack-7").click();
@@ -51,7 +51,7 @@ test("backtrack from a pipeline stage: the steps, a field's values, recent code 
 });
 
 test("backtrack window: Custom shows a number field and its value is what the request asks for", async ({ page, server }) => {
-  writeDemoHistory(server.root, readDemoHistory(DEMO_DIR)!);
+  writeDemoHistory(server.root, readDemoHistory(BANK_DIR)!);
   await page.reload();
   await openDiagram(page, "connector-mainframe-banking-system--statement-store");
   const asked: string[] = [];

@@ -496,6 +496,11 @@ export class AlreadyExists extends Error {}
 // -------------------------------------------------------------------- init
 
 export const DEMO_DIR = path.join(PACKAGE_ROOT, "demo");
+/**
+ * The demo bank as it was on 2026-12-30, kept as it is: what BMO's evaluation (src/assistant/eval.ts) and most of dP's own tests run on, so that
+ * the demo can grow and the scores and the tests stay. `initProject(root, { demo: true, from: BANK_DIR })` makes a project of it.
+ */
+export const BANK_DIR = path.join(DEMO_DIR, "bmo-eval", "bank");
 
 /** Files under `dir` (relative paths, with `/`); none when it does not exist. */
 function filesUnder(dir: string, prefix = ""): string[] {
@@ -505,18 +510,19 @@ function filesUnder(dir: string, prefix = ""): string[] {
 
 /** Create `<root>/architecture/` with an empty model (default) or the demo model. Never overwrites: it
  *  refuses, before writing anything, when the model file exists or when a demo draft or decision file
- *  would replace a file already in `drafts/` or `decisions/`. */
+ *  would replace a file already in `drafts/` or `decisions/`. `from`: the folder of the demo (default: the shipped one). */
 /** The demo's record folders that `initProject` copies into `architecture/`: decisions, the sample draft, the comment, the
  *  checklist (one assumption a decision cites), the reference notes (the starters) and the attached files (the store of
  *  `core/attachments.ts`, `ATTACHMENTS_DIR`: an image on the comment, a runbook on an element; Wave 16a). */
 const DEMO_FOLDERS = [DECISIONS_DIR, "drafts", "comments", "checklist", "reference", "attachments"];
 
-export function initProject(root: string, opts: { demo?: boolean; name?: string | null } = {}): string {
+export function initProject(root: string, opts: { demo?: boolean; from?: string; name?: string | null } = {}): string {
   const demo = opts.demo ?? false;
+  const from = opts.from ?? DEMO_DIR;
   const arch = path.join(root, ARCH_DIR);
   const wsPath = path.join(arch, WORKSPACE_FILE);
   if (fs.existsSync(wsPath)) throw new AlreadyExists(`${wsPath} already exists`);
-  const demoCopies = demo ? DEMO_FOLDERS.flatMap((d) => filesUnder(path.join(DEMO_DIR, d)).map((f) => path.join(arch, d, f))) : [];
+  const demoCopies = demo ? DEMO_FOLDERS.flatMap((d) => filesUnder(path.join(from, d)).map((f) => path.join(arch, d, f))) : [];
   const clash = demoCopies.find((f) => fs.existsSync(f));
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
@@ -525,8 +531,8 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   let wsText: string;
   let scText: string;
   if (demo) {
-    wsText = fs.readFileSync(path.join(DEMO_DIR, WORKSPACE_FILE), "utf-8");
-    scText = fs.readFileSync(path.join(DEMO_DIR, SIDECAR_FILE), "utf-8");
+    wsText = fs.readFileSync(path.join(from, WORKSPACE_FILE), "utf-8");
+    scText = fs.readFileSync(path.join(from, SIDECAR_FILE), "utf-8");
   } else {
     wsText = dumpWorkspace(emptyWorkspace(opts.name || path.basename(path.resolve(root)) || "Workspace"));
     scText = stableJson(sidecarData({ ...emptySidecar(), characteristics: NEW_PROJECT_CHARACTERISTICS.map((c) => ({ ...c })) }));
@@ -537,12 +543,12 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
     // Decisions, the sample draft(s) (a planned change to read, compare and apply), the placed comment thread (REC-01),
     // the checklist, the reference notes and the attached files: see scripts/make-demo.ts.
     for (const d of DEMO_FOLDERS) {
-      const from = path.join(DEMO_DIR, d);
-      if (fs.existsSync(from)) fs.cpSync(from, path.join(arch, d), { recursive: true });
+      const records = path.join(from, d);
+      if (fs.existsSync(records)) fs.cpSync(records, path.join(arch, d), { recursive: true });
     }
-    copySampleCode(root);
+    copySampleCode(root, from);
     // One made-up trace, so the testing mode has a run to lay over the model (see scripts/make-demo.ts).
-    const trace = path.join(DEMO_DIR, "traces", "sample.jsonl");
+    const trace = path.join(from, "traces", "sample.jsonl");
     const to = path.join(root, "traces", "sample.jsonl");
     if (fs.existsSync(trace) && !fs.existsSync(to)) {
       fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -553,13 +559,13 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
 }
 
 /** Copy the demo's example source files to `<root>/sample_code/` (never overwrites). */
-export function copySampleCode(root: string): void {
-  const src = path.join(DEMO_DIR, "sample_code");
+export function copySampleCode(root: string, from = DEMO_DIR): void {
+  const src = path.join(from, "sample_code");
   if (!fs.existsSync(src)) return;
-  const walk = (from: string, to: string) => {
-    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+  const walk = (dir: string, to: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (e.name === "__pycache__") continue;
-      const a = path.join(from, e.name);
+      const a = path.join(dir, e.name);
       const b = path.join(to, e.name);
       if (e.isDirectory()) walk(a, b);
       else if (!fs.existsSync(b)) {

@@ -8,7 +8,7 @@ import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/wor
 import { buildIndex } from "../../src/core/modelEdits.js";
 import { deleteSticky } from "../../src/core/stickies.js";
 import { atomicWrite, stableJson } from "../../src/core/util.js";
-import { initProject } from "../../src/core/project.js";
+import { BANK_DIR, initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
 import type { Role } from "../../src/shared/types.js";
 import { createApp, type AppOptions } from "../../src/server/app.js";
@@ -57,7 +57,7 @@ const DEMO_ATTACHED = "payments-service";
  */
 export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean; withSampleAttachments?: boolean; unlabelled?: boolean } = {}): string {
   const d = tmpDir();
-  initProject(d, { demo: true });
+  initProject(d, { demo: true, from: BANK_DIR });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
   // The demo's checklist item and reference notes: most tests start from an empty checklist and reference folder.
   if (!opts.withSampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(d, "architecture", sub), { recursive: true, force: true });

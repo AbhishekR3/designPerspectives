@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFiles } from "../../src/core/codeFiles.js";
 import { GitCodes } from "../../src/core/git.js";
 import { blobsNamed, GIT_PAUSE_MS, gitText, GitTimeout } from "../../src/core/gitRun.js";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { readDemoHistory, writeDemoHistory } from "../../src/demo/demoHistory.js";
 import type { DecisionCommit } from "../../src/shared/types.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
@@ -48,7 +48,7 @@ const commit = (dir: string, message: string): string => {
 /** The folder's days of history end now, so the default window holds the newest commits. */
 const demoRepo = (): string => {
   const dir = demoDir();
-  expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+  expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!)).toBe(5);
   return dir;
 };
 

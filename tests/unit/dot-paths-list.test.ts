@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DotPathList, DOTS_NOT_SET_HERE } from "../../src/core/dotPathList.js";
 import { ADDED_DOTS_MAX, BUILT_IN_DOTS, BUILT_IN_ENTRIES, NEVER_DOTS, neverDot } from "../../src/core/dotPaths.js";
 import { HIDDEN_MESSAGE } from "../../src/core/codeFiles.js";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { caseInsensitiveDisk } from "../../src/core/util.js";
 import { usersPath } from "../../src/core/users.js";
@@ -491,7 +491,7 @@ describe("the added entries are for what a person sees here", () => {
     const { dir, c } = await accepted();
     put(dir, ".build.py", "import requests\n"); // a source file the scan would list if it read it
     const text = JSON.stringify({
-      ...JSON.parse(fs.readFileSync(path.join(DEMO_DIR, "import-example.json"), "utf-8")),
+      ...JSON.parse(fs.readFileSync(path.join(BANK_DIR, "import-example.json"), "utf-8")),
       relationships: [],
       flows: [],
       decisions: [],
@@ -514,7 +514,7 @@ describe("the added entries are for what a person sees here", () => {
 
   it.skipIf(!hasGit)("backtracking in a draft compares an added file with the code folder's own: it is not all new", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+    expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!)).toBe(5);
     const rel = ".tools/convert.ts";
     put(dir, rel, "export function convert() {\n  return 1;\n}\n\nexport function round() {\n  return 2;\n}\n");
     const file = path.join(dir, "architecture/workspace.json");
@@ -559,7 +559,7 @@ describe("the added entries are for what a person sees here", () => {
       tmpDir(),
       "import.json",
       JSON.stringify({
-        ...JSON.parse(fs.readFileSync(path.join(DEMO_DIR, "import-example.json"), "utf-8")),
+        ...JSON.parse(fs.readFileSync(path.join(BANK_DIR, "import-example.json"), "utf-8")),
         relationships: [],
         flows: [],
         decisions: [],

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
 import { accessCsv, accessMatrix, filterAccessMatrix } from "../../src/shared/dataAccess.js";
 import { elementsCsv } from "../../src/shared/elementsCsv.js";
@@ -114,7 +114,7 @@ const test = base.extend<{ site: Site; filed: Filed }, { siteFolder: Site | null
       if (!exportAssetsDir()) return use(null);
       const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-"));
       const root = path.join(base, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       const { urls, folder: result } = await bothForms(root, base);
       const { answers } = readAnswers(result.files);
@@ -420,7 +420,7 @@ test.describe("an exported page", () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-choices-"));
     try {
       const root = path.join(base, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       const decisions = path.join(root, "architecture", "decisions");
       const file = path.join(
         decisions,
@@ -470,7 +470,7 @@ test.describe("an exported page", () => {
     // The CSV of the exported page has the rows the app itself writes for the same model.
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-app-"));
     try {
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       const state = await (await createApp(root).request("/api/state")).json();
       const expected = accessCsv(filterAccessMatrix(accessMatrix(state.elements, state.relationships, null), { rowKind: "container" }), { bom: true });
       const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("access-csv").click()]);
