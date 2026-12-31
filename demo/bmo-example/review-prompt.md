@@ -72,7 +72,7 @@ Material for this task follows, in 10 data blocks.
 
 
 
-<<<DATA name="manifest" fence="9e353de997a275e9">>>
+<<<DATA name="manifest" fence="3f81becc20489019">>>
 dP wrote this manifest. The data blocks after it hold:
 - subject: 1 item, about 3,639 tokens
 - objects: 10 items, about 641 tokens (budget 29,630 tokens)
@@ -81,7 +81,7 @@ dP wrote this manifest. The data blocks after it hold:
 - decisions: 3 items, about 532 tokens (budget 11,852 tokens)
 - notes: 8 items, about 339 tokens (budget 11,852 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,444 tokens)
-- code: 18 items, about 4,865 tokens (budget 44,445 tokens)
+- code: 18 items, about 4,849 tokens (budget 44,445 tokens)
 - to-check: 12 items, about 1,064 tokens
 
 Left out (5):
@@ -90,7 +90,7 @@ Left out (5):
 - dp.run.url of api-application — left out on purpose: the address a service runs at
 - dp.sensitive of api-application — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a review does not read them
-<<<END DATA fence="9e353de997a275e9">>>
+<<<END DATA fence="3f81becc20489019">>>
 
 <<<DATA name="subject" fence="435f8071899bafbe">>>
 Object: container api-application "API Application"
@@ -212,7 +212,7 @@ Tag groups (name: values):
 - Hosting: Cloud, On-premises, Third party
 <<<END DATA fence="435f8071899bafbe">>>
 
-<<<DATA name="objects" fence="f4c094bb27794d5b">>>
+<<<DATA name="objects" fence="12c4de1ed786b283">>>
 Object: component mainframe-banking-system-facade "Mainframe Banking System Facade"
 Characteristics:
 - {"name":"Testability","rating":2,"note":"Needs a mainframe test region"}
@@ -234,7 +234,7 @@ Characteristics:
 Object: component sign-in-controller "Sign In Controller"
 Characteristics:
 - {"name":"Testability","rating":4}
-Key code: sample_code/api/SignInController.java: signIn (line 17); sample_code/api/SecurityComponent.java: authenticate (line 22)
+Key code: sample_code/api/SignInController.java: signIn (line 17); sample_code/api/SecurityComponent.java: authenticate (line 23)
 
 Relationship: single-page-application--sign-in-controller
 From: single-page-application "Single-Page Application"
@@ -274,7 +274,7 @@ Label: "Makes API calls to"
 Technology: XML/HTTPS
 Leaves the source in: sample_code/api/MainframeFacade.java
 Endpoints: GET /accounts/:id/balance
-<<<END DATA fence="f4c094bb27794d5b">>>
+<<<END DATA fence="12c4de1ed786b283">>>
 
 <<<DATA name="findings" fence="813dc586abe90145">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
@@ -370,14 +370,14 @@ Sticky notes, written by people who edit the model (cite one with kind "sticky" 
 See the runbook before changing them.
 <<<END DATA fence="2192db9b62d1e690">>>
 
-<<<DATA name="code" fence="b200e9603a65693e">>>
+<<<DATA name="code" fence="9c51a8c07edc71b0">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SignInController.java (31 lines; 2 values hidden)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.SecurityComponent;
+3: import api.SecurityComponent;
 4: import org.springframework.http.ResponseEntity;
 5: import org.springframework.web.bind.annotation.*;
 6: 
@@ -410,9 +410,9 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SecurityComponent.java (68 lines; 1 value hidden)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.UserStore;
+3: import api.UserStore;
 4: import java.util.List;
 5: import java.util.UUID;
 6: import org.springframework.security.crypto.password.PasswordEncoder;
@@ -482,7 +482,7 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/EmailComponent.java (23 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
 3: import org.springframework.mail.SimpleMailMessage;
 4: import org.springframework.mail.javamail.JavaMailSender;
@@ -509,7 +509,7 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/MainframeFacade.java (28 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
 3: import java.math.BigDecimal;
 4: import java.util.List;
@@ -541,7 +541,7 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/UserStore.java (53 lines; 1 value hidden)
 ```
-1: package bank.api;
+1: package api;
 2: 
 3: import java.util.List;
 4: import org.springframework.jdbc.core.JdbcTemplate;
@@ -598,10 +598,10 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/ResetPasswordController.java (36 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.EmailComponent;
-4: import bank.api.SecurityComponent;
+3: import api.EmailComponent;
+4: import api.SecurityComponent;
 5: import org.springframework.http.HttpStatus;
 6: import org.springframework.web.bind.annotation.*;
 7: 
@@ -638,10 +638,10 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/AccountsSummaryController.java (37 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.MainframeFacade;
-4: import bank.api.SecurityComponent;
+3: import api.MainframeFacade;
+4: import api.SecurityComponent;
 5: import java.util.List;
 6: import org.springframework.web.bind.annotation.*;
 7: 
@@ -892,7 +892,7 @@ File excerpts; values that looked secret are shown as •••
 10: undelivered: bounces@bigbank.example
 11: retry: [1m, 10m, 1h, 6h]
 ```
-<<<END DATA fence="b200e9603a65693e">>>
+<<<END DATA fence="9c51a8c07edc71b0">>>
 
 <<<DATA name="to-check" fence="a639f4f09d9e90ce">>>
 ### list:no-clear-job

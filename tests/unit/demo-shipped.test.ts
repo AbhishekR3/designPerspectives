@@ -27,4 +27,16 @@ describe("the demo that people get", () => {
     const state = stateOf(result.files);
     expect(state.diagrams.map((d) => d.key)).toEqual(expect.arrayContaining(["containers-fraud-detection-system", "components-payment-posting", "code-posting-program"]));
   });
+
+  it("points at code that is where it says: no key code has moved, and the API's files draw their imports", async () => {
+    const c = client(shippedDemoDir());
+    const { elements } = await ok(c.get("/api/state"));
+    const all = (Object.values(elements) as any[]).filter((e) => e.keyCode?.length);
+    expect(all.length).toBeGreaterThan(10);
+    const wrong: string[] = [];
+    for (const e of all) for (const k of (await ok(c.get(`/api/code/key?owner=${e.id}`))).entries) if (k.status !== "ok") wrong.push(`${e.id}: ${k.entry.path} ${k.text}`);
+    expect(wrong).toEqual([]);
+    const code = await ok(c.get("/api/diagrams/code-sign-in-controller"));
+    expect(code.edges.map((x: any) => x.id)).toContain("file:sample_code/api/SignInController.java->sample_code/api/SecurityComponent.java");
+  });
 });

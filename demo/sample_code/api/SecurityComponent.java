@@ -1,6 +1,6 @@
-package bank.api;
+package api;
 
-import bank.api.UserStore;
+import api.UserStore;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;

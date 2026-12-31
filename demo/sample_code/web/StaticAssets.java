@@ -1,4 +1,4 @@
-package bank.web;
+package web;
 
 import java.time.Duration;
 import java.util.Map;

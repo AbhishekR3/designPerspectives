@@ -1,4 +1,4 @@
-package bank.web;
+package web;
 
 import bank.web.StaticAssets;
 import org.springframework.stereotype.Controller;

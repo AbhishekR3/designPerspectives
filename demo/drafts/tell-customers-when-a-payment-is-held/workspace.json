@@ -948,7 +948,7 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/api/SignInController.java\", \"sample_code/api/SecurityComponent.java\"]",
-                  "dp.code.key": "[{\"path\": \"sample_code/api/SignInController.java\", \"name\": \"signIn\", \"line\": 17}, {\"path\": \"sample_code/api/SecurityComponent.java\", \"name\": \"authenticate\", \"line\": 22}]",
+                  "dp.code.key": "[{\"path\": \"sample_code/api/SignInController.java\", \"name\": \"signIn\", \"line\": 17}, {\"path\": \"sample_code/api/SecurityComponent.java\", \"name\": \"authenticate\", \"line\": 23}]",
                   "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}]",
                   "dp.notes": "Five wrong passwords lock the sign-in for 15 minutes."
                 },

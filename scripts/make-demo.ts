@@ -381,7 +381,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   U(signin, {
     keyCode: [
       { path: "sample_code/api/SignInController.java", name: "signIn", line: 17 },
-      { path: "sample_code/api/SecurityComponent.java", name: "authenticate", line: 22 },
+      { path: "sample_code/api/SecurityComponent.java", name: "authenticate", line: 23 },
     ],
   });
   // Where calls leave and arrive in the code (the C4 code diagrams draw the lines to these files). Two are set

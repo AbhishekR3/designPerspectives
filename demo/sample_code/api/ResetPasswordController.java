@@ -1,7 +1,7 @@
-package bank.api;
+package api;
 
-import bank.api.EmailComponent;
-import bank.api.SecurityComponent;
+import api.EmailComponent;
+import api.SecurityComponent;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 

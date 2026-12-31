@@ -1,6 +1,6 @@
-package bank.api;
+package api;
 
-import bank.api.SecurityComponent;
+import api.SecurityComponent;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

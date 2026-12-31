@@ -1,4 +1,4 @@
-package bank.api;
+package api;
 
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;

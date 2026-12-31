@@ -1,4 +1,4 @@
-package bank.api;
+package api;
 
 import java.math.BigDecimal;
 import java.util.List;

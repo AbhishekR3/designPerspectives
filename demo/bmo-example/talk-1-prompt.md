@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "3cef743481fb"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "882806f8ef34"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,7 +84,7 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="0335551a7fa13b44">>>
+<<<DATA name="manifest" fence="83b23e53d64c325c">>>
 dP wrote this manifest. The data blocks after it hold:
 - subject: 2 items, about 2,681 tokens
 - objects: 18 items, about 3,013 tokens (budget 36,866 tokens)
@@ -94,7 +94,7 @@ dP wrote this manifest. The data blocks after it hold:
 - notes: 15 items, about 666 tokens (budget 10,322 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,423 tokens)
 - comments: 1 item, about 87 tokens (budget 7,373 tokens)
-- code: 24 items, about 5,578 tokens (budget 13,271 tokens)
+- code: 24 items, about 5,563 tokens (budget 13,271 tokens)
 - round: 1 item, about 30 tokens
 
 Left out (11):
@@ -109,7 +109,7 @@ Left out (11):
 - dp.acks of internet-banking-system — left out on purpose: an acknowledgement of a finding names who wrote it
 - dp.links of internet-banking-system — left out on purpose: a link may hold a token
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="0335551a7fa13b44">>>
+<<<END DATA fence="83b23e53d64c325c">>>
 
 <<<DATA name="subject" fence="42383afa9bfcce3d">>>
 Object: system internet-banking-system "Internet Banking System"
@@ -654,7 +654,7 @@ Started by Sam (architect) on 2026-11-10T09:30:00.000Z:
 Should the mobile app call the API Application directly, or go through the gateway?
 <<<END DATA fence="a5d6f7704b9a0bae">>>
 
-<<<DATA name="code" fence="c804206dcde5f0b1">>>
+<<<DATA name="code" fence="2c81f417390a5cff">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/web-client/api-client.ts (37 lines; 2 values hidden)
@@ -700,10 +700,10 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/AccountsSummaryController.java (37 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.MainframeFacade;
-4: import bank.api.SecurityComponent;
+3: import api.MainframeFacade;
+4: import api.SecurityComponent;
 5: import java.util.List;
 6: import org.springframework.web.bind.annotation.*;
 7: 
@@ -741,10 +741,10 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/ResetPasswordController.java (36 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.EmailComponent;
-4: import bank.api.SecurityComponent;
+3: import api.EmailComponent;
+4: import api.SecurityComponent;
 5: import org.springframework.http.HttpStatus;
 6: import org.springframework.web.bind.annotation.*;
 7: 
@@ -781,9 +781,9 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SignInController.java (31 lines; 2 values hidden)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.SecurityComponent;
+3: import api.SecurityComponent;
 4: import org.springframework.http.ResponseEntity;
 5: import org.springframework.web.bind.annotation.*;
 6: 
@@ -904,9 +904,9 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SecurityComponent.java (68 lines; 1 value hidden)
 ```
-1: package bank.api;
+1: package api;
 2: 
-3: import bank.api.UserStore;
+3: import api.UserStore;
 4: import java.util.List;
 5: import java.util.UUID;
 6: import org.springframework.security.crypto.password.PasswordEncoder;
@@ -1042,7 +1042,7 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/MainframeFacade.java (28 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
 3: import java.math.BigDecimal;
 4: import java.util.List;
@@ -1099,7 +1099,7 @@ File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/EmailComponent.java (23 lines)
 ```
-1: package bank.api;
+1: package api;
 2: 
 3: import org.springframework.mail.SimpleMailMessage;
 4: import org.springframework.mail.javamail.JavaMailSender;
@@ -1263,7 +1263,7 @@ File excerpts; values that looked secret are shown as •••
 15:   return valid(message) ? [] : (valid.errors ?? []).map((e) => `${e.instancePath || "the message"} ${e.message}`);
 16: }
 ```
-<<<END DATA fence="c804206dcde5f0b1">>>
+<<<END DATA fence="2c81f417390a5cff">>>
 
 <<<DATA name="round" fence="42046b2390119d63">>>
 This round is about the software system "Internet Banking System" (internet-banking-system).

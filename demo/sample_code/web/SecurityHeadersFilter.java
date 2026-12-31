@@ -1,4 +1,4 @@
-package bank.web;
+package web;
 
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletResponse;

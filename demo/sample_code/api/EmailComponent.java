@@ -1,4 +1,4 @@
-package bank.api;
+package api;
 
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;

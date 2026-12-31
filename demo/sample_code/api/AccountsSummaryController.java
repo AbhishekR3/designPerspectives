@@ -1,7 +1,7 @@
-package bank.api;
+package api;
 
-import bank.api.MainframeFacade;
-import bank.api.SecurityComponent;
+import api.MainframeFacade;
+import api.SecurityComponent;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
 
