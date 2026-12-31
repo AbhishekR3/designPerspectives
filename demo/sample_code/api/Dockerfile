@@ -1,6 +1,5 @@
-FROM python:3.12-slim
+FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY . .
-CMD ["python", "-m", "api"]
+COPY target/api.jar .
+EXPOSE 8000
+CMD ["java", "-jar", "api.jar"]

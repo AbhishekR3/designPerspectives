@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
 import { deleteElement } from "../../src/core/modelEdits.js";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import { scanProject } from "../../src/import/importStatus.js";
 import { api, callAs, clickEmptyCanvas, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
@@ -680,7 +680,7 @@ test("the static export has no interview: not the page, not the way to it, not t
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-iv-export-"));
   try {
     const root = path.join(base, "project");
-    initProject(root, { demo: true });
+    initProject(root, { demo: true, from: BANK_DIR });
     fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
     scanned(root);
     answered(root, ["about:purpose", "set", { purpose: "Only the interview says this sentence." }]);

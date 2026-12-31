@@ -1,0 +1,8 @@
+# Messages that a consumer could not read three times in a row. Somebody looks at them every working day.
+topic: payments.outcomes.v1.failed
+partitions: 3
+replication: 3
+retention: 30d
+alert:
+  when: more than 10 messages in an hour
+  to: payments-on-call

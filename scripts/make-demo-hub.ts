@@ -130,6 +130,40 @@ export function buildOnboarding(catalog: Workspace): Built {
       { text: "The shared database's retention did not meet the KYC rules", alternative: "Separate KYC database" },
     ],
   });
+  // The inside of both containers. The demo hub ships no code, so no component has a code path.
+  const form = m.E("component", "Application Form", web, "The pages of the sign-up journey: name, address, papers. Keeps what was typed until the end.", "React", { archType: "web" });
+  const upload = m.E("component", "Document Upload", web, "Takes a photo of a passport or driving licence and says at once when it is too dark.", "React");
+  const client = m.E("component", "Sign-up API Client", web, "The one place that calls the KYC Service: adds the application number, tries again once.", "TypeScript");
+  m.R(customer, form, "Fills in", "HTTPS");
+  m.R(customer, upload, "Photographs papers with", "HTTPS");
+  m.R(form, client, "Sends the application with");
+  m.R(upload, client, "Sends the photos with");
+  m.R(client, kyc, "Submits applications to", "JSON/HTTPS");
+  m.R(form, idp, "Creates the customer's login in", "OIDC");
+  const intake = m.E("component", "Application Endpoint", kyc, "Takes an application, refuses one that is not complete, and answers with its number.", "Ktor", { archType: "service" });
+  const papers = m.E("component", "Document Check", kyc, "Reads the photo of the papers and compares it with what was typed.", "Kotlin");
+  const lists = m.E("component", "Sanctions Check", kyc, "Looks the name up in the lists of people a bank may not serve. A near match goes to a person.", "Kotlin");
+  const creator = m.E("component", "Customer Creator", kyc, "Creates the customer once every check has passed, with one row in the audit log, and tells the other teams.", "Kotlin");
+  m.R(web, intake, "Submits applications to", "JSON/HTTPS");
+  m.R(intake, papers, "Has the papers checked by");
+  m.R(intake, lists, "Has the name checked by");
+  m.R(papers, creator, "Passes a good application to");
+  m.R(lists, creator, "Clears the name for");
+  m.R(papers, db, "Writes its result to", "JDBC", [["kyc_checks", "CRU"]]);
+  m.R(lists, db, "Writes its result to", "JDBC", [["kyc_checks", "CRU"]]);
+  m.R(creator, db, "Creates customers in", "JDBC", [
+    ["customers", "CRU"],
+    ["audit_log", "C"],
+  ]);
+  m.R(creator, events, "Publishes new customers to", "Kafka", [["customer-changed", "C"]]);
+  for (const [id, notes] of [
+    [form, "Leaving the page does not lose the application: it is kept in the browser for a day."],
+    [lists, "The lists are fetched every night. A check never waits for another company."],
+    [creator, "The customer, the audit row and the event belong together: the event goes out after the commit."],
+  ] as const)
+    m.U(id, { notes });
+  m.U(web, { owner: "Onboarding team" });
+  m.U(kyc, { owner: "Onboarding team" });
   return done(m);
 }
 
@@ -169,6 +203,35 @@ export function buildPayments(catalog: Workspace): Built {
     decision: "The Ledger Worker updates accounts directly. No other project writes it.",
     consequences: "Schema changes to accounts need the payments team's review until the ledger has its own store.",
   });
+  // The inside of both containers, as in the other project.
+  const endpoint = m.E("component", "Payment Endpoint", api, "Takes a payment, checks its shape and answers with its state.", "Spring MVC", { archType: "service" });
+  const tokens = m.E("component", "Token Check", api, "Checks the access token of each call and says which customer it belongs to.", "Spring Security");
+  const intents = m.E("component", "Payment Intents", api, "Keeps a payment from the moment it is asked for until it is in the ledger, so that a second click pays nothing twice.", "Spring Data");
+  m.R(customer, endpoint, "Makes payments using", "HTTPS");
+  m.R(endpoint, tokens, "Asks who is calling");
+  m.R(endpoint, intents, "Records the payment with");
+  m.R(tokens, idp, "Checks access tokens with", "OIDC");
+  m.R(intents, db, "Reads customers and records payments in", "JDBC", [
+    ["customers", "R"],
+    ["payment_intents", "CRU"],
+  ]);
+  const reader = m.E("component", "Customer Follower", ledger, "Follows changes to customers, so that a closed account takes no more payments.", "Go");
+  const poster = m.E("component", "Entry Poster", ledger, "Writes the two halves of each payment. Their sum is always zero.", "Go");
+  const balances = m.E("component", "Balance Updater", ledger, "Changes the balance in the same transaction as the entry, and writes the audit row.", "Go");
+  m.R(reader, events, "Follows customer changes on", "Kafka", [["customer-changed", "R"]]);
+  m.R(reader, poster, "Tells which accounts are closed");
+  m.R(poster, balances, "Has the balance changed by");
+  m.R(balances, db, "Posts ledger entries to", "JDBC", [
+    ["accounts", "CRU"],
+    ["audit_log", "write"],
+  ]);
+  for (const [id, notes] of [
+    [intents, "The caller sends a key of its own with each payment. The same key twice gives the first answer again."],
+    [poster, "An entry is never changed. A mistake is put right with a second entry."],
+  ] as const)
+    m.U(id, { notes });
+  m.U(api, { owner: "Payments team" });
+  m.U(ledger, { owner: "Payments team" });
   // One project of the hub has a pin and the other has none, so the home page shows both kinds of card.
   ops.setPinned(m.sc, "containers-payments", true);
   return done(m);

@@ -6,3 +6,4 @@ static-export/** -diff linguist-generated=true
 tests/fixtures/compat/** -text
 # Attached files are named by the sha256 of their bytes (Wave 16): a line-ending conversion would change them.
 demo/attachments/** -text
+demo/bmo-eval/bank/attachments/** -text

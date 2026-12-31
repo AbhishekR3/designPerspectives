@@ -1,0 +1,5 @@
+# Message Signer: signs each e-mail, so that a mail provider can tell it from a fake one.
+domain: bigbank.example
+selector: ib2026
+key: from the vault # the key itself is never in this file
+dmarc: reject

@@ -867,6 +867,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: a copy of another project also gets the stored files that the copied model refers to, so that no reference in it is broken; other attached files stay behind. |
 | 2026-12-25 | Changed (Wave 17a): a folder whose `.dp/` switches commit on apply on also asks first. |
 | 2026-12-25 | Built (Wave 17b): New project also offers the project's own history and a code folder. Changed: a folder that is, holds or is in another project's code folder cannot be a new project's folder. |
+| 2026-12-30 | Changed: the demo bank is full. Each container that the bank runs opens to components, and each component to sample code. Four systems that others run stay closed. |
 
 ## HUB-02 - New project asks before it uses a model that is already in the folder
 
@@ -1106,6 +1107,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-27 | Added (Wave 20), decided by the owner on this day: the user guide names three Claude models and which did best for which BMO task. Before, the review files said only "a hosted model". |
 | 2026-12-27 | Changed (Wave 20): the templates `talk-system@1`, `talk-container@1` and `talk-component@1` are new; the others and `PROMPT_VERSION` are as they were. The reason of a question is checked like a statement, and a question whose reason has cites and none that holds is held back. The evaluation has four cases of the talk, which can bring what was said in earlier rounds. |
 | 2026-12-27 | Changed (the owner's choice after the comparison of Wave 20): the default model for the Claude API is Claude Sonnet 5.6 (was Claude Opus 5.5). Added: BMO has to give more right answers before 1.0.0; how is open (OQ-COD-5). |
+| 2026-12-30 | Changed: the evaluation, and most of dP's own tests, run on a frozen copy of the demo bank (`demo/bmo-eval/bank/`), so that the demo can grow and the scores stay comparable. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 

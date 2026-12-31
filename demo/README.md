@@ -8,19 +8,19 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `workspace.json`, `designperspectives.json` | The demo model (the files `dp serve --demo` puts in `architecture/`)                                                  |
 | `decisions/`                                | The demo's decision records                                                                                           |
-| `checklist/`                                | The demo's checklist: one assumption, which a decision rests on                                                       |
+| `checklist/`                                | The demo's checklist: open and done items, an assumption that a decision rests on, and a started design review        |
 | `comments/`                                 | Three comment threads, copied to `architecture/comments/` (stop 25)                                                   |
 | `reference/`                                | The starter reference notes (patterns and anti-patterns), copied to `architecture/reference/`                         |
 | `attachments/`                              | Attached files: a sketch on the comment and a runbook on the Payments Service, copied to `architecture/attachments/`  |
 | `drafts/`                                   | A sample draft: a planned change to read, compare and apply                                                           |
 | `history.json`                              | The made-up git history a new demo folder starts with (for backtracking)                                              |
-| `sample_code/`                              | The example code the model points to (Python, TypeScript and two contract files), copied to your demo folder          |
+| `sample_code/`                              | The example code the model points to, in a language that fits each part, and two contract files; copied to your demo folder |
 | `traces/`                                   | One made-up OpenTelemetry trace file (`sample.jsonl`), copied to `traces/` of a demo project, for System Testing mode |
 | `web-app/`                                  | The page of the demo system: a small "Internet banking" page that calls real services, started by `dp serve --demo`   |
 | `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
 | `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
 | `roles-example.json`                        | An example role file: the three presets and a role that does not see what is planned (stop 34)                        |
-| `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
+| `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval`, with the smaller demo bank that they run on                              |
 | `bmo-example/`                              | Example prompts with replies to try BMO without a key: an explanation, a review and a talk in two rounds (stop 37)    |
 | `ci-examples/`                              | Example CI jobs: `dp check`, `dp contracts` and `dp diff` on pull requests, and a read-only site of the model on GitHub Pages or GitLab Pages |
 | `LICENSE-APACHE-2.0`                        | The licence of the example that the demo model started from (see [Credits](#credits))                                 |
@@ -52,9 +52,10 @@ What is in the model:
 | People                                      | Personal Banking Customer, Customer Service Staff, Back Office Staff, Fraud Analyst, Site Reliability Engineer                                                                                                    |
 | Software systems                            | Internet Banking System, Mainframe Banking System, Fraud Detection System, Analytics Platform, E-mail System, ATM; outside the bank: Payment Network, SMS Gateway, Push Notification Service, Monitoring Platform |
 | Containers (inside Internet Banking System) | Single-Page Application, Mobile App, Web Application, API Application, Payments Service, Notification Service, Payment Events, Session Cache, Database, Statement Job, Statement Store                            |
-| Components                                  | Inside API Application, Payments Service, Notification Service, Statement Job (one per pipeline stage) and the analytics Pipeline Worker                                                                          |
-| Code                                        | Python files behind the API and pipeline components, TypeScript files behind the payments, notification and statement components                                                                                  |
-| Flows                                       | Sign in, View account balances, Make a payment (two variants, A and B, see stop 23), Payment confirmation, Publish usage event                                                                                    |
+| Containers (the bank's other systems)       | Mainframe Banking System: 5, Fraud Detection System: 5, Analytics Platform: 3, E-mail System: 2, ATM: 2. The four systems outside the bank stay closed                                                            |
+| Components                                  | Inside every container, 93 in all; the Statement Job has one for each stage of its pipeline                                                                                                                       |
+| Code                                        | Behind every component: Java for the API, TypeScript for payments, notifications and statements, C# in the mobile app, Python and Kotlin in the fraud checks, Go at the cash machines, COBOL on the mainframe, SQL for the tables |
+| Flows                                       | Sign in, View account balances, Make a payment (two variants, A and B, see stop 23), Payment confirmation, Reset a password, Download a statement, Review a held payment, Withdraw cash, Publish usage event      |
 
 ### 1. The big picture
 
@@ -73,7 +74,9 @@ C4 diagrams nest. Double-click to go inside; use the breadcrumb (top left) or **
 1. Double-click **Internet Banking System**. These are its containers: the things you deploy. The production parts are here: Payments Service, Notification Service, Payment Events (a Kafka topic), Session Cache (Redis) and Statement Store (S3), next to the web, mobile and API applications.
 2. Look at the diagram list at the left (**Diagrams**, top left, shows and hides it). It lists every diagram by C4 level. The **C1** context diagram for Internet Banking System shows the system on its own with everything it talks to; open it, then come back to the containers.
 3. Double-click **Payments Service** to see its five components and how a payment moves between them.
-4. Double-click **Payments Controller**. This is the **code** level: the files mapped to the component and the imports between them. On the right, tick **Only files on a line to another element**: one of the three files is left, `controller.ts`, which hands payments to the Payment Orchestrator. **Show all** at the bottom brings the others back. Double-click `controller.ts` to read it in the browser.
+4. Double-click **Payments Controller**. This is the **code** level: the files mapped to the component and the imports between them. On the right, tick **Only files on a line to another element**: one of the three files is left, `controller.ts`: the calls of the two apps arrive there, and it hands payments to the Payment Orchestrator. **Show all** at the bottom brings the others back. Double-click `controller.ts` to read it in the browser.
+
+Every system that the bank runs opens like this, down to its code. Stop 40 goes into two others.
 
 The symbol on each box (service, database, queue, cache, storage, cloud) comes from its type, which you can change from the bar above a selected box.
 
@@ -176,9 +179,9 @@ To try a live pause on a service of your own: set its **Address it runs at**, op
 
 Press **Ctrl/Cmd+K**. Before you type, the list shows the two diagrams that the bank has pinned (stop 39). Now try some words. What the model says shows at once, the rest a moment later:
 
-- `redis` finds the **Session Cache**, although its name does not say Redis, and the two lines to it. Below them are the decision to keep sessions there and the two files that name it.
+- `redis` finds the **Session Cache**, although its name does not say Redis, the three parts inside it, and the lines to them. Below them are the decision to keep sessions there and the two files that name it.
 - `runbook` is in no name and no description. It finds a note, a sticky note, a line of code and the runbook itself, which is a file attached to the model.
-- `gateway` also finds a question that Sam asked in a comment, and a reference note.
+- `gateway` finds two boxes with that name, and also a decision, a question that Sam asked in a comment, and a reference note.
 
 Use the arrow keys and Enter to open a row, or Escape to close the search. Press **?** for help; **Keys** in it lists every keyboard shortcut.
 
@@ -190,7 +193,7 @@ To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over 
 
 Real architecture changes are planned before they are built. A draft is a copy of the model you can change freely; the main model stays as it is until you apply the draft.
 
-The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them, proposes a decision and plans one edit of the code: the message about a payment's outcome drops a field (stop 35). In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
+The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them, proposes a decision (0015) and plans one edit of the code: the message about a payment's outcome drops a field (stop 35). It also marks the **E-mail Component** as **Deprecated**, as step 4 below does with another part. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
 2. On the containers diagram, press **Add** (left of the canvas), drag a **Service / API** from the list and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
@@ -235,7 +238,7 @@ Turn sign-in off again before you go on, because later stops need it off: stop d
 
 ### 14. Import code
 
-The demo's example code has a Compose file, a Dockerfile, two manifests and a sample configuration, so a scan has something to find.
+The demo's example code has a Compose file, a Dockerfile, two build files and a sample configuration, so a scan has something to find.
 
 **Start a model from code.** The demo has a model already, so do this in a new folder beside it. Leave the demo running, and run this in the demo folder:
 
@@ -245,7 +248,7 @@ dp serve ../bank-from-code --code-root sample_code --port 8766
 
 1. The empty landscape asks "How do you want to start?". Press **From existing code, without an LLM**, then **Scan the code**. dP reads the files in `sample_code/` and sends nothing.
 2. **About the system.** Give it a name and one sentence, then for "Who uses it?" press 1 and tick **Customers or the public** and **Staff or admins**. For the rest press **I don't know**, or the key 0. The page counts the questions ("Question 3 of 12"), and the keys 1 to 4 pick an answer.
-3. **People and systems.** dP found SendGrid, Sentry, Stripe and Twilio in the build files, and a setting called `FRAUD_SCORING_URL`. "What dP saw" names the file and the line. Say what each one is. Then come questions about what no code shows, such as who else calls the system, and one page about what passes between your system and each of the others.
+3. **People and systems.** dP found Sentry, Stripe and Twilio in the build files, and a setting called `FRAUD_SCORING_URL`. "What dP saw" names the file and the line. Say what each one is, and whether the packages that dP does not know talk to a service outside. Then come questions about what no code shows, such as who else calls the system, and one page about what passes between your system and each of the others.
 4. Press **Build the draft**, then **Open the draft**. Your system, its people and the systems around it are drawn. In the review, what you answered is accepted already. What rests only on a word or two of yours, such as a person called "Customer" who does "Pay bills", says "You accepted this; dP could not check it". **Apply** it.
 5. Press **Go on with the containers (C2)**. dP asks about the two programs, the database, the cache and the message broker of the Compose file, and which of them talk to each other. Stop when you have seen enough: your answers stay in `bank-from-code/architecture/import/interview.json`.
 6. **With BMO**, if you have a coding agent or a chat app. On a question of **Containers**, press the link **Ask BMO about this level**, then the button of that name. With no LLM connected dP offers to write the prompt: for a chat app tick **I use a chat app that cannot open files**. Press **Write the prompt**, give it to your app, paste its reply and press **Add it to the questions**. The questions now say "BMO suggests …" beside dP's own text. **Use this** fills it in, and nothing is saved until you answer. What only BMO found is on the last page of the part, and BMO's own questions are the last part. dP sends nothing itself; what your app gets is the demo's made-up code and your answers.
@@ -265,7 +268,7 @@ The tab **Use your own coding agent** writes a prompt and files to `architecture
 BMO is the assistant. It is on by default. Handoff works without an LLM: BMO writes the prompt and you run it yourself. To have dP send the prompt directly, an architect connects an LLM in the **BMO** section of **Credentials** (_direct_: dP sends the prompt and the listed file excerpts to the provider you choose, with a key stored on that page). Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were hidden, an estimate of size and cost, and the full prompt. You press **Send to BMO**, or cancel.
 
 - **BMO** menu on the diagram: **Explain this diagram**, **Challenge this diagram** (**Add as a question** puts the answer in the comments of that diagram) and, inside a draft, **Propose decision**, which writes a proposed decision into the draft. **Review this diagram…** is stop 30, and **Ask BMO…** opens the chat. A longer talk, in which BMO asks the questions, is stop 37.
-- **A question that names no object.** In the chat, ask "Where is the fraud score checked, and what happens when it is too high?". With no LLM connected, dP answers with a search. To see what BMO would get, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more. dP searches the sample code for the words of the question. In the preview, open the line that counts the file excerpts: it lists the few files that fit, such as `sample_code/payments/fraud-client.ts`, each marked "found by search" with the words that found it.
+- **A question that names no object.** In the chat, ask "Where is the fraud score checked, and what happens when it is too high?". With no LLM connected, dP answers with a search. To see what BMO would get, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more. dP searches the sample code for the words of the question. In the preview, open the line that counts the file excerpts: it lists the files that fit best, such as `sample_code/payments/fraud-client.ts` and `sample_code/fraud/scoring/hold.py`, each marked "found by search" with the words that found it.
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
 - **Propose with BMO** in a component's **Key code** section: BMO proposes main files and names, and dP checks every row against the code that was sent. Only a checked row has **Pin**; a row whose file, lines or name do not hold says why.
@@ -275,7 +278,7 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 
 The sheet shows the size of the prompt. With no context window set it says "limit not set"; type one under **Context window (tokens)** in the BMO settings and the size is shown against it.
 
-`dp bmo eval --canned` scores BMO's shipped answers for the cases in `bmo-eval/` against this model, with no network call. `dp bmo eval --preview` then `--yes-send HASH` runs the same cases with your own LLM.
+`dp bmo eval --canned` scores BMO's shipped answers for the cases in `bmo-eval/`, with no network call. The cases run on an earlier, smaller copy of this bank, which stays as it is so that scores can be compared. `dp bmo eval --preview` then `--yes-send HASH` runs the same cases with your own LLM.
 
 When no LLM is connected, a run says "This needs an LLM: connect one", and when your role is not allowed to run BMO, these buttons still open a short note that says why.
 
@@ -328,7 +331,7 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 3. Now in a terminal. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
 4. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dP, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot. **Key** and **Download** work here as in stop 5, and the title of a picture says that it comes from a snapshot.
 5. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
-6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (4.7 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there. That includes the day: the app starts with today, so empty **Day the page shows** there, or give the command `--date` with today's day.
+6. Make one file, to send by mail: `dp export html bank-export --single-file --out bank.html --yes`. The report gives the size (5.7 MB) and the SHA-256 of the file. Double-click `bank.html`: it shows the same as the folder. The app makes this same file, byte for byte, when you choose the same there. That includes the day: the app starts with today, so empty **Day the page shows** there, or give the command `--date` with today's day.
 7. These exports list the two attached files of the demo by name only. Ask for the files too: `dp export html bank-export --with attachments --out bank-files --yes`. dP refuses, because of the made-up key in the runbook:
 
    ```text
@@ -346,7 +349,7 @@ The export is one project in one version, never a draft. It holds no `.dp/` data
 
 1. On the landscape, double-click **Internet Banking System**: its containers diagram opens. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
-3. On the same diagram, to the right of **Mobile App**, a question note asks how the app should call the **API Application**. Click it to read the thread; a small sketch is attached to it.
+3. On the containers diagram again, to the left of **Mobile App** and a little above it, a question note asks how the app should call the **API Application**. Click it to read the thread; a small sketch is attached to it.
 4. Press the **Notes** button in the toolbar. The page lists the notes of objects by kind, and the sticky notes by diagram. Type _rate_ in the search box, then click the name in a row to open the diagram on its sticky.
 5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under **Sticky notes**, as "changed: position, stuck to".
 
@@ -381,7 +384,7 @@ No LLM is needed for any of these.
 2. Open the sidebar's tag groups and open **Risk**, **Lifecycle**, **Tier** or **Hosting** in the settings. Each has a short description. Hover a group's name in the sidebar to read it as a tooltip.
 3. Open the **API Application** components diagram and select **Security Component**. It has no owner of its own, so the Owner field shows "Digital Channels team" as a placeholder, with "Inherited from API Application". Press the link to select API Application. Nothing is stored: type an owner in the field and the placeholder goes.
 4. Select **Mainframe Banking System** and open the **Appears in** tab of its panel. Each entry opens that diagram with the system selected.
-5. On the landscape, zoom in until the boxes show their descriptions. **Mainframe Banking System** carries a "Used by 6" badge. **E-mail System** and **Monitoring Platform** carry "Used by 3". Select Mainframe Banking System: the **Connections** tab of its panel lists the six users in a "Used by 6" line at its top.
+5. On the landscape, zoom in until the boxes show their descriptions. **Monitoring Platform** carries a "Used by 3" badge. **Mainframe Banking System** has more badges than fit, so its "Used by 8" is behind the "+" with a number: point at that to read it. Then select Mainframe Banking System: the **Connections** tab of its panel lists the eight users in a "Used by 8" line at its top. Parts inside a system count one by one.
 6. Open the Download menu and press **Elements as CSV**, then open `elements.csv` in a spreadsheet. In a terminal, run `dp export csv` in the demo folder: the same rows print to standard output. Add `--out elements.csv` to write a file instead.
 7. Click a field in the panel, change the text and press Ctrl+S (Cmd+S on a Mac) without leaving the field: it is saved, and the browser's Save dialog does not open. Click an empty place of the diagram and press Ctrl+S: dP says "Everything is saved; nothing to do". Press Ctrl+Z (Cmd+Z) to take your change back.
 8. Under **Drafts** in the side bar, press **Open** beside **Git**: dP shows the last commit, read-only. Press **Back to main**. At the top of **Drafts**, the list **Recent** now starts with the version you opened.
@@ -420,7 +423,7 @@ The page ends with **Not checked**: the demo's code was never scanned, so dP doe
 4. Go back to the landscape. In the dock, open **Coupling** and choose **Depends on it**: each box says its Ca. Select **Mainframe Banking System**: its panel has a **Coupling** section with the same figures and the members of the cycle.
 5. Open the draft _Tell customers when a payment is held_ (stop 11), then **Metrics** and **Containers**. **Payments Service** has Ce "6, was 5", and the new container is marked **new**.
 6. In a terminal, in the demo folder, run `dp metrics --level system`. The same table prints. `--csv` gives it for a spreadsheet.
-7. Run `dp scan` in the demo folder, then open the tab **From the code scan**. It shows the sample code of two containers: files, languages and sizes. Coupling shows "—", because these small samples have no folder that the scan lists as a component. Try it on a codebase of your own to see folders that import each other.
+7. Run `dp scan` in the demo folder, then open the tab **From the code scan**. It shows the sample code of the two containers that the Compose file builds: files, languages and sizes. Below, it says how many source files lie in neither. Coupling shows "—", because these small samples have no folder that the scan lists as a component. Try it on a codebase of your own to see folders that import each other.
 
 ### 28. Review a design by hand
 
@@ -428,7 +431,8 @@ The page ends with **Not checked**: the demo's code was never scanned, so dP doe
 2. Each row names a problem to look for. Read **What dP found** beside it. The loop and the bottleneck are acknowledged (stop 26). Beside **People or systems outside can reach something they should not** dP found the parts that face the outside. That rule is off in this project, so it ran for this review only.
 3. On that row, choose **Possible**, write a note such as _Ask who can reach the web pages_, and press **Save the note**.
 4. Press **Turn into a comment** and **Add the comment**: it goes on Internet Banking System. Then press **Follow up** and **Add to the checklist**.
-5. Press **L**. The checklist has a line for the review, "1 of 12 answered", and your follow-up as an open task. The number on the button counts the task, not the rows. In a terminal, in the demo folder, `dp checklist` prints both.
+5. Press **L**. The checklist has a line for the review, "1 of 12 answered", and your follow-up as an open task. The number on the button counts the open tasks, not the rows: the demo has 7 of its own, so now it says 8. In a terminal, in the demo folder, `dp checklist` prints all of it.
+6. A review further along is there too: **Payments Service**, 8 of 12 answered by Priya Shah. Open it to see verdicts with notes. One problem that Priya marked as present, a slow mainframe, has a follow-up among the tasks.
 
 ### 29. Characteristics: what a part needs, and what it has
 
@@ -439,7 +443,7 @@ The demo says how good some parts are and how good they need to be, as stars fro
 3. The **Details** of **Availability** also say who last changed its stars (Ana Lima, on 2026-11-10), what it means and how it is measured. Under the table, **Vitality** has five figures about this service, each with **How it is calculated**. The words **Hint:** beside some rows come from the coupling figures (stop 27) and change no stars.
 4. On **Testability**, move the pointer over the stars under **Needed**. They show the value under the pointer, and nothing is saved yet. Click where the number beside them says 4, near the right end of the fourth star. Open **Details**: the gap says "met", and your name is there now. Press Ctrl+Z (Cmd+Z) and it reads "Nothing needed" again.
 5. At the top, set **Part** to **The whole model** and tick **Only gaps**. The biggest gaps come first: **Database** (Scalability) and **Mainframe Banking System** (Evolvability) are 2 short. Press **← Diagram**. In the dock open **Characteristics**, press **Gap**, then **Availability**. Each box says its gap, and **Notification Service**, 1.5 short, is the only one under **Short by up to 2**. Press **Availability** again to turn it off.
-6. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). Right-click **Payments Service** and choose **Characteristics table** again. The line says "Compared with Main model when the draft was made: Fault tolerance ▲0.5, Deployability ▼0.5". **Fault tolerance** rose from 3, and decision 0008 expected it ("expected by 0008: +0.5"). **Deployability** fell from 5: no decision expected that. **Simplicity** has "expected by 0008: -0.5" but no stars, so nothing moved.
+6. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). Right-click **Payments Service** and choose **Characteristics table** again. The line says "Compared with Main model when the draft was made: Fault tolerance ▲0.5, Deployability ▼0.5". **Fault tolerance** rose from 3, and decision 0015 expected it ("expected by 0015: +0.5"). **Deployability** fell from 5: no decision expected that. **Simplicity** has "expected by 0015: -0.5" but no stars, so nothing moved.
 7. Press **← Diagram**. In the list of changes on the right, press **Payments Service**: **Characteristics** shows the ratings before and after in words. Press **Back to main** when you are done.
 8. In a terminal, in the demo folder, run `dp check`. It says nothing about characteristics: every expected impact names a characteristic of the list, and no part has 8 driving ones. Now press **Findings**, then **Rules**, open **Not everything about a part is driving** and set **Driving characteristics, from** to 3. Run `dp check` again: it warns about **API Application** (4 driving) and **Payments Service** (3). Press Ctrl+Z (Cmd+Z) to set the rule back.
 
@@ -473,8 +477,8 @@ While you work on a draft, others change the main model. This stop makes such a 
 2. Under **Drafts**, open _Tell customers when a payment is held_. The strip above the diagram says **main +1** (more, if you also changed other parts) and has a new button. Press **Update from main…**.
 3. **Payments Service** has one row, because you and the draft both changed it. You see what each side changed. dP never blends two texts, so you choose: press **Keep the draft's**. Below, dP lists what the draft will still change in the main model. Press **Update the draft**. **main +1** is gone, and Undo would take the update back.
 4. Go back to the **Main model** and change the **Owner** of **Payments Service**. Open the draft and press **Update from main…** again. This time you changed a field that the draft did not touch, so there is a third choice. Press **Keep both**, then **Update the draft**: the draft has your owner and its own description.
-5. Press **Apply…**. The dialog names the code file that will be written, and under **Consumers to tell** who reads what it changes (stop 35). Press **Apply**. The draft is gone from the list, the main model has its changes and the planned file is in `sample_code/`.
-6. Press Ctrl+Z (Cmd+Z on a Mac). The main model and the code file are as before, and a message says that the draft is back. Press **Open the draft** to see it.
+5. Press **Apply…**. The dialog names the code file that will be written, under **Consumers to tell** who reads what it changes (stop 35), and under **Going away** the E-mail Component, for which it offers a task on the checklist. Press **Apply**, and **Done** when dP says that it added the task. The draft is gone from the list, the main model has its changes and the planned file is in `sample_code/`.
+6. Press Ctrl+Z (Cmd+Z on a Mac). The main model and the code file are as before, and a message says that the draft is back. The task is gone too. Press **Open the draft** to see it.
 
 If you go straight to **Apply…** while there is a conflict, the dialog lists it and offers **Update this draft first**.
 
@@ -541,7 +545,7 @@ The list decides what dP shows. Someone who has the git repository can still rea
 
 A contract is what one part sends and another reads: an OpenAPI file for calls, or a JSON Schema for a message. The demo's Payments Service has one of each, in `sample_code/payments/`. The model says which line each belongs to, and each part that reads one has marked it as checked.
 
-1. In the main model, open the containers of **Internet Banking System** and double-click **Payments Service**. Click the line from **Single-Page Application** to **Payments Controller**. Its section **Contract** names `openapi.json` and the two calls that the line makes, checked by Ana Lima. dP also says that it cannot tell whether one more line uses it. That is the Mobile App's, which has no endpoints: dP counts what the model does not say, and does not guess.
+1. In the main model, open the containers of **Internet Banking System** and double-click **Payments Service**. Click the line from **Single-Page Application** to **Payments Controller**. Its section **Contract** names `openapi.json` and the two calls that the line makes, checked by Ana Lima. dP also says that it cannot tell whether 3 more lines use it. They come from the **Mobile App** and from the parts of the two apps that make the calls, and name no endpoints: dP counts what the model does not say, and does not guess.
 2. Click the line from **Event Publisher** to **Payment Events**. Its contract is `events.schema.json`, the message on the topic. Nobody drew a line from the publisher to who reads it: dP finds the **Event Listener** of the Notification Service through the topic's data, which the listener reads. Tom Becker checked it.
 3. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). It plans a new version of `events.schema.json` without the field `type`. The change list says under **Consumers to tell** that the Event Listener reads it. In the containers or in the components of **Notification Service**, the listener's side has the badge **contract changed** (zoomed out, it can be only its icon), and **Findings** says that the change can break it. It can: `sample_code/notifications/templates.ts` picks the text of a message by `type`.
 4. Now change a contract in the code, without the model. Go back to the **Main model**. In the demo folder, open `sample_code/payments/events.schema.json` in your editor, change `"mainframeReference":` to `"reference":`, save the file and reload the page.
@@ -554,11 +558,11 @@ A contract is what one part sends and another reads: an OpenAPI file for calls, 
 
 A digest is a short text on what the code of one part holds: its files, the names in them and what it imports from other parts. dP makes it from the files by fixed rules, with no LLM. BMO gets the digests with your question, so it also knows something of the parts next to the one you ask about. The demo comes without them, so you build them here.
 
-1. In the main model, open **Import code** and scroll to **Digests of the code**. It counts 5 containers and 27 components with code, 32 of them not built. Press **Build digests**. After a moment all 32 are **up to date**, and so is the map of the code.
-2. Press **Show all 32 parts**, then **Open** beside **Payment Orchestrator**. You see its three files, the names defined in them, and which files of the Event Publisher, the Fraud Check Client and the Payment Validator it imports. Close it.
+1. In the main model, open **Import code** and scroll to **Digests of the code**. It counts 28 containers and 93 components with code, 121 of them not built. Press **Build digests**. After a moment all 121 are **up to date**, and so is the map of the code.
+2. Press **Show all 121 parts**, then **Open** beside **Payment Orchestrator**. You see its three files, the names defined in them, and which files of the Event Publisher, the Fraud Check Client and the Payment Validator it imports. Close it.
 3. Now change the code. In the demo folder, open `sample_code/payments/orchestrator.ts` in your editor, add the line `// A note of mine.` at the end and save. Back on the page, press **Look again**. Two digests are **out of date**: Payment Orchestrator, with the name of the file that changed, and Payments Service, because a part inside it is. Do not build them yet.
 4. Press **Diagram** to leave the page, then **BMO** and **Ask BMO…**, and type `What does [Payment Orchestrator] do before it sends a payment?`. If dP answers with a search, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more: you see what BMO would get, and dP sends nothing.
-5. The preview lists under **What the prompt holds** six **Digests of the code**. Open **Show the full prompt** and look for `The digest of the component`: Payment Orchestrator says "out of date", and the four other components beside it say "up to date". So BMO knows how each one stands, and it can cite only those that are up to date. Press **Discard**, or press **Write the files** and give the prompt to your own agent.
+5. The preview lists under **What the prompt holds** seven **Digests of the code**. Open **Show the full prompt** and look for `The digest of the`: Payment Orchestrator and the Payments Service around it say "out of date". The five other components that the Payment Orchestrator is connected to, or that stand beside it, say "up to date". One of them is the **Request Router** of the mainframe: it is written in COBOL, which dP does not read, and its digest says so. So BMO knows how each one stands, and it can cite only those that are up to date. Press **Discard**, or press **Write the files** and give the prompt to your own agent.
 6. Go back to **Import code** and press **Build the 2 out of date again**. Then take your line out of the file, press **Look again** and build the two once more. The demo is as it was.
 
 In a terminal, `dp digest status` says the same as the page, and `dp digest build` builds. The digests are text files in `architecture/import/digests/`. In a project of your own, commit them with the model.
@@ -569,12 +573,12 @@ In a terminal, `dp digest status` says the same as the page, and `dp digest buil
 
 BMO can go through a system with you, one part at a time. In each round it says what it sees in one part, and asks what the model and the code do not say. You need no LLM for this stop: `bmo-example/` holds replies that were written by hand (stop 15 says where that folder is).
 
-1. In the main model, open **Import code** and press **Talk it through**. dP planned the rounds from the model, with no LLM: one for each part worth a talk, nine here. Press a few in the list. Each says why it is there: **Internet Banking System** holds 11 containers and is in a loop with 3 other parts, and **Channel Router** has 5 lines to other parts.
+1. In the main model, open **Import code** and press **Talk it through**. dP planned the rounds from the model, with no LLM: one for each part worth a talk, 40 here. Press a few in the list. Each says why it is there: **Internet Banking System** holds 11 containers and is in a loop with 3 other parts, and **Security Component** has 9 lines to other parts. Nobody has to do all of them.
 2. Go back to **Internet Banking System** and press **Ask BMO about this part**. Choose **Use my own agent or chat app** (dP asks only while no other way is chosen). The sheet shows what would be sent. Press **Write the files**, open **or paste the answer here**, paste the whole of `bmo-example/talk-1-reply.json` and press **Read the answer**.
 3. Read what BMO sees; the chips lead to what it cites. Below are four questions, each with the reason why BMO asks. How many it may ask depends on the part: more for a large one, and more for one that is in a loop. Here it is five at most. Beside the reason of question 4 stands "no evidence given", because BMO gave no cite. And **1 question held back** has a reason that names a part the model does not have, so it takes no answer.
 4. Type an answer to the first question, choose one for the second, and press **I don't know** on the third. BMO is told your answers in the rounds after this one. **Keep** beside a statement does the same with BMO's own words.
 5. Use an answer. Under the first question press **Use this answer**: **Save as a note…** puts your words in the notes of the Payments Service, and **Propose a decision…** makes a proposed decision of them. Under the third, **Add to the checklist** makes a task to find it out. Each shows what it will write and waits for you to confirm. **Turn into model changes…** takes what you typed to the box **Describe the system** on the Import page. To make a draft of it there you need an LLM or your own coding agent.
-6. Go on, or stop. **More questions** asks BMO about the same part again. **Go deeper: Session Cache** adds a round for a part that has none. **That is enough for now** keeps everything for another day. **Start again** deletes your talk; what you saved from it stays.
+6. Go on, or stop. **More questions** asks BMO about the same part again. **That is enough for now** keeps everything for another day. **Start again** deletes your talk; what you saved from it stays.
 7. Press **Import code** and then **Diagram** to leave the page. Right-click a system, a container or a component and choose **Talk about this part…**: its round opens, and dP adds one when there is none.
 
 The second round, in which BMO goes on from what you typed in the first, is in [bmo-example/README.md](bmo-example/README.md), step by step, with the text to type.
@@ -604,14 +608,24 @@ Your agent will use other words than these, and its draft will differ a little e
 
 A diagram shows how a few parts fit together. A table shows all of them. The numbers below are those of a fresh demo.
 
-1. Press **Model** in the toolbar. The bank has 56 elements, 58 lines, 32 technologies and 6 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 20, then **API Application** with 13.
-2. Press **No code path**. It keeps 14 containers that dP cannot connect to code. For the **Database** that is fine: the team did not write it. The **Payments Service** has its code paths on the components inside it.
-3. Fill in a cell. The owner of **Statement Job** says "from Internet Banking System", because the job has none of its own. Press that cell, type _Payments team_ and press Enter. Press Ctrl+Z (Cmd+Z on a Mac) and it is as before.
-4. Open the tab **Technologies**. **TypeScript** is at the top. Press its number, 18, to see the elements that would need work if the bank left it. **Back** (Alt+Left) brings you to the technologies again.
-5. What would a change of the **Payments Service** touch? On the tab **Elements**, press its number under **Lines**. Two apps use it, and it uses five others. Under **Mainframe Banking System**, press "2 lines from parts inside Payments Service": one part of the service checks the balance there, another one sends the payment. Press **Mobile App** to go on from there, and **Back** to return.
+1. Press **Model** in the toolbar. The bank has 136 elements, 173 lines, 58 technologies and 10 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 37, then **API Application** with 24.
+2. Press **No code path**. It keeps the 28 containers. That is fine here: each has its code paths on the components inside it. A component in this list would be one that dP cannot connect to code. Press **No code path** again to see everything.
+3. Fill in a cell. The owner of **Currency Converter** says "from Statement Job", because that component has none of its own. Press that cell, type _Finance team_ and press Enter. Press Ctrl+Z (Cmd+Z on a Mac) and it is as before.
+4. Open the tab **Technologies**. **TypeScript** is at the top. Press its number, 23, to see the elements that would need work if the bank left it. **Back** (Alt+Left) brings you to the technologies again.
+5. What would a change of the **Payments Service** touch? On the tab **Elements**, press its number under **Lines**. Four parts use it: the two apps, and the part of each app that makes its calls. It uses nine others. Under **Mainframe Banking System**, press "2 lines from parts inside Payments Service": one part of the service checks the balance there, another one sends the payment. Press **Mobile App** to go on from there, and **Back** to return.
 6. Open the draft _Tell customers when a payment is held_ (stop 11) and press **Model**, then **Changed in this draft**. Two elements stay: the **Payments Service** and the new **Held Payment Notifier**.
 7. Go back to the main model and press **Home**. The card of the bank shows its two pinned diagrams, and **Last opened** the ones that you looked at in this browser.
 8. Pin one more. Open the **System landscape**, right-click an empty place and choose **Pin this diagram**. It is on the card for everybody who opens this model. **Unpin this diagram**, in the same menu, takes it away.
+
+### 40. From a system down to its code
+
+Stop 2 went into the Internet Banking System. The bank's other systems open in the same way.
+
+1. On the **System landscape**, double-click **Fraud Detection System**. It has five containers: the **Scoring API** answers while the customer waits, the **Risk Rules** judge a payment, and the **Case Service**, its database and the **Review App** are for the payments that are held.
+2. Double-click **Scoring API**, then **Hold Decision**, then the file `hold.py`. The score from which a payment is held is in it: 0.8. The boxes around the file are the parts that call it and that it calls.
+3. Close the file. Open the **Flows** menu and play **Review a held payment**: 13 steps from the score, over the case, to an analyst who releases the payment with a reason. A flow can run through several systems and containers.
+4. Now the oldest part of the bank. Go back to the **System landscape** and double-click **Mainframe Banking System**, **Payment Posting** and **Posting Program**. Its file, `PAYPOST.cbl`, is COBOL. dP shows it like any other file, and the lines to it are in the model.
+5. Play **Withdraw cash** too. It starts at the cash machine, and in steps 10 and 11 this program writes the transaction down and reserves the money.
 
 ### Start your own
 

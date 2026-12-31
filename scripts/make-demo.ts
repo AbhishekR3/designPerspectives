@@ -38,6 +38,8 @@ import { CommentStore } from "../src/core/comments.js";
 import { ChecklistStore } from "../src/core/checklist.js";
 import { ReferenceStore } from "../src/core/reference.js";
 import { REFERENCE_STARTERS } from "../src/core/referenceStarters.js";
+import { addInsides } from "./demo/index.js";
+import { MORE_DECISIONS, moreChecklist } from "./demo/records.js";
 import { writeDemoHub } from "./make-demo-hub.js";
 import { buildBmoExample } from "./make-demo-bmo.js";
 import { readTree, writeTree } from "./write-folder.js";
@@ -125,12 +127,17 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   const key = flows.createFlow(ws, "Sign in", "How signing in works in the single-page application.");
   flows.updateFlow(ws, key, {
     steps: [
-      { relationshipId: spaSignin, description: "Submits credentials to", format: "JSON over HTTPS", example: 'POST /api/sign-in\n{"username": "alice", "password": "<entered by user>"}' },
+      { relationshipId: spaSignin, description: "Submits credentials to", format: "JSON over HTTPS", example: 'POST /api/session\n{"username": "alice", "password": "<entered by user>"}' },
       { relationshipId: signinSec, description: "Validates credentials using" },
-      { relationshipId: secDb, description: "select * from users where username = ?", format: "SQL", example: "select user_id, password_hash from users where username = 'alice'" },
-      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, PASSWORD_HASH=<hash>" },
+      {
+        relationshipId: secDb,
+        description: "select * from users where username = ?",
+        format: "SQL",
+        example: "select u.user_id, u.email, l.password_hash from users u join logins l on l.user_id = u.user_id where u.username = 'alice'",
+      },
+      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, EMAIL=alice@example.com, PASSWORD_HASH=<hash>" },
       { relationshipId: signinSec, description: "Returns true if the hashed password matches", response: true },
-      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "token": "<session token>"}' },
+      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "session": "<session ID>"}' },
     ],
   });
 
@@ -319,7 +326,17 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
         rows: [
           ["USER_ID", "NUMBER", "no", "Primary key"],
           ["USERNAME", "VARCHAR2(64)", "no", "Unique"],
+          ["EMAIL", "VARCHAR2(254)", "no", ""],
+          ["CREATED_AT", "TIMESTAMP", "no", ""],
+        ],
+      },
+      {
+        title: "Table LOGINS",
+        columns: ["Column", "Type", "Nullable", "Notes"],
+        rows: [
+          ["USER_ID", "NUMBER", "no", "Primary key, from USERS"],
           ["PASSWORD_HASH", "VARCHAR2(128)", "no", "Salted hash"],
+          ["FAILED_COUNT", "NUMBER(3)", "no", "Five wrong passwords lock the sign-in"],
           ["LAST_LOGIN", "TIMESTAMP", "yes", ""],
         ],
       },
@@ -349,12 +366,12 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
 
   // Code mapped to components (C4 level)
   const codeMap: [string, string[]][] = [
-    [signin, ["sample_code/api/sign_in.py", "sample_code/api/security.py", "sample_code/api/store.py"]],
-    [accounts, ["sample_code/api/accounts.py", "sample_code/api/mainframe_facade.py", "sample_code/api/store.py"]],
-    [reset, ["sample_code/api/reset_password.py", "sample_code/api/security.py", "sample_code/api/email_sender.py", "sample_code/api/store.py"]],
-    [security, ["sample_code/api/security.py", "sample_code/api/store.py"]],
-    [facade, ["sample_code/api/mainframe_facade.py"]],
-    [emailC, ["sample_code/api/email_sender.py"]],
+    [signin, ["sample_code/api/SignInController.java", "sample_code/api/SecurityComponent.java"]],
+    [accounts, ["sample_code/api/AccountsSummaryController.java", "sample_code/api/MainframeFacade.java", "sample_code/api/SecurityComponent.java"]],
+    [reset, ["sample_code/api/ResetPasswordController.java", "sample_code/api/SecurityComponent.java", "sample_code/api/EmailComponent.java"]],
+    [security, ["sample_code/api/SecurityComponent.java", "sample_code/api/UserStore.java"]],
+    [facade, ["sample_code/api/MainframeFacade.java"]],
+    [emailC, ["sample_code/api/EmailComponent.java"]],
     [consumeC, ["sample_code/pipeline/consume.py"]],
     [maskC, ["sample_code/pipeline/mask_pii.py"]],
     [loadC, ["sample_code/pipeline/load_warehouse.py"]],
@@ -363,15 +380,15 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   // Key code (COD-15): the main file and function of a component, pinned so a reader starts there; dp checks each against the code.
   U(signin, {
     keyCode: [
-      { path: "sample_code/api/sign_in.py", name: "sign_in", line: 6 },
-      { path: "sample_code/api/security.py", name: "authenticate", line: 13 },
+      { path: "sample_code/api/SignInController.java", name: "signIn", line: 17 },
+      { path: "sample_code/api/SecurityComponent.java", name: "authenticate", line: 23 },
     ],
   });
   // Where calls leave and arrive in the code (the C4 code diagrams draw the lines to these files). Two are set
   // by hand; the others (Accounts Summary Controller -> Mainframe Facade, Reset Password -> E-mail Component, ...)
   // are guessed from the imports, and a line from a box with no code stays on the element's own box.
-  ops.updateRelationship(ws, signinSec, { codeFrom: "sample_code/api/sign_in.py", codeTo: "sample_code/api/security.py" });
-  ops.updateRelationship(ws, facadeMain, { codeFrom: "sample_code/api/mainframe_facade.py" });
+  ops.updateRelationship(ws, signinSec, { codeFrom: "sample_code/api/SignInController.java", codeTo: "sample_code/api/SecurityComponent.java" });
+  ops.updateRelationship(ws, facadeMain, { codeFrom: "sample_code/api/MainframeFacade.java" });
 
   // The project's list of characteristics: a new project's list, with a measure for Availability (Wave 9). Set before any rating.
   sc.characteristics = NEW_PROJECT_CHARACTERISTICS.map((c) => (c.name === "Availability" ? { ...c, measure: "Share of minutes in a month in which customers can sign in and pay." } : { ...c }));
@@ -781,7 +798,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
         rows: [
           ["payment.completed", "The mainframe accepted the payment", "Notification Service"],
           ["payment.rejected", "Validation failed", "Notification Service"],
-          ["payment.held-for-review", "Fraud score at or above 0.8", "Notification Service, Fraud Detection System"],
+          ["payment.held-for-review", "Fraud score at or above 0.8", "Notification Service"],
         ],
       },
     ],
@@ -1092,17 +1109,20 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     steps: [
       { relationshipId: spaAccounts, description: "Asks for the account summary from", format: "JSON over HTTPS", example: "GET /api/accounts\nAuthorization: <token>" },
       { relationshipId: accFacade, description: "Gets balances through" },
-      { relationshipId: facadeMain, description: "Requests balances from", format: "XML over HTTPS", example: '<BalanceEnquiry customer="1001"/>' },
-      { relationshipId: facadeMain, description: "Returns balances to", response: true, format: "XML", example: '<Balances><Account id="11-22-33-44556677" available="182040"/></Balances>' },
+      { relationshipId: facadeMain, description: "Requests balances from", format: "XML over HTTPS", example: "GET /accounts/11-22-33-44556677/balance\nAccept: application/xml" },
+      { relationshipId: facadeMain, description: "Returns balances to", response: true, format: "XML", example: '<Balance accountId="11-22-33-44556677" name="Current account" available="1820.40"/>' },
       {
         relationshipId: spaAccounts,
         description: "Returns the account summary to",
         response: true,
         format: "JSON",
-        example: '200 OK\n{"accounts": [{"id": "11-22-33-44556677", "name": "Current account", "availablePence": 182040}]}',
+        example: '200 OK\n[{"accountId": "11-22-33-44556677", "name": "Current account", "available": 1820.40}]',
       },
     ],
   });
+
+  // The inside of the boxes drawn so far, down to the code (scripts/demo/). After everything above, so that no ID there changes.
+  addInsides(ws, sc);
 
   syncViews(ws);
 
@@ -1364,6 +1384,7 @@ export function demoDecisions(): Decision[] {
     consequences: "The Session Cache is now needed for sign-in; it runs with a replica.",
     impacts: ["Availability:+1", "Simplicity:-0.5"],
   });
+  for (const d of MORE_DECISIONS) add(d);
   return decs;
 }
 
@@ -1429,9 +1450,12 @@ function writeSampleDraft(): void {
     const next = now.replace(/\n {4}"type": \{[^\n]*/, "").replace('"required": ["type", ', '"required": [');
     if (next.includes('"type": { "type"') || next.includes('["type",')) throw new Error(`sample draft: ${schema} was not changed as meant`);
     drafts.codePlan(id).write(schema, next, now);
-    // The draft's own file records today's date; the demo needs a fixed one.
+    // What this change is on the way to: the last e-mails of the API Application go through the Notification Service too (Wave 38a).
+    drafts.update(id, { deprecated: { id: "e-mail-component", on: true } });
+    // The draft's own file records today's date, and the mark the time of now; the demo needs fixed ones.
     const meta = path.join(drafts.dir, id, DRAFT_FILE);
-    const fixed = { ...JSON.parse(fs.readFileSync(meta, "utf-8")), created: SAMPLE_DRAFT.created };
+    const deprecated = [{ id: "e-mail-component", by: SAMPLE_DRAFT.author, at: `${SAMPLE_DRAFT.created}T10:00:00.000Z` }];
+    const fixed = { ...JSON.parse(fs.readFileSync(meta, "utf-8")), created: SAMPLE_DRAFT.created, deprecated };
     fs.writeFileSync(meta, stableJson(fixed), "utf-8");
     writeTree(out, readTree(path.join(drafts.dir, id), `${id}/`));
   } finally {
@@ -1698,12 +1722,11 @@ function demoComments(files: DemoFiles): Map<string, string> {
         kind: "question",
         target: { type: "diagram", id: "containers-internet-banking-system" },
         diagram: "containers-internet-banking-system",
-        // To the right of the Mobile App it asks about, where it covers no box (see the sticky notes above): not in the main model, and not in the
-        // sample draft, whose new box stands nearer when a person comes from the main model and elsewhere when the draft is opened first. It follows
-        // the Single-Page Application, the one box from which the same distance is free, and in sight, in all three layouts.
+        // Left of the Mobile App it asks about and above it, where it covers no box in all three layouts and at every usual window size (see the
+        // sticky notes above): in the main model, and in the sample draft both when a person comes from the main model and when it is opened first.
         // The containers diagram has no stored positions, so `position` is the fallback point: where the automatic layout puts the same place.
-        position: { x: 1825, y: 665 },
-        anchor: { id: "single-page-application", dx: 897, dy: 20 },
+        position: { x: -230, y: 165 },
+        anchor: { id: "mobile-app", dx: -840, dy: -480 },
         text: "Should the mobile app call the API Application directly, or go through the gateway?",
         author: "Sam (architect)",
         attachments: { add: [{ hash: files.sketch.hash, name: files.sketch.name }] },
@@ -1765,7 +1788,7 @@ async function main(): Promise<void> {
   writeTree(path.join(DEMO_DIR, decisions.DECISIONS_DIR), new Map(demoDecisions().map((d) => [d.file, decisions.serializeDecision(d)])));
   writeTree(path.join(DEMO_DIR, "comments"), demoComments(files));
   writeTree(path.join(DEMO_DIR, ATTACHMENTS_DIR), files.stored);
-  writeTree(path.join(DEMO_DIR, "checklist"), demoChecklist());
+  writeTree(path.join(DEMO_DIR, "checklist"), new Map([...demoChecklist(), ...moreChecklist()]));
   writeTree(path.join(DEMO_DIR, "reference"), demoReference());
   atomicWrite(path.join(DEMO_DIR, "roles-example.json"), exampleRoles());
   writeSampleDraft();

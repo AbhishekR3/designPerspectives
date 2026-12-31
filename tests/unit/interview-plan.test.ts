@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { buildIndex } from "../../src/core/modelEdits.js";
-import { DEMO_DIR, initProject, Project } from "../../src/core/project.js";
+import { BANK_DIR, initProject, Project } from "../../src/core/project.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { analyse, defaultState } from "../../src/import/analysis.js";
 import { defaultIntake, type Intake } from "../../src/import/intake.js";
@@ -99,7 +99,7 @@ describe("a script of one file that only its developers use", () => {
 });
 
 describe("the demo's sample code", () => {
-  const dir = path.join(DEMO_DIR, "sample_code");
+  const dir = path.join(BANK_DIR, "sample_code");
   const demo = (o: { model?: InterviewInputs["model"]; answers?: InterviewInputs["file"]["answers"] } = {}) => {
     const intake = defaultIntake();
     intake.system.name = "Shop";

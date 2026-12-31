@@ -67,10 +67,10 @@ Material for this task follows, in 5 data blocks.
 
 
 
-<<<DATA name="manifest" fence="89c1126e5770c33b">>>
+<<<DATA name="manifest" fence="c954a5e71fd26ec9">>>
 dP wrote this manifest. The data blocks after it hold:
 - lens: 1 item, about 36 tokens
-- subject: 1 item, about 262 tokens
+- subject: 1 item, about 388 tokens
 - decisions: 1 item, about 145 tokens (budget 14,829 tokens)
 - notes: 1 item, about 56 tokens (budget 14,829 tokens)
 
@@ -79,14 +79,14 @@ Left out (4):
 - dp.links of session-cache — left out on purpose: a link may hold a token
 - dp.sensitive of session-cache — left out on purpose: it may hold secrets, tokens or personal data
 - coupling figures (who depends on whom as numbers, instability, dependency cycles) — not carried yet
-<<<END DATA fence="89c1126e5770c33b">>>
+<<<END DATA fence="c954a5e71fd26ec9">>>
 
 <<<DATA name="lens" fence="a12ba0c5e95b1136">>>
 Lens: Architect
 Sections this audience sees: technology, characteristics, cost, details, notes, tradeoffs, usage, sensitive, code, contracts
 <<<END DATA fence="a12ba0c5e95b1136">>>
 
-<<<DATA name="subject" fence="b465bc28dd607b47">>>
+<<<DATA name="subject" fence="61a87fe5015833b4">>>
 Object: container session-cache "Session Cache"
 Inside: internet-banking-system "Internet Banking System"
 Description: Holds active sessions and one-time passcodes with a short time-to-live.
@@ -101,11 +101,15 @@ Characteristics:
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
 Cost: 540 (with children 540)
 - "Managed Redis, 3 shards": 540 a month
+Contains:
+- component session-keys "Session Keys" [Redis] : One key per signed-in customer, gone after 15 minutes without a request. (code sample_code/session-cache/sessions.yaml)
+- component passcode-keys "Passcode Keys" [Redis] : One-time passcodes and password reset codes; each works once. (code sample_code/session-cache/passcodes.yaml)
+- component memory-settings "Memory Settings" [Redis] : What the cache drops first when it is full, and when it warns. (code sample_code/session-cache/memory.yaml)
 Relationships:
 - security-component--session-cache <- security-component "Security Component" "Stores sessions and one-time passcodes in"
 - payments-controller--session-cache <- payments-controller "Payments Controller" "Looks up session tokens in"
 Tag groups: Risk, Lifecycle, Tier, Hosting
-<<<END DATA fence="b465bc28dd607b47">>>
+<<<END DATA fence="61a87fe5015833b4">>>
 
 <<<DATA name="decisions" fence="7db32ae9485b3a30">>>
 Decision records (cite one by its number):

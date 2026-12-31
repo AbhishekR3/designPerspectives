@@ -1,0 +1,27 @@
+{
+  "id": "k-0de0000017",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "Much stops working when one part is down.",
+  "status": "done",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "single-point"
+    }
+  },
+  "verdict": "present",
+  "verdictBy": "Priya Shah",
+  "verdictAt": "2026-11-19T09:32:00.000Z",
+  "answer": "Known: the mainframe. See what was answered to the finding.",
+  "answeredBy": "Priya Shah",
+  "answeredAt": "2026-11-19T09:32:00.000Z",
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

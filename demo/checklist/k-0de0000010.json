@@ -1,0 +1,27 @@
+{
+  "id": "k-0de0000010",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "A container has no clear job: it does several unrelated things.",
+  "status": "done",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "no-clear-job"
+    }
+  },
+  "verdict": "not-found",
+  "verdictBy": "Priya Shah",
+  "verdictAt": "2026-11-19T09:04:00.000Z",
+  "answer": "It takes payments and nothing else.",
+  "answeredBy": "Priya Shah",
+  "answeredAt": "2026-11-19T09:04:00.000Z",
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

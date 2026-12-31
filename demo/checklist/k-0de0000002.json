@@ -1,0 +1,14 @@
+{
+  "id": "k-0de0000002",
+  "kind": "question",
+  "section": "My items",
+  "text": "How does the Payments Service learn that an analyst released a held payment? The model has no line for it.",
+  "status": "open",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "case-service"
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-16T09:10:00.000Z"
+}

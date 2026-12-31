@@ -1,0 +1,21 @@
+{
+  "id": "k-0de0000020",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "An important choice has no decision record.",
+  "status": "open",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "no-decision"
+    }
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

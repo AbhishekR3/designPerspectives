@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Payment outcome message (topic payment.outcomes)",
+  "type": "object",
+  "required": ["type", "paymentId", "status"],
+  "properties": {
+    "type": { "type": "string", "enum": ["payment.completed", "payment.rejected", "payment.held-for-review"] },
+    "paymentId": { "type": "string" },
+    "status": { "type": "string", "enum": ["completed", "rejected", "held-for-review"] },
+    "reason": { "type": "string" },
+    "mainframeReference": { "type": "string" }
+  }
+}

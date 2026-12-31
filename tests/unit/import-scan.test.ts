@@ -8,7 +8,7 @@ import { checkProject } from "../../src/core/cliReports.js";
 import { DiskCode, GitCode, type CodeSource } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { ModelError } from "../../src/core/modelEdits.js";
-import { Project } from "../../src/core/project.js";
+import { BANK_DIR, Project } from "../../src/core/project.js";
 import { analyse, canFinalize, readState, snapshotModel, writeAnalysis, writeState, type ModelSnapshot } from "../../src/import/analysis.js";
 import { analysisTable, scanProject } from "../../src/import/importStatus.js";
 import { defaultIntake, parseIntake, readIntake, writeIntake, type Intake } from "../../src/import/intake.js";
@@ -659,8 +659,8 @@ describe("scan: determinism", () => {
     expect(read(a)).not.toMatch(/\/(tmp|var|private)\//);
     expect(read(a)).toMatch(/\n$/);
   });
-  it("scans demo/sample_code to a stable result", () => {
-    const ev = scanRepo(new DiskCode(path.resolve("demo/sample_code")), defaultIntake());
+  it("scans the sample code of the frozen bank to a stable result", () => {
+    const ev = scanRepo(new DiskCode(path.join(BANK_DIR, "sample_code")), defaultIntake());
     // The demo has a compose file, a Dockerfile and a package.json, so api/ and payments/ are container roots (a root itself is not a component) and the flat folders hold no components.
     expect(ids(ev, "c3")).toEqual([]);
     expect(ids(ev, "c2")).toEqual([

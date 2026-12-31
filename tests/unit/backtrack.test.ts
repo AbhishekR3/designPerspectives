@@ -9,7 +9,7 @@ import { backtrack, IMPORTED_MAX, ODD_NAMES_MAX } from "../../src/core/backtrack
 import { DiskCode, type CodeSource } from "../../src/core/codeFiles.js";
 import { findFunctions } from "../../src/core/codeMap.js";
 import { writeIntake } from "../../src/import/intake.js";
-import { DEMO_DIR } from "../../src/core/project.js";
+import { BANK_DIR } from "../../src/core/project.js";
 import { client, demoDir, demoWs, ok, tmpDir } from "./helpers.js";
 import { scaleFactor } from "./largeModel.js";
 
@@ -19,7 +19,7 @@ const NOW = Date.parse("2026-11-15T12:00:00Z");
 /** A demo project with the demo's made-up git history, dated from NOW. */
 function demoWithHistory(): string {
   const dir = demoDir();
-  expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!, NOW)).toBe(5);
+  expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!, NOW)).toBe(5);
   return dir;
 }
 
@@ -68,7 +68,7 @@ describe("demo history", () => {
       "2026-10-06|Priya Shah|Statement job: first version of the month-end pipeline",
     ]);
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf-8" })).toBe("");
-    const shipped = fs.readFileSync(path.join(DEMO_DIR, "sample_code", "statements", "convert_currency.ts"), "utf-8");
+    const shipped = fs.readFileSync(path.join(BANK_DIR, "sample_code", "statements", "convert_currency.ts"), "utf-8");
     expect(fs.readFileSync(path.join(dir, "sample_code", "statements", "convert_currency.ts"), "utf-8")).toBe(shipped);
     expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf-8")).toContain("traces/");
   });
@@ -79,12 +79,12 @@ describe("demo history", () => {
     const inner = path.join(outer, "project");
     fs.mkdirSync(inner);
     expect(insideRepo(inner)).toBe(true);
-    expect(writeDemoHistory(inner, readDemoHistory(DEMO_DIR)!, NOW)).toBe(0);
+    expect(writeDemoHistory(inner, readDemoHistory(BANK_DIR)!, NOW)).toBe(0);
     expect(fs.existsSync(path.join(inner, ".gitignore"))).toBe(false);
   });
 
   test("is not written beside a .git of any form: a repository whose work tree is elsewhere, a file, a link, a broken link", () => {
-    const history = readDemoHistory(DEMO_DIR)!;
+    const history = readDemoHistory(BANK_DIR)!;
     const repo = tmpDir();
     execFileSync("git", ["init", "-q"], { cwd: repo });
     execFileSync("git", ["config", "core.worktree", tmpDir()], { cwd: repo });
@@ -143,7 +143,7 @@ describe("GET /api/backtrack", () => {
 
   test("the window is 7 days by default: a file lists at most its 3 newest commits inside it", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+    expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!)).toBe(5);
     const file = "sample_code/statements/convert_currency.ts";
     const commitAt = (n: number, daysAgo: number) => {
       fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
@@ -172,7 +172,7 @@ describe("GET /api/backtrack", () => {
 
   test("a commit with an old committer date between two recent ones does not hide the recent ones", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+    expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!)).toBe(5);
     const file = "sample_code/statements/convert_currency.ts";
     const commitAt = (n: number, authorDaysAgo: number, committerDaysAgo: number) => {
       fs.appendFileSync(path.join(dir, file), `\n// edit ${n}\n`);
@@ -341,7 +341,7 @@ describe("the version shown", () => {
 
   test("a draft's planned edit and a planned new file are marked in the draft only, and are not called uncommitted", async () => {
     const dir = demoDir();
-    expect(writeDemoHistory(dir, readDemoHistory(DEMO_DIR)!)).toBe(5);
+    expect(writeDemoHistory(dir, readDemoHistory(BANK_DIR)!)).toBe(5);
     const c = client(dir);
     const id = (await ok(c.post("/api/drafts", { title: "Pages" }))).id;
     const d = c.at(`draft:${id}`);

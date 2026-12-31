@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkRef } from "../../src/core/git.js";
-import { initProject } from "../../src/core/project.js";
+import { BANK_DIR, initProject } from "../../src/core/project.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 
 const hasGit = (() => {
@@ -86,7 +86,7 @@ describe.skipIf(!hasGit)("git compare", () => {
     fs.writeFileSync(path.join(dir, "README"), "x");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "empty");
-    initProject(dir, { demo: true });
+    initProject(dir, { demo: true, from: BANK_DIR });
     const c = client(dir).at("main", "ref:HEAD");
     const st = await ok(c.get("/api/state"));
     expect(st.compare.title).toMatch(/no model$/);

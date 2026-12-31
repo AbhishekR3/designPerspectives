@@ -1,0 +1,21 @@
+{
+  "id": "k-0de0000021",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "A decision does not say which options were rejected, and why.",
+  "status": "open",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "no-rejected-options"
+    }
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

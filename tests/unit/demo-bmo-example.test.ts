@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { REVIEW_LIST } from "../../src/core/designReview.js";
 import type { BmoReviewRow, BmoStatement, BmoTalk, BmoTalkQuestion, BmoTalkRound } from "../../src/shared/types.js";
-import { client, demoDir, ok, type Client } from "./helpers.js";
+import { client, shippedDemoDir, ok, type Client } from "./helpers.js";
 import type { Step } from "./talkFixture.js";
 
 const EXAMPLE = path.resolve(import.meta.dirname, "../../demo/bmo-example");
@@ -15,7 +15,7 @@ const BODY = { task: "explain", element: "session-cache", lens: "architect" };
 describe("demo/bmo-example", () => {
   it("its prompt is the one dP writes for Explain on the Session Cache, and its reply is read back with every statement cited", async () => {
     // The demo as `dp serve --demo` copies it, sample notes included (they are part of the pack).
-    const c = client(demoDir({ withSampleNotes: true }));
+    const c = client(shippedDemoDir());
     const pv = await ok(c.post("/api/bmo/preview", { ...BODY, route: "handoff" }));
     const offer = await ok(c.post("/api/bmo/handoff", { ...BODY, hash: pv.hash }));
     expect(offer.prompt).toBe(read("prompt.md"));
@@ -35,7 +35,7 @@ describe("demo/bmo-example", () => {
   });
 
   it("its review prompt is the one dP writes for dP's list on the API Application, and its reply gives every row, two of them against dP's own check", async () => {
-    const c = client(demoDir({ withSampleNotes: true }));
+    const c = client(shippedDemoDir());
     const body = { task: "antipattern-review", element: "api-application", entries: REVIEW_LIST.map((p) => `list:${p.key}`) };
     const pv = await ok(c.post("/api/bmo/preview", { ...body, route: "handoff" }));
     const offer = await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
@@ -96,7 +96,7 @@ describe("demo/bmo-example", () => {
     }
 
     it("its first round is the prompt dP writes, and the reply asks four questions, one of them with no evidence, and one that dP holds back", async () => {
-      const c = client(demoDir({ withSampleNotes: true }));
+      const c = client(shippedDemoDir());
       const { offer, paste, cap } = await write(c, SYSTEM);
       expect(offer.prompt).toBe(read("talk-1-prompt.md"));
       expect(read("README.md")).toContain(offer.hash);
@@ -119,7 +119,7 @@ describe("demo/bmo-example", () => {
     });
 
     it("its second round is the prompt of who follows the README, and the reply builds on what they typed and asks nothing twice", async () => {
-      const c = client(demoDir({ withSampleNotes: true }));
+      const c = client(shippedDemoDir());
       const { round, typed, picked } = await first(c);
       const { offer, paste, cap } = await write(c, SERVICE);
       expect(offer.prompt).toBe(read("talk-2-prompt.md"));
@@ -146,7 +146,7 @@ describe("demo/bmo-example", () => {
     });
 
     it("its second reply is read also when the reader answered in another way, which makes another prompt", async () => {
-      const c = client(demoDir({ withSampleNotes: true }));
+      const c = client(shippedDemoDir());
       await (await write(c, SYSTEM)).paste(read("talk-1-reply.json"));
       await does(c, { do: "reply", turn: 1, question: 1, reply: { text: "They wait until the morning." } });
       const { offer, paste } = await write(c, SERVICE);

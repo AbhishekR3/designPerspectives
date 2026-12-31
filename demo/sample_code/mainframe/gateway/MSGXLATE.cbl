@@ -1,0 +1,19 @@
+      * MESSAGE TRANSLATOR: XML, MQ AND ISO MESSAGES BECOME ONE LAYOUT.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. MSGXLATE.
+       DATA DIVISION.
+       LINKAGE SECTION.
+       01  LK-MESSAGE             PIC X(2048).
+       01  LK-REQUEST-TYPE        PIC X(12).
+       01  LK-ACCOUNT             PIC X(8).
+       PROCEDURE DIVISION USING LK-MESSAGE LK-REQUEST-TYPE LK-ACCOUNT.
+           EVALUATE TRUE
+               WHEN LK-MESSAGE(1:14) = 'GET /accounts/'
+                   MOVE 'BALANCE.REQ' TO LK-REQUEST-TYPE
+                   MOVE LK-MESSAGE(24:8) TO LK-ACCOUNT
+               WHEN LK-MESSAGE(1:4) = '0200'
+                   MOVE 'CASH.REQ' TO LK-REQUEST-TYPE
+               WHEN OTHER
+                   MOVE LK-MESSAGE(1:12) TO LK-REQUEST-TYPE
+           END-EVALUATE.
+           GOBACK.

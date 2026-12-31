@@ -1,0 +1,8 @@
+# Passcode keys: one-time passcodes and password reset codes. Each works once and is then deleted.
+keys:
+  - key: "passcode:<customer>"
+    expires: 5m
+    tries: 3
+  - key: "reset:<code>"
+    expires: 15m
+    tries: 1

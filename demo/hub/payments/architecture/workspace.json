@@ -19,6 +19,14 @@
             "description": "Makes payments using",
             "technology": "HTTPS",
             "tags": "Relationship"
+          },
+          {
+            "id": "customer--payment-endpoint",
+            "sourceId": "customer",
+            "destinationId": "payment-endpoint",
+            "description": "Makes payments using",
+            "technology": "HTTPS",
+            "tags": "Relationship"
           }
         ]
       }
@@ -77,7 +85,8 @@
             "description": "Takes payment requests.",
             "tags": "Element,Container",
             "properties": {
-              "dp.archType": "service"
+              "dp.archType": "service",
+              "dp.owner": "Payments team"
             },
             "relationships": [
               {
@@ -100,7 +109,75 @@
                 }
               }
             ],
-            "technology": "Java, Spring Boot"
+            "technology": "Java, Spring Boot",
+            "components": [
+              {
+                "id": "payment-endpoint",
+                "name": "Payment Endpoint",
+                "description": "Takes a payment, checks its shape and answers with its state.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "service"
+                },
+                "relationships": [
+                  {
+                    "id": "payment-endpoint--token-check",
+                    "sourceId": "payment-endpoint",
+                    "destinationId": "token-check",
+                    "description": "Asks who is calling",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "payment-endpoint--payment-intents",
+                    "sourceId": "payment-endpoint",
+                    "destinationId": "payment-intents",
+                    "description": "Records the payment with",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Spring MVC"
+              },
+              {
+                "id": "token-check",
+                "name": "Token Check",
+                "description": "Checks the access token of each call and says which customer it belongs to.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "token-check--identity-provider",
+                    "sourceId": "token-check",
+                    "destinationId": "identity-provider",
+                    "description": "Checks access tokens with",
+                    "technology": "OIDC",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Spring Security"
+              },
+              {
+                "id": "payment-intents",
+                "name": "Payment Intents",
+                "description": "Keeps a payment from the moment it is asked for until it is in the ledger, so that a second click pays nothing twice.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "The caller sends a key of its own with each payment. The same key twice gives the first answer again."
+                },
+                "relationships": [
+                  {
+                    "id": "payment-intents--customer-db",
+                    "sourceId": "payment-intents",
+                    "destinationId": "customer-db",
+                    "description": "Reads customers and records payments in",
+                    "technology": "JDBC",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"read\", \"ops\": \"R\"}, {\"asset\": \"payment_intents\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                    }
+                  }
+                ],
+                "technology": "Spring Data"
+              }
+            ]
           },
           {
             "id": "ledger-worker",
@@ -108,7 +185,8 @@
             "description": "Posts ledger entries and updates balances.",
             "tags": "Element,Container",
             "properties": {
-              "dp.archType": "pipeline"
+              "dp.archType": "pipeline",
+              "dp.owner": "Payments team"
             },
             "relationships": [
               {
@@ -134,7 +212,75 @@
                 }
               }
             ],
-            "technology": "Go"
+            "technology": "Go",
+            "components": [
+              {
+                "id": "customer-follower",
+                "name": "Customer Follower",
+                "description": "Follows changes to customers, so that a closed account takes no more payments.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "customer-follower--customer-events",
+                    "sourceId": "customer-follower",
+                    "destinationId": "customer-events",
+                    "description": "Follows customer changes on",
+                    "technology": "Kafka",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                    }
+                  },
+                  {
+                    "id": "customer-follower--entry-poster",
+                    "sourceId": "customer-follower",
+                    "destinationId": "entry-poster",
+                    "description": "Tells which accounts are closed",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Go"
+              },
+              {
+                "id": "entry-poster",
+                "name": "Entry Poster",
+                "description": "Writes the two halves of each payment. Their sum is always zero.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "An entry is never changed. A mistake is put right with a second entry."
+                },
+                "relationships": [
+                  {
+                    "id": "entry-poster--balance-updater",
+                    "sourceId": "entry-poster",
+                    "destinationId": "balance-updater",
+                    "description": "Has the balance changed by",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Go"
+              },
+              {
+                "id": "balance-updater",
+                "name": "Balance Updater",
+                "description": "Changes the balance in the same transaction as the entry, and writes the audit row.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "balance-updater--customer-db",
+                    "sourceId": "balance-updater",
+                    "destinationId": "customer-db",
+                    "description": "Posts ledger entries to",
+                    "technology": "JDBC",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"audit_log\", \"mode\": \"write\"}]"
+                    }
+                  }
+                ],
+                "technology": "Go"
+              }
+            ]
           }
         ]
       }
@@ -259,6 +405,82 @@
           },
           {
             "id": "payments-api--identity-provider"
+          }
+        ]
+      }
+    ],
+    "componentViews": [
+      {
+        "key": "components-payments-api",
+        "order": 6,
+        "description": "Payments API — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "payments-api",
+        "elements": [
+          {
+            "id": "payment-endpoint"
+          },
+          {
+            "id": "token-check"
+          },
+          {
+            "id": "payment-intents"
+          },
+          {
+            "id": "customer"
+          },
+          {
+            "id": "identity-provider"
+          },
+          {
+            "id": "customer-data-platform"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "customer--payment-endpoint"
+          },
+          {
+            "id": "payment-endpoint--token-check"
+          },
+          {
+            "id": "payment-endpoint--payment-intents"
+          },
+          {
+            "id": "token-check--identity-provider"
+          }
+        ]
+      },
+      {
+        "key": "components-ledger-worker",
+        "order": 7,
+        "description": "Ledger Worker — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "ledger-worker",
+        "elements": [
+          {
+            "id": "customer-follower"
+          },
+          {
+            "id": "entry-poster"
+          },
+          {
+            "id": "balance-updater"
+          },
+          {
+            "id": "customer-data-platform"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "customer-follower--entry-poster"
+          },
+          {
+            "id": "entry-poster--balance-updater"
           }
         ]
       }

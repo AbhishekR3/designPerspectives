@@ -2,5 +2,12 @@
   "title": "Tell customers when a payment is held",
   "description": "A payment held for fraud review leaves the customer wondering. Send them a short message when it is held, and another when it is released or blocked.",
   "created": "2026-11-09",
-  "author": "Demo"
+  "author": "Demo",
+  "deprecated": [
+    {
+      "id": "e-mail-component",
+      "by": "Demo",
+      "at": "2026-11-09T10:00:00.000Z"
+    }
+  ]
 }

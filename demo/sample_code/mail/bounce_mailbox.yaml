@@ -1,0 +1,4 @@
+# Bounce Mailbox: e-mails that could not be delivered. Customer service corrects the address with the customer.
+address: bounces@bigbank.example
+owner: customer-service
+keep: 30d

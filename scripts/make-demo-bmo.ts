@@ -273,8 +273,8 @@ const TALK_REPLY_1 = {
       cites: [note("mainframe-banking-system--statement-store", "the printed closing balance is a cent off for foreign-currency accounts")],
     },
     {
-      text: "The Statement Job has no owner of its own, so the Digital Channels team counts as its owner. The Statement Store that it fills belongs to the Payments team.",
-      cites: [model("statement-job"), model("internet-banking-system", "Digital Channels team"), model("statement-store", "Payments team")],
+      text: "The Payments team looks after more than payments: the Statement Job and the Statement Store that it fills are theirs too.",
+      cites: [model("statement-job", "Payments team"), model("statement-store", "Payments team")],
     },
   ],
   questions: [
@@ -303,8 +303,8 @@ const TALK_REPLY_1 = {
       kind: "text",
       options: [],
       why: {
-        text: "The decision says that it is run again and not by whom, and the job has no owner of its own.",
-        cites: [decision("0003", "A failed night is re-run the next morning."), model("statement-job")],
+        text: "The decision says that it is run again and not by whom, and the job's note says only from which step.",
+        cites: [decision("0003", "A failed night is re-run the next morning."), note("statement-job", "A failed run starts again from the failed step.")],
       },
       about: "statement-job",
     },

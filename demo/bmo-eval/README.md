@@ -1,12 +1,15 @@
 # BMO evaluation cases
 
-This folder holds the fixed cases that `dp bmo eval` runs. Each case is one question to BMO on the demo model and its sample code, plus what a good answer must show. dP scores only what it can check itself: cites, expected facts, expected unknowns, forbidden refs and whether the reply was complete. There is no quality grade.
+This folder holds the fixed cases that `dp bmo eval` runs. Each case is one question to BMO on a demo bank and its sample code, plus what a good answer must show. dP scores only what it can check itself: cites, expected facts, expected unknowns, forbidden refs and whether the reply was complete. There is no quality grade.
+
+That bank is in `bank/`: the demo as it was on 2026-12-30, kept as it is. The demo that `dp serve --demo` starts has grown since. The cases stay on the frozen copy, so that a score of today can be held against one of last month. Most of dP's own tests run on it too.
 
 Nothing here is copied into your own project, and `npm run make-demo` leaves this folder alone.
 
 ## What is in it
 
 ```
+bank/                             the demo bank that the cases run on: model, decisions, sample draft, sample code
 cases/<task>/<id>.json            one case: the selectors of the run and what to expect
 help-corpus.json                  the frozen help sections the help cases search (see below)
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them

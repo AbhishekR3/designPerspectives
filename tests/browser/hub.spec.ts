@@ -81,8 +81,8 @@ test("shared catalog: who reads and writes each table; add a shared element to a
 test("data access on a line, and credentials that never show their value", async ({ page, hub }) => {
   const get = async (p: string) => (await fetch(`${hub.url}api${p}`, { headers: { "X-DP-Project": "onboarding" } })).json();
   const state = await get("/state");
-  const rel = state.relationships.find((r: { sourceId: string; destinationId: string }) => r.sourceId === "kyc-service" && r.destinationId === "customer-db");
-  // A diagram with a line that stands for this relationship alone (here a derived line, onboarding → Customer DB).
+  const rel = state.relationships.find((r: { sourceId: string; destinationId: string }) => r.sourceId === "document-check" && r.destinationId === "customer-db");
+  // A diagram with a line that stands for this relationship alone (here the one of the component; higher up it is drawn together with others).
   let key = "";
   let edgeId = "";
   for (const d of state.diagrams) {
@@ -99,15 +99,15 @@ test("data access on a line, and credentials that never show their value", async
   await page.getByTestId(`edge-${edgeId}`).click({ force: true });
   const sec = page.getByTestId("sec-data-access");
   await expect(sec).toContainText("Data of Customer DB");
-  // Letters (C, R, U, D): customers has the letters it was given, accounts has none until one is ticked.
+  // Letters (C, R, U, D): kyc_checks has the letters it was given, accounts has none until one is ticked.
   for (const [l, on] of [
     ["C", true],
     ["R", true],
     ["U", true],
     ["D", false],
   ] as const) {
-    if (on) await expect(page.getByTestId(`access-customers-${l}`)).toBeChecked();
-    else await expect(page.getByTestId(`access-customers-${l}`)).not.toBeChecked();
+    if (on) await expect(page.getByTestId(`access-kyc_checks-${l}`)).toBeChecked();
+    else await expect(page.getByTestId(`access-kyc_checks-${l}`)).not.toBeChecked();
   }
   await expect(page.getByTestId("access-accounts-R")).not.toBeChecked();
   await page.getByTestId("access-accounts-R").click();

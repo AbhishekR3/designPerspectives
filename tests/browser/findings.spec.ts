@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { BANK_DIR, exportAssetsDir, initProject } from "../../src/core/project.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
@@ -620,7 +620,7 @@ const exported = plain.extend<object, { sites: Sites | null }>({
       if (!exportAssetsDir()) return use(null);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-findings-"));
       const root = path.join(dir, "project");
-      initProject(root, { demo: true });
+      initProject(root, { demo: true, from: BANK_DIR });
       fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
       // One open warning about an element, beside the demo's acknowledged suggestion: data that is read and never created.
       edit(root, (el) => {

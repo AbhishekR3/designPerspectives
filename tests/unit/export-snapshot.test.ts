@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { initProject } from "../../src/core/project.js";
+import { BANK_DIR, initProject } from "../../src/core/project.js";
 import { readAnswers } from "../../src/export/exportReport.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 import { filesWith, gitCommit, readFolder, runExport, smallProject, snapshotOfFolder, stateOf, writeOut } from "./exportFixture.js";
@@ -125,7 +125,7 @@ describe("a one-word change", () => {
 describe("--model ref:", () => {
   it("exports the committed model, not a later working-tree edit, dated by the commit", async () => {
     const dir = tmpDir();
-    initProject(dir, { demo: true });
+    initProject(dir, { demo: true, from: BANK_DIR });
     fs.rmSync(path.join(dir, "architecture", "drafts"), { recursive: true, force: true });
     const c = client(dir);
     const el = (await ok(c.get("/api/state"))).elements.find((e: any) => e.kind === "container");

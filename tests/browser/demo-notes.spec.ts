@@ -2,7 +2,7 @@
 
 import { expect, openDiagram, test } from "./fixtures.js";
 
-test.use({ sampleNotes: true, sampleDraft: true });
+test.use({ shippedDemo: true });
 
 const SIZES = [
   { width: 1280, height: 720 },

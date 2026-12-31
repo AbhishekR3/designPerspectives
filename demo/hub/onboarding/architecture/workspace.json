@@ -19,6 +19,22 @@
             "description": "Signs up using",
             "technology": "HTTPS",
             "tags": "Relationship"
+          },
+          {
+            "id": "customer--application-form",
+            "sourceId": "customer",
+            "destinationId": "application-form",
+            "description": "Fills in",
+            "technology": "HTTPS",
+            "tags": "Relationship"
+          },
+          {
+            "id": "customer--document-upload",
+            "sourceId": "customer",
+            "destinationId": "document-upload",
+            "description": "Photographs papers with",
+            "technology": "HTTPS",
+            "tags": "Relationship"
           }
         ]
       }
@@ -77,7 +93,8 @@
             "description": "The sign-up journey.",
             "tags": "Element,Container",
             "properties": {
-              "dp.archType": "web"
+              "dp.archType": "web",
+              "dp.owner": "Onboarding team"
             },
             "relationships": [
               {
@@ -95,9 +112,80 @@
                 "description": "Creates the customer's login in",
                 "technology": "OIDC",
                 "tags": "Relationship"
+              },
+              {
+                "id": "sign-up-web-app--application-endpoint",
+                "sourceId": "sign-up-web-app",
+                "destinationId": "application-endpoint",
+                "description": "Submits applications to",
+                "technology": "JSON/HTTPS",
+                "tags": "Relationship"
               }
             ],
-            "technology": "TypeScript, React"
+            "technology": "TypeScript, React",
+            "components": [
+              {
+                "id": "application-form",
+                "name": "Application Form",
+                "description": "The pages of the sign-up journey: name, address, papers. Keeps what was typed until the end.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "web",
+                  "dp.notes": "Leaving the page does not lose the application: it is kept in the browser for a day."
+                },
+                "relationships": [
+                  {
+                    "id": "application-form--sign-up-api-client",
+                    "sourceId": "application-form",
+                    "destinationId": "sign-up-api-client",
+                    "description": "Sends the application with",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "application-form--identity-provider",
+                    "sourceId": "application-form",
+                    "destinationId": "identity-provider",
+                    "description": "Creates the customer's login in",
+                    "technology": "OIDC",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "React"
+              },
+              {
+                "id": "document-upload",
+                "name": "Document Upload",
+                "description": "Takes a photo of a passport or driving licence and says at once when it is too dark.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "document-upload--sign-up-api-client",
+                    "sourceId": "document-upload",
+                    "destinationId": "sign-up-api-client",
+                    "description": "Sends the photos with",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "React"
+              },
+              {
+                "id": "sign-up-api-client",
+                "name": "Sign-up API Client",
+                "description": "The one place that calls the KYC Service: adds the application number, tries again once.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "sign-up-api-client--kyc-service",
+                    "sourceId": "sign-up-api-client",
+                    "destinationId": "kyc-service",
+                    "description": "Submits applications to",
+                    "technology": "JSON/HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "TypeScript"
+              }
+            ]
           },
           {
             "id": "kyc-service",
@@ -105,7 +193,8 @@
             "description": "Checks a new customer's identity and creates the customer.",
             "tags": "Element,Container",
             "properties": {
-              "dp.archType": "service"
+              "dp.archType": "service",
+              "dp.owner": "Onboarding team"
             },
             "relationships": [
               {
@@ -131,7 +220,126 @@
                 }
               }
             ],
-            "technology": "Kotlin"
+            "technology": "Kotlin",
+            "components": [
+              {
+                "id": "application-endpoint",
+                "name": "Application Endpoint",
+                "description": "Takes an application, refuses one that is not complete, and answers with its number.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "service"
+                },
+                "relationships": [
+                  {
+                    "id": "application-endpoint--document-check",
+                    "sourceId": "application-endpoint",
+                    "destinationId": "document-check",
+                    "description": "Has the papers checked by",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "application-endpoint--sanctions-check",
+                    "sourceId": "application-endpoint",
+                    "destinationId": "sanctions-check",
+                    "description": "Has the name checked by",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Ktor"
+              },
+              {
+                "id": "document-check",
+                "name": "Document Check",
+                "description": "Reads the photo of the papers and compares it with what was typed.",
+                "tags": "Element,Component",
+                "relationships": [
+                  {
+                    "id": "document-check--customer-creator",
+                    "sourceId": "document-check",
+                    "destinationId": "customer-creator",
+                    "description": "Passes a good application to",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "document-check--customer-db",
+                    "sourceId": "document-check",
+                    "destinationId": "customer-db",
+                    "description": "Writes its result to",
+                    "technology": "JDBC",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"kyc_checks\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                    }
+                  }
+                ],
+                "technology": "Kotlin"
+              },
+              {
+                "id": "sanctions-check",
+                "name": "Sanctions Check",
+                "description": "Looks the name up in the lists of people a bank may not serve. A near match goes to a person.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "The lists are fetched every night. A check never waits for another company."
+                },
+                "relationships": [
+                  {
+                    "id": "sanctions-check--customer-creator",
+                    "sourceId": "sanctions-check",
+                    "destinationId": "customer-creator",
+                    "description": "Clears the name for",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "sanctions-check--customer-db",
+                    "sourceId": "sanctions-check",
+                    "destinationId": "customer-db",
+                    "description": "Writes its result to",
+                    "technology": "JDBC",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"kyc_checks\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                    }
+                  }
+                ],
+                "technology": "Kotlin"
+              },
+              {
+                "id": "customer-creator",
+                "name": "Customer Creator",
+                "description": "Creates the customer once every check has passed, with one row in the audit log, and tells the other teams.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "The customer, the audit row and the event belong together: the event goes out after the commit."
+                },
+                "relationships": [
+                  {
+                    "id": "customer-creator--customer-db",
+                    "sourceId": "customer-creator",
+                    "destinationId": "customer-db",
+                    "description": "Creates customers in",
+                    "technology": "JDBC",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"customers\", \"mode\": \"write\", \"ops\": \"CRU\"}, {\"asset\": \"audit_log\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                    }
+                  },
+                  {
+                    "id": "customer-creator--customer-events",
+                    "sourceId": "customer-creator",
+                    "destinationId": "customer-events",
+                    "description": "Publishes new customers to",
+                    "technology": "Kafka",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"customer-changed\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                    }
+                  }
+                ],
+                "technology": "Kotlin"
+              }
+            ]
           }
         ]
       }
@@ -259,6 +467,103 @@
           },
           {
             "id": "sign-up-web-app--identity-provider"
+          }
+        ]
+      }
+    ],
+    "componentViews": [
+      {
+        "key": "components-sign-up-web-app",
+        "order": 6,
+        "description": "Sign-up Web App — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "sign-up-web-app",
+        "elements": [
+          {
+            "id": "application-form"
+          },
+          {
+            "id": "document-upload"
+          },
+          {
+            "id": "sign-up-api-client"
+          },
+          {
+            "id": "customer"
+          },
+          {
+            "id": "identity-provider"
+          },
+          {
+            "id": "kyc-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "customer--application-form"
+          },
+          {
+            "id": "customer--document-upload"
+          },
+          {
+            "id": "application-form--sign-up-api-client"
+          },
+          {
+            "id": "application-form--identity-provider"
+          },
+          {
+            "id": "document-upload--sign-up-api-client"
+          },
+          {
+            "id": "sign-up-api-client--kyc-service"
+          }
+        ]
+      },
+      {
+        "key": "components-kyc-service",
+        "order": 7,
+        "description": "KYC Service — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "kyc-service",
+        "elements": [
+          {
+            "id": "application-endpoint"
+          },
+          {
+            "id": "document-check"
+          },
+          {
+            "id": "sanctions-check"
+          },
+          {
+            "id": "customer-creator"
+          },
+          {
+            "id": "sign-up-web-app"
+          },
+          {
+            "id": "customer-data-platform"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "sign-up-web-app--application-endpoint"
+          },
+          {
+            "id": "application-endpoint--document-check"
+          },
+          {
+            "id": "application-endpoint--sanctions-check"
+          },
+          {
+            "id": "document-check--customer-creator"
+          },
+          {
+            "id": "sanctions-check--customer-creator"
           }
         ]
       }

@@ -1,0 +1,11 @@
+# Rule Set: written by the fraud analysts, changed without a release. The highest score that fits counts.
+rules:
+  - name: Large payment to a new payee
+    when: amount_pounds > 5000 and not payee_seen_before
+    score: 0.85
+  - name: Round amount at night
+    when: is_round_amount and is_night
+    score: 0.6
+  - name: Small payment to a known payee
+    when: amount_pounds < 30 and payee_seen_before
+    score: 0.05

@@ -1,0 +1,6 @@
+# Memory settings: what the cache does when it is full. The key that expires soonest goes first.
+maxmemory: 6gb
+maxmemory-policy: volatile-ttl
+persistence: none # losing the cache signs customers out; it loses no data
+alert:
+  when: used memory over 80% for 10 minutes
