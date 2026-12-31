@@ -180,7 +180,7 @@ test.describe("a project", () => {
   test("no dialog and no card has more than one, and a form has one", async ({ page, server }) => {
     const seen: string[] = [];
     expect(await tooMany(page, server.url + DIAGRAM, DIALOGS, seen)).toEqual([]);
-    for (const id of ["draft-create", "tg-save", "lens-save", "char-save", "cost-save", "dialog-confirm", "export-make", "move-confirm", "bmo-connect-use-handoff", "bmo-handoff-write"])
+    for (const id of ["draft-create", "tg-save", "lens-save", "char-save", "cost-save", "dialog-confirm", "export-make", "move-confirm", "bmo-connect-use-claude", "bmo-handoff-write"])
       expect(seen, id).toContain(id);
   });
 

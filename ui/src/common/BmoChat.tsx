@@ -861,7 +861,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           <ConnectLlm
             status={status}
             reason={status.canRun.reason ?? status.routeReady.reason}
-            onHandoff={() => {
+            onReady={() => {
               setShowConnect(false);
               chose((n) => n + 1);
               // The card goes, with the button that had the focus: it goes to where the question is typed.

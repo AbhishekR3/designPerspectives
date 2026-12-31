@@ -24,6 +24,9 @@
  *   end is accepted); one that is not this computer needs `allowCustomEndpoint: true` and a named credential;
  * - any endpoint is http(s) with no user name or password, query or fragment, and a host that is not loopback
  *   (127.0.0.0/8, ::1, localhost) must use https.
+ * Claude Code on this computer (`claude-code`, COD-20) has no address and no key: dP starts the person's own program (claudeBackend.ts), once
+ * somebody chose it here for this folder (claudeAccept.ts); an `endpoint` or a `credential` with it is refused.
+ *
  * The key is only ever sent to the configured provider's host; Ollama gets no key, and an `openai-compatible` server gets one
  * only when the settings name the credential (`credential`): dp never picks one for an address a person typed.
  *
@@ -41,6 +44,7 @@ import { removePermission } from "../core/roles.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import { DEFAULT_RUN_SECONDS } from "./backend.js";
+import { choosesClaude, claudeReady } from "./claudeAccept.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import type { CredentialStore } from "../core/credentials.js";
 import { knownWindow, windowFor, windowKey, WINDOW_LIMITS, type WindowTarget } from "./contextWindow.js";
@@ -50,13 +54,15 @@ import type { BmoWindow, FieldError, Role } from "../shared/types.js";
 export { LLM_OFF, NEEDS_LLM };
 
 export const BMO_SETTINGS_FILE = path.join(".dp", "bmo.json");
-export const PROVIDERS = ["anthropic", "openai", "ollama", "openai-compatible"] as const;
+export const PROVIDERS = ["claude-code", "anthropic", "openai", "ollama", "openai-compatible"] as const;
 export type Provider = (typeof PROVIDERS)[number];
+/** The providers dP calls over HTTP itself. */
+export type ApiProvider = Exclude<Provider, "claude-code">;
 export const BACKENDS = ["handoff", "direct", "command"] as const;
 export type BackendKind = (typeof BACKENDS)[number];
 export const ROLES: readonly Role[] = ["architect", "engineer", "viewer"];
 
-/** The host each cloud provider is pinned to, and Ollama's default address. An `openai-compatible` server has none: the person gives it. */
+/** The host each cloud provider is pinned to, and Ollama's default address. An `openai-compatible` server has none: the person gives it; nor has Claude Code. */
 export const PROVIDER_BASE = {
   anthropic: "https://api.anthropic.com",
   openai: "https://api.openai.com",
@@ -66,6 +72,7 @@ export const PROVIDER_BASE = {
 /** The model used when the settings name none (a local server has no default: the person names its model). The one for the Claude API
  *  is the result of dp's comparison of three models (COD-10; "Choosing a model" in the user guide). */
 export const DEFAULT_MODEL: Record<Provider, string | null> = {
+  "claude-code": "claude-sonnet-5-6",
   anthropic: "claude-sonnet-5-6",
   openai: "gpt-6-astra",
   ollama: null,
@@ -190,7 +197,7 @@ const ALLOW_CUSTOM = 'tick "Allow a custom endpoint" in the BMO settings, or giv
  * Check an endpoint for a provider. Returns the normalised base (no trailing slash) or an error message.
  * The rules are the same whether the endpoint is the default or a custom one, so a default can never be weaker.
  */
-export function checkEndpoint(provider: Provider, endpoint: string | undefined, allowCustom: boolean): { base: string } | { error: string } {
+export function checkEndpoint(provider: ApiProvider, endpoint: string | undefined, allowCustom: boolean): { base: string } | { error: string } {
   if (provider === "openai-compatible" && endpoint === undefined) return { error: "Give the address of the server (for example http://127.0.0.1:8080)." };
   const raw = endpoint ?? PROVIDER_BASE[provider as keyof typeof PROVIDER_BASE];
   if (endpoint !== undefined && (provider === "anthropic" || provider === "openai") && !allowCustom) {
@@ -335,7 +342,10 @@ export function parseSettings(value: unknown): { settings?: BmoSettings; errors:
     else if (s.provider === undefined) errors.push({ pointer: "/endpoint", message: "An endpoint needs a provider." });
     else s.endpoint = v.endpoint;
   }
-  if (s.provider !== undefined) {
+  if (s.provider === "claude-code") {
+    for (const k of ["endpoint", "allowCustomEndpoint", "credential"] as const)
+      if (v[k] !== undefined) errors.push({ pointer: `/${k}`, message: "Claude Code runs on this computer with its own sign-in: it takes no address and no credential." });
+  } else if (s.provider !== undefined) {
     const c = checkEndpoint(s.provider, s.endpoint, s.allowCustomEndpoint === true);
     if ("error" in c) errors.push({ pointer: "/endpoint", message: c.error });
   }
@@ -562,17 +572,17 @@ export function windowOptionsOf(s: BmoSettings, o: { reported?: number | null; h
   return { window: windowOf(t, o.reported ?? null), replyCaps: { settings: t.backend === "direct" ? (t.maxOutputTokens ?? null) : null, model: known?.output ?? null } };
 }
 
-/** The base address a run goes to (checked again), or null without a provider or with a bad endpoint. */
+/** The base address a run goes to (checked again), or null without a provider, with a bad endpoint, or with Claude Code (a program and no address). */
 export function destination(s: BmoSettings): string | null {
-  if (!s.provider) return null;
+  if (!s.provider || s.provider === "claude-code") return null;
   const c = checkEndpoint(s.provider, s.endpoint, s.allowCustomEndpoint === true);
   return "base" in c ? c.base : null;
 }
 
-/** Whether a run needs no key with these settings: Ollama, and an `openai-compatible` server on this computer when no
+/** Whether a run needs no key with these settings: Claude Code (its own sign-in), Ollama, and an `openai-compatible` server on this computer when no
  *  credential is named. */
 export function needsNoKey(s: BmoSettings): boolean {
-  if (s.provider === "ollama") return true;
+  if (s.provider === "ollama" || s.provider === "claude-code") return true;
   if (s.provider !== "openai-compatible" || s.credential) return false;
   const base = destination(s);
   return base !== null && isLoopback(new URL(base).hostname);
@@ -580,7 +590,7 @@ export function needsNoKey(s: BmoSettings): boolean {
 
 /** The stored credential a run would use (name only; never the value), and whether it can be read. */
 export function credentialFor(s: BmoSettings, creds: Credentials): { name: string; usable: boolean } | null {
-  if (!s.provider || s.provider === "ollama") return null;
+  if (!s.provider || s.provider === "ollama" || s.provider === "claude-code") return null;
   // The address is one a person typed: only the credential they named for it goes there, never one dp picks.
   if (s.provider === "openai-compatible" && !s.credential) return null;
   let list;
@@ -603,15 +613,19 @@ export const legacyAllowedRoles = (s: BmoSettings, project?: string | null): Rol
 
 /**
  * Whether BMO may run directly now: LLM use on (`enabled`, else `LLM_OFF`), backend "direct", a provider and a model, a valid endpoint, and a usable
- * credential (Ollama needs none). Who may run it is `bmo.run`, checked by the route. BMO is on by default but the backend
- * is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
+ * credential (Ollama needs none; Claude Code has to be on this computer and chosen here for `root`). Who may run it is `bmo.run`, checked by the
+ * route. BMO is on by default but the backend is "handoff", so a reason that means "no LLM is connected" starts with `NEEDS_LLM`.
  */
-export function canRun(s: BmoSettings, creds: Credentials): { ok: true } | { ok: false; reason: string } {
+export function canRun(s: BmoSettings, creds: Credentials, root?: string): { ok: true } | { ok: false; reason: string } {
   if (!s.enabled) return { ok: false, reason: LLM_OFF };
   if (s.backend === "command") return { ok: false, reason: "BMO runs your own agent program (the command backend); dp calls no model itself." };
   if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
   if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the model to use in the BMO settings.` };
+  if (s.provider === "claude-code") {
+    const r = claudeReady(root);
+    return r.ok ? { ok: true } : r;
+  }
   if (!destination(s)) return { ok: false, reason: "The endpoint in the BMO settings is not allowed." };
   if (!needsNoKey(s)) {
     const c = credentialFor(s, creds);
@@ -644,7 +658,7 @@ export function routeFor(s: BmoSettings, creds: Credentials, root: string): { ro
     // folder brought in its `.dp/bmo.json` is no route.
     return isCommandAccepted(root, s) ? { route: "command", ready: { ok: true } } : { route: "none", ready: { ok: false, reason: NOT_ACCEPTED } };
   }
-  const r = canRun(s, creds);
+  const r = canRun(s, creds, root);
   return r.ok ? { route: "direct", ready: r } : { route: "none", ready: r };
 }
 
@@ -710,11 +724,12 @@ export function publicStatus(s: BmoSettings, creds: Credentials): BmoPublicStatu
 }
 
 /**
- * Cost of a run from the prices the person entered (null when none were entered: no built-in prices).
+ * Cost of a run from the prices the person entered (null when none were entered: no built-in prices; null with Claude Code too, whose runs count
+ * toward the limits of a plan).
  * `usage`: the run's token counts, or an estimate of input tokens (a number) before the run.
  */
 export function estimateCost(s: BmoSettings, usage: { inputTokens?: number; outputTokens?: number } | number): { input: number; output: number; total: number } | null {
-  if (!s.pricePerMTok) return null;
+  if (!s.pricePerMTok || choosesClaude(s)) return null;
   const u = typeof usage === "number" ? { inputTokens: usage, outputTokens: 0 } : usage;
   const input = ((u.inputTokens ?? 0) * s.pricePerMTok.input) / 1_000_000;
   const output = ((u.outputTokens ?? 0) * s.pricePerMTok.output) / 1_000_000;

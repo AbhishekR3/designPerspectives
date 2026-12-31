@@ -51,6 +51,7 @@ import { ANSWER_GOES, countsText, leaveQuestion } from "./bmoReviewText";
 import { blockRows } from "./bmoBlocksText";
 import { Icon } from "./icons";
 import { Visibility } from "./Visibility";
+import { CLAUDE_ADDS, CLAUDE_GOES } from "../../../src/shared/claudeWords";
 import { foundBy, lineRange, searchText } from "../../../src/shared/foundWords";
 import { builtFor } from "../../../src/shared/hidingWords";
 import { NO_SUMMARY_AS_IS, SUMMARY_FROM, SUMMARY_KEPT } from "../../../src/shared/digestWords";
@@ -339,7 +340,7 @@ export function BmoSheet({
       )}
       {status && mode === "connect" && (
         <div data-testid="bmo-explainer">
-          <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => chose((n) => n + 1)} onNotNow={onClose} />
+          <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onReady={() => chose((n) => n + 1)} onNotNow={onClose} />
           {handoffNote && (
             <p className="small" data-testid="bmo-handoff-note">
               {handoffNote}
@@ -686,6 +687,7 @@ function PreviewView({
       <h4>Where it goes</h4>
       <p data-testid="bmo-destination">{where}</p>
       <CommandShown preview={preview} />
+      <ClaudeNote preview={preview} />
       <PreviewMeta preview={preview} />
       {d.provider !== "handoff" && status.backend === "direct" && d.host && (
         <p className="muted small" data-testid="bmo-direct-note">
@@ -1050,7 +1052,18 @@ export function destinationText(preview: BmoPreview): string {
   const d = preview.destination;
   if (d.provider === "handoff") return "Your own agent or chat app · nothing is sent by dp";
   if (d.command) return `Your own agent program, run by dp · ${d.model ?? "the command"}`;
+  if (d.provider === "claude-code") return ["Claude Code on this computer", d.model].filter(Boolean).join(" · ");
   return [d.provider, d.model, d.host].filter(Boolean).join(" · ");
+}
+
+/** What Claude Code does with the prompt and puts beside it, which the prompt below does not show. */
+export function ClaudeNote({ preview }: { preview: BmoPreview }) {
+  if (preview.destination.provider !== "claude-code") return null;
+  return (
+    <p className="muted small" data-testid="bmo-claude-note">
+      The prompt goes to {CLAUDE_GOES} {CLAUDE_ADDS}
+    </p>
+  );
 }
 
 /** One argument as it reads on a command line: quoted when it holds a space or a quote (it is passed as it is: no shell). */

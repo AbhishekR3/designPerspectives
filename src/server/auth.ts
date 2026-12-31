@@ -326,6 +326,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/bmo/test": "bmo.settings",
   // Wave 14a: what the local runtime says of the settings' model (its context window, the GPU share)
   "POST /api/bmo/runtime": "bmo.settings",
+  "POST /api/bmo/claude": "bmo.settings",
   // Wave 25b (security review): accept the settings' command on this machine
   "POST /api/bmo/command/accept": "bmo.settings",
   "POST /api/bmo/preview": "bmo.run",

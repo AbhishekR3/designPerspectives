@@ -103,6 +103,9 @@ export function fromThisMachine(c: Context): boolean {
   return PROXY_HEADERS.every((h) => c.req.header(h) === undefined);
 }
 
+/** The same for a request made in process too, which has no connection: that one counts by its Host. */
+export const askedHere = (c: Context): boolean => (madeInProcess(c) ? sentToLoopback(c) : fromThisMachine(c));
+
 /** True if this request may open a file on this computer at all: an opener, and the request came from this computer. */
 export const canOpenHere = (opener: Opener | null, c: Context): boolean => opener !== null && fromThisMachine(c);
 

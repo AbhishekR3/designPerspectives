@@ -34,8 +34,9 @@ import path from "node:path";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
+import { claudeBackend } from "./claudeBackend.js";
 import { knownWindow, suggestedWindow, WINDOW_LIMITS } from "./contextWindow.js";
-import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, needsNoKey, type BmoSettings, type Credentials, type Provider } from "./settings.js";
+import { credentialFor, destination, effectiveModel, MAX_OUTPUT_LIMIT, needsNoKey, type ApiProvider, type BmoSettings, type Credentials } from "./settings.js";
 import type { BmoMaskedItem, BmoNotMaskedItem, BmoRunLimits } from "../shared/types.js";
 
 /** The `fetch` the direct backend uses (the global `fetch` fits; tests inject a stub). */
@@ -51,6 +52,8 @@ export type DirectFetch = (
 }>;
 
 export interface DirectOptions {
+  /** The folder that holds `.dp/bmo.json`: Claude Code runs only where somebody chose it for this folder (claudeAccept.ts). */
+  root?: string;
   fetch?: DirectFetch;
   /** Waiting before the retry (tests pass one that does not wait). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -62,18 +65,18 @@ const MAX_RETRY_WAIT_MS = 10_000;
 const ERROR_TEXT = 300;
 
 /** The path added to the base address, per provider. */
-export const PROVIDER_PATH: Record<Provider, string> = {
+export const PROVIDER_PATH: Record<ApiProvider, string> = {
   anthropic: "/v1/messages",
   openai: "/v1/chat/completions",
   ollama: "/api/chat",
   "openai-compatible": "/v1/chat/completions",
 };
 
-const PROVIDER_NAME: Record<Provider, string> = { anthropic: "The Claude API", openai: "The OpenAI API", ollama: "Ollama", "openai-compatible": "The model server" };
+const PROVIDER_NAME: Record<ApiProvider, string> = { anthropic: "The Claude API", openai: "The OpenAI API", ollama: "Ollama", "openai-compatible": "The model server" };
 
 /** A model server of the person's own. It takes the JSON Schema nearly as it is (no strict form to turn back), temperature 0
  *  and a seed, and may cut a prompt that is too long without saying so. */
-const isOwnServer = (provider: Provider | string | null | undefined): boolean => provider === "ollama" || provider === "openai-compatible";
+const isOwnServer = (provider: ApiProvider | string | null | undefined): boolean => provider === "ollama" || provider === "openai-compatible";
 
 /** API version sent to the Claude API (verified 2026-11-16 against the claude-api reference). */
 export const ANTHROPIC_VERSION = "2026-10-21";
@@ -99,7 +102,7 @@ const UNKNOWN_CLAUDE_OUTPUT = 32_000;
 type S = Record<string, unknown>;
 
 /** Keywords each provider's structured output does not accept; they are left out (validate still checks them). */
-const DROP: Record<Provider, Set<string>> = {
+const DROP: Record<ApiProvider, Set<string>> = {
   // Claude API (claude-api reference, 2026-11-16): no numerical or string constraints, no complex array
   // constraints, additionalProperties only false. `pattern` is not in its supported list, so it is left out.
   anthropic: new Set([
@@ -138,7 +141,7 @@ const OLLAMA_MAX_ITEMS = 1000;
 
 const isMapNode = (s: S): boolean => isObj(s.additionalProperties);
 
-function adapt(provider: Provider, node: unknown): unknown {
+function adapt(provider: ApiProvider, node: unknown): unknown {
   if (!isObj(node)) return node;
   const strict = !isOwnServer(provider);
   if (strict && isMapNode(node)) {
@@ -191,7 +194,7 @@ function adapt(provider: Provider, node: unknown): unknown {
 }
 
 /** The answer schema in the form a provider's structured output accepts (see `DROP` and `adapt`). */
-export function providerSchema(provider: Provider, schema: object): S {
+export function providerSchema(provider: ApiProvider, schema: object): S {
   return adapt(provider, schema) as S;
 }
 
@@ -214,7 +217,7 @@ function branchFor(root: S, branches: unknown[], value: unknown): S | undefined 
 }
 
 /** One step of turning an answer back: pairs into maps; for OpenAI, nulls of optional properties dropped. */
-function back(provider: Provider, root: S, node: unknown, value: unknown): unknown {
+function back(provider: ApiProvider, root: S, node: unknown, value: unknown): unknown {
   if (!isObj(node)) return value;
   const n = resolve(root, node);
   if (isMapNode(n)) {
@@ -244,7 +247,7 @@ function back(provider: Provider, root: S, node: unknown, value: unknown): unkno
 }
 
 /** An answer written against `providerSchema` turned back into the original schema's shape (text that is not JSON is returned as is). */
-export function restoreAnswer(provider: Provider, schema: object, text: string): string {
+export function restoreAnswer(provider: ApiProvider, schema: object, text: string): string {
   if (isOwnServer(provider)) return text;
   let v: unknown;
   try {
@@ -256,7 +259,7 @@ export function restoreAnswer(provider: Provider, schema: object, text: string):
 }
 
 /** The opposite of `restoreAnswer`, for a value of the original schema (used by the tests to show both describe the same data). */
-export function toProviderValue(provider: Provider, schema: object, value: unknown): unknown {
+export function toProviderValue(provider: ApiProvider, schema: object, value: unknown): unknown {
   const root = schema as S;
   const fwd = (node: unknown, v: unknown): unknown => {
     if (!isObj(node) || isOwnServer(provider)) return v;
@@ -309,7 +312,7 @@ const OPENAI_SAMPLING_MODELS = /^(gpt-4o|gpt-4\.1)(?:-|$)/;
  * - A server that speaks the OpenAI chat API: `temperature` 0 and `seed` (checked 2026-12-22 against Ollama's own /v1).
  * - Anything else (the handoff, a fake backend): none.
  */
-export function samplingFor(provider: Provider | string | null | undefined, model: string | null | undefined): Sampling {
+export function samplingFor(provider: ApiProvider | string | null | undefined, model: string | null | undefined): Sampling {
   if (isOwnServer(provider)) return { temperature: 0, seed: BMO_SEED };
   if (provider === "openai" && model && OPENAI_SAMPLING_MODELS.test(model)) return { temperature: 0, seed: BMO_SEED };
   return { temperature: null, seed: null };
@@ -421,7 +424,7 @@ function providerMessage(body: string): string {
 export const cutOffError = (who: string): BmoError =>
   new BmoError("invalid-output", `The answer was cut off at the output limit (${who} stopped before it was complete). Ask for less, or raise the output limit.`, { cutOff: true });
 /** An answer that stopped at the output limit (`sent`: the limit in the request, when it is not the reply's cap). When the context window set that limit, raising `maxOutputTokens` changes nothing, so the text does not say it. */
-function cutOff(provider: Provider, limits?: BmoRunLimits, sent = limits?.replyTokens ?? 0): BmoError {
+function cutOff(provider: ApiProvider, limits?: BmoRunLimits, sent = limits?.replyTokens ?? 0): BmoError {
   if (!limits || sent < Math.floor(limits.window.tokens / 4)) return cutOffError(PROVIDER_NAME[provider]);
   return new BmoError(
     "invalid-output",
@@ -429,7 +432,7 @@ function cutOff(provider: Provider, limits?: BmoRunLimits, sent = limits?.replyT
     { cutOff: true },
   );
 }
-const refused = (provider: Provider, detail?: string) => new BmoError("refused", `${PROVIDER_NAME[provider]} declined to answer${detail ? ` (${cut(detail)})` : ""}.`);
+const refused = (provider: ApiProvider, detail?: string) => new BmoError("refused", `${PROVIDER_NAME[provider]} declined to answer${detail ? ` (${cut(detail)})` : ""}.`);
 
 // ------------------------------------------------------------------ the context window (Wave 14a)
 
@@ -501,7 +504,7 @@ function tooLargeError(message: string, req: BmoRequest, estTokens: number, limi
 }
 
 /** A prompt the server refused as too long, in plain words: who refused it, its size and the window to try. */
-function refusedAsTooLong(provider: Provider, model: string, req: BmoRequest, call: Call, said: TooLong): BmoError {
+function refusedAsTooLong(provider: ApiProvider, model: string, req: BmoRequest, call: Call, said: TooLong): BmoError {
   // Ollama's number is news only when it is below the num_ctx dp asked for: the model's own maximum, since Ollama lowers num_ctx to it.
   const server = said.window !== null && said.window < (call.numCtx ?? Infinity) ? said.window : null;
   const tokens = said.tokens ?? promptTokens(req);
@@ -519,7 +522,7 @@ function refusedAsTooLong(provider: Provider, model: string, req: BmoRequest, ca
  * bytes ÷ 4 and was measured 30% low, so a small cut is not noticed. A missing count or 0 is "not reported": no check.
  * `read`: the server's count. Asked before a cut-off answer is told, since the cut prompt is then the thing to fix.
  */
-function checkWholePromptRead(provider: Provider, req: BmoRequest, read: number | undefined): void {
+function checkWholePromptRead(provider: ApiProvider, req: BmoRequest, read: number | undefined): void {
   const sent = promptTokens(req);
   if (!isOwnServer(provider) || read === undefined || read <= 0 || read >= sent / 2) return;
   const advice = windowAdvice(req.limits, read);
@@ -856,6 +859,7 @@ export function directBackend(settings: BmoSettings, credentials: Credentials, o
   const doFetch: DirectFetch = opts.fetch ?? ((url, init) => fetch(url, init));
   const sleep = opts.sleep ?? defaultSleep;
   const provider = settings.provider;
+  if (provider === "claude-code") return claudeBackend(settings, opts.root);
   return {
     id: provider ? `direct:${provider}` : "direct",
     async run(req) {
@@ -964,7 +968,7 @@ export interface RunLogEntry {
   /** PROMPT_VERSION of the dp that built the prompt. */
   promptVersion?: string;
   promptHash: string;
-  provider: Provider | "handoff" | string;
+  provider: string;
   model: string | null;
   host: string | null;
   /** What the run asked for (`samplingFor`): null where the request left it out. */

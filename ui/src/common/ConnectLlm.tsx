@@ -1,6 +1,6 @@
 /**
  * The Connect an LLM card (Wave 25a): shown when a feature needs an LLM and none is reachable, and from the home line.
- * It lists the ways to reach one. Choosing "my own agent or chat app" is remembered on this machine only (dp.bmoConnect).
+ * It lists the ways to reach one. Claude Code is connected right here (ConnectClaude.tsx). Choosing "my own agent or chat app" is remembered on this machine only (dp.bmoConnect).
  * The API key, the local runtime and the command (the person's own agent program, Wave 25b) are set up in the BMO settings.
  * `ConnectedLlm` is the line for a person who chose their own agent here while the project has an LLM.
  */
@@ -9,18 +9,19 @@ import { useEffect, useRef } from "react";
 import { NEEDS_LLM, type BmoStatus } from "../types";
 import { hasSwitched, llmMode, mayUseConnected, setConnectChoice, switchTo } from "./bmoConnect";
 import { noRepeat } from "./bmoTurnsText";
+import { ConnectClaude } from "./ConnectClaude";
 
 interface Props {
   status: BmoStatus;
   /** Why BMO cannot run now (the status's own words); the NEEDS_LLM lead is cut off. */
   reason?: string;
-  /** The person chose their own agent or chat app: the caller goes on with the handoff steps. */
-  onHandoff(): void;
+  /** An LLM can be reached now: Claude Code was connected, or the person chose their own agent or chat app. The caller goes on. */
+  onReady(): void;
   /** Not now: the caller closes the card. */
   onNotNow(): void;
 }
 
-export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
+export function ConnectLlm({ status, reason, onReady, onNotNow }: Props) {
   const root = useRef<HTMLDivElement>(null);
   // The first button or link of the card takes the focus.
   useEffect(() => root.current?.querySelector<HTMLElement>("a[href], button")?.focus(), []);
@@ -36,6 +37,9 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
       )}
       <p className="muted small">Nothing is sent until you connect one and confirm a preview. Choose a way to reach an LLM:</p>
       <ul className="bmo-connect-routes">
+        <li data-testid="bmo-connect-claude">
+          <ConnectClaude admin={admin} onReady={onReady} />
+        </li>
         <li data-testid="bmo-connect-key">
           <strong>An API key</strong> — the Claude API or the OpenAI API; dp calls the provider with a key kept sealed on this computer.{" "}
           {admin ? (
@@ -54,10 +58,10 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
           <strong>Your own agent or chat app</strong> — dp writes the prompt to a file; your agent or chat app answers; dp checks the answer. dp sends nothing.
           <div>
             <button
-              className="primary"
+              className={admin ? undefined : "primary"}
               onClick={() => {
                 setConnectChoice("handoff");
-                onHandoff();
+                onReady();
               }}
               data-testid="bmo-connect-use-handoff"
             >

@@ -76,6 +76,7 @@ import type {
   RebasePreview,
   RebaseResponse,
   UndoResponse,
+  BmoClaude,
   BmoCommandResult,
   BmoConversation,
   BmoConversationDeleted,
@@ -785,6 +786,8 @@ export const api = {
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),
   bmoNotSecretSave: (entries: BmoNotSecretEntry[], project?: string | null) => request<BmoNotSecretList>("PUT", "/bmo/not-secret", { entries }, { project }),
+  /** Claude Code on the computer that runs dP: look for it, or (`connect`) also ask it one tiny question and use it from now on. */
+  bmoClaude: (connect = false) => request<BmoClaude>("POST", "/bmo/claude", connect ? { connect } : {}, { project: null, hubLevel: true }),
   /** What the local runtime says about the saved settings' model (`bmo.settings`; Wave 14a). The hub's own settings, as `bmoHub`. */
   bmoRuntime: () => request<BmoRuntime>("POST", "/bmo/runtime", {}, { project: null, hubLevel: true }),
   bmoTest: (route?: "direct" | "handoff" | "command", project?: string | null) => request<BmoRouteTest>("POST", "/bmo/test", route ? { route } : {}, { project }),

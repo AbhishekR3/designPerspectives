@@ -55,6 +55,12 @@ const NEVER_PASSED: ReadonlySet<string> = new Set(["DP_SECRET_KEY"]);
 /** What is kept of standard error (only its first line is ever shown, masked). */
 export const MAX_STDERR_BYTES = 64 * 1024;
 
+/**
+ * Claude Code replaces `@/some/file` in a prompt with that file, also when it may use no tool. A prompt holds code from repositories, so a planted name
+ * would bring a private file into it. This switch of Claude Code ends that; another program does not know the name (COD-20).
+ */
+export const NO_FILE_MENTIONS: Readonly<Record<string, string>> = { CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
+
 /** The environment a command gets: the allow-list, without any name that looks like a secret and never `DP_SECRET_KEY`. */
 export function cleanEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const out: Record<string, string> = {};
@@ -87,7 +93,7 @@ export type CommandOutcome =
     };
 
 /** The first line of standard error, masked and cut short; empty when there is none (or masking failed). */
-function firstLine(stderr: Buffer): string {
+export function firstLine(stderr: Buffer): string {
   const line =
     stderr
       .toString("utf-8")
@@ -142,7 +148,7 @@ export async function runCommand(
   const r = await runChild({
     argv: [program, ...call.argv.slice(1)],
     cwd: call.cwd,
-    env: cleanEnv(process.env),
+    env: { ...cleanEnv(process.env), ...NO_FILE_MENTIONS },
     stdin: call.stdin,
     timeoutMs: call.timeoutMs,
     maxStdoutBytes: cap,

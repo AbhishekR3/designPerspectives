@@ -321,7 +321,7 @@ export function TalkRound({ talk, round, api, state, chips, say, typing, show, u
           <ConnectLlm
             status={status}
             reason={status.canRun.reason ?? status.routeReady.reason}
-            onHandoff={() => {
+            onReady={() => {
               const a = connect;
               setConnect(null);
               rerouted((n) => n + 1);

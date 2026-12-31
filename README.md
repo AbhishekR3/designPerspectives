@@ -121,9 +121,9 @@ _"dp" is short for designPerspectives._
 
 ### Find it, or ask
 
-One **search** looks through the parts, diagrams, decisions, notes, comments, help and your files. With an AI connected, ask **BMO**, the assistant. It shows where each statement comes from. It can be wrong: its answers say "not checked by a person".
+One **search** finds parts, diagrams, decisions, notes, comments, help and files. Connect an AI (a Claude plan takes one press) and ask **BMO**, the assistant. It shows where each statement comes from and can be wrong: answers say "not checked by a person".
 
-In **Talk it through** BMO asks you, part by part, what the code cannot say. Only you see your answers until you save one.
+In **Talk it through** BMO asks you what the code cannot say. Only you see your answers until you save one.
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 

@@ -10,14 +10,11 @@ import type { Context, Hono } from "hono";
 import { dropWaitingCall, UNREAD_CALL_ANSWER } from "../../assistant/waitingCall.js";
 import type { BmoUnreadAnswer, ReleaseAction } from "../../shared/types.js";
 import { decide } from "../auth.js";
-import { fromThisMachine, madeInProcess, sentToLoopback } from "../openLocal.js";
+import { askedHere as isLocal } from "../openLocal.js";
 import { actingNow, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 import { TestingError } from "../testSession.js";
 
 const NOT_HERE = "System testing works only in a browser on the machine that runs dp serve.";
-
-/** Whether the browser is on the machine that runs dp: by its connection. A request made in process has none and counts by its Host. */
-const isLocal = (c: Context): boolean => (madeInProcess(c) ? sentToLoopback(c) : fromThisMachine(c));
 
 /** Whether this request may be told of the live calls: what a GET route of the testing mode asks, for what other routes make of them. */
 export const maySeeCalls = (c: Context, ctx: Pick<Ctx, "who">): boolean => isLocal(c) && decide("testing", ctx.who(c), "main") === null;

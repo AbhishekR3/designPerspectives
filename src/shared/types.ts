@@ -4734,7 +4734,7 @@ export interface UndoResponse {
 // ------------------------------------------------------------------ BMO routes (COD-02, owner answers 3 and 4)
 
 /** "openai-compatible" (Wave 14a): a server of the person's own that speaks the OpenAI chat API, at the address they give. */
-export type BmoProvider = "anthropic" | "openai" | "ollama" | "openai-compatible";
+export type BmoProvider = "claude-code" | "anthropic" | "openai" | "ollama" | "openai-compatible";
 
 /** Where a context window comes from: typed in the settings, reported by the local runtime (Ollama), or dp's table of known models. */
 export type BmoWindowSource = "typed" | "reported" | "table";
@@ -4828,6 +4828,8 @@ export interface BmoStatus {
    *  this machine for this settings folder; a command that was not is no route. `POST /api/bmo/command/accept` takes the
    *  hash. Null: no command (or a settings file that cannot be read). */
   commandAcceptance: { hash: string; accepted: boolean } | null;
+  /** The settings choose Claude Code (COD-20): the same for the `claude` program dP found, whose hash the same route takes. Null: another provider, or no program. */
+  claudeAcceptance: { hash: string; accepted: boolean } | null;
   tasks: BmoTaskInfo[];
   /** A test backend is plugged in by the server's code (no model, no network); the settings are not consulted (`bmo.run` still applies). */
   fake: boolean;
@@ -4995,6 +4997,24 @@ export interface BmoRouteTest {
   route: "direct" | "handoff" | "command";
   result: CredentialTestResult;
   reason: string;
+}
+
+/**
+ * `POST /api/bmo/claude` (COD-20): Claude Code on the computer that runs dP. With `{}` dP only looks: no model is asked. With `{"connect": true}` it
+ * also asks one tiny question and, when that works, writes the settings, so that BMO uses it from now on. The account's address is never passed on.
+ */
+export interface BmoClaude {
+  /** It is here and signed in, so BMO can use it. */
+  ready: boolean;
+  /** The program dP found, or null. */
+  program: string | null;
+  version: string | null;
+  /** The plan of the account in words ("Claude Max"), or null: not signed in, or a sign-in with no plan that dP knows. */
+  plan: string | null;
+  /** The result in plain words. */
+  reason: string;
+  /** BMO uses it now: the status with the settings that say so. Only after `connect`; without it nothing was changed. */
+  connected?: BmoStatus;
 }
 
 /** `POST /api/bmo/runtime` (Wave 14a): what the local runtime says about the settings' model. Only Ollama is asked; for every

@@ -66,6 +66,8 @@ export interface HubCtx {
   dir: string;
   auth: Auth;
   readOnly: boolean;
+  /** AppOptions.localAdmin: this server answers the computer it runs on alone. */
+  localAdmin: boolean;
   entries(): HubEntry[];
   catalogId: string | null;
   /** Hub: copy catalog changes into these projects first (HUB-07): only those the person may open. */

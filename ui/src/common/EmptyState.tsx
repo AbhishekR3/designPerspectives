@@ -136,7 +136,7 @@ function LlmLine({ onReady }: { onReady(): void }) {
         <Modal title="Connect an LLM" onClose={close} testId="empty-connect-dialog">
           <ConnectLlm
             status={status}
-            onHandoff={() => {
+            onReady={() => {
               // An LLM is reachable now, so this line goes, and the button that had the focus with it.
               onReady();
               close();
