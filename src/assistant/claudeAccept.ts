@@ -65,14 +65,17 @@ const real = (p: string): string | null => {
 /**
  * The `claude` program (an absolute path), or null. `DP_CLAUDE` in dP's own environment names it, and then no other counts. A PATH entry that is not
  * absolute depends on the folder dP was started in, so it does not count; nor does one in `root` (the settings folder) or in a `node_modules`: a
- * terminal or an npm script can put a project's own folder there, and what lies in it came with the project.
+ * terminal or an npm script can put a project's own folder there, and what lies in it came with the project. When `root` is the person's home folder
+ * or holds it, everything they installed for themselves lies in it, and that is no sign of a project.
  */
 export function findClaude(root: string | null | undefined, env: NodeJS.ProcessEnv = process.env): string | null {
   const named = env.DP_CLAUDE;
   if (named) return path.isAbsolute(named) && isProgram(named) ? named : null;
   const home = env.HOME && path.isAbsolute(env.HOME) ? env.HOME : null;
-  const top = root ? real(path.resolve(root)) : null;
-  const ofProject = (p: string | null): boolean => p !== null && top !== null && (p === top || p.startsWith(top + path.sep));
+  const inside = (p: string | null, folder: string): boolean => p !== null && (p === folder || p.startsWith(folder === path.sep ? folder : folder + path.sep));
+  const at = root ? real(path.resolve(root)) : null;
+  const top = at !== null && !inside(home && real(home), at) ? at : null;
+  const ofProject = (p: string | null): boolean => top !== null && inside(p, top);
   const mayLead = (p: string): boolean => path.isAbsolute(p) && !p.split(path.sep).includes("node_modules") && !ofProject(real(p));
   const folders = [...(env.PATH ?? "").split(path.delimiter).filter(mayLead), ...(home ? HOME_PLACES.map((p) => path.join(home, p)) : []), ...PLACES];
   for (const folder of new Set(folders)) {
@@ -100,10 +103,18 @@ export const isClaudeAccepted = (root: string, program: string, dir?: string): b
 /** Whether this version of the program kept to a prompt when dP last asked it. */
 export const isClaudeTested = (root: string, program: string, version: string | null, dir?: string): boolean => version !== null && entryOf(root, program, dir)?.tested === version;
 
-/** What the test question showed: `version` keeps to a prompt, or (null) the program is to be asked again. Nothing when nobody chose it here. */
+/**
+ * What the test question showed: `version` keeps to a prompt, or (null) the program is to be asked again. Nothing when nobody chose it here. When the
+ * record cannot be written the run goes on, and the next one asks again.
+ */
 export function noteClaudeTested(root: string, program: string, version: string | null, dir?: string): void {
   const e = entryOf(root, program, dir);
-  if (e && e.tested !== (version ?? undefined)) writeEntry(root, { hash: e.hash, at: e.at, ...(version ? { tested: version } : {}) }, dir);
+  if (!e || e.tested === (version ?? undefined)) return;
+  try {
+    writeEntry(root, { hash: e.hash, at: e.at, ...(version ? { tested: version } : {}) }, dir);
+  } catch (err) {
+    console.error(`dP could not note that this version of Claude Code was asked its test question: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 function writeEntry(root: string, entry: ClaudeEntry | null, dir?: string): void {

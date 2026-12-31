@@ -20,7 +20,19 @@ import { claudeForm, lookAtClaude, testChosenClaude, testClaude } from "../../sr
 import { runCommand } from "../../src/assistant/commandBackend.js";
 import { knownWindow } from "../../src/assistant/contextWindow.js";
 import { directBackend } from "../../src/assistant/providerBackend.js";
-import { canRun, credentialFor, DEFAULT_MODEL, destination, estimateCost, needsNoKey, parseSettings, publicStatus, type BmoSettings, type Credentials } from "../../src/assistant/settings.js";
+import {
+  canRun,
+  credentialFor,
+  DEFAULT_MODEL,
+  destination,
+  estimateCost,
+  needsNoKey,
+  parseSettings,
+  publicStatus,
+  writeSettings,
+  type BmoSettings,
+  type Credentials,
+} from "../../src/assistant/settings.js";
 import { IMPORT_SCHEMA } from "../../src/import/schema.js";
 import { CLAUDE_MODELS, CLAUDE_SIGNED_OUT } from "../../src/shared/claudeWords.js";
 import { SIGNED_IN, SIGNED_OUT, standInClaude } from "./claudeFixture.js";
@@ -87,6 +99,19 @@ describe("which program", () => {
     fs.mkdirSync(elsewhere);
     fs.symlinkSync(own.program, path.join(elsewhere, "claude"));
     expect(findClaude(root, { PATH: `${elsewhere}:${path.dirname(claude.program)}` })).toBe(claude.program);
+  });
+  test("a settings folder that is or holds the home folder is no project: what is installed there counts", () => {
+    const top = tmpDir();
+    const home = path.join(top, "someone");
+    const own = standInClaude(path.join(home, ".local", "bin"));
+    for (const at of [home, top]) {
+      expect(findClaude(at, { PATH: "", HOME: home })).toBe(own.program);
+      expect(findClaude(at, { PATH: path.dirname(own.program), HOME: home })).toBe(own.program);
+    }
+    // A project below the home folder is one.
+    const project = path.join(home, "work");
+    const brought = standInClaude(path.join(project, "bin"));
+    expect(findClaude(project, { PATH: path.dirname(brought.program), HOME: home })).toBe(own.program);
   });
   test("a file that cannot be started is none", () => {
     fs.chmodSync(claude.program, 0o644);
@@ -275,7 +300,7 @@ describe("a run", () => {
     acceptClaude(root); // as the settings page and the commands do: nothing was asked
     const ask = () => directBackend(settings(), noCreds, { root }).run(question());
     claude.will({ readsFiles: true });
-    for (let i = 0; i < 2; i++) await expect(ask()).rejects.toMatchObject({ kind: "refused", message: expect.stringContaining("adds files to a prompt") });
+    for (let i = 0; i < 2; i++) await expect(ask()).rejects.toMatchObject({ kind: "off", message: expect.stringContaining("adds files to a prompt") });
     expect(claude.questions().every((q) => /@\/\S+word\.txt /.test(q.stdin))).toBe(true);
     claude.will({ text: ["An answer."] });
     expect((await ask()).text).toBe("An answer.");
@@ -285,6 +310,53 @@ describe("a run", () => {
     await ask();
     await ask();
     expect(claude.questions()).toHaveLength(5 + 1 + 2);
+  });
+
+  test("sends nothing when BMO was switched off, or another way was chosen, while it asked its test question", async () => {
+    const saves: (() => void)[] = [() => writeSettings(root, { ...settings(), enabled: false }), () => writeSettings(root, { ...settings(), backend: "handoff" }), () => forgetClaude(root)];
+    for (const save of saves) {
+      writeSettings(root, settings());
+      acceptClaude(root, { program: claude.program, version: null });
+      claude.will({ slow: 400 });
+      const asked = claude.questions().length;
+      const run = directBackend(settings(), noCreds, { root }).run(question());
+      const ended = expect(run).rejects.toMatchObject({ kind: "off", message: expect.stringContaining("nothing was sent") });
+      await vi.waitFor(() => expect(claude.questions()).toHaveLength(asked + 1), 5000);
+      save();
+      await ended;
+      expect(claude.questions()).toHaveLength(asked + 1);
+    }
+  });
+
+  test("has one time limit for the test question and the prompt together", async () => {
+    acceptClaude(root);
+    claude.will({ slow: 2500 });
+    // Each of the two fits into it, both together do not.
+    await expect(directBackend(settings({ timeoutSeconds: 4 }), noCreds, { root }).run(question())).rejects.toMatchObject({ message: "Claude Code gave no answer in 4 seconds." });
+    expect(claude.questions()).toHaveLength(2);
+  });
+
+  test("an unknown error at the test question reaches a terminal too, and no answer of the server", async () => {
+    acceptClaude(root);
+    claude.will({ error: { said: "The organisation An Organisation has no access." } });
+    await expect(directBackend(settings(), noCreds, { root }).run(question())).rejects.toMatchObject({ programSaid: expect.stringContaining("An Organisation") });
+    expect(JSON.stringify(await testChosenClaude(root, claude.program, "claude-haiku-5-5"))).not.toContain("An Organisation");
+  });
+
+  test("a record that cannot be written does not stop a run", async () => {
+    acceptClaude(root);
+    claude.will({ text: ["An answer."] });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const locked = vi.spyOn(fs, "chmodSync").mockImplementation(() => {
+      throw new Error("EROFS: read-only file system");
+    });
+    try {
+      expect((await directBackend(settings(), noCreds, { root }).run(question())).text).toBe("An answer.");
+      expect(quiet).toHaveBeenCalledWith(expect.stringContaining("could not note"));
+    } finally {
+      locked.mockRestore();
+      quiet.mockRestore();
+    }
   });
 
   test("a Test that fails takes back what was known of the version; one that got no answer does not", async () => {

@@ -75,6 +75,14 @@ describe("connecting in one step", () => {
     expect(isClaudeAccepted(dir, claude.program)).toBe(false);
   });
 
+  test("two presses at once connect it once, and both say so", async () => {
+    const dir = demoDir();
+    claude.will({ slow: 500 });
+    const c = here(dir);
+    const both = await Promise.all([ok(c.post("/api/bmo/claude", { connect: true })), ok(c.post("/api/bmo/claude", { connect: true }))]);
+    for (const r of both) expect(r.connected).toMatchObject({ route: "direct", routeReady: { ok: true } });
+  });
+
   test("saves nothing when another claude program is found than the one it asked", async () => {
     const dir = demoDir();
     const other = standInClaude(path.join(tmpDir(), "bin"));

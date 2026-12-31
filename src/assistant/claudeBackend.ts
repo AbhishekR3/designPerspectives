@@ -28,10 +28,10 @@ import { isObj } from "../core/util.js";
 import { CLAUDE_PLAN_LABEL, CLAUDE_SIGNED_OUT } from "../shared/claudeWords.js";
 import type { BmoClaude, BmoRouteTest } from "../shared/types.js";
 import { BmoError, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
-import { claudeReady, CLAUDE_NOT_FOUND, findClaude, isClaudeTested, noteClaudeTested } from "./claudeAccept.js";
+import { choosesClaude, claudeReady, CLAUDE_NOT_FOUND, findClaude, isClaudeTested, noteClaudeTested } from "./claudeAccept.js";
 import { cleanEnv, firstLine, NO_FILE_MENTIONS } from "./commandBackend.js";
 import { knownWindow } from "./contextWindow.js";
-import { effectiveModel, MAX_OUTPUT_LIMIT, type BmoSettings } from "./settings.js";
+import { effectiveModel, MAX_OUTPUT_LIMIT, readSettings, type BmoSettings } from "./settings.js";
 
 const MAX_STDOUT_BYTES = 16 * 1024 * 1024;
 /** Room for what the model thinks, which counts toward the limit of the output (as for the Claude API: THINKING_ROOM in providerBackend.ts). */
@@ -207,7 +207,7 @@ const argsOf = (o: { system: string; model: string; schema?: object | undefined 
 /** One question to the program. */
 async function ask(
   program: string,
-  o: { system: string; user: string; model: string; schema?: object | undefined; maxOutput: number; timeoutMs: number; signal?: AbortSignal | undefined },
+  o: { system: string; user: string; model: string; schema?: object | undefined; maxOutput: number; timeoutMs: number; limitSeconds?: number; signal?: AbortSignal | undefined },
 ): Promise<BmoResult> {
   const r = await start(program, argsOf(o), { stdin: o.user, timeoutMs: o.timeoutMs, maxOutput: o.maxOutput, signal: o.signal });
   // It ends with another code than 0 when it could not answer, and says why in the same lines.
@@ -216,7 +216,7 @@ async function ask(
     case "cancelled":
       throw new BmoError("backend", "The run was cancelled.");
     case "timeout":
-      throw new BmoError("backend", `Claude Code gave no answer in ${Math.round(o.timeoutMs / 1000)} seconds.`);
+      throw new BmoError("backend", `Claude Code gave no answer in ${o.limitSeconds ?? Math.round(o.timeoutMs / 1000)} seconds.`);
     case "too-large":
       throw new BmoError("too-large", "Claude Code printed more than dP reads.");
     case "start":
@@ -234,12 +234,19 @@ export function claudeBackend(settings: BmoSettings, root: string | undefined): 
   return {
     id: "direct:claude-code",
     async run(req: BmoRequest) {
-      if (!settings.enabled || settings.backend !== "direct" || settings.provider !== "claude-code") throw new BmoError("off", "Claude Code is not chosen in the BMO settings.");
+      if (!settings.enabled || !choosesClaude(settings)) throw new BmoError("off", "Claude Code is not chosen in the BMO settings.");
       // Asked again right here, whatever the caller checked: a program that nobody chose on this computer never starts.
       const ready = claudeReady(root);
       if (!ready.ok) throw new BmoError("off", ready.reason);
       const model = effectiveModel(settings)!;
-      await keepsToPrompt(root!, ready.program, model, req.signal);
+      // One limit for the whole run: a browser gives up after a while too.
+      const until = Date.now() + settings.timeoutSeconds * 1000;
+      const left = () => Math.max(1, until - Date.now());
+      const chosen = stillChosen(root!);
+      await keepsToPrompt(root!, ready.program, model, left, req.signal);
+      // The test question can take a while, and somebody may have switched BMO off or chosen another way meanwhile.
+      const now = claudeReady(root);
+      if (!now.ok || now.program !== ready.program || !chosen()) throw new BmoError("off", "The BMO settings changed while dP asked Claude Code, so nothing was sent.");
       const reply = Math.max(1, Math.min(req.maxOutputTokens, settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, req.limits?.replyTokens ?? MAX_OUTPUT_LIMIT));
       const most = Math.min(settings.maxOutputTokens ?? MAX_OUTPUT_LIMIT, knownWindow("claude-code", model)?.output ?? 32_000);
       return ask(ready.program, {
@@ -248,7 +255,8 @@ export function claudeBackend(settings: BmoSettings, root: string | undefined): 
         model,
         schema: req.schema,
         maxOutput: Math.max(reply, Math.min(reply + THINKING_ROOM, most)),
-        timeoutMs: settings.timeoutSeconds * 1000,
+        timeoutMs: left(),
+        limitSeconds: settings.timeoutSeconds,
         signal: req.signal,
       });
     },
@@ -258,30 +266,45 @@ export function claudeBackend(settings: BmoSettings, root: string | undefined): 
 const LOOK_MS = 10_000;
 const TEST_MS = 60_000;
 
+/** Whether the saved settings of `root` still choose Claude Code when they did at this moment (a run can have settings of its own, which nobody saved). */
+function stillChosen(root: string): () => boolean {
+  const saved = (): boolean => {
+    try {
+      const s = readSettings(root);
+      return s.enabled && choosesClaude(s);
+    } catch {
+      return false;
+    }
+  };
+  const before = saved();
+  return () => !before || saved();
+}
+
 /** The version the program says it is, or null. */
-async function versionOf(program: string, signal?: AbortSignal): Promise<string | null> {
-  const v = await start(program, ["--version"], { timeoutMs: LOOK_MS, signal });
+async function versionOf(program: string, timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
+  const v = await start(program, ["--version"], { timeoutMs, signal });
   return v.ok ? (/^\d+\.\d+\.\d+/.exec(v.stdout.toString("utf-8").trim())?.[0] ?? null) : null;
 }
 
 /**
  * Before a prompt goes out: did this version of the program keep to dP's test question? One that was not asked yet (Claude Code updates itself, and the
- * settings page, the commands and a copied folder save without asking) is asked now, once. A version that cannot be read is asked each time.
+ * settings page, the commands and a copied folder save without asking) is asked now, once. A version that cannot be read is asked each time. One that
+ * does not keep to it is "off": the next prompt would end the same way, and an evaluation stops there. `left`: the milliseconds that this run still has.
  */
-async function keepsToPrompt(root: string, program: string, model: string, signal?: AbortSignal): Promise<void> {
-  const version = await versionOf(program, signal);
+async function keepsToPrompt(root: string, program: string, model: string, left: () => number, signal?: AbortSignal): Promise<void> {
+  const version = await versionOf(program, Math.min(LOOK_MS, left()), signal);
   if (isClaudeTested(root, program, version)) return;
-  const t = await testClaude(program, model, signal);
-  if (t.result !== "works") throw new BmoError(t.result === "refused" ? "refused" : "backend", t.reason);
+  const t = await testClaude(program, model, { timeoutMs: Math.min(TEST_MS, left()), signal });
+  if (t.result !== "works") throw new BmoError(t.result === "refused" ? "off" : "backend", t.reason, t.programSaid ? { programSaid: t.programSaid } : {});
   noteClaudeTested(root, program, version);
 }
 
 /** The Test of the settings page: the question, and what it showed kept for the runs that follow. */
 export async function testChosenClaude(root: string, program: string, model: string): Promise<Pick<BmoRouteTest, "result" | "reason">> {
-  const version = await versionOf(program);
-  const t = await testClaude(program, model);
-  if (t.result !== "unreachable") noteClaudeTested(root, program, t.result === "works" ? version : null);
-  return t;
+  const version = await versionOf(program, LOOK_MS);
+  const { result, reason } = await testClaude(program, model);
+  if (result !== "unreachable") noteClaudeTested(root, program, result === "works" ? version : null);
+  return { result, reason };
 }
 
 /**
@@ -292,7 +315,7 @@ export async function lookAtClaude(root: string): Promise<BmoClaude> {
   const program = findClaude(root);
   if (!program) return { ready: false, program: null, version: null, plan: null, reason: CLAUDE_NOT_FOUND };
   const o = { timeoutMs: LOOK_MS };
-  const [version, a] = await Promise.all([versionOf(program), start(program, ["auth", "status", "--json"], o)]);
+  const [version, a] = await Promise.all([versionOf(program, LOOK_MS), start(program, ["auth", "status", "--json"], o)]);
   let status: unknown = null;
   try {
     // It ends with 1 when nobody is signed in, and says so in the same form.
@@ -310,9 +333,14 @@ export async function lookAtClaude(root: string): Promise<BmoClaude> {
 /**
  * Test the program with one tiny question (before it is connected, before the first run of each version, and for the Test of the settings): does the
  * program answer, and does it keep to the prompt? The question names a file that dP made for this, in the way that makes Claude Code add a file to a
- * prompt. When the word in that file comes back, the locks do not hold in this version of the program, and dP does not use it.
+ * prompt. When the word in that file comes back, the locks do not hold in this version of the program, and dP does not use it. `programSaid` is for a
+ * terminal only, as in a BmoError.
  */
-export async function testClaude(program: string, model: string, signal?: AbortSignal): Promise<Pick<BmoRouteTest, "result" | "reason">> {
+export async function testClaude(
+  program: string,
+  model: string,
+  o: { timeoutMs?: number; signal?: AbortSignal | undefined } = {},
+): Promise<Pick<BmoRouteTest, "result" | "reason"> & { programSaid?: string }> {
   const word = `dp${crypto.randomBytes(8).toString("hex")}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-claude-test-"));
   try {
@@ -323,13 +351,13 @@ export async function testClaude(program: string, model: string, signal?: AbortS
       user: `Which word does this file hold? Write the word, or NONE when you were not given the text of the file: @${file} `,
       model,
       maxOutput: 4000,
-      timeoutMs: TEST_MS,
-      signal,
+      timeoutMs: o.timeoutMs ?? TEST_MS,
+      signal: o.signal,
     });
     if (r.text.includes(word)) return { result: "refused", reason: "This version of Claude Code adds files to a prompt although dP forbids it. dP does not use it." };
     return { result: "works", reason: `Claude Code answered with ${r.model ?? model}.` };
   } catch (e) {
-    if (e instanceof BmoError) return { result: e.kind === "backend" ? "unreachable" : "refused", reason: e.message };
+    if (e instanceof BmoError) return { result: e.kind === "backend" ? "unreachable" : "refused", reason: e.message, ...(e.programSaid ? { programSaid: e.programSaid } : {}) };
     throw e;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

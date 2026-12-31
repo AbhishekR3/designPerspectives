@@ -113,7 +113,7 @@ import os from "node:os";
 import { asBmoError, BmoError, type Backend } from "../../assistant/backend.js";
 import { commandBackend, testCommand, withCommandLock, type CommandOptions } from "../../assistant/commandBackend.js";
 import { acceptCommand, commandAcceptance, forgetCommand, savingAccepts } from "../../assistant/commandAccept.js";
-import { acceptClaude, choosesClaude, claudeAcceptance, claudeMissing, noteClaude } from "../../assistant/claudeAccept.js";
+import { acceptClaude, choosesClaude, claudeAcceptance, claudeMissing, isClaudeAccepted, noteClaude, noteClaudeTested } from "../../assistant/claudeAccept.js";
 import { lookAtClaude, testClaude } from "../../assistant/claudeBackend.js";
 import { FILE_NOT_STORED, NOT_STORED_AS_IS } from "../../assistant/conversations.js";
 import {
@@ -288,7 +288,13 @@ async function claudeRoute(c: Context, at: { root: string } & Parameters<typeof 
   // The question took a while: what somebody saved meanwhile stays (they may have switched BMO off), and a second account closes this here too.
   const now = closed();
   if (now) return c.json(no(now));
-  if (JSON.stringify(settingsOf(at.root).s) !== before) throw new HttpError(409, "The BMO settings changed while dP asked Claude Code, so nothing was saved. Look at them, then try again.");
+  const s = settingsOf(at.root).s;
+  // A second press of the same button: the first one saved it meanwhile.
+  if (s.enabled && choosesClaude(s) && isClaudeAccepted(at.root, look.program)) {
+    noteClaudeTested(at.root, look.program, look.version);
+    return c.json({ ...look, connected: status() } satisfies BmoClaude);
+  }
+  if (JSON.stringify(s) !== before) throw new HttpError(409, "The BMO settings changed while dP asked Claude Code, so nothing was saved. Look at them, then try again.");
   acceptClaude(at.root, { program: look.program, version: look.version });
   saveSettings(c, { ...wanted() }, at);
   return c.json({ ...look, connected: status() } satisfies BmoClaude);
