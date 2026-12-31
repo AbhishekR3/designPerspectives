@@ -76,7 +76,7 @@ export function addClients(k: Kit) {
       ["benefit", "One code base for both kinds of phone."],
       ["risk", "Xamarin gets no more updates; the team has to choose what comes after it."],
     ],
-    usage: [{ users: "Personal banking customers", frequency: "daily", volume: "about 12,000 a day" }],
+    usage: [{ users: "Personal banking customers", frequency: "daily", volume: "about 12,000 a day in the trial" }],
     sensitive: [["Session on the phone", "restricted"]],
   });
   const app = k.parts(mobile, {

@@ -12,6 +12,6 @@ app = FastAPI()
 @app.post("/v1/score")
 async def score(payment: dict) -> dict:
     features = build_features(payment)
-    total = max(await rule_score(features), await model_score(features))
+    total = round(max(await rule_score(features), await model_score(features)), 2)
     await decide(payment, total)
-    return {"score": round(total, 2)}
+    return {"score": total}

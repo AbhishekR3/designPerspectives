@@ -1,5 +1,10 @@
 /** What the pages show, as the two services send it. */
 
+export interface SignInReply {
+  ok: boolean;
+  session: string;
+}
+
 export interface Account {
   accountId: string;
   name: string;

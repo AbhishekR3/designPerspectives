@@ -21,7 +21,7 @@ public class AccountsSummaryController {
 
   @GetMapping
   public List<MainframeFacade.Balance> summary(@RequestHeader("Authorization") String session) {
-    return mainframe.balances(security.customerOf(session));
+    return mainframe.balances(security.accountsOf(session));
   }
 
   @GetMapping("/{id}/statements")

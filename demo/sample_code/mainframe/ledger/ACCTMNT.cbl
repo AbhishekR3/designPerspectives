@@ -5,11 +5,12 @@
        LINKAGE SECTION.
        01  LK-ACTION              PIC X(5).
        01  LK-ACCOUNT             PIC X(8).
-       PROCEDURE DIVISION USING LK-ACTION LK-ACCOUNT.
+       01  LK-SORT-CODE           PIC X(6).
+       PROCEDURE DIVISION USING LK-ACTION LK-ACCOUNT LK-SORT-CODE.
            IF LK-ACTION = 'OPEN '
                EXEC SQL
-                   INSERT INTO ACCOUNTS (ACCOUNT_NO, BALANCE, RESERVED)
-                   VALUES (:LK-ACCOUNT, 0, 0)
+                   INSERT INTO ACCOUNTS (ACCOUNT_NO, SORT_CODE, BALANCE)
+                   VALUES (:LK-ACCOUNT, :LK-SORT-CODE, 0)
                END-EXEC
            ELSE
                EXEC SQL

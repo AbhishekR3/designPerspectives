@@ -4,12 +4,16 @@
        DATA DIVISION.
        WORKING-STORAGE SECTION.
        01  WS-REQUEST-TYPE        PIC X(12).
+       01  WS-ACCOUNT             PIC X(8).
+       01  WS-AVAILABLE           PIC S9(11)V99 COMP-3.
        LINKAGE SECTION.
        01  LK-MESSAGE             PIC X(2048).
        PROCEDURE DIVISION USING LK-MESSAGE.
-           CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
+           CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE
+                                 WS-ACCOUNT.
            EVALUATE WS-REQUEST-TYPE
-               WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
+               WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING WS-ACCOUNT
+                                                        WS-AVAILABLE
                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE

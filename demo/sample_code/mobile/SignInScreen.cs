@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Plugin.Fingerprint;
 using Xamarin.Forms;
@@ -26,8 +27,15 @@ namespace Bank.Mobile
         public async Task<bool> SignInWithPassword(string username, string password)
         {
             var reply = await api.Post("/api/session", new { username, password });
-            if (reply.IsSuccessStatusCode) await store.Keep(await reply.Content.ReadAsStringAsync());
-            return reply.IsSuccessStatusCode;
+            if (!reply.IsSuccessStatusCode) return false;
+            await store.Keep((await reply.Content.ReadFromJsonAsync<SignInReply>()).Session);
+            return true;
         }
+    }
+
+    public class SignInReply
+    {
+        public bool Ok { get; set; }
+        public string Session { get; set; }
     }
 }

@@ -380,7 +380,8 @@ describe("item files", () => {
       fs.writeFileSync(itemFile(dir, item.id), text);
       saveAgain(dir, item.id);
       expect(bytes(dir, item.id)).toBe(text);
-      for (const k of ["review", "verdict", "comment", "followUpOf"]) expect(storeOf(dir).get(item.id)).not.toHaveProperty(k);
+      // The demo has a design review too, so only what the file does not have must not appear.
+      for (const k of ["review", "verdict", "comment", "followUpOf"].filter((k) => !(k in item))) expect(storeOf(dir).get(item.id)).not.toHaveProperty(k);
     }
   });
 

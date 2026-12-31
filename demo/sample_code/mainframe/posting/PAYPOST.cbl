@@ -7,11 +7,19 @@
            05  LK-ACCOUNT         PIC X(8).
            05  LK-AMOUNT          PIC S9(11)V99 COMP-3.
            05  LK-RESULT          PIC X(10).
+           05  LK-KIND            PIC X(5).
        PROCEDURE DIVISION USING LK-PAYMENT.
            EXEC SQL
                INSERT INTO TRANSACTIONS (ACCOUNT_NO, AMOUNT, POSTED)
                VALUES (:LK-ACCOUNT, :LK-AMOUNT, 'N')
            END-EXEC.
-           CALL 'CLRLINK' USING LK-PAYMENT.
+           EXEC SQL
+               UPDATE ACCOUNTS SET RESERVED = RESERVED + :LK-AMOUNT
+                WHERE ACCOUNT_NO = :LK-ACCOUNT
+           END-EXEC.
+      *    CASH AND PAYMENTS INSIDE THE BANK NEED NO CLEARING.
+           IF LK-KIND = 'OTHER'
+               CALL 'CLRLINK' USING LK-PAYMENT
+           END-IF.
            MOVE 'ACCEPTED' TO LK-RESULT.
            GOBACK.

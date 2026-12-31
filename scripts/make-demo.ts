@@ -127,12 +127,17 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   const key = flows.createFlow(ws, "Sign in", "How signing in works in the single-page application.");
   flows.updateFlow(ws, key, {
     steps: [
-      { relationshipId: spaSignin, description: "Submits credentials to", format: "JSON over HTTPS", example: 'POST /api/sign-in\n{"username": "alice", "password": "<entered by user>"}' },
+      { relationshipId: spaSignin, description: "Submits credentials to", format: "JSON over HTTPS", example: 'POST /api/session\n{"username": "alice", "password": "<entered by user>"}' },
       { relationshipId: signinSec, description: "Validates credentials using" },
-      { relationshipId: secDb, description: "select * from users where username = ?", format: "SQL", example: "select user_id, password_hash from users where username = 'alice'" },
-      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, PASSWORD_HASH=<hash>" },
+      {
+        relationshipId: secDb,
+        description: "select * from users where username = ?",
+        format: "SQL",
+        example: "select u.user_id, u.email, l.password_hash from users u join logins l on l.user_id = u.user_id where u.username = 'alice'",
+      },
+      { relationshipId: secDb, description: "Returns user data to", response: true, format: "Row", example: "USER_ID=1001, EMAIL=alice@example.com, PASSWORD_HASH=<hash>" },
       { relationshipId: signinSec, description: "Returns true if the hashed password matches", response: true },
-      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "token": "<session token>"}' },
+      { relationshipId: spaSignin, description: "Sends back an authentication token to", response: true, format: "JSON", example: '200 OK\n{"ok": true, "session": "<session ID>"}' },
     ],
   });
 
@@ -321,7 +326,17 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
         rows: [
           ["USER_ID", "NUMBER", "no", "Primary key"],
           ["USERNAME", "VARCHAR2(64)", "no", "Unique"],
+          ["EMAIL", "VARCHAR2(254)", "no", ""],
+          ["CREATED_AT", "TIMESTAMP", "no", ""],
+        ],
+      },
+      {
+        title: "Table LOGINS",
+        columns: ["Column", "Type", "Nullable", "Notes"],
+        rows: [
+          ["USER_ID", "NUMBER", "no", "Primary key, from USERS"],
           ["PASSWORD_HASH", "VARCHAR2(128)", "no", "Salted hash"],
+          ["FAILED_COUNT", "NUMBER(3)", "no", "Five wrong passwords lock the sign-in"],
           ["LAST_LOGIN", "TIMESTAMP", "yes", ""],
         ],
       },
@@ -783,7 +798,7 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
         rows: [
           ["payment.completed", "The mainframe accepted the payment", "Notification Service"],
           ["payment.rejected", "Validation failed", "Notification Service"],
-          ["payment.held-for-review", "Fraud score at or above 0.8", "Notification Service, Fraud Detection System"],
+          ["payment.held-for-review", "Fraud score at or above 0.8", "Notification Service"],
         ],
       },
     ],
@@ -1094,14 +1109,14 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     steps: [
       { relationshipId: spaAccounts, description: "Asks for the account summary from", format: "JSON over HTTPS", example: "GET /api/accounts\nAuthorization: <token>" },
       { relationshipId: accFacade, description: "Gets balances through" },
-      { relationshipId: facadeMain, description: "Requests balances from", format: "XML over HTTPS", example: '<BalanceEnquiry customer="1001"/>' },
-      { relationshipId: facadeMain, description: "Returns balances to", response: true, format: "XML", example: '<Balances><Account id="11-22-33-44556677" available="182040"/></Balances>' },
+      { relationshipId: facadeMain, description: "Requests balances from", format: "XML over HTTPS", example: "GET /accounts/11-22-33-44556677/balance\nAccept: application/xml" },
+      { relationshipId: facadeMain, description: "Returns balances to", response: true, format: "XML", example: '<Balance accountId="11-22-33-44556677" name="Current account" available="1820.40"/>' },
       {
         relationshipId: spaAccounts,
         description: "Returns the account summary to",
         response: true,
         format: "JSON",
-        example: '200 OK\n{"accounts": [{"id": "11-22-33-44556677", "name": "Current account", "availablePence": 182040}]}',
+        example: '200 OK\n[{"accountId": "11-22-33-44556677", "name": "Current account", "available": 1820.40}]',
       },
     ],
   });

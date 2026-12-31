@@ -17,7 +17,7 @@ Five systems called programs of the mainframe directly. Nobody could change a pr
 
 ## Decision
 
-Requests go through the Message Gateway only. It knows the programs behind it; its callers do not.
+Requests of other systems go through the Message Gateway only. It knows the programs behind it; its callers do not. The bank's own staff at a terminal and the files of the night jobs are not requests and stay as they are.
 
 ## Consequences
 

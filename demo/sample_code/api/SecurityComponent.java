@@ -1,6 +1,7 @@
 package bank.api;
 
 import bank.api.UserStore;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -21,13 +22,19 @@ public class SecurityComponent {
   /** The new session's ID, or null when the customer or the password is wrong. Both are written to the access log. */
   public String authenticate(String username, String password) {
     UserStore.User user = users.find(username);
-    boolean ok = user != null && passwords.matches(password, user.passwordHash());
-    users.logAccess(username, ok);
+    boolean locked = user != null && user.locked();
+    boolean ok = user != null && !locked && passwords.matches(password, user.passwordHash());
+    if (user != null && !locked) users.countAttempt(user.id(), ok);
+    users.logAccess(username, ok ? "ok" : locked ? "locked" : "refused");
     return ok ? sessions.start(user.id()) : null;
   }
 
   public String customerOf(String session) {
     return sessions.customer(session);
+  }
+
+  public List<String> accountsOf(String session) {
+    return users.accounts(customerOf(session));
   }
 
   public void requireOwner(String session, String accountId) {
@@ -38,13 +45,17 @@ public class SecurityComponent {
     sessions.end(session);
   }
 
-  public String startReset(String username) {
-    return users.find(username) == null ? null : sessions.startReset(username, UUID.randomUUID().toString());
+  /** A code that works once, and the address the bank has for this customer; null when there is no such customer. */
+  public Reset startReset(String username) {
+    UserStore.User user = users.find(username);
+    return user == null ? null : new Reset(user.email(), sessions.startReset(username, UUID.randomUUID().toString()));
   }
 
   public void changePassword(String code, String password) {
     users.setPassword(sessions.useReset(code), passwords.encode(password));
   }
+
+  public record Reset(String email, String code) {}
 
   /** What the Session Cache does for this service. */
   public interface SessionCache {

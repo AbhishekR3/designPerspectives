@@ -27,7 +27,7 @@ When no answer comes within four seconds, the ATM Switch allows up to 50 pounds 
 
 ## Consequences
 
-The bank loses the money that some customers did not have: about 900 pounds in the first half-year.
+The bank loses the money that some customers do not have. We expect about 2,000 pounds a year.
 
 ## Revisit triggers
 

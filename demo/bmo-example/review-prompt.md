@@ -72,7 +72,7 @@ Material for this task follows, in 10 data blocks.
 
 
 
-<<<DATA name="manifest" fence="e45992cd88cfa10d">>>
+<<<DATA name="manifest" fence="9e353de997a275e9">>>
 dP wrote this manifest. The data blocks after it hold:
 - subject: 1 item, about 3,639 tokens
 - objects: 10 items, about 641 tokens (budget 29,630 tokens)
@@ -81,7 +81,7 @@ dP wrote this manifest. The data blocks after it hold:
 - decisions: 3 items, about 532 tokens (budget 11,852 tokens)
 - notes: 8 items, about 339 tokens (budget 11,852 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,444 tokens)
-- code: 18 items, about 4,320 tokens (budget 44,445 tokens)
+- code: 18 items, about 4,865 tokens (budget 44,445 tokens)
 - to-check: 12 items, about 1,064 tokens
 
 Left out (5):
@@ -90,7 +90,7 @@ Left out (5):
 - dp.run.url of api-application — left out on purpose: the address a service runs at
 - dp.sensitive of api-application — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a review does not read them
-<<<END DATA fence="e45992cd88cfa10d">>>
+<<<END DATA fence="9e353de997a275e9">>>
 
 <<<DATA name="subject" fence="435f8071899bafbe">>>
 Object: container api-application "API Application"
@@ -370,7 +370,7 @@ Sticky notes, written by people who edit the model (cite one with kind "sticky" 
 See the runbook before changing them.
 <<<END DATA fence="2192db9b62d1e690">>>
 
-<<<DATA name="code" fence="d496319a7a9eefb7">>>
+<<<DATA name="code" fence="b200e9603a65693e">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/api/SignInController.java (31 lines; 2 values hidden)
@@ -408,65 +408,76 @@ File excerpts; values that looked secret are shown as •••
 31: }
 ```
 
-### sample_code/api/SecurityComponent.java (57 lines; 1 value hidden)
+### sample_code/api/SecurityComponent.java (68 lines; 1 value hidden)
 ```
 1: package bank.api;
 2: 
 3: import bank.api.UserStore;
-4: import java.util.UUID;
-5: import org.springframework.security.crypto.password.PasswordEncoder;
-6: import org.springframework.stereotype.Component;
-7: 
-8: /** Security Component: signing in, sessions and password changes. */
-9: @Component
-10: public class SecurityComponent {
-11:   private final UserStore users;
-12:   private final SessionCache sessions;
-13:   private final PasswordEncoder passwords;
-14: 
-15:   public SecurityComponent(UserStore users, SessionCache sessions, PasswordEncoder passwords) {
-16:     this.users = users;
-17:     this.sessions = •••;
-18:     this.passwords = passwords;
-19:   }
-20: 
-21:   /** The new session's ID, or null when the customer or the password is wrong. Both are written to the access log. */
-22:   public String authenticate(String username, String password) {
-23:     UserStore.User user = users.find(username);
-24:     boolean ok = user != null && passwords.matches(password, user.passwordHash());
-25:     users.logAccess(username, ok);
-26:     return ok ? sessions.start(user.id()) : null;
-27:   }
-28: 
-29:   public String customerOf(String session) {
-30:     return sessions.customer(session);
-31:   }
-32: 
-33:   public void requireOwner(String session, String accountId) {
-34:     if (!users.owns(customerOf(session), accountId)) throw new SecurityException("Not your account.");
-35:   }
-36: 
-37:   public void endSession(String session) {
-38:     sessions.end(session);
-39:   }
-40: 
-41:   public String startReset(String username) {
-42:     return users.find(username) == null ? null : sessions.startReset(username, UUID.randomUUID().toString());
-43:   }
-44: 
-45:   public void changePassword(String code, String password) {
-46:     users.setPassword(sessions.useReset(code), passwords.encode(password));
-47:   }
-48: 
-49:   /** What the Session Cache does for this service. */
-50:   public interface SessionCache {
-51:     String start(String customerId);
-52:     String customer(String session);
-53:     void end(String session);
-54:     String startReset(String username, String code);
-55:     String useReset(String code);
+4: import java.util.List;
+5: import java.util.UUID;
+6: import org.springframework.security.crypto.password.PasswordEncoder;
+7: import org.springframework.stereotype.Component;
+8: 
+9: /** Security Component: signing in, sessions and password changes. */
+10: @Component
+11: public class SecurityComponent {
+12:   private final UserStore users;
+13:   private final SessionCache sessions;
+14:   private final PasswordEncoder passwords;
+15: 
+16:   public SecurityComponent(UserStore users, SessionCache sessions, PasswordEncoder passwords) {
+17:     this.users = users;
+18:     this.sessions = •••;
+19:     this.passwords = passwords;
+20:   }
+21: 
+22:   /** The new session's ID, or null when the customer or the password is wrong. Both are written to the access log. */
+23:   public String authenticate(String username, String password) {
+24:     UserStore.User user = users.find(username);
+25:     boolean locked = user != null && user.locked();
+26:     boolean ok = user != null && !locked && passwords.matches(password, user.passwordHash());
+27:     if (user != null && !locked) users.countAttempt(user.id(), ok);
+28:     users.logAccess(username, ok ? "ok" : locked ? "locked" : "refused");
+29:     return ok ? sessions.start(user.id()) : null;
+30:   }
+31: 
+32:   public String customerOf(String session) {
+33:     return sessions.customer(session);
+34:   }
+35: 
+36:   public List<String> accountsOf(String session) {
+37:     return users.accounts(customerOf(session));
+38:   }
+39: 
+40:   public void requireOwner(String session, String accountId) {
+41:     if (!users.owns(customerOf(session), accountId)) throw new SecurityException("Not your account.");
+42:   }
+43: 
+44:   public void endSession(String session) {
+45:     sessions.end(session);
+46:   }
+47: 
+48:   /** A code that works once, and the address the bank has for this customer; null when there is no such customer. */
+49:   public Reset startReset(String username) {
+50:     UserStore.User user = users.find(username);
+51:     return user == null ? null : new Reset(user.email(), sessions.startReset(username, UUID.randomUUID().toString()));
+52:   }
+53: 
+54:   public void changePassword(String code, String password) {
+55:     users.setPassword(sessions.useReset(code), passwords.encode(password));
 56:   }
-57: }
+57: 
+58:   public record Reset(String email, String code) {}
+59: 
+60:   /** What the Session Cache does for this service. */
+61:   public interface SessionCache {
+62:     String start(String customerId);
+63:     String customer(String session);
+64:     void end(String session);
+65:     String startReset(String username, String code);
+66:     String useReset(String code);
+67:   }
+68: }
 ```
 
 ### sample_code/api/EmailComponent.java (23 lines)
@@ -496,74 +507,93 @@ File excerpts; values that looked secret are shown as •••
 23: }
 ```
 
-### sample_code/api/MainframeFacade.java (26 lines)
+### sample_code/api/MainframeFacade.java (28 lines)
 ```
 1: package bank.api;
 2: 
 3: import java.math.BigDecimal;
 4: import java.util.List;
-5: import org.springframework.stereotype.Component;
-6: import org.springframework.web.client.RestClient;
-7: 
-8: /** Mainframe Banking System Facade: the one place that knows the mainframe's XML. */
-9: @Component
-10: public class MainframeFacade {
-11:   private final RestClient mainframe;
-12: 
-13:   public MainframeFacade(RestClient.Builder http) {
-14:     this.mainframe = http.baseUrl(System.getenv("MAINFRAME_URL")).build();
-15:   }
-16: 
-17:   /** The balance of each account of a customer. No circuit breaker yet: a slow mainframe makes this call slow. */
-18:   public List<Balance> balances(String customerId) {
-19:     BalanceList reply = mainframe.post().uri("/enquiries").body("<BalanceEnquiry customer=\"" + customerId + "\"/>").retrieve().body(BalanceList.class);
-20:     return reply == null ? List.of() : reply.accounts();
+5: import org.springframework.http.MediaType;
+6: import org.springframework.stereotype.Component;
+7: import org.springframework.web.client.RestClient;
+8: 
+9: /** Mainframe Banking System Facade: the one place that knows the mainframe's XML. */
+10: @Component
+11: public class MainframeFacade {
+12:   private final RestClient mainframe;
+13: 
+14:   public MainframeFacade(RestClient.Builder http) {
+15:     this.mainframe = http.baseUrl(System.getenv("MAINFRAME_URL")).build();
+16:   }
+17: 
+18:   /** The balance of each account, one call after another. No circuit breaker yet: a slow mainframe makes the page slow. */
+19:   public List<Balance> balances(List<String> accountIds) {
+20:     return accountIds.stream().map(this::balance).toList();
 21:   }
 22: 
-23:   public record Balance(String accountId, String name, BigDecimal available) {}
-24: 
-25:   public record BalanceList(List<Balance> accounts) {}
-26: }
+23:   private Balance balance(String accountId) {
+24:     return mainframe.get().uri("/accounts/{id}/balance", accountId).accept(MediaType.APPLICATION_XML).retrieve().body(Balance.class);
+25:   }
+26: 
+27:   public record Balance(String accountId, String name, BigDecimal available) {}
+28: }
 ```
 
-### sample_code/api/UserStore.java (36 lines; 1 value hidden)
+### sample_code/api/UserStore.java (53 lines; 1 value hidden)
 ```
 1: package bank.api;
 2: 
-3: import org.springframework.jdbc.core.JdbcTemplate;
-4: import org.springframework.stereotype.Repository;
-5: 
-6: /** The customers, their sign-in details and the access log in the Oracle schema. */
-7: @Repository
-8: public class UserStore {
-9:   private final JdbcTemplate db;
-10: 
-11:   public UserStore(JdbcTemplate db) {
-12:     this.db = db;
-13:   }
-14: 
-15:   public User find(String username) {
-16:     return db.query(
-17:             "select u.user_id, l.password_hash from users u join logins l on l.user_id = u.user_id where u.username = ?",
-18:             (row, n) -> new User(row.getString(1), row.getString(2)),
-19:             username)
-20:         .stream().findFirst().orElse(null);
-21:   }
-22: 
-23:   public boolean owns(String userId, String accountId) {
-24:     return db.queryForObject("select count(*) from user_accounts where user_id = ? and account_id = ?", Integer.class, userId, accountId) > 0;
-25:   }
-26: 
-27:   public void setPassword(String username, String hash) {
-28:     db.update("update logins set password_hash = ••• where user_id = (select user_id from users where username = ?)", hash, username);
-29:   }
-30: 
-31:   public void logAccess(String username, boolean ok) {
-32:     db.update("insert into access_log (username, outcome, at) values (?, ?, systimestamp)", username, ok ? "ok" : "refused");
-33:   }
-34: 
-35:   public record User(String id, String passwordHash) {}
-36: }
+3: import java.util.List;
+4: import org.springframework.jdbc.core.JdbcTemplate;
+5: import org.springframework.stereotype.Repository;
+6: 
+7: /** The customers, their sign-in details and the access log in the Oracle schema. */
+8: @Repository
+9: public class UserStore {
+10:   private final JdbcTemplate db;
+11: 
+12:   public UserStore(JdbcTemplate db) {
+13:     this.db = db;
+14:   }
+15: 
+16:   public User find(String username) {
+17:     return db.query(
+18:             "select u.user_id, u.email, l.password_hash, case when l.locked_until > systimestamp then 1 else 0 end"
+19:                 + " from users u join logins l on l.user_id = u.user_id where u.username = ?",
+20:             (row, n) -> new User(row.getString(1), row.getString(2), row.getString(3), row.getBoolean(4)),
+21:             username)
+22:         .stream().findFirst().orElse(null);
+23:   }
+24: 
+25:   /** The accounts that this customer may see. */
+26:   public List<String> accounts(String userId) {
+27:     return db.queryForList("select account_id from user_accounts where user_id = ?", String.class, userId);
+28:   }
+29: 
+30:   public boolean owns(String userId, String accountId) {
+31:     return db.queryForObject("select count(*) from user_accounts where user_id = ? and account_id = ?", Integer.class, userId, accountId) > 0;
+32:   }
+33: 
+34:   public void setPassword(String username, String hash) {
+35:     db.update("update logins set password_hash = ••• where user_id = (select user_id from users where username = ?)", hash, username);
+36:   }
+37: 
+38:   /** Five wrong passwords in a row lock the sign-in for 15 minutes; a right one starts the count again. */
+39:   public void countAttempt(String userId, boolean ok) {
+40:     if (ok) db.update("update logins set failed_count = 0, last_login = systimestamp where user_id = ?", userId);
+41:     else
+42:       db.update(
+43:           "update logins set failed_count = mod(failed_count + 1, 5),"
+44:               + " locked_until = case when failed_count = 4 then systimestamp + interval '15' minute else locked_until end where user_id = ?",
+45:           userId);
+46:   }
+47: 
+48:   public void logAccess(String username, String outcome) {
+49:     db.update("insert into access_log (username, outcome, at) values (?, ?, systimestamp)", username, outcome);
+50:   }
+51: 
+52:   public record User(String id, String email, String passwordHash, boolean locked) {}
+53: }
 ```
 
 ### sample_code/api/ResetPasswordController.java (36 lines)
@@ -591,8 +621,8 @@ File excerpts; values that looked secret are shown as •••
 21:   @PostMapping
 22:   @ResponseStatus(HttpStatus.ACCEPTED)
 23:   public void requestReset(@RequestBody ResetRequest request) {
-24:     String code = security.startReset(request.username());
-25:     if (code != null) email.sendResetLink(request.username(), code);
+24:     SecurityComponent.Reset reset = security.startReset(request.username());
+25:     if (reset != null) email.sendResetLink(reset.email(), reset.code());
 26:   }
 27: 
 28:   @PutMapping("/{code}")
@@ -631,7 +661,7 @@ File excerpts; values that looked secret are shown as •••
 21: 
 22:   @GetMapping
 23:   public List<MainframeFacade.Balance> summary(@RequestHeader("Authorization") String session) {
-24:     return mainframe.balances(security.customerOf(session));
+24:     return mainframe.balances(security.accountsOf(session));
 25:   }
 26: 
 27:   @GetMapping("/{id}/statements")
@@ -647,39 +677,45 @@ File excerpts; values that looked secret are shown as •••
 37: }
 ```
 
-### sample_code/web-client/api-client.ts (31 lines)
+### sample_code/web-client/api-client.ts (37 lines; 2 values hidden)
 ```
 1: /** API Client: the only part of the page that talks to the bank's services. */
 2: 
 3: import { HttpClient } from "@angular/common/http";
 4: import { Injectable, inject } from "@angular/core";
-5: import type { Observable } from "rxjs";
-6: import type { Account, NewPayment, PaymentStatus } from "./models";
+5: import { tap, type Observable } from "rxjs";
+6: import type { Account, NewPayment, PaymentStatus, SignInReply } from "./models";
 7: 
 8: @Injectable({ providedIn: "root" })
 9: export class ApiClient {
 10:   private readonly http = inject(HttpClient);
-11: 
-12:   signIn(username: string, password: string): Observable<{ ok: boolean }> {
-13:     return this.http.post<{ ok: boolean }>("/api/session", { username, password });
-14:   }
-15: 
-16:   signOut(): Observable<void> {
-17:     return this.http.delete<void>("/api/session");
-18:   }
-19: 
-20:   accounts(): Observable<Account[]> {
-21:     return this.http.get<Account[]>("/api/accounts");
-22:   }
-23: 
-24:   statements(accountId: string): Observable<string[]> {
-25:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`);
-26:   }
-27: 
-28:   pay(payment: NewPayment): Observable<PaymentStatus> {
-29:     return this.http.post<PaymentStatus>("/api/payments", payment);
-30:   }
-31: }
+11:   /** Kept in memory only: a closed page has forgotten it. */
+12:   private session = "";
+13: 
+14:   signIn(username: string, password: string): Observable<SignInReply> {
+15:     return this.http.post<SignInReply>("/api/session", { username, password }).pipe(tap((reply) => (this.session = •••)));
+16:   }
+17: 
+18:   signOut(): Observable<void> {
+19:     return this.http.delete<void>("/api/session", this.signed());
+20:   }
+21: 
+22:   accounts(): Observable<Account[]> {
+23:     return this.http.get<Account[]>("/api/accounts", this.signed());
+24:   }
+25: 
+26:   statements(accountId: string): Observable<string[]> {
+27:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`, this.signed());
+28:   }
+29: 
+30:   pay(payment: NewPayment): Observable<PaymentStatus> {
+31:     return this.http.post<PaymentStatus>("/api/payments", payment, this.signed());
+32:   }
+33: 
+34:   private signed() {
+35:     return { headers: { Authorization: ••• } };
+36:   }
+37: }
 ```
 
 ### sample_code/mobile/ApiClient.cs (33 lines)
@@ -817,7 +853,7 @@ File excerpts; values that looked secret are shown as •••
 8:     tries: 1
 ```
 
-### sample_code/mainframe/gateway/MSGROUTE.cbl (17 lines)
+### sample_code/mainframe/gateway/MSGROUTE.cbl (21 lines)
 ```
 1:       * REQUEST ROUTER: READS A REQUEST AND STARTS THE PROGRAM FOR IT.
 2:        IDENTIFICATION DIVISION.
@@ -825,17 +861,21 @@ File excerpts; values that looked secret are shown as •••
 4:        DATA DIVISION.
 5:        WORKING-STORAGE SECTION.
 6:        01  WS-REQUEST-TYPE        PIC X(12).
-7:        LINKAGE SECTION.
-8:        01  LK-MESSAGE             PIC X(2048).
-9:        PROCEDURE DIVISION USING LK-MESSAGE.
-10:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
-11:            EVALUATE WS-REQUEST-TYPE
-12:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
-13:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
-14:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
-15:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
-16:            END-EVALUATE.
-17:            GOBACK.
+7:        01  WS-ACCOUNT             PIC X(8).
+8:        01  WS-AVAILABLE           PIC S9(11)V99 COMP-3.
+9:        LINKAGE SECTION.
+10:        01  LK-MESSAGE             PIC X(2048).
+11:        PROCEDURE DIVISION USING LK-MESSAGE.
+12:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE
+13:                                  WS-ACCOUNT.
+14:            EVALUATE WS-REQUEST-TYPE
+15:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING WS-ACCOUNT
+16:                                                         WS-AVAILABLE
+17:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
+18:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
+19:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
+20:            END-EVALUATE.
+21:            GOBACK.
 ```
 
 ### sample_code/mail/relay_rules.yaml (11 lines)
@@ -852,7 +892,7 @@ File excerpts; values that looked secret are shown as •••
 10: undelivered: bounces@bigbank.example
 11: retry: [1m, 10m, 1h, 6h]
 ```
-<<<END DATA fence="d496319a7a9eefb7">>>
+<<<END DATA fence="b200e9603a65693e">>>
 
 <<<DATA name="to-check" fence="a639f4f09d9e90ce">>>
 ### list:no-clear-job

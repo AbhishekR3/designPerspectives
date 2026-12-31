@@ -8,7 +8,7 @@ import { initProject, Project } from "../../src/core/project.js";
 import { buildIndex } from "../../src/core/modelEdits.js";
 import { createApp } from "../../src/server/app.js";
 import type { ImportFile } from "../../src/shared/types.js";
-import { Client, client, demoDir, ok, ROLE_USERS, tmpDir } from "./helpers.js";
+import { Client, client, demoDir, ok, ROLE_USERS, shippedDemoDir, tmpDir } from "./helpers.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { sampleImport, typeIntake } from "./importFixture.js";
 
@@ -169,7 +169,10 @@ describe("check and file", () => {
 
 describe("the demo example", () => {
   it("is offered for the demo, makes a draft, and is not offered where its objects do not fit", async () => {
-    const c = client(typedDemo());
+    // The example belongs to the demo that people get, so it is held against that one: its lines are lines of that sample code.
+    const dir = shippedDemoDir();
+    typeIntake(dir, ...NOTES);
+    const c = client(dir);
     const ex = await ok(c.get("/api/import/example"));
     expect(ex.available).toBe(true);
     expect(JSON.parse(ex.text)).toMatchObject({ schemaVersion: 1, level: "all" });
@@ -177,6 +180,9 @@ describe("the demo example", () => {
     const made = await ok(c.post("/api/import/file", { text: ex.text }));
     const review = await ok(c.at(`draft:${made.draftId}`).get("/api/import/review"));
     expect(Object.values(review.review.items).map((i: any) => i.level)).toEqual(expect.arrayContaining(["verified", "unverified"]));
+    const sentry = Object.entries<any>(review.review.items).find(([id]) => id.includes("sentry"));
+    // The line that it names holds the text: "partly", because no scan was made.
+    expect(sentry?.[1]).toMatchObject({ level: "partly", checks: expect.arrayContaining([expect.objectContaining({ rule: "text-found", ok: true })]) });
     // An empty project does not have the example's parents.
     const empty = tmpDir();
     initProject(empty);

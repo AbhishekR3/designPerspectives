@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "31bae539606d"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "778a8b68483f"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,7 +84,7 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="dadd034b67eb0fcf">>>
+<<<DATA name="manifest" fence="63eb518df19321a1">>>
 dP wrote this manifest. The data blocks after it hold:
 - subject: 1 item, about 2,986 tokens
 - objects: 8 items, about 502 tokens (budget 23,596 tokens)
@@ -92,7 +92,7 @@ dP wrote this manifest. The data blocks after it hold:
 - coupling: 6 items, about 203 tokens (budget 4,424 tokens)
 - decisions: 3 items, about 604 tokens (budget 10,323 tokens)
 - notes: 7 items, about 321 tokens (budget 10,323 tokens)
-- code: 14 items, about 2,730 tokens (budget 26,546 tokens)
+- code: 14 items, about 2,871 tokens (budget 26,546 tokens)
 - told: 2 items, about 178 tokens (budget 14,747 tokens)
 - bmo-earlier: 3 items, about 174 tokens (budget 5,899 tokens)
 - round: 1 item, about 25 tokens
@@ -103,7 +103,7 @@ Left out (5):
 - dp.run.url of payments-service — left out on purpose: the address a service runs at
 - dp.sensitive of payments-service — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="dadd034b67eb0fcf">>>
+<<<END DATA fence="63eb518df19321a1">>>
 
 <<<DATA name="subject" fence="51e7d108b2fe0397">>>
 Object: container payments-service "Payments Service"
@@ -342,7 +342,7 @@ Answers 202 for a payment that was taken and 422 for one that was refused.
 If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.
 <<<END DATA fence="b54db861abe19b8d">>>
 
-<<<DATA name="code" fence="daae57d7f8a6bd0f">>>
+<<<DATA name="code" fence="1d797694ebd2aff5">>>
 File excerpts; values that looked secret are shown as •••
 
 ### sample_code/payments/controller.ts (15 lines)
@@ -508,39 +508,45 @@ File excerpts; values that looked secret are shown as •••
 11: }
 ```
 
-### sample_code/web-client/api-client.ts (31 lines)
+### sample_code/web-client/api-client.ts (37 lines; 2 values hidden)
 ```
 1: /** API Client: the only part of the page that talks to the bank's services. */
 2: 
 3: import { HttpClient } from "@angular/common/http";
 4: import { Injectable, inject } from "@angular/core";
-5: import type { Observable } from "rxjs";
-6: import type { Account, NewPayment, PaymentStatus } from "./models";
+5: import { tap, type Observable } from "rxjs";
+6: import type { Account, NewPayment, PaymentStatus, SignInReply } from "./models";
 7: 
 8: @Injectable({ providedIn: "root" })
 9: export class ApiClient {
 10:   private readonly http = inject(HttpClient);
-11: 
-12:   signIn(username: string, password: string): Observable<{ ok: boolean }> {
-13:     return this.http.post<{ ok: boolean }>("/api/session", { username, password });
-14:   }
-15: 
-16:   signOut(): Observable<void> {
-17:     return this.http.delete<void>("/api/session");
-18:   }
-19: 
-20:   accounts(): Observable<Account[]> {
-21:     return this.http.get<Account[]>("/api/accounts");
-22:   }
-23: 
-24:   statements(accountId: string): Observable<string[]> {
-25:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`);
-26:   }
-27: 
-28:   pay(payment: NewPayment): Observable<PaymentStatus> {
-29:     return this.http.post<PaymentStatus>("/api/payments", payment);
-30:   }
-31: }
+11:   /** Kept in memory only: a closed page has forgotten it. */
+12:   private session = "";
+13: 
+14:   signIn(username: string, password: string): Observable<SignInReply> {
+15:     return this.http.post<SignInReply>("/api/session", { username, password }).pipe(tap((reply) => (this.session = •••)));
+16:   }
+17: 
+18:   signOut(): Observable<void> {
+19:     return this.http.delete<void>("/api/session", this.signed());
+20:   }
+21: 
+22:   accounts(): Observable<Account[]> {
+23:     return this.http.get<Account[]>("/api/accounts", this.signed());
+24:   }
+25: 
+26:   statements(accountId: string): Observable<string[]> {
+27:     return this.http.get<string[]>(`/api/accounts/${encodeURIComponent(accountId)}/statements`, this.signed());
+28:   }
+29: 
+30:   pay(payment: NewPayment): Observable<PaymentStatus> {
+31:     return this.http.post<PaymentStatus>("/api/payments", payment, this.signed());
+32:   }
+33: 
+34:   private signed() {
+35:     return { headers: { Authorization: ••• } };
+36:   }
+37: }
 ```
 
 ### sample_code/mobile/ApiClient.cs (33 lines)
@@ -591,7 +597,7 @@ File excerpts; values that looked secret are shown as •••
 7: read_by: [API Application, Payments Service]
 ```
 
-### sample_code/mainframe/gateway/MSGROUTE.cbl (17 lines)
+### sample_code/mainframe/gateway/MSGROUTE.cbl (21 lines)
 ```
 1:       * REQUEST ROUTER: READS A REQUEST AND STARTS THE PROGRAM FOR IT.
 2:        IDENTIFICATION DIVISION.
@@ -599,17 +605,21 @@ File excerpts; values that looked secret are shown as •••
 4:        DATA DIVISION.
 5:        WORKING-STORAGE SECTION.
 6:        01  WS-REQUEST-TYPE        PIC X(12).
-7:        LINKAGE SECTION.
-8:        01  LK-MESSAGE             PIC X(2048).
-9:        PROCEDURE DIVISION USING LK-MESSAGE.
-10:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE.
-11:            EVALUATE WS-REQUEST-TYPE
-12:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING LK-MESSAGE
-13:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
-14:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
-15:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
-16:            END-EVALUATE.
-17:            GOBACK.
+7:        01  WS-ACCOUNT             PIC X(8).
+8:        01  WS-AVAILABLE           PIC S9(11)V99 COMP-3.
+9:        LINKAGE SECTION.
+10:        01  LK-MESSAGE             PIC X(2048).
+11:        PROCEDURE DIVISION USING LK-MESSAGE.
+12:            CALL 'MSGXLATE' USING LK-MESSAGE WS-REQUEST-TYPE
+13:                                  WS-ACCOUNT.
+14:            EVALUATE WS-REQUEST-TYPE
+15:                WHEN 'BALANCE.REQ'  CALL 'BALENQ'  USING WS-ACCOUNT
+16:                                                         WS-AVAILABLE
+17:                WHEN 'PAYMENT.REQ'  CALL 'PAYCHK'  USING LK-MESSAGE
+18:                WHEN 'CASH.REQ'     CALL 'PAYCHK'  USING LK-MESSAGE
+19:                WHEN OTHER          MOVE 'UNKNOWN REQUEST' TO LK-MESSAGE
+20:            END-EVALUATE.
+21:            GOBACK.
 ```
 
 ### sample_code/fraud/scoring/score_endpoint.py (17 lines)
@@ -628,16 +638,16 @@ File excerpts; values that looked secret are shown as •••
 12: @app.post("/v1/score")
 13: async def score(payment: dict) -> dict:
 14:     features = build_features(payment)
-15:     total = max(await rule_score(features), await model_score(features))
+15:     total = round(max(await rule_score(features), await model_score(features)), 2)
 16:     await decide(payment, total)
-17:     return {"score": round(total, 2)}
+17:     return {"score": total}
 ```
 
 ### sample_code/events/schema_check.ts (16 lines)
 ```
 1: /** Schema Check: the broker runs this before it takes a message, so a wrong one never reaches a consumer. */
 2: 
-3: import Ajv from "ajv";
+3: import Ajv from "ajv/dist/2020";
 4: import schema from "../payments/events.schema.json";
 5: 
 6: const valid = new Ajv({ allErrors: true }).compile(schema);
@@ -652,7 +662,7 @@ File excerpts; values that looked secret are shown as •••
 15:   return valid(message) ? [] : (valid.errors ?? []).map((e) => `${e.instancePath || "the message"} ${e.message}`);
 16: }
 ```
-<<<END DATA fence="daae57d7f8a6bd0f">>>
+<<<END DATA fence="1d797694ebd2aff5">>>
 
 <<<DATA name="told" fence="0a7725e87a782d32">>>
 What this person said in earlier rounds, the oldest first. The question before each answer is BMO's own, and it is no fact.

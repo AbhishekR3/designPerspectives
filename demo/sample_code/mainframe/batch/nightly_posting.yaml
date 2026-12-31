@@ -5,7 +5,7 @@ must_end_by: "05:00"
 steps:
   - lock: ACCOUNTS # balance enquiries answer from the copy of 22:30 meanwhile
   - run: LOAD-INCOMING # the file of the Payment Network, there by 22:00
-  - run: POST-DAY
+  - run: POST-DAY # changes the balances and gives back what was reserved for them
   - run: CHECK-TOTALS # stops the job when debits and credits do not match
   - unlock: ACCOUNTS
 on_failure: call the operator, run again from the failed step

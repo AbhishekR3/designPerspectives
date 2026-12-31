@@ -567,7 +567,7 @@
               "dp.tag.Hosting": "Third party",
               "dp.notes": "New payees can be added in the web app only.\nA release takes about two days, because the app stores look at it first.",
               "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"One code base for both kinds of phone.\"}, {\"kind\": \"risk\", \"text\": \"Xamarin gets no more updates; the team has to choose what comes after it.\"}]",
-              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 12,000 a day\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 12,000 a day in the trial\"}]",
               "dp.sensitive": "[{\"item\": \"Session on the phone\", \"level\": \"restricted\"}]"
             },
             "relationships": [
@@ -625,7 +625,7 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/mobile/SignInScreen.cs\"]",
-                  "dp.code.key": "[{\"path\": \"sample_code/mobile/SignInScreen.cs\", \"name\": \"SignInWithBiometrics\", \"line\": 19, \"note\": \"Opens a session that the phone kept; it never makes a new one.\"}]"
+                  "dp.code.key": "[{\"path\": \"sample_code/mobile/SignInScreen.cs\", \"name\": \"SignInWithBiometrics\", \"line\": 20, \"note\": \"Opens a session that the phone kept; it never makes a new one.\"}]"
                 },
                 "relationships": [
                   {
@@ -1238,7 +1238,7 @@
               "dp.notes": "Holds hashed credentials. Backups are encrypted.",
               "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Oracle licensing cost grows with core count.\"}]",
               "dp.sensitive": "[{\"item\": \"Hashed authentication credentials\", \"level\": \"restricted\"}, {\"item\": \"Access logs\", \"level\": \"internal\"}]",
-              "dp.details": "[{\"title\": \"Connection\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Host\", \"ibdb.internal.bigbank.example\"], [\"Port\", \"1521\"], [\"Service name\", \"IBPROD\"], [\"Vault path\", \"secret/ib/db (the login is kept there, never here)\"]]}, {\"title\": \"Table USERS\", \"columns\": [\"Column\", \"Type\", \"Nullable\", \"Notes\"], \"rows\": [[\"USER_ID\", \"NUMBER\", \"no\", \"Primary key\"], [\"USERNAME\", \"VARCHAR2(64)\", \"no\", \"Unique\"], [\"PASSWORD_HASH\", \"VARCHAR2(128)\", \"no\", \"Salted hash\"], [\"LAST_LOGIN\", \"TIMESTAMP\", \"yes\", \"\"]]}]",
+              "dp.details": "[{\"title\": \"Connection\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Host\", \"ibdb.internal.bigbank.example\"], [\"Port\", \"1521\"], [\"Service name\", \"IBPROD\"], [\"Vault path\", \"secret/ib/db (the login is kept there, never here)\"]]}, {\"title\": \"Table USERS\", \"columns\": [\"Column\", \"Type\", \"Nullable\", \"Notes\"], \"rows\": [[\"USER_ID\", \"NUMBER\", \"no\", \"Primary key\"], [\"USERNAME\", \"VARCHAR2(64)\", \"no\", \"Unique\"], [\"EMAIL\", \"VARCHAR2(254)\", \"no\", \"\"], [\"CREATED_AT\", \"TIMESTAMP\", \"no\", \"\"]]}, {\"title\": \"Table LOGINS\", \"columns\": [\"Column\", \"Type\", \"Nullable\", \"Notes\"], \"rows\": [[\"USER_ID\", \"NUMBER\", \"no\", \"Primary key, from USERS\"], [\"PASSWORD_HASH\", \"VARCHAR2(128)\", \"no\", \"Salted hash\"], [\"FAILED_COUNT\", \"NUMBER(3)\", \"no\", \"Five wrong passwords lock the sign-in\"], [\"LAST_LOGIN\", \"TIMESTAMP\", \"yes\", \"\"]]}]",
               "dp.characteristics": "[{\"name\": \"Scalability\", \"rating\": 2, \"note\": \"Vertical scaling only\"}, {\"name\": \"Availability\", \"rating\": 4, \"driving\": true, \"note\": \"Data Guard standby\"}, {\"name\": \"Fault tolerance\", \"rating\": 3}]",
               "dp.cost": "[{\"item\": \"Oracle licences\", \"monthly\": 4200, \"note\": \"Prorated per month\"}, {\"item\": \"Storage and backups\", \"monthly\": 380}]",
               "dp.data": "[{\"name\": \"users\", \"kind\": \"table\", \"description\": \"One row per customer: username, contact details.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"logins\", \"kind\": \"table\", \"description\": \"Hashed sign-in details and one-time passcode seeds.\", \"owner\": \"Identity team\", \"sensitive\": true}, {\"name\": \"access_log\", \"kind\": \"table\", \"description\": \"Who signed in, from where and when.\", \"owner\": \"Identity team\"}]",
@@ -1593,7 +1593,7 @@
               "dp.owner": "Platform team",
               "dp.links": "[{\"label\": \"Topic browser\", \"url\": \"https://example.com/kafka/topics/payments.outcomes.v1\"}]",
               "dp.notes": "Events are keyed by payment ID so all events for one payment arrive in order.",
-              "dp.details": "[{\"title\": \"Topic\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Name\", \"payments.outcomes.v1\"], [\"Partitions\", \"12\"], [\"Replication\", \"3\"], [\"Retention\", \"7 days\"], [\"Schema\", \"PaymentOutcome v1 (schema registry)\"]]}, {\"title\": \"Event types\", \"columns\": [\"Type\", \"Sent when\", \"Consumers\"], \"rows\": [[\"payment.completed\", \"The mainframe accepted the payment\", \"Notification Service\"], [\"payment.rejected\", \"Validation failed\", \"Notification Service\"], [\"payment.held-for-review\", \"Fraud score at or above 0.8\", \"Notification Service, Fraud Detection System\"]]}]",
+              "dp.details": "[{\"title\": \"Topic\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Name\", \"payments.outcomes.v1\"], [\"Partitions\", \"12\"], [\"Replication\", \"3\"], [\"Retention\", \"7 days\"], [\"Schema\", \"PaymentOutcome v1 (schema registry)\"]]}, {\"title\": \"Event types\", \"columns\": [\"Type\", \"Sent when\", \"Consumers\"], \"rows\": [[\"payment.completed\", \"The mainframe accepted the payment\", \"Notification Service\"], [\"payment.rejected\", \"Validation failed\", \"Notification Service\"], [\"payment.held-for-review\", \"Fraud score at or above 0.8\", \"Notification Service\"]]}]",
               "dp.sensitive": "[{\"item\": \"Payment references\", \"level\": \"confidential\"}]",
               "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 4, \"driving\": true, \"note\": \"Replication factor 3\"}, {\"name\": \"Scalability\", \"rating\": 5}]",
               "dp.cost": "[{\"item\": \"Managed Kafka share\", \"monthly\": 220}]",
@@ -1914,7 +1914,7 @@
                     "id": "memory-settings--session-keys",
                     "sourceId": "memory-settings",
                     "destinationId": "session-keys",
-                    "description": "Says how long to keep",
+                    "description": "Says, for a full cache, what goes first of",
                     "tags": "Relationship",
                     "properties": {
                       "dp.code.from": "sample_code/session-cache/memory.yaml",
@@ -1925,7 +1925,7 @@
                     "id": "memory-settings--passcode-keys",
                     "sourceId": "memory-settings",
                     "destinationId": "passcode-keys",
-                    "description": "Says how long to keep",
+                    "description": "Says, for a full cache, what goes first of",
                     "tags": "Relationship",
                     "properties": {
                       "dp.code.from": "sample_code/session-cache/memory.yaml",
@@ -2602,6 +2602,19 @@
                     }
                   },
                   {
+                    "id": "posting-program--accounts-table",
+                    "sourceId": "posting-program",
+                    "destinationId": "accounts-table",
+                    "description": "Reserves the money in",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"RU\"}]",
+                      "dp.code.from": "sample_code/mainframe/posting/PAYPOST.cbl",
+                      "dp.code.to": "sample_code/mainframe/database/accounts.sql"
+                    }
+                  },
+                  {
                     "id": "posting-program--clearing-link",
                     "sourceId": "posting-program",
                     "destinationId": "clearing-link",
@@ -3076,7 +3089,7 @@
               "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/atm-switch\"}]",
               "dp.archType": "service",
               "dp.notes": "Waits four seconds for the mainframe. Then the offline limits count.",
-              "dp.details": "[{\"title\": \"Limits\", \"columns\": [\"Limit\", \"Value\"], \"rows\": [[\"Per card and day\", \"300 pounds\"], [\"Per card and day while the mainframe is down\", \"50 pounds\"]]}]",
+              "dp.details": "[{\"title\": \"Limits\", \"columns\": [\"Limit\", \"Value\"], \"rows\": [[\"Wait for the mainframe\", \"4 seconds\"], [\"Per card and day while the mainframe is down\", \"50 pounds\"]]}]",
               "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"A customer can take out money that is not there, up to 50 pounds a day.\"}]",
               "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 4, \"driving\": true, \"note\": \"Goes on without the mainframe\"}, {\"name\": \"Availability\", \"rating\": 4}]",
               "dp.tag.Risk": "Medium",
@@ -3167,7 +3180,7 @@
               "dp.notes": "Usage only: what a customer did, never how much money they have.",
               "dp.details": "[{\"title\": \"Topic\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Name\", \"ib.usage-events.v2\"], [\"Partitions\", \"24\"], [\"Retention\", \"14 days\"]]}]",
               "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Two weeks of events cost more than the reports need, but let a failed night run again.\"}]",
-              "dp.usage": "[{\"users\": \"Data team\", \"frequency\": \"continuous\", \"volume\": \"about 2 million events a day\"}]",
+              "dp.usage": "[{\"users\": \"Data team\", \"frequency\": \"continuous\", \"volume\": \"about 2 million events a day in the trial\"}]",
               "dp.tag.Risk": "Low",
               "dp.tag.Lifecycle": "Planned"
             },
@@ -3358,7 +3371,7 @@
               "dp.links": "[{\"label\": \"Reports\", \"url\": \"https://example.com/reports/usage\"}]",
               "dp.notes": "Everything here is masked. A person cannot be found from what it holds.",
               "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Paid by the second of use, so a careless query costs money.\"}]",
-              "dp.usage": "[{\"users\": \"Product teams\", \"frequency\": \"daily\", \"volume\": \"about 60 people\"}]"
+              "dp.usage": "[{\"users\": \"Product teams\", \"frequency\": \"daily\", \"volume\": \"about 60 people in the trial\"}]"
             },
             "technology": "Snowflake",
             "components": [
@@ -3577,7 +3590,7 @@
               "dp.links": "[{\"label\": \"Rule book\", \"url\": \"https://example.com/fraud/rules\"}]",
               "dp.archType": "service",
               "dp.notes": "Analysts change rules without a release. A new model is tried beside the old one for a week.",
-              "dp.details": "[{\"title\": \"Model\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Kind\", \"Logistic regression\"], [\"Trained\", \"Once a month, on the analysts' decisions\"], [\"Last trained\", \"2026-12-01\"]]}]",
+              "dp.details": "[{\"title\": \"Model\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Kind\", \"The provider's, a scikit-learn pipeline\"], [\"Trained\", \"Once a month, on the analysts' decisions\"], [\"Last trained\", \"2026-12-01\"]]}]",
               "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"A new trick of the fraudsters can be answered the same day.\"}, {\"kind\": \"cost\", \"text\": \"Two judges to explain: a rule says why, the model does not.\"}]",
               "dp.characteristics": "[{\"name\": \"Evolvability\", \"rating\": 4, \"driving\": true, \"note\": \"Rules change without a release\"}, {\"name\": \"Testability\", \"rating\": 3, \"note\": \"Rules have tests, the model has a comparison\"}]",
               "dp.cost": "[{\"item\": \"Servers, 2 machines\", \"monthly\": 600}]",
@@ -3614,7 +3627,7 @@
               {
                 "id": "model-trainer",
                 "name": "Model Trainer",
-                "description": "Learns once a month from what the analysts decided.",
+                "description": "Trains the provider's model again, once a month, on what the analysts decided.",
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
@@ -3678,7 +3691,7 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/fraud/cases/CaseEndpoint.kt\"]",
-                  "dp.code.key": "[{\"path\": \"sample_code/fraud/cases/CaseEndpoint.kt\", \"name\": \"cases\", \"line\": 9, \"note\": \"The three calls of the service.\"}]"
+                  "dp.code.key": "[{\"path\": \"sample_code/fraud/cases/CaseEndpoint.kt\", \"name\": \"cases\", \"line\": 10, \"note\": \"The three calls of the service.\"}]"
                 },
                 "relationships": [
                   {
@@ -5753,7 +5766,7 @@
         "description": "How signing in works in the single-page application.",
         "properties": {
           "dp.flow": "true",
-          "dp.stepData": "{\"1\": {\"example\": \"POST /api/sign-in\\n{\\\"username\\\": \\\"alice\\\", \\\"password\\\": \\\"<entered by user>\\\"}\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"select user_id, password_hash from users where username = 'alice'\", \"format\": \"SQL\"}, \"4\": {\"example\": \"USER_ID=1001, PASSWORD_HASH=<hash>\", \"format\": \"Row\"}, \"6\": {\"example\": \"200 OK\\n{\\\"ok\\\": true, \\\"token\\\": \\\"<session token>\\\"}\", \"format\": \"JSON\"}}"
+          "dp.stepData": "{\"1\": {\"example\": \"POST /api/session\\n{\\\"username\\\": \\\"alice\\\", \\\"password\\\": \\\"<entered by user>\\\"}\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"select u.user_id, u.email, l.password_hash from users u join logins l on l.user_id = u.user_id where u.username = 'alice'\", \"format\": \"SQL\"}, \"4\": {\"example\": \"USER_ID=1001, EMAIL=alice@example.com, PASSWORD_HASH=<hash>\", \"format\": \"Row\"}, \"6\": {\"example\": \"200 OK\\n{\\\"ok\\\": true, \\\"session\\\": \\\"<session ID>\\\"}\", \"format\": \"JSON\"}}"
         },
         "elementId": "api-application",
         "elements": [
@@ -6066,7 +6079,7 @@
         "description": "What happens when a customer opens the accounts page.",
         "properties": {
           "dp.flow": "true",
-          "dp.stepData": "{\"1\": {\"example\": \"GET /api/accounts\\nAuthorization: <token>\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"<BalanceEnquiry customer=\\\"1001\\\"/>\", \"format\": \"XML over HTTPS\"}, \"4\": {\"example\": \"<Balances><Account id=\\\"11-22-33-44556677\\\" available=\\\"182040\\\"/></Balances>\", \"format\": \"XML\"}, \"5\": {\"example\": \"200 OK\\n{\\\"accounts\\\": [{\\\"id\\\": \\\"11-22-33-44556677\\\", \\\"name\\\": \\\"Current account\\\", \\\"availablePence\\\": 182040}]}\", \"format\": \"JSON\"}}"
+          "dp.stepData": "{\"1\": {\"example\": \"GET /api/accounts\\nAuthorization: <token>\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"GET /accounts/11-22-33-44556677/balance\\nAccept: application/xml\", \"format\": \"XML over HTTPS\"}, \"4\": {\"example\": \"<Balance accountId=\\\"11-22-33-44556677\\\" name=\\\"Current account\\\" available=\\\"1820.40\\\"/>\", \"format\": \"XML\"}, \"5\": {\"example\": \"200 OK\\n[{\\\"accountId\\\": \\\"11-22-33-44556677\\\", \\\"name\\\": \\\"Current account\\\", \\\"available\\\": 1820.40}]\", \"format\": \"JSON\"}}"
         },
         "elementId": "api-application",
         "elements": [
@@ -6402,7 +6415,7 @@
         "description": "What happens between the card and the money.",
         "properties": {
           "dp.flow": "true",
-          "dp.stepData": "{\"3\": {\"example\": \"0200 card=<card> amount=6000\", \"format\": \"ISO 8583\"}, \"4\": {\"example\": \"\", \"format\": \"ISO 8583\"}, \"8\": {\"example\": \"\", \"format\": \"SQL\"}, \"10\": {\"example\": \"\", \"format\": \"SQL\"}, \"11\": {\"example\": \"0210 approved\", \"format\": \"\"}}"
+          "dp.stepData": "{\"3\": {\"example\": \"0200 card=<card> amount=6000\", \"format\": \"ISO 8583\"}, \"4\": {\"example\": \"\", \"format\": \"ISO 8583\"}, \"8\": {\"example\": \"\", \"format\": \"SQL\"}, \"10\": {\"example\": \"\", \"format\": \"SQL\"}, \"11\": {\"example\": \"\", \"format\": \"SQL\"}, \"12\": {\"example\": \"0210 approved\", \"format\": \"\"}}"
         },
         "elementId": "account-ledger",
         "elements": [
@@ -6505,15 +6518,21 @@
             "response": false
           },
           {
+            "id": "posting-program--accounts-table",
+            "description": "Reserves 60 pounds in",
+            "order": "11",
+            "response": false
+          },
+          {
             "id": "withdrawal-router--request-router",
             "description": "Approves the withdrawal to",
-            "order": "11",
+            "order": "12",
             "response": true
           },
           {
             "id": "withdrawal-screen--cash-dispenser-driver",
             "description": "Pays out 60 pounds through",
-            "order": "12",
+            "order": "13",
             "response": false
           }
         ]

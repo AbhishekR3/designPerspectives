@@ -62,7 +62,7 @@ function addFraud(k: Kit) {
         title: "Model",
         columns: ["Setting", "Value"],
         rows: [
-          ["Kind", "Logistic regression"],
+          ["Kind", "The provider's, a scikit-learn pipeline"],
           ["Trained", "Once a month, on the analysts' decisions"],
           ["Last trained", "2026-12-01"],
         ],
@@ -178,7 +178,7 @@ function addFraud(k: Kit) {
       code: ["fraud/rules/model.py"],
       key: [["fraud/rules/model.py", "predict", "The numbers go in, one score comes out."]],
     },
-    trainer: { name: "Model Trainer", says: "Learns once a month from what the analysts decided.", tech: ["Python", "scikit-learn"], arch: "pipeline", code: ["fraud/rules/train.py"] },
+    trainer: { name: "Model Trainer", says: "Trains the provider's model again, once a month, on what the analysts decided.", tech: ["Python", "scikit-learn"], arch: "pipeline", code: ["fraud/rules/train.py"] },
   });
   const c = k.parts(cases, {
     endpoint: {
@@ -410,6 +410,7 @@ function addMainframe(k: Kit) {
     balance: k.line(p.check, l.enquiry, "Asks for the available balance from", ["CICS"]),
     post: k.line(p.check, p.post, "Passes covered payments to"),
     write: k.line(p.post, t.transactions, "Adds transactions to", ["SQL"], { data: [["transactions", "C"]] }),
+    reserve: k.line(p.post, t.accounts, "Reserves the money in", ["SQL"], { data: [["accounts", "RU"]] }),
     read: k.line(l.enquiry, t.accounts, "Reads balances from", ["SQL"], { data: [["accounts", "R"]] }),
   };
   k.line(p.post, p.clearing, "Passes payments to other banks to");
@@ -469,7 +470,7 @@ function addAtm(k: Kit, router: string) {
         title: "Limits",
         columns: ["Limit", "Value"],
         rows: [
-          ["Per card and day", "300 pounds"],
+          ["Wait for the mainframe", "4 seconds"],
           ["Per card and day while the mainframe is down", "50 pounds"],
         ],
       },

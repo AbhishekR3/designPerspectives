@@ -608,7 +608,7 @@ Your agent will use other words than these, and its draft will differ a little e
 
 A diagram shows how a few parts fit together. A table shows all of them. The numbers below are those of a fresh demo.
 
-1. Press **Model** in the toolbar. The bank has 136 elements, 172 lines, 58 technologies and 10 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 37, then **API Application** with 24.
+1. Press **Model** in the toolbar. The bank has 136 elements, 173 lines, 58 technologies and 10 flows, each on a tab of its own. Press the head **Lines**: the part with the most lines comes first. That is **Internet Banking System** with 37, then **API Application** with 24.
 2. Press **No code path**. It keeps the 28 containers. That is fine here: each has its code paths on the components inside it. A component in this list would be one that dP cannot connect to code. Press **No code path** again to see everything.
 3. Fill in a cell. The owner of **Currency Converter** says "from Statement Job", because that component has none of its own. Press that cell, type _Finance team_ and press Enter. Press Ctrl+Z (Cmd+Z on a Mac) and it is as before.
 4. Open the tab **Technologies**. **TypeScript** is at the top. Press its number, 23, to see the elements that would need work if the bank left it. **Back** (Alt+Left) brings you to the technologies again.
@@ -625,7 +625,7 @@ Stop 2 went into the Internet Banking System. The bank's other systems open in t
 2. Double-click **Scoring API**, then **Hold Decision**, then the file `hold.py`. The score from which a payment is held is in it: 0.8. The boxes around the file are the parts that call it and that it calls.
 3. Close the file. Open the **Flows** menu and play **Review a held payment**: 13 steps from the score, over the case, to an analyst who releases the payment with a reason. A flow can run through several systems and containers.
 4. Now the oldest part of the bank. Go back to the **System landscape** and double-click **Mainframe Banking System**, **Payment Posting** and **Posting Program**. Its file, `PAYPOST.cbl`, is COBOL. dP shows it like any other file, and the lines to it are in the model.
-5. Play **Withdraw cash** too. It starts at the cash machine, and in step 10 this program writes the transaction down.
+5. Play **Withdraw cash** too. It starts at the cash machine, and in steps 10 and 11 this program writes the transaction down and reserves the money.
 
 ### Start your own
 

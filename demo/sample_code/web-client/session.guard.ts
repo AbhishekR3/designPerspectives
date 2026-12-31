@@ -1,4 +1,4 @@
-/** Session Guard: sends a customer without a session to the sign-in page, and signs out after 15 quiet minutes. */
+/** Session Guard: sends a customer without a session to the sign-in page, and signs out one that opened no page for 15 minutes. */
 
 import { inject } from "@angular/core";
 import { Router, type CanActivateFn } from "@angular/router";
@@ -12,7 +12,10 @@ export const markUsed = (): void => {
 };
 
 export const sessionGuard: CanActivateFn = () => {
-  if (Date.now() - lastUsed < QUIET_MS) return true;
+  if (Date.now() - lastUsed < QUIET_MS) {
+    markUsed();
+    return true;
+  }
   inject(ApiClient).signOut().subscribe();
   return inject(Router).parseUrl("/sign-in");
 };

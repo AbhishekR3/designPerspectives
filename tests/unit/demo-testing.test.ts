@@ -7,7 +7,7 @@ import { UPSTREAM_TIMEOUT_MS } from "../../src/server/interceptProxy.js";
 import { MAX_REPLY_DELAY_MS, type TestSession } from "../../src/server/testSession.js";
 import type { TestingState } from "../../src/shared/types.js";
 import path from "node:path";
-import { Client, demoDir, ok } from "./helpers.js";
+import { Client, ok, shippedDemoDir } from "./helpers.js";
 
 const FRAUD = "fraud-check-client--fraud-detection-system";
 
@@ -33,7 +33,7 @@ const pay = (d: DemoSystem, amount: number) =>
   });
 
 async function setup() {
-  const dir = demoDir();
+  const dir = shippedDemoDir();
   const built = buildApp(dir);
   cleanup.push(() => built.ctx.testing.close());
   const session = built.ctx.testing;

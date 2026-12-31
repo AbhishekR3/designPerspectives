@@ -2,6 +2,7 @@ package bank.api;
 
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -14,13 +15,14 @@ public class MainframeFacade {
     this.mainframe = http.baseUrl(System.getenv("MAINFRAME_URL")).build();
   }
 
-  /** The balance of each account of a customer. No circuit breaker yet: a slow mainframe makes this call slow. */
-  public List<Balance> balances(String customerId) {
-    BalanceList reply = mainframe.post().uri("/enquiries").body("<BalanceEnquiry customer=\"" + customerId + "\"/>").retrieve().body(BalanceList.class);
-    return reply == null ? List.of() : reply.accounts();
+  /** The balance of each account, one call after another. No circuit breaker yet: a slow mainframe makes the page slow. */
+  public List<Balance> balances(List<String> accountIds) {
+    return accountIds.stream().map(this::balance).toList();
+  }
+
+  private Balance balance(String accountId) {
+    return mainframe.get().uri("/accounts/{id}/balance", accountId).accept(MediaType.APPLICATION_XML).retrieve().body(Balance.class);
   }
 
   public record Balance(String accountId, String name, BigDecimal available) {}
-
-  public record BalanceList(List<Balance> accounts) {}
 }

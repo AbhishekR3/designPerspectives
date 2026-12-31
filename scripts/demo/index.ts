@@ -61,6 +61,7 @@ export function addInsides(ws: Workspace, sc: Sidecar): void {
     [main.read, "Reads the balance from", { format: "SQL" }],
     [main.post, "Passes the covered withdrawal to"],
     [main.write, "Adds the transaction to", { format: "SQL" }],
+    [main.reserve, "Reserves 60 pounds in", { format: "SQL" }],
     [atm.bank, "Approves the withdrawal to", { back: true, example: "0210 approved" }],
     [atm.pay, "Pays out 60 pounds through"],
   ]);

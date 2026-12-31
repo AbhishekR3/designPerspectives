@@ -2,12 +2,12 @@
 job: MONTHEXT
 starts: first working day, "00:15"
 reads: TRANSACTIONS
-writes: /sftp/statements/TXN-<month>.dat
-layout:
-  account: 7
+writes: /outbound/statements/TXN_<yyyymm>31.dat # always 31, also in a shorter month
+layout: # widths, with one space between two fields
+  account: 7 # without the leading zero
   date: 8
   type: 1
   amount_minor: 9
   currency: 3
-  description: 40
+  description: 47
 trailer: number of records

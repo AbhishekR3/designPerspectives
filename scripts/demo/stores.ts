@@ -102,8 +102,8 @@ export function addStores(k: Kit) {
   k.line(security, cache.sessions, "Starts and ends sessions in", ["Redis protocol"]);
   k.line(security, cache.codes, "Keeps passcodes and reset codes in", ["Redis protocol"]);
   k.line("payments-controller", cache.sessions, "Looks up the customer of a session in", ["Redis protocol"]);
-  k.line(cache.memory, cache.sessions, "Says how long to keep");
-  k.line(cache.memory, cache.codes, "Says how long to keep");
+  k.line(cache.memory, cache.sessions, "Says, for a full cache, what goes first of");
+  k.line(cache.memory, cache.codes, "Says, for a full cache, what goes first of");
 
   // Statements: the store, and the job that fills it
   k.tell("statement-store", {
@@ -208,7 +208,7 @@ export function addStores(k: Kit) {
         ],
       },
     ],
-    usage: [{ users: "Data team", frequency: "continuous", volume: "about 2 million events a day" }],
+    usage: [{ users: "Data team", frequency: "continuous", volume: "about 2 million events a day in the trial" }],
     tags: { Risk: "Low", Lifecycle: "Planned", Tier: "Tier 3", Hosting: "Cloud" },
   });
   const stream = k.parts("event-stream", {
@@ -250,7 +250,7 @@ export function addStores(k: Kit) {
     links: [["Reports", "https://example.com/reports/usage"]],
     notes: "Everything here is masked. A person cannot be found from what it holds.",
     tradeoffs: [["cost", "Paid by the second of use, so a careless query costs money."]],
-    usage: [{ users: "Product teams", frequency: "daily", volume: "about 60 people" }],
+    usage: [{ users: "Product teams", frequency: "daily", volume: "about 60 people in the trial" }],
   });
   const wh = k.parts("data-warehouse", {
     staging: { name: "Staging Table", says: "Last night's masked events as they came, emptied before each load.", tech: ["Snowflake", "SQL"], arch: "database", code: ["warehouse/staging.sql"] },

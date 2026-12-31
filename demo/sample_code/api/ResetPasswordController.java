@@ -21,8 +21,8 @@ public class ResetPasswordController {
   @PostMapping
   @ResponseStatus(HttpStatus.ACCEPTED)
   public void requestReset(@RequestBody ResetRequest request) {
-    String code = security.startReset(request.username());
-    if (code != null) email.sendResetLink(request.username(), code);
+    SecurityComponent.Reset reset = security.startReset(request.username());
+    if (reset != null) email.sendResetLink(reset.email(), reset.code());
   }
 
   @PutMapping("/{code}")

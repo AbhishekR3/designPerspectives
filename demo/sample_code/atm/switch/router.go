@@ -1,4 +1,4 @@
-// Message Router: takes the requests of all cash machines and asks the mainframe.
+// Withdrawal Router: takes the requests of all cash machines and asks the mainframe.
 package atmswitch
 
 import (

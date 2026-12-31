@@ -16,7 +16,7 @@ A score is needed within 300 ms, for every payment, and says a lot about a custo
 
 ## Decision
 
-The rules and the provider's model both run in the bank's data centre. The provider sees no payment.
+The rules and the provider's model both run in the bank's data centre. We train that model again every month on our own cases. The provider sees no payment.
 
 ## Alternatives
 
@@ -26,4 +26,4 @@ The rules and the provider's model both run in the bank's data centre. The provi
 
 ## Consequences
 
-The team runs the machines itself and brings in a new model once a month.
+The team runs the machines itself and has to know when a newly trained model is worse than the old one.

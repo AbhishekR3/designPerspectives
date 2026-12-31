@@ -1,6 +1,6 @@
 /** The demo as people get it, walked through: every diagram of the main model opens in the page with boxes in it, and a double click leads from the landscape down to the code of a system that used to be empty. */
 
-import { expect, openDiagram, test } from "./fixtures.js";
+import { expect, node, openDiagram, test } from "./fixtures.js";
 
 test.use({ shippedDemo: true });
 
@@ -33,3 +33,20 @@ for (let part = 0; part < PARTS; part++)
     const outside = ["payment-network", "sms-gateway", "push-notification-service", "monitoring-platform"].map((s) => `containers-${s}`);
     expect(empty.filter((k) => !outside.includes(k))).toEqual([]);
   });
+
+test("a double click leads from the landscape down to the code of a system that used to be empty", async ({ page, server }) => {
+  expect(server.url).toBeTruthy();
+  await openDiagram(page, "landscape");
+  const walk: [box: string, diagram: string][] = [
+    ["mainframe-banking-system", "containers-mainframe-banking-system"],
+    ["payment-posting", "components-payment-posting"],
+    ["posting-program", "code-posting-program"],
+  ];
+  for (const [box, diagram] of walk) {
+    await node(page, box).dblclick();
+    await page.waitForFunction((k) => window.location.hash.startsWith(`#/d/${k}`), diagram);
+    await expect(page.locator(".react-flow__node:not([data-id^='boundary:'])").first()).toBeVisible();
+    await page.waitForTimeout(1200); // layout and fit-to-view settle, so that the next click meets its box
+  }
+  await expect(page.locator(".react-flow__node", { hasText: "PAYPOST.cbl" }).first()).toBeVisible();
+});
