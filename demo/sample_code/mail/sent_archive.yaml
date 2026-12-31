@@ -1,0 +1,5 @@
+# Sent Mail Archive: a copy of every e-mail to a customer, for complaints and audits.
+address: archive@bigbank.example
+readable_by: [compliance]
+keep: 7y
+search: by customer and date

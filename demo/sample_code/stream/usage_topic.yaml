@@ -1,0 +1,5 @@
+# The topic that carries usage events: what customers do in the apps, never how much they have.
+topic: ib.usage-events.v2
+partitions: 24
+replication: 3
+retention: 14d # long enough to run a failed night again

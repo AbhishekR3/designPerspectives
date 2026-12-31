@@ -10,10 +10,10 @@ Each prompt is exactly as dP writes it:
 
 | Prompt | Template | Choices | Hash |
 | --- | --- | --- | --- |
-| `prompt.md` | `explain-object@6` | the Architect lens, no choices changed | `88521bfa4e1699377c7971f458e4806a0a376d2a` |
-| `review-prompt.md` | `antipattern-review@1` | the API Application, dP's list of 12, no reference note | `7bdd4c6e103cae76a1d5120910b221db387c0959` |
-| `talk-1-prompt.md` | `talk-system@1` | the Internet Banking System, the first round | `6e3da96160c3c93059ef87d56f4c6dc964b31050` |
-| `talk-2-prompt.md` | `talk-container@1` | the Payments Service, after the answers of step 4 below | `ce6c6f13e624706697d0eb754c05d63e3c959ad9` |
+| `prompt.md` | `explain-object@6` | the Architect lens, no choices changed | `0ac5ac59670923b0768652a726d56588f6287d73` |
+| `review-prompt.md` | `antipattern-review@1` | the API Application, dP's list of 12, no reference note | `91b8e9aa46c92389873aa6be66d3deed8f9f4c83` |
+| `talk-1-prompt.md` | `talk-system@1` | the Internet Banking System, the first round | `f978756b29179cd093c17000e19faf03e9bf6aec` |
+| `talk-2-prompt.md` | `talk-container@1` | the Payments Service, after the answers of step 4 below | `e4357c3c2770abd6737b7bc4af1b5410770e80d5` |
 
 ## Explain
 

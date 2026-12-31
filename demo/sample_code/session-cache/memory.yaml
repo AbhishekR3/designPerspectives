@@ -1,0 +1,6 @@
+# Memory settings: what the cache does when it is full. Sessions go first, the ones that expire soonest before the others.
+maxmemory: 6gb
+maxmemory-policy: volatile-ttl
+persistence: none # losing the cache signs customers out; it loses no data
+alert:
+  when: used memory over 80% for 10 minutes

@@ -1,0 +1,27 @@
+{
+  "id": "k-0de0000016",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "A call to an external system does not say what happens when that system is slow or down.",
+  "status": "done",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "no-failure-behaviour"
+    }
+  },
+  "verdict": "present",
+  "verdictBy": "Priya Shah",
+  "verdictAt": "2026-11-19T09:28:00.000Z",
+  "answer": "The fraud check says what happens after 300 ms. The line to the mainframe says nothing about a slow answer.",
+  "answeredBy": "Priya Shah",
+  "answeredAt": "2026-11-19T09:28:00.000Z",
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

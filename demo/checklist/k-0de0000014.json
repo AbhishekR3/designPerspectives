@@ -1,0 +1,21 @@
+{
+  "id": "k-0de0000014",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "Several containers write to one data store, and no reason is written down.",
+  "status": "open",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "shared-store"
+    }
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

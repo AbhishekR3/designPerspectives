@@ -1,0 +1,15 @@
+{
+  "id": "k-0de0000030",
+  "kind": "task",
+  "section": "Follow-ups from design reviews",
+  "text": "Write down how long a payment waits for the mainframe, and what the customer sees meanwhile.",
+  "status": "open",
+  "source": "starter",
+  "target": {
+    "type": "element",
+    "id": "payments-service"
+  },
+  "followUpOf": "k-0de0000016",
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:48:00.000Z"
+}

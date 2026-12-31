@@ -1,0 +1,7 @@
+# Session keys: one per signed-in customer.
+key: "session:<id>"
+value: customer ID
+expires: 15m
+renewed: on every request
+written_by: API Application
+read_by: [API Application, Payments Service]

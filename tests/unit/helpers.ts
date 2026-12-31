@@ -84,6 +84,13 @@ export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boo
   return d;
 }
 
+/** The demo as people get it (`demo/`), with everything in it, for the few tests that are about it. `demoDir` is the frozen bank. */
+export function shippedDemoDir(): string {
+  const d = tmpDir();
+  initProject(d, { demo: true });
+  return d;
+}
+
 export function demoWs(dir = demoDir()): Workspace {
   return readWorkspace(path.join(dir, "architecture", "workspace.json"));
 }

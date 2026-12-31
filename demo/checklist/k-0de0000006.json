@@ -1,0 +1,16 @@
+{
+  "id": "k-0de0000006",
+  "kind": "task",
+  "section": "My items",
+  "text": "Move the login of the Case Database to the vault.",
+  "status": "done",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "case-database"
+  },
+  "author": "Security review",
+  "at": "2026-10-20T10:00:00.000Z",
+  "doneBy": "Alex (payments engineer)",
+  "doneAt": "2026-10-28T11:30:00.000Z"
+}

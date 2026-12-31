@@ -1,0 +1,14 @@
+{
+  "id": "k-0de0000003",
+  "kind": "task",
+  "section": "My items",
+  "text": "Move the password reset e-mail to the Notification Service, then remove the E-mail Component.",
+  "status": "open",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "e-mail-component"
+  },
+  "author": "Ana Lima",
+  "at": "2026-11-16T09:25:00.000Z"
+}

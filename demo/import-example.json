@@ -30,7 +30,7 @@
       "name": "Sentry",
       "external": true,
       "description": "Collects error reports from the API Application.",
-      "evidence": [{ "kind": "file", "path": "sample_code/api/requirements.txt", "lines": [2, 2], "text": "sentry-sdk" }],
+      "evidence": [{ "kind": "file", "path": "sample_code/api/pom.xml", "lines": [8, 8], "text": "sentry" }],
       "confidence": "high"
     },
     {
@@ -67,7 +67,7 @@
       "target": "sentry",
       "description": "Reports errors to",
       "technologies": ["HTTPS"],
-      "evidence": [{ "kind": "file", "path": "sample_code/api/requirements.txt", "lines": [2, 2], "text": "sentry-sdk" }],
+      "evidence": [{ "kind": "file", "path": "sample_code/api/pom.xml", "lines": [8, 8], "text": "sentry" }],
       "confidence": "high"
     },
     {

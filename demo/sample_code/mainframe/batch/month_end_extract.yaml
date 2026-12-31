@@ -1,0 +1,13 @@
+# Month-end Extract: every transaction of the month as one fixed-width file, for the Statement Job.
+job: MONTHEXT
+starts: first working day, "00:15"
+reads: TRANSACTIONS
+writes: /sftp/statements/TXN-<month>.dat
+layout:
+  account: 7
+  date: 8
+  type: 1
+  amount_minor: 9
+  currency: 3
+  description: 40
+trailer: number of records

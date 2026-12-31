@@ -6,13 +6,13 @@
     "id": "containers-internet-banking-system"
   },
   "position": {
-    "x": 1825,
-    "y": 665
+    "x": -230,
+    "y": 165
   },
   "anchor": {
-    "id": "single-page-application",
-    "dx": 897,
-    "dy": 20
+    "id": "mobile-app",
+    "dx": -840,
+    "dy": -480
   },
   "diagram": "containers-internet-banking-system",
   "author": "Sam (architect)",

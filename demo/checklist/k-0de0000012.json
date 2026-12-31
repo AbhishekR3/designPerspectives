@@ -1,0 +1,24 @@
+{
+  "id": "k-0de0000012",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "Parts depend on each other in a loop.",
+  "status": "done",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "loop"
+    }
+  },
+  "verdict": "not-found",
+  "verdictBy": "Priya Shah",
+  "verdictAt": "2026-11-19T09:12:00.000Z",
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

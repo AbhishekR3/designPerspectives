@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEMO_DIR } from "../../src/core/project.js";
 import { acceptRoles, acceptedPath, parseRolesText, presetRoles, rolesPath, serializeRoles, usedRoles } from "../../src/core/roles.js";
-import { client, demoDir, ok, type Client, type TestUser } from "./helpers.js";
+import { client, shippedDemoDir, ok, type Client, type TestUser } from "./helpers.js";
 
 const EXAMPLE = path.join(DEMO_DIR, "roles-example.json");
 const USERS: TestUser[] = [
@@ -15,7 +15,7 @@ const USERS: TestUser[] = [
 
 /** A new demo project after the tour's commands: the example copied, then accepted. */
 function accepted(): Client {
-  const dir = demoDir();
+  const dir = shippedDemoDir();
   fs.copyFileSync(EXAMPLE, rolesPath(dir));
   acceptRoles(dir, null);
   return client(dir, { users: USERS });
@@ -35,7 +35,7 @@ describe("the example role file of the demo", () => {
   });
 
   it("is not in a new demo project, which uses the presets", () => {
-    const dir = demoDir({ withSampleDraft: true, withSampleNotes: true, withSampleRecords: true, withSampleAttachments: true });
+    const dir = shippedDemoDir();
     expect([rolesPath(dir), acceptedPath(dir)].filter((f) => fs.existsSync(f))).toEqual([]);
     expect(usedRoles(dir).roles).toEqual(presetRoles());
   });

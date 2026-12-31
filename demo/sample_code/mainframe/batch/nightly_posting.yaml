@@ -1,0 +1,11 @@
+# Nightly Posting Run: moves the day's transactions into the balances.
+job: NIGHTPST
+starts: "22:30"
+must_end_by: "05:00"
+steps:
+  - lock: ACCOUNTS # balance enquiries answer from the copy of 22:30 meanwhile
+  - run: LOAD-INCOMING # the file of the Payment Network, there by 22:00
+  - run: POST-DAY
+  - run: CHECK-TOTALS # stops the job when debits and credits do not match
+  - unlock: ACCOUNTS
+on_failure: call the operator, run again from the failed step

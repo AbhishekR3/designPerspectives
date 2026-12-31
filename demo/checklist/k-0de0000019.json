@@ -1,0 +1,21 @@
+{
+  "id": "k-0de0000019",
+  "kind": "task",
+  "section": "Design reviews",
+  "text": "Sensitive data is sent or kept without encryption.",
+  "status": "open",
+  "source": "starter",
+  "review": {
+    "id": "r-0de0000001",
+    "scope": {
+      "type": "element",
+      "id": "payments-service"
+    },
+    "from": {
+      "type": "list",
+      "id": "unencrypted"
+    }
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-19T09:00:00.000Z"
+}

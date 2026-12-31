@@ -72,16 +72,16 @@ Material for this task follows, in 10 data blocks.
 
 
 
-<<<DATA name="manifest" fence="733f141b91f04d8c">>>
+<<<DATA name="manifest" fence="7bd1b20aaf26f205">>>
 dP wrote this manifest. The data blocks after it hold:
-- subject: 1 item, about 2,681 tokens
-- objects: 8 items, about 506 tokens (budget 29,630 tokens)
+- subject: 1 item, about 3,641 tokens
+- objects: 10 items, about 585 tokens (budget 29,630 tokens)
 - findings: 1 item, about 45 tokens (budget 11,852 tokens)
 - coupling: 7 items, about 237 tokens (budget 5,926 tokens)
 - decisions: 3 items, about 532 tokens (budget 11,852 tokens)
-- notes: 3 items, about 152 tokens (budget 11,852 tokens)
+- notes: 8 items, about 339 tokens (budget 11,852 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,444 tokens)
-- code: 7 items, about 699 tokens (budget 44,445 tokens)
+- code: 7 items, about 2,486 tokens (budget 44,445 tokens)
 - to-check: 12 items, about 1,064 tokens
 
 Left out (5):
@@ -90,9 +90,9 @@ Left out (5):
 - dp.run.url of api-application — left out on purpose: the address a service runs at
 - dp.sensitive of api-application — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a review does not read them
-<<<END DATA fence="733f141b91f04d8c">>>
+<<<END DATA fence="7bd1b20aaf26f205">>>
 
-<<<DATA name="subject" fence="7db9cc8b26504c87">>>
+<<<DATA name="subject" fence="88de2f0fc3617394">>>
 Object: container api-application "API Application"
 Inside: internet-banking-system "Internet Banking System"
 Description: Provides Internet banking functionality via a JSON/HTTPS API.
@@ -125,21 +125,34 @@ Description: Demo: the Internet Banking System example from the C4 model, grown 
 Elements (indented under their parent):
 - system internet-banking-system "Internet Banking System" : Allows customers to view information about their bank accounts, and make payments. (owner "Digital Channels team"; tags Risk=Medium, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud)
   - container single-page-application "Single-Page Application" [JavaScript, Angular] : Provides all of the Internet banking functionality to customers via their web browser. (owner "Digital Channels team"; tags Risk=Low, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud)
+    - component api-client "API Client" [TypeScript, Angular] : The one part of the page that talks to the bank's services. (code sample_code/web-client/api-client.ts, sample_code/web-client/models.ts)
   - container mobile-app "Mobile App" [Xamarin] : Provides a limited subset of the Internet banking functionality to customers via their mobile device. (owner "Mobile team"; tags Risk=Low, Lifecycle=Planned, Tier=Tier 1, Hosting=Third party)
+    - component mobile-api-client "Mobile API Client" [C#] : Calls the same services as the web app, with the session from the phone. (code sample_code/mobile/ApiClient.cs)
   - container api-application "API Application" [Java, Spring MVC] : Provides Internet banking functionality via a JSON/HTTPS API. (owner "Digital Channels team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud)
-    - component sign-in-controller "Sign In Controller" [Spring MVC Rest Controller] : Allows users to sign in to the Internet Banking System. (code sample_code/api/sign_in.py, sample_code/api/security.py, sample_code/api/store.py)
-    - component accounts-summary-controller "Accounts Summary Controller" [Spring MVC Rest Controller] : Provides customers with a summary of their bank accounts. (code sample_code/api/accounts.py, sample_code/api/mainframe_facade.py, sample_code/api/store.py)
-    - component reset-password-controller "Reset Password Controller" [Spring MVC Rest Controller] : Allows users to reset their passwords with a single use URL. (code sample_code/api/reset_password.py, sample_code/api/security.py, sample_code/api/email_sender.py, sample_code/api/store.py)
-    - component security-component "Security Component" [Spring Bean] : Provides functionality related to signing in, changing passwords, etc. (tags Risk=High, Lifecycle=Live; code sample_code/api/security.py, sample_code/api/store.py)
-    - component mainframe-banking-system-facade "Mainframe Banking System Facade" [Spring Bean] : A facade onto the mainframe banking system. (tags Risk=Medium, Lifecycle=Live; code sample_code/api/mainframe_facade.py)
-    - component e-mail-component "E-mail Component" [Spring Bean] : Sends e-mails to users. (tags Lifecycle=Deprecated; code sample_code/api/email_sender.py)
+    - component sign-in-controller "Sign In Controller" [Spring MVC Rest Controller] : Allows users to sign in to the Internet Banking System. (code sample_code/api/SignInController.java, sample_code/api/SecurityComponent.java)
+    - component accounts-summary-controller "Accounts Summary Controller" [Spring MVC Rest Controller] : Provides customers with a summary of their bank accounts. (code sample_code/api/AccountsSummaryController.java, sample_code/api/MainframeFacade.java, sample_code/api/SecurityComponent.java)
+    - component reset-password-controller "Reset Password Controller" [Spring MVC Rest Controller] : Allows users to reset their passwords with a single use URL. (code sample_code/api/ResetPasswordController.java, sample_code/api/SecurityComponent.java, sample_code/api/EmailComponent.java)
+    - component security-component "Security Component" [Spring Bean] : Provides functionality related to signing in, changing passwords, etc. (tags Risk=High, Lifecycle=Live; code sample_code/api/SecurityComponent.java, sample_code/api/UserStore.java)
+    - component mainframe-banking-system-facade "Mainframe Banking System Facade" [Spring Bean] : A facade onto the mainframe banking system. (tags Risk=Medium, Lifecycle=Live; code sample_code/api/MainframeFacade.java)
+    - component e-mail-component "E-mail Component" [Spring Bean] : Sends e-mails to users. (tags Lifecycle=Deprecated; code sample_code/api/EmailComponent.java)
   - container database "Database" [Oracle Database Schema] : Stores user registration information, hashed authentication credentials, access logs, etc. (owner "Database Operations team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+    - component user-tables "User Tables" [Oracle, SQL] : One row per customer who uses internet banking, and the accounts each of them may see. (code sample_code/database/users.sql)
+    - component sign-in-tables "Sign-in Tables" [Oracle, SQL] : Salted password hashes and passcode seeds, apart from the users so that few can read them. (code sample_code/database/logins.sql)
+    - component access-log "Access Log" [Oracle, SQL] : Who tried to sign in, when, and whether it worked. Rows are only ever added. (code sample_code/database/access_log.sql)
   - container session-cache "Session Cache" [Redis] : Holds active sessions and one-time passcodes with a short time-to-live. (owner "Platform team"; tags Tier=Tier 1, Hosting=Cloud, Risk=Medium, Lifecycle=Live)
+    - component session-keys "Session Keys" [Redis] : One key per signed-in customer, gone after 15 minutes without a request. (code sample_code/session-cache/sessions.yaml)
+    - component passcode-keys "Passcode Keys" [Redis] : One-time passcodes and password reset codes; each works once. (code sample_code/session-cache/passcodes.yaml)
   - container statement-store "Statement Store" [Amazon S3] : Monthly PDF statements, kept for seven years. (owner "Payments team"; tags Tier=Tier 2, Hosting=Cloud, Risk=Medium, Lifecycle=Live)
+    - component download-links "Download Links" [TypeScript, AWS SDK] : Signs an address for one statement that works for five minutes. (code sample_code/statement-store/download_links.ts)
 - system mainframe-banking-system "Mainframe Banking System" : Stores all of the core banking information about customers, accounts, transactions, etc. (owner "Core Banking team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+  - container message-gateway "Message Gateway" [IBM MQ, CICS] : The one door to the mainframe: takes requests in XML, MQ and ISO 8583, and starts the program for each. (owner "Core Banking team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+    - component request-router "Request Router" [COBOL] : Reads the kind of a request and starts the program for it. (code sample_code/mainframe/gateway/MSGROUTE.cbl)
 - system e-mail-system "E-mail System" : The internal Microsoft Exchange e-mail system. (owner "IT Operations"; tags Risk=Low, Lifecycle=Live, Tier=Tier 3, Hosting=On-premises)
+  - container mail-relay "Mail Relay" [Postfix] : Takes e-mails from the bank's services, signs them and delivers them. (owner "IT Operations"; tags Risk=Low, Lifecycle=Live, Tier=Tier 3, Hosting=On-premises)
+    - component relay-rules "Relay Rules" [Postfix, YAML] : Which service may send, from which address, and how fast. (code sample_code/mail/relay_rules.yaml)
 - system analytics-platform "Analytics Platform" : Collects usage events and loads them, with personal data removed, into the data warehouse. (owner "Data team"; tags Risk=Medium, Lifecycle=Planned, Tier=Tier 3, Hosting=Cloud)
-  - container event-stream "Event Stream" [Kafka] : Carries usage events published by the banking applications. (tags Tier=Tier 3, Hosting=Cloud)
+  - container event-stream "Event Stream" [Kafka] : Carries usage events published by the banking applications. (owner "Data team"; tags Tier=Tier 3, Hosting=Cloud, Risk=Low, Lifecycle=Planned)
+    - component event-check "Event Check" [Python] : Keeps an event out when it lacks a field that the nightly job needs, or holds a balance. (code sample_code/stream/check_event.py)
 - system monitoring-platform "Monitoring Platform" (external) : Collects metrics, logs and traces from every service, evaluates alert rules and pages the on-call engineer. (owner "Platform team"; tags Tier=Tier 2, Hosting=Third party, Risk=Low, Lifecycle=Live)
 
 Also in the model, with no relationship with api-application:
@@ -165,20 +178,31 @@ Relationships (ID: source -> target, what flows [technology]):
 - single-page-application--sign-in-controller single-page-application -> sign-in-controller "Makes API calls to" [JSON/HTTPS]
 - single-page-application--accounts-summary-controller single-page-application -> accounts-summary-controller "Makes API calls to" [JSON/HTTPS]
 - single-page-application--reset-password-controller single-page-application -> reset-password-controller "Makes API calls to" [JSON/HTTPS]
+- api-client--api-application api-client -> api-application "Signs in, and asks for balances and statements from" [JSON, HTTPS]
 - mobile-app--sign-in-controller mobile-app -> sign-in-controller "Makes API calls to" [JSON/HTTPS]
 - mobile-app--accounts-summary-controller mobile-app -> accounts-summary-controller "Makes API calls to" [JSON/HTTPS]
 - mobile-app--reset-password-controller mobile-app -> reset-password-controller "Makes API calls to" [JSON/HTTPS]
+- mobile-api-client--api-application mobile-api-client -> api-application "Signs in, and asks for balances from" [JSON, HTTPS]
 - api-application--event-stream api-application -> event-stream "Publishes usage events to" [Kafka, JSON]
 - api-application--monitoring-platform api-application -> monitoring-platform "Sends metrics, logs and traces to" [OpenTelemetry]
+- api-application--event-check api-application -> event-check "Sends usage events through" [Kafka, JSON]
 - sign-in-controller--security-component sign-in-controller -> security-component "Checks sign-in details with"
 - accounts-summary-controller--mainframe-banking-system-facade accounts-summary-controller -> mainframe-banking-system-facade "Gets account information from"
 - accounts-summary-controller--statement-store accounts-summary-controller -> statement-store "Reads statements from" [HTTPS]
+- accounts-summary-controller--download-links accounts-summary-controller -> download-links "Asks for download links from" [HTTPS]
 - reset-password-controller--security-component reset-password-controller -> security-component "Changes the password with"
 - reset-password-controller--e-mail-component reset-password-controller -> e-mail-component "Sends the reset link with"
 - security-component--database security-component -> database "Reads from and writes to" [SQL/TCP] (data: creates, reads and updates "users"; creates, reads and updates "logins"; writes "access_log" (letters not chosen))
 - security-component--session-cache security-component -> session-cache "Stores sessions and one-time passcodes in" [Redis protocol]
+- security-component--user-tables security-component -> user-tables "Looks up customers in" [SQL, TCP]
+- security-component--sign-in-tables security-component -> sign-in-tables "Reads and changes password hashes in" [SQL, TCP]
+- security-component--access-log security-component -> access-log "Adds each sign-in to" [SQL, TCP]
+- security-component--session-keys security-component -> session-keys "Starts and ends sessions in" [Redis protocol]
+- security-component--passcode-keys security-component -> passcode-keys "Keeps passcodes and reset codes in" [Redis protocol]
 - mainframe-banking-system-facade--mainframe-banking-system mainframe-banking-system-facade -> mainframe-banking-system "Makes API calls to" [XML/HTTPS]
+- mainframe-banking-system-facade--request-router mainframe-banking-system-facade -> request-router "Asks for balances through" [XML, HTTPS]
 - e-mail-component--e-mail-system e-mail-component -> e-mail-system "Sends e-mail using"
+- e-mail-component--relay-rules e-mail-component -> relay-rules "Sends the reset link to" [SMTP]
 - mainframe-banking-system--statement-store mainframe-banking-system -> statement-store "Delivers month-end statements to" [SFTP, Node.js]
 
 Tag groups (name: values):
@@ -186,9 +210,9 @@ Tag groups (name: values):
 - Lifecycle: Planned, Live, Deprecated
 - Tier: Tier 1, Tier 2, Tier 3
 - Hosting: Cloud, On-premises, Third party
-<<<END DATA fence="7db9cc8b26504c87">>>
+<<<END DATA fence="88de2f0fc3617394">>>
 
-<<<DATA name="objects" fence="264e9b0decebd7fb">>>
+<<<DATA name="objects" fence="bc8339a011d773fe">>>
 Object: component mainframe-banking-system-facade "Mainframe Banking System Facade"
 Characteristics:
 - {"name":"Testability","rating":2,"note":"Needs a mainframe test region"}
@@ -199,10 +223,18 @@ Characteristics:
 - {"name":"Security","rating":4,"driving":true}
 - {"name":"Testability","rating":3}
 
+Object: component reset-password-controller "Reset Password Controller"
+Characteristics:
+- {"name":"Security","rating":4}
+
+Object: component accounts-summary-controller "Accounts Summary Controller"
+Characteristics:
+- {"name":"Performance","rating":3,"note":"As fast as the mainframe answers"}
+
 Object: component sign-in-controller "Sign In Controller"
 Characteristics:
 - {"name":"Testability","rating":4}
-Key code: sample_code/api/sign_in.py: sign_in (line 6); sample_code/api/security.py: authenticate (line 13)
+Key code: sample_code/api/SignInController.java: signIn (line 17); sample_code/api/SecurityComponent.java: authenticate (line 22)
 
 Relationship: single-page-application--sign-in-controller
 From: single-page-application "Single-Page Application"
@@ -237,9 +269,9 @@ From: mainframe-banking-system-facade "Mainframe Banking System Facade"
 To: mainframe-banking-system "Mainframe Banking System"
 Label: "Makes API calls to"
 Technology: XML/HTTPS
-Leaves the source in: sample_code/api/mainframe_facade.py
+Leaves the source in: sample_code/api/MainframeFacade.java
 Endpoints: GET /accounts/:id/balance
-<<<END DATA fence="264e9b0decebd7fb">>>
+<<<END DATA fence="bc8339a011d773fe">>>
 
 <<<DATA name="findings" fence="813dc586abe90145">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
@@ -298,7 +330,7 @@ Consequences: The Session Cache is now needed for sign-in; it runs with a replic
 Replaces: 0001
 <<<END DATA fence="fbf0a44f9580d88a">>>
 
-<<<DATA name="notes" fence="788a44d8bdabdb67">>>
+<<<DATA name="notes" fence="0fb3d620d7d5df8b">>>
 Notes on objects, written by people who edit the model (cite one with kind "note" and the object's ID):
 
 ### Note on container api-application "API Application"
@@ -308,9 +340,24 @@ Rate limiting is configured at the gateway, not here.
 ### Note on component e-mail-component "E-mail Component"
 Being replaced by the Notification Service; new e-mails should not be added here.
 
+### Note on component mainframe-banking-system-facade "Mainframe Banking System Facade"
+The one place that knows the mainframe's XML. No circuit breaker yet: a slow mainframe makes the accounts page slow.
+
+### Note on component security-component "Security Component"
+The only part that reads password hashes. Every sign-in, right or wrong, is written to the access log.
+
+### Note on component reset-password-controller "Reset Password Controller"
+Answers the same whether the customer exists or not.
+
+### Note on component accounts-summary-controller "Accounts Summary Controller"
+Keeps no balance: each look asks the mainframe.
+
+### Note on component sign-in-controller "Sign In Controller"
+Five wrong passwords lock the sign-in for 15 minutes.
+
 ### Note on relationship single-page-application--sign-in-controller "Single-Page Application → Sign In Controller: Makes API calls to"
 Credentials are sent in the request body, never in the URL.
-<<<END DATA fence="788a44d8bdabdb67">>>
+<<<END DATA fence="0fb3d620d7d5df8b">>>
 
 <<<DATA name="stickies" fence="2192db9b62d1e690">>>
 Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):
@@ -320,114 +367,283 @@ Sticky notes, written by people who edit the model (cite one with kind "sticky" 
 See the runbook before changing them.
 <<<END DATA fence="2192db9b62d1e690">>>
 
-<<<DATA name="code" fence="f159d04e5eba508d">>>
+<<<DATA name="code" fence="d3aa0cc70aaedd0c">>>
 File excerpts; values that looked secret are shown as •••
 
-### sample_code/api/sign_in.py (8 lines; 2 values hidden)
+### sample_code/api/SignInController.java (31 lines; 2 values hidden)
 ```
-1: """Sign In Controller."""
+1: package bank.api;
 2: 
-3: from .security import authenticate
-4: 
-5: 
-6: def sign_in(username: str, password: str) -> dict:
-7:     token = •••
-8:     return {"ok": token is not None, "token": •••}
-```
-
-### sample_code/api/security.py (19 lines; 1 value hidden)
-```
-1: """Signing in and password changes."""
-2: 
-3: import hashlib
-4: import secrets
-5: 
-6: from .store import find_user, save_session
-7: 
-8: 
-9: def hash_password(password: str) -> str:
-10:     return hashlib.sha256(password.encode()).hexdigest()[:10]
+3: import bank.api.SecurityComponent;
+4: import org.springframework.http.ResponseEntity;
+5: import org.springframework.web.bind.annotation.*;
+6: 
+7: /** Sign In Controller: starts and ends a customer's session. */
+8: @RestController
+9: public class SignInController {
+10:   private final SecurityComponent security;
 11: 
+12:   public SignInController(SecurityComponent security) {
+13:     this.security = security;
+14:   }
+15: 
+16:   @PostMapping("/api/session")
+17:   public ResponseEntity<SignInReply> signIn(@RequestBody SignInRequest request) {
+18:     String session = •••), request.password());
+19:     if (session =••• null) return ResponseEntity.status(401).body(new SignInReply(false, null));
+20:     return ResponseEntity.ok(new SignInReply(true, session));
+21:   }
+22: 
+23:   @DeleteMapping("/api/session")
+24:   public void signOut(@RequestHeader("Authorization") String session) {
+25:     security.endSession(session);
+26:   }
+27: 
+28:   public record SignInRequest(String username, String password) {}
+29: 
+30:   public record SignInReply(boolean ok, String session) {}
+31: }
+```
+
+### sample_code/api/SecurityComponent.java (57 lines; 1 value hidden)
+```
+1: package bank.api;
+2: 
+3: import bank.api.UserStore;
+4: import java.util.UUID;
+5: import org.springframework.security.crypto.password.PasswordEncoder;
+6: import org.springframework.stereotype.Component;
+7: 
+8: /** Security Component: signing in, sessions and password changes. */
+9: @Component
+10: public class SecurityComponent {
+11:   private final UserStore users;
+12:   private final SessionCache sessions;
+13:   private final PasswordEncoder passwords;
+14: 
+15:   public SecurityComponent(UserStore users, SessionCache sessions, PasswordEncoder passwords) {
+16:     this.users = users;
+17:     this.sessions = •••;
+18:     this.passwords = passwords;
+19:   }
+20: 
+21:   /** The new session's ID, or null when the customer or the password is wrong. Both are written to the access log. */
+22:   public String authenticate(String username, String password) {
+23:     UserStore.User user = users.find(username);
+24:     boolean ok = user != null && passwords.matches(password, user.passwordHash());
+25:     users.logAccess(username, ok);
+26:     return ok ? sessions.start(user.id()) : null;
+27:   }
+28: 
+29:   public String customerOf(String session) {
+30:     return sessions.customer(session);
+31:   }
+32: 
+33:   public void requireOwner(String session, String accountId) {
+34:     if (!users.owns(customerOf(session), accountId)) throw new SecurityException("Not your account.");
+35:   }
+36: 
+37:   public void endSession(String session) {
+38:     sessions.end(session);
+39:   }
+40: 
+41:   public String startReset(String username) {
+42:     return users.find(username) == null ? null : sessions.startReset(username, UUID.randomUUID().toString());
+43:   }
+44: 
+45:   public void changePassword(String code, String password) {
+46:     users.setPassword(sessions.useReset(code), passwords.encode(password));
+47:   }
+48: 
+49:   /** What the Session Cache does for this service. */
+50:   public interface SessionCache {
+51:     String start(String customerId);
+52:     String customer(String session);
+53:     void end(String session);
+54:     String startReset(String username, String code);
+55:     String useReset(String code);
+56:   }
+57: }
+```
+
+### sample_code/api/EmailComponent.java (23 lines)
+```
+1: package bank.api;
+2: 
+3: import org.springframework.mail.SimpleMailMessage;
+4: import org.springframework.mail.javamail.JavaMailSender;
+5: import org.springframework.stereotype.Component;
+6: 
+7: /** E-mail Component: the last e-mails that do not go through the Notification Service yet. */
+8: @Component
+9: public class EmailComponent {
+10:   private final JavaMailSender mail;
+11: 
+12:   public EmailComponent(JavaMailSender mail) {
+13:     this.mail = mail;
+14:   }
+15: 
+16:   public void sendResetLink(String to, String code) {
+17:     SimpleMailMessage message = new SimpleMailMessage();
+18:     message.setTo(to);
+19:     message.setSubject("Reset your password");
+20:     message.setText("Open https://bigbank.example/reset/" + code + " within 15 minutes. The link works once.");
+21:     mail.send(message);
+22:   }
+23: }
+```
+
+### sample_code/api/MainframeFacade.java (26 lines)
+```
+1: package bank.api;
+2: 
+3: import java.math.BigDecimal;
+4: import java.util.List;
+5: import org.springframework.stereotype.Component;
+6: import org.springframework.web.client.RestClient;
+7: 
+8: /** Mainframe Banking System Facade: the one place that knows the mainframe's XML. */
+9: @Component
+10: public class MainframeFacade {
+11:   private final RestClient mainframe;
 12: 
-13: def authenticate(username: str, password: str) -> str | None:
-14:     user = find_user(username)
-15:     if user is None or user["password_hash"] != hash_password(password):
-16:         return None
-17:     token = •••
-18:     save_session(token, username)
-19:     return token
-```
-
-### sample_code/api/email_sender.py (5 lines)
-```
-1: """Sends e-mails through the E-mail System."""
-2: 
-3: 
-4: def send(to: str, subject: str, body: str) -> None:
-5:     print(f"mail to {to}: {subject}\n{body}")
-```
-
-### sample_code/api/mainframe_facade.py (5 lines)
-```
-1: """Facade onto the mainframe banking system (XML/HTTPS in production)."""
-2: 
-3: 
-4: def balances(account_ids: list[str]) -> dict[str, float]:
-5:     return {a: 100.0 for a in account_ids}
-```
-
-### sample_code/api/store.py (12 lines; 2 values hidden)
-```
-1: """User and session storage (stand-in for the Oracle schema)."""
-2: 
-3: USERS = {"alice": {"password_hash": "•••", "accounts": ["ACC-1", "ACC-2"]}}
-4: SESSIONS: •••
-5: 
-6: 
-7: def find_user(username: str) -> dict | None:
-8:     return USERS.get(username)
-9: 
-10: 
-11: def save_session(token: str, username: str) -> None:
-12:     SESSIONS[token] = username
-```
-
-### sample_code/api/reset_password.py (19 lines; 1 value hidden)
-```
-1: """Reset Password Controller."""
-2: 
-3: import secrets
-4: 
-5: from .email_sender import send
-6: from .security import hash_password
-7: from .store import find_user
-8: 
-9: 
-10: def request_reset(username: str, email: str) -> str:
-11:     if find_user(username) is None:
-12:         return ""
-13:     token = •••
-14:     send(email, "Reset your password", f"Use https://bigbank.example/reset/{token}")
-15:     return token
+13:   public MainframeFacade(RestClient.Builder http) {
+14:     this.mainframe = http.baseUrl(System.getenv("MAINFRAME_URL")).build();
+15:   }
 16: 
-17: 
-18: def apply_reset(username: str, new_password: str) -> str:
-19:     return hash_password(new_password)
+17:   /** The balance of each account of a customer. No circuit breaker yet: a slow mainframe makes this call slow. */
+18:   public List<Balance> balances(String customerId) {
+19:     BalanceList reply = mainframe.post().uri("/enquiries").body("<BalanceEnquiry customer=\"" + customerId + "\"/>").retrieve().body(BalanceList.class);
+20:     return reply == null ? List.of() : reply.accounts();
+21:   }
+22: 
+23:   public record Balance(String accountId, String name, BigDecimal available) {}
+24: 
+25:   public record BalanceList(List<Balance> accounts) {}
+26: }
 ```
 
-### sample_code/api/accounts.py (9 lines)
+### sample_code/api/UserStore.java (36 lines; 1 value hidden)
 ```
-1: """Accounts Summary Controller."""
+1: package bank.api;
 2: 
-3: from .mainframe_facade import balances
-4: from .store import find_user
+3: import org.springframework.jdbc.core.JdbcTemplate;
+4: import org.springframework.stereotype.Repository;
 5: 
-6: 
-7: def summary(username: str) -> dict:
-8:     user = find_user(username) or {"accounts": []}
-9:     return balances(user["accounts"])
+6: /** The customers, their sign-in details and the access log in the Oracle schema. */
+7: @Repository
+8: public class UserStore {
+9:   private final JdbcTemplate db;
+10: 
+11:   public UserStore(JdbcTemplate db) {
+12:     this.db = db;
+13:   }
+14: 
+15:   public User find(String username) {
+16:     return db.query(
+17:             "select u.user_id, l.password_hash from users u join logins l on l.user_id = u.user_id where u.username = ?",
+18:             (row, n) -> new User(row.getString(1), row.getString(2)),
+19:             username)
+20:         .stream().findFirst().orElse(null);
+21:   }
+22: 
+23:   public boolean owns(String userId, String accountId) {
+24:     return db.queryForObject("select count(*) from user_accounts where user_id = ? and account_id = ?", Integer.class, userId, accountId) > 0;
+25:   }
+26: 
+27:   public void setPassword(String username, String hash) {
+28:     db.update("update logins set password_hash = ••• where user_id = (select user_id from users where username = ?)", hash, username);
+29:   }
+30: 
+31:   public void logAccess(String username, boolean ok) {
+32:     db.update("insert into access_log (username, outcome, at) values (?, ?, systimestamp)", username, ok ? "ok" : "refused");
+33:   }
+34: 
+35:   public record User(String id, String passwordHash) {}
+36: }
 ```
-<<<END DATA fence="f159d04e5eba508d">>>
+
+### sample_code/api/ResetPasswordController.java (36 lines)
+```
+1: package bank.api;
+2: 
+3: import bank.api.EmailComponent;
+4: import bank.api.SecurityComponent;
+5: import org.springframework.http.HttpStatus;
+6: import org.springframework.web.bind.annotation.*;
+7: 
+8: /** Reset Password Controller: a link that works once, sent to the address the bank already has. */
+9: @RestController
+10: @RequestMapping("/api/password-resets")
+11: public class ResetPasswordController {
+12:   private final SecurityComponent security;
+13:   private final EmailComponent email;
+14: 
+15:   public ResetPasswordController(SecurityComponent security, EmailComponent email) {
+16:     this.security = security;
+17:     this.email = email;
+18:   }
+19: 
+20:   /** Answers the same whether the customer exists or not, so nobody can find out who banks here. */
+21:   @PostMapping
+22:   @ResponseStatus(HttpStatus.ACCEPTED)
+23:   public void requestReset(@RequestBody ResetRequest request) {
+24:     String code = security.startReset(request.username());
+25:     if (code != null) email.sendResetLink(request.username(), code);
+26:   }
+27: 
+28:   @PutMapping("/{code}")
+29:   public void applyReset(@PathVariable String code, @RequestBody NewPassword body) {
+30:     security.changePassword(code, body.password());
+31:   }
+32: 
+33:   public record ResetRequest(String username) {}
+34: 
+35:   public record NewPassword(String password) {}
+36: }
+```
+
+### sample_code/api/AccountsSummaryController.java (37 lines)
+```
+1: package bank.api;
+2: 
+3: import bank.api.MainframeFacade;
+4: import bank.api.SecurityComponent;
+5: import java.util.List;
+6: import org.springframework.web.bind.annotation.*;
+7: 
+8: /** Accounts Summary Controller: the accounts page's data, and the links to past statements. */
+9: @RestController
+10: @RequestMapping("/api/accounts")
+11: public class AccountsSummaryController {
+12:   private final MainframeFacade mainframe;
+13:   private final SecurityComponent security;
+14:   private final StatementLinks statements;
+15: 
+16:   public AccountsSummaryController(MainframeFacade mainframe, SecurityComponent security, StatementLinks statements) {
+17:     this.mainframe = mainframe;
+18:     this.security = security;
+19:     this.statements = statements;
+20:   }
+21: 
+22:   @GetMapping
+23:   public List<MainframeFacade.Balance> summary(@RequestHeader("Authorization") String session) {
+24:     return mainframe.balances(security.customerOf(session));
+25:   }
+26: 
+27:   @GetMapping("/{id}/statements")
+28:   public List<String> statements(@PathVariable String id, @RequestHeader("Authorization") String session) {
+29:     security.requireOwner(session, id);
+30:     return statements.linksFor(id);
+31:   }
+32: 
+33:   /** Signed download links, made by the Statement Store. */
+34:   public interface StatementLinks {
+35:     List<String> linksFor(String accountId);
+36:   }
+37: }
+```
+<<<END DATA fence="d3aa0cc70aaedd0c">>>
 
 <<<DATA name="to-check" fence="a639f4f09d9e90ce">>>
 ### list:no-clear-job

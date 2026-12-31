@@ -1,0 +1,7 @@
+# The topic that carries every payment outcome.
+topic: payments.outcomes.v1
+partitions: 12
+replication: 3
+retention: 7d
+key: paymentId # all events of one payment stay in order
+schema: ../payments/events.schema.json

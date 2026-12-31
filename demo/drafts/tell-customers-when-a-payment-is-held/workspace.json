@@ -52,6 +52,70 @@
             "destinationId": "mobile-app",
             "description": "Views account balances, and makes payments using",
             "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--sign-in-page",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "sign-in-page",
+            "description": "Signs in on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--accounts-page",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "accounts-page",
+            "description": "Checks balances on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--payments-page",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "payments-page",
+            "description": "Makes payments on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--statements-page",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "statements-page",
+            "description": "Downloads statements from",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--sign-in-screen",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "sign-in-screen",
+            "description": "Signs in on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--accounts-screen",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "accounts-screen",
+            "description": "Checks balances on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--payment-screen",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "payment-screen",
+            "description": "Pays saved payees on",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--security-headers-filter",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "security-headers-filter",
+            "description": "Opens bigbank.com/ib through",
+            "technology": "HTTPS",
+            "tags": "Relationship"
+          },
+          {
+            "id": "personal-banking-customer--withdrawal-screen",
+            "sourceId": "personal-banking-customer",
+            "destinationId": "withdrawal-screen",
+            "description": "Asks for cash on",
+            "tags": "Relationship"
           }
         ],
         "location": "External"
@@ -68,6 +132,13 @@
             "destinationId": "mainframe-banking-system",
             "description": "Looks up accounts and payments in",
             "tags": "Relationship"
+          },
+          {
+            "id": "customer-service-staff--balance-enquiry",
+            "sourceId": "customer-service-staff",
+            "destinationId": "balance-enquiry",
+            "description": "Looks up balances with",
+            "tags": "Relationship"
           }
         ]
       },
@@ -83,6 +154,13 @@
             "destinationId": "mainframe-banking-system",
             "description": "Keeps accounts and reports in",
             "tags": "Relationship"
+          },
+          {
+            "id": "back-office-staff--account-maintenance",
+            "sourceId": "back-office-staff",
+            "destinationId": "account-maintenance",
+            "description": "Opens and closes accounts with",
+            "tags": "Relationship"
           }
         ]
       },
@@ -97,6 +175,20 @@
             "sourceId": "fraud-analyst",
             "destinationId": "fraud-detection-system",
             "description": "Reviews held payments using",
+            "tags": "Relationship"
+          },
+          {
+            "id": "fraud-analyst--queue-page",
+            "sourceId": "fraud-analyst",
+            "destinationId": "queue-page",
+            "description": "Picks the next held payment from",
+            "tags": "Relationship"
+          },
+          {
+            "id": "fraud-analyst--payment-detail-page",
+            "sourceId": "fraud-analyst",
+            "destinationId": "payment-detail-page",
+            "description": "Releases or blocks a payment on",
             "tags": "Relationship"
           }
         ]
@@ -164,7 +256,10 @@
               "dp.tag.Risk": "Low",
               "dp.tag.Lifecycle": "Live",
               "dp.tag.Tier": "Tier 1",
-              "dp.tag.Hosting": "Cloud"
+              "dp.tag.Hosting": "Cloud",
+              "dp.notes": "Runs in the customer's browser, so nothing in it is secret.\nHolds no balance after the page is closed.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"Pages change without a round trip to the server.\"}, {\"kind\": \"cost\", \"text\": \"The first visit loads about 300 KB of script.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 28,000 a day\"}]"
             },
             "relationships": [
               {
@@ -218,7 +313,161 @@
                 }
               }
             ],
-            "technology": "JavaScript, Angular"
+            "technology": "JavaScript, Angular",
+            "components": [
+              {
+                "id": "sign-in-page",
+                "name": "Sign-in Page",
+                "description": "Asks for the user name and password, and gives one answer for everything that can be wrong.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "Never says which of the two was wrong: that would tell a stranger who banks here.",
+                  "dp.code.paths": "[\"sample_code/web-client/sign-in.page.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "sign-in-page--api-client",
+                    "sourceId": "sign-in-page",
+                    "destinationId": "api-client",
+                    "description": "Sends the user name and password through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Angular"
+              },
+              {
+                "id": "accounts-page",
+                "name": "Accounts Page",
+                "description": "Lists the customer's accounts with their balances; the first page after signing in.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/web-client/accounts.page.ts\", \"sample_code/web-client/models.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "accounts-page--api-client",
+                    "sourceId": "accounts-page",
+                    "destinationId": "api-client",
+                    "description": "Loads balances through",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "accounts-page--session-guard",
+                    "sourceId": "accounts-page",
+                    "destinationId": "session-guard",
+                    "description": "Opens only after a check by",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Angular"
+              },
+              {
+                "id": "payments-page",
+                "name": "Payments Page",
+                "description": "Takes a payment and says what became of it: sent, refused, or held for a check.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "Makes one idempotency key for each form, so pressing Pay twice does not pay twice.",
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4, \"note\": \"Runs in tests without a browser\"}]",
+                  "dp.code.paths": "[\"sample_code/web-client/payments.page.ts\", \"sample_code/web-client/models.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/web-client/payments.page.ts\", \"name\": \"PaymentsPage\", \"line\": 14, \"note\": \"The key is made with the form and changed only after a payment went through.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "payments-page--api-client",
+                    "sourceId": "payments-page",
+                    "destinationId": "api-client",
+                    "description": "Sends payments through",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "payments-page--session-guard",
+                    "sourceId": "payments-page",
+                    "destinationId": "session-guard",
+                    "description": "Opens only after a check by",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Angular"
+              },
+              {
+                "id": "statements-page",
+                "name": "Statements Page",
+                "description": "Shows past statements as PDF files, behind links that work for five minutes.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/web-client/statements.page.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "statements-page--api-client",
+                    "sourceId": "statements-page",
+                    "destinationId": "api-client",
+                    "description": "Asks for download links through",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "statements-page--session-guard",
+                    "sourceId": "statements-page",
+                    "destinationId": "session-guard",
+                    "description": "Opens only after a check by",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Angular"
+              },
+              {
+                "id": "session-guard",
+                "name": "Session Guard",
+                "description": "Sends a customer without a session to the sign-in page, and signs out after 15 quiet minutes.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"note\": \"Only for comfort: the server checks every request again\"}]",
+                  "dp.code.paths": "[\"sample_code/web-client/session.guard.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/web-client/session.guard.ts\", \"name\": \"sessionGuard\", \"line\": 14, \"note\": \"Every page but the sign-in page passes here.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "session-guard--api-client",
+                    "sourceId": "session-guard",
+                    "destinationId": "api-client",
+                    "description": "Signs out through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Angular"
+              },
+              {
+                "id": "api-client",
+                "name": "API Client",
+                "description": "The one part of the page that talks to the bank's services.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Maintainability\", \"rating\": 4, \"note\": \"A changed address is changed here only\"}]",
+                  "dp.code.paths": "[\"sample_code/web-client/api-client.ts\", \"sample_code/web-client/models.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/web-client/api-client.ts\", \"name\": \"ApiClient\", \"line\": 9, \"note\": \"Every call the page can make, in one list.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "api-client--api-application",
+                    "sourceId": "api-client",
+                    "destinationId": "api-application",
+                    "description": "Signs in, and asks for balances and statements from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "api-client--payments-service",
+                    "sourceId": "api-client",
+                    "destinationId": "payments-service",
+                    "description": "Sends payments to",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "TypeScript, Angular"
+              }
+            ]
           },
           {
             "id": "mobile-app",
@@ -234,7 +483,11 @@
               "dp.tag.Risk": "Low",
               "dp.tag.Lifecycle": "Planned",
               "dp.tag.Tier": "Tier 1",
-              "dp.tag.Hosting": "Third party"
+              "dp.tag.Hosting": "Third party",
+              "dp.notes": "New payees can be added in the web app only.\nA release takes about two days, because the app stores look at it first.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"One code base for both kinds of phone.\"}, {\"kind\": \"risk\", \"text\": \"Xamarin gets no more updates; the team has to choose what comes after it.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 12,000 a day\"}]",
+              "dp.sensitive": "[{\"item\": \"Session on the phone\", \"level\": \"restricted\"}]"
             },
             "relationships": [
               {
@@ -270,7 +523,140 @@
                 "tags": "Relationship"
               }
             ],
-            "technology": "Xamarin"
+            "technology": "Xamarin",
+            "components": [
+              {
+                "id": "sign-in-screen",
+                "name": "Sign-in Screen",
+                "description": "Signs a customer in with a fingerprint or a face, or with the password.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mobile/SignInScreen.cs\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/mobile/SignInScreen.cs\", \"name\": \"SignInWithBiometrics\", \"line\": 19, \"note\": \"Opens a session that the phone kept; it never makes a new one.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "sign-in-screen--secure-storage",
+                    "sourceId": "sign-in-screen",
+                    "destinationId": "secure-storage",
+                    "description": "Keeps the session in",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "sign-in-screen--mobile-api-client",
+                    "sourceId": "sign-in-screen",
+                    "destinationId": "mobile-api-client",
+                    "description": "Sends the user name and password through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#, Xamarin"
+              },
+              {
+                "id": "accounts-screen",
+                "name": "Accounts Screen",
+                "description": "Shows the balances, and loads them again when the customer pulls the list down.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mobile/AccountsScreen.cs\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "accounts-screen--mobile-api-client",
+                    "sourceId": "accounts-screen",
+                    "destinationId": "mobile-api-client",
+                    "description": "Loads balances through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#, Xamarin"
+              },
+              {
+                "id": "payment-screen",
+                "name": "Payment Screen",
+                "description": "Pays a payee that the customer has saved.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mobile/PaymentScreen.cs\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "payment-screen--mobile-api-client",
+                    "sourceId": "payment-screen",
+                    "destinationId": "mobile-api-client",
+                    "description": "Sends payments through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#, Xamarin"
+              },
+              {
+                "id": "push-receiver",
+                "name": "Push Receiver",
+                "description": "Shows a notification, and opens the accounts when the customer taps it.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mobile/PushReceiver.cs\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "push-receiver--accounts-screen",
+                    "sourceId": "push-receiver",
+                    "destinationId": "accounts-screen",
+                    "description": "Opens",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#, Xamarin"
+              },
+              {
+                "id": "secure-storage",
+                "name": "Secure Storage",
+                "description": "Keeps the session in the phone's own key chain, never in a file.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.sensitive": "[{\"item\": \"Session\", \"level\": \"restricted\"}]",
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"driving\": true, \"note\": \"The phone's hardware protects the key chain\"}]",
+                  "dp.code.paths": "[\"sample_code/mobile/SecureStore.cs\"]"
+                },
+                "technology": "C#, Xamarin"
+              },
+              {
+                "id": "mobile-api-client",
+                "name": "Mobile API Client",
+                "description": "Calls the same services as the web app, with the session from the phone.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mobile/ApiClient.cs\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "mobile-api-client--secure-storage",
+                    "sourceId": "mobile-api-client",
+                    "destinationId": "secure-storage",
+                    "description": "Reads the session from",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "mobile-api-client--api-application",
+                    "sourceId": "mobile-api-client",
+                    "destinationId": "api-application",
+                    "description": "Signs in, and asks for balances from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "mobile-api-client--payments-service",
+                    "sourceId": "mobile-api-client",
+                    "destinationId": "payments-service",
+                    "description": "Sends payments to",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#"
+              }
+            ]
           },
           {
             "id": "web-application",
@@ -283,7 +669,13 @@
               "dp.cost": "[{\"item\": \"Cloud Run, 2 instances\", \"monthly\": 180}]",
               "dp.owner": "Digital Channels team",
               "dp.tag.Tier": "Tier 1",
-              "dp.tag.Hosting": "Cloud"
+              "dp.tag.Hosting": "Cloud",
+              "dp.links": "[{\"label\": \"Repository\", \"url\": \"https://example.com/git/ib-web-server\"}]",
+              "dp.notes": "Serves the page and its files. It never sees an account number: the page asks the API Application for those.",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"A server for files that a content delivery network could serve alone.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 28,000 page loads a day\"}]",
+              "dp.tag.Risk": "Low",
+              "dp.tag.Lifecycle": "Live"
             },
             "relationships": [
               {
@@ -295,7 +687,69 @@
                 "tags": "Relationship"
               }
             ],
-            "technology": "Java, Spring MVC"
+            "technology": "Java, Spring MVC",
+            "components": [
+              {
+                "id": "security-headers-filter",
+                "name": "Security Headers Filter",
+                "description": "Tells the browser to run the bank's own scripts only, and to show the site in no other page.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"note\": \"Checked by a scan every week\"}]",
+                  "dp.code.paths": "[\"sample_code/web/SecurityHeadersFilter.java\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/web/SecurityHeadersFilter.java\", \"name\": \"doFilter\", \"line\": 12, \"note\": \"The three headers, for every answer.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "security-headers-filter--page-controller",
+                    "sourceId": "security-headers-filter",
+                    "destinationId": "page-controller",
+                    "description": "Passes each request on to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Java, Spring MVC"
+              },
+              {
+                "id": "page-controller",
+                "name": "Page Controller",
+                "description": "Answers every address of the web app with the same page, which then decides what to show.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/web/PageController.java\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "page-controller--static-files",
+                    "sourceId": "page-controller",
+                    "destinationId": "static-files",
+                    "description": "Asks for the newest file names from",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Java, Spring MVC"
+              },
+              {
+                "id": "static-files",
+                "name": "Static Files",
+                "description": "Serves the page's scripts and styles, which browsers may keep for a year.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/web/StaticAssets.java\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "static-files--single-page-application",
+                    "sourceId": "static-files",
+                    "destinationId": "single-page-application",
+                    "description": "Delivers the files of",
+                    "technology": "HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Java, Spring MVC"
+              }
+            ]
           },
           {
             "id": "api-application",
@@ -338,6 +792,14 @@
                 "description": "Sends metrics, logs and traces to",
                 "technology": "OpenTelemetry",
                 "tags": "Relationship"
+              },
+              {
+                "id": "api-application--event-check",
+                "sourceId": "api-application",
+                "destinationId": "event-check",
+                "description": "Sends usage events through",
+                "technology": "Kafka, JSON",
+                "tags": "Relationship"
               }
             ],
             "technology": "Java, Spring MVC",
@@ -348,9 +810,10 @@
                 "description": "Allows users to sign in to the Internet Banking System.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/sign_in.py\", \"sample_code/api/security.py\", \"sample_code/api/store.py\"]",
-                  "dp.code.key": "[{\"path\": \"sample_code/api/sign_in.py\", \"name\": \"sign_in\", \"line\": 6}, {\"path\": \"sample_code/api/security.py\", \"name\": \"authenticate\", \"line\": 13}]",
-                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}]"
+                  "dp.code.paths": "[\"sample_code/api/SignInController.java\", \"sample_code/api/SecurityComponent.java\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/api/SignInController.java\", \"name\": \"signIn\", \"line\": 17}, {\"path\": \"sample_code/api/SecurityComponent.java\", \"name\": \"authenticate\", \"line\": 22}]",
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}]",
+                  "dp.notes": "Five wrong passwords lock the sign-in for 15 minutes."
                 },
                 "relationships": [
                   {
@@ -360,8 +823,8 @@
                     "description": "Checks sign-in details with",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.code.from": "sample_code/api/sign_in.py",
-                      "dp.code.to": "sample_code/api/security.py"
+                      "dp.code.from": "sample_code/api/SignInController.java",
+                      "dp.code.to": "sample_code/api/SecurityComponent.java"
                     }
                   }
                 ],
@@ -373,7 +836,9 @@
                 "description": "Provides customers with a summary of their bank accounts.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/accounts.py\", \"sample_code/api/mainframe_facade.py\", \"sample_code/api/store.py\"]"
+                  "dp.code.paths": "[\"sample_code/api/AccountsSummaryController.java\", \"sample_code/api/MainframeFacade.java\", \"sample_code/api/SecurityComponent.java\"]",
+                  "dp.notes": "Keeps no balance: each look asks the mainframe.",
+                  "dp.characteristics": "[{\"name\": \"Performance\", \"rating\": 3, \"note\": \"As fast as the mainframe answers\"}]"
                 },
                 "relationships": [
                   {
@@ -390,6 +855,14 @@
                     "description": "Reads statements from",
                     "technology": "HTTPS",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "accounts-summary-controller--download-links",
+                    "sourceId": "accounts-summary-controller",
+                    "destinationId": "download-links",
+                    "description": "Asks for download links from",
+                    "technology": "HTTPS",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "Spring MVC Rest Controller"
@@ -400,7 +873,9 @@
                 "description": "Allows users to reset their passwords with a single use URL.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/reset_password.py\", \"sample_code/api/security.py\", \"sample_code/api/email_sender.py\", \"sample_code/api/store.py\"]"
+                  "dp.code.paths": "[\"sample_code/api/ResetPasswordController.java\", \"sample_code/api/SecurityComponent.java\", \"sample_code/api/EmailComponent.java\"]",
+                  "dp.notes": "Answers the same whether the customer exists or not.",
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4}]"
                 },
                 "relationships": [
                   {
@@ -426,10 +901,11 @@
                 "description": "Provides functionality related to signing in, changing passwords, etc.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/security.py\", \"sample_code/api/store.py\"]",
+                  "dp.code.paths": "[\"sample_code/api/SecurityComponent.java\", \"sample_code/api/UserStore.java\"]",
                   "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"driving\": true}, {\"name\": \"Testability\", \"rating\": 3}]",
                   "dp.tag.Risk": "High",
-                  "dp.tag.Lifecycle": "Live"
+                  "dp.tag.Lifecycle": "Live",
+                  "dp.notes": "The only part that reads password hashes. Every sign-in, right or wrong, is written to the access log."
                 },
                 "relationships": [
                   {
@@ -450,6 +926,46 @@
                     "description": "Stores sessions and one-time passcodes in",
                     "technology": "Redis protocol",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "security-component--user-tables",
+                    "sourceId": "security-component",
+                    "destinationId": "user-tables",
+                    "description": "Looks up customers in",
+                    "technology": "SQL, TCP",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "security-component--sign-in-tables",
+                    "sourceId": "security-component",
+                    "destinationId": "sign-in-tables",
+                    "description": "Reads and changes password hashes in",
+                    "technology": "SQL, TCP",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "security-component--access-log",
+                    "sourceId": "security-component",
+                    "destinationId": "access-log",
+                    "description": "Adds each sign-in to",
+                    "technology": "SQL, TCP",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "security-component--session-keys",
+                    "sourceId": "security-component",
+                    "destinationId": "session-keys",
+                    "description": "Starts and ends sessions in",
+                    "technology": "Redis protocol",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "security-component--passcode-keys",
+                    "sourceId": "security-component",
+                    "destinationId": "passcode-keys",
+                    "description": "Keeps passcodes and reset codes in",
+                    "technology": "Redis protocol",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "Spring Bean"
@@ -460,10 +976,11 @@
                 "description": "A facade onto the mainframe banking system.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/mainframe_facade.py\"]",
+                  "dp.code.paths": "[\"sample_code/api/MainframeFacade.java\"]",
                   "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 2, \"note\": \"Needs a mainframe test region\"}, {\"name\": \"Fault tolerance\", \"rating\": 2, \"note\": \"No circuit breaker yet\"}]",
                   "dp.tag.Risk": "Medium",
-                  "dp.tag.Lifecycle": "Live"
+                  "dp.tag.Lifecycle": "Live",
+                  "dp.notes": "The one place that knows the mainframe's XML. No circuit breaker yet: a slow mainframe makes the accounts page slow."
                 },
                 "relationships": [
                   {
@@ -474,9 +991,17 @@
                     "technology": "XML/HTTPS",
                     "tags": "Relationship",
                     "properties": {
-                      "dp.code.from": "sample_code/api/mainframe_facade.py",
+                      "dp.code.from": "sample_code/api/MainframeFacade.java",
                       "dp.endpoints": "[{\"method\": \"GET\", \"path\": \"/accounts/:id/balance\"}]"
                     }
+                  },
+                  {
+                    "id": "mainframe-banking-system-facade--request-router",
+                    "sourceId": "mainframe-banking-system-facade",
+                    "destinationId": "request-router",
+                    "description": "Asks for balances through",
+                    "technology": "XML, HTTPS",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "Spring Bean"
@@ -487,7 +1012,7 @@
                 "description": "Sends e-mails to users.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/api/email_sender.py\"]",
+                  "dp.code.paths": "[\"sample_code/api/EmailComponent.java\"]",
                   "dp.notes": "Being replaced by the Notification Service; new e-mails should not be added here.",
                   "dp.tag.Lifecycle": "Deprecated"
                 },
@@ -497,6 +1022,14 @@
                     "sourceId": "e-mail-component",
                     "destinationId": "e-mail-system",
                     "description": "Sends e-mail using",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "e-mail-component--relay-rules",
+                    "sourceId": "e-mail-component",
+                    "destinationId": "relay-rules",
+                    "description": "Sends the reset link to",
+                    "technology": "SMTP",
                     "tags": "Relationship"
                   }
                 ],
@@ -525,7 +1058,67 @@
               "dp.tag.Tier": "Tier 1",
               "dp.tag.Hosting": "On-premises"
             },
-            "technology": "Oracle Database Schema"
+            "technology": "Oracle Database Schema",
+            "components": [
+              {
+                "id": "user-tables",
+                "name": "User Tables",
+                "description": "One row per customer who uses internet banking, and the accounts each of them may see.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.notes": "Holds account numbers, never a balance: the mainframe has those.",
+                  "dp.sensitive": "[{\"item\": \"User names and e-mail addresses\", \"level\": \"confidential\"}]",
+                  "dp.code.paths": "[\"sample_code/database/users.sql\"]"
+                },
+                "technology": "Oracle, SQL"
+              },
+              {
+                "id": "sign-in-tables",
+                "name": "Sign-in Tables",
+                "description": "Salted password hashes and passcode seeds, apart from the users so that few can read them.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.sensitive": "[{\"item\": \"Password hashes and passcode seeds\", \"level\": \"restricted\"}]",
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"driving\": true, \"note\": \"Readable by one database account\"}]",
+                  "dp.code.paths": "[\"sample_code/database/logins.sql\"]"
+                },
+                "technology": "Oracle, SQL"
+              },
+              {
+                "id": "access-log",
+                "name": "Access Log",
+                "description": "Who tried to sign in, when, and whether it worked. Rows are only ever added.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.code.paths": "[\"sample_code/database/access_log.sql\"]"
+                },
+                "technology": "Oracle, SQL"
+              },
+              {
+                "id": "purge-job",
+                "name": "Purge Job",
+                "description": "Drops the months of the access log that are older than 13 months.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "pipeline",
+                  "dp.notes": "Runs on the 2nd of each month at 03:00 UTC. It drops whole partitions, so it takes seconds.",
+                  "dp.code.paths": "[\"sample_code/database/purge_access_log.sql\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "purge-job--access-log",
+                    "sourceId": "purge-job",
+                    "destinationId": "access-log",
+                    "description": "Drops old months from",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "PL/SQL"
+              }
+            ]
           },
           {
             "id": "payments-service",
@@ -578,7 +1171,8 @@
                 "properties": {
                   "dp.code.paths": "[\"sample_code/payments/controller.ts\", \"sample_code/payments/session.ts\", \"sample_code/payments/types.ts\"]",
                   "dp.code.key": "[{\"path\": \"sample_code/payments/controller.ts\", \"name\": \"payments\", \"line\": 8, \"note\": \"The router: every payment request arrives here.\"}]",
-                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Security\", \"rating\": 4, \"driving\": true}]"
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Security\", \"rating\": 4, \"driving\": true}]",
+                  "dp.notes": "Answers 202 for a payment that was taken and 422 for one that was refused."
                 },
                 "relationships": [
                   {
@@ -595,6 +1189,14 @@
                     "destinationId": "payment-orchestrator",
                     "description": "Hands each payment to",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "payments-controller--session-keys",
+                    "sourceId": "payments-controller",
+                    "destinationId": "session-keys",
+                    "description": "Looks up the customer of a session in",
+                    "technology": "Redis protocol",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "Express"
@@ -606,7 +1208,8 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/payments/orchestrator.ts\", \"sample_code/payments/mainframe.ts\", \"sample_code/payments/types.ts\"]",
-                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Maintainability\", \"rating\": 4}]"
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Maintainability\", \"rating\": 4}]",
+                  "dp.notes": "Holds a payment from a fraud score of 0.8 on. The order of the steps is the order of the file."
                 },
                 "relationships": [
                   {
@@ -640,6 +1243,14 @@
                     "destinationId": "event-publisher",
                     "description": "Records the outcome with",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "payment-orchestrator--request-router",
+                    "sourceId": "payment-orchestrator",
+                    "destinationId": "request-router",
+                    "description": "Sends approved payments through",
+                    "technology": "MQ",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "TypeScript"
@@ -650,7 +1261,9 @@
                 "description": "Checks limits, payee details and the available balance.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/payments/validator.ts\", \"sample_code/payments/mainframe.ts\", \"sample_code/payments/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/payments/validator.ts\", \"sample_code/payments/mainframe.ts\", \"sample_code/payments/types.ts\"]",
+                  "dp.notes": "The daily limit is 25,000 pounds.",
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 5, \"note\": \"No state, one function\"}]"
                 },
                 "relationships": [
                   {
@@ -658,6 +1271,14 @@
                     "sourceId": "payment-validator",
                     "destinationId": "mainframe-banking-system",
                     "description": "Checks the available balance with",
+                    "technology": "MQ",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "payment-validator--request-router",
+                    "sourceId": "payment-validator",
+                    "destinationId": "request-router",
+                    "description": "Asks for the available balance through",
                     "technology": "MQ",
                     "tags": "Relationship"
                   }
@@ -671,7 +1292,8 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/payments/fraud-client.ts\", \"sample_code/payments/types.ts\"]",
-                  "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 3, \"note\": \"Timeout and fallback score, no retry\"}]"
+                  "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 3, \"note\": \"Timeout and fallback score, no retry\"}]",
+                  "dp.notes": "Goes on with a score of 0.5 when none comes within 300 ms."
                 },
                 "relationships": [
                   {
@@ -685,6 +1307,14 @@
                       "dp.endpoints": "[{\"method\": \"POST\", \"path\": \"/score\"}]",
                       "dp.notes": "If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments."
                     }
+                  },
+                  {
+                    "id": "fraud-check-client--score-endpoint",
+                    "sourceId": "fraud-check-client",
+                    "destinationId": "score-endpoint",
+                    "description": "Asks for a score from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "TypeScript"
@@ -695,7 +1325,9 @@
                 "description": "Publishes payment outcomes to the Payment Events topic.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/payments/publisher.ts\", \"sample_code/payments/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/payments/publisher.ts\", \"sample_code/payments/types.ts\"]",
+                  "dp.notes": "One message per outcome, with the payment's ID as its key.",
+                  "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 3, \"note\": \"A failed send is tried again by the client library\"}]"
                 },
                 "relationships": [
                   {
@@ -710,6 +1342,14 @@
                       "dp.data.access": "[{\"asset\": \"payment.outcomes\", \"mode\": \"write\", \"ops\": \"C\"}]",
                       "dp.contract": "[{\"kind\": \"jsonschema\", \"file\": \"sample_code/payments/events.schema.json\", \"direction\": \"message\"}]"
                     }
+                  },
+                  {
+                    "id": "event-publisher--schema-check",
+                    "sourceId": "event-publisher",
+                    "destinationId": "schema-check",
+                    "description": "Has each outcome checked by",
+                    "technology": "Kafka, JSON",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "KafkaJS"
@@ -736,7 +1376,79 @@
               "dp.tag.Risk": "Medium",
               "dp.tag.Lifecycle": "Live"
             },
-            "technology": "Kafka"
+            "technology": "Kafka",
+            "components": [
+              {
+                "id": "outcomes-topic",
+                "name": "Outcomes Topic",
+                "description": "One message per payment outcome, in order for each payment, kept for seven days.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "queue",
+                  "dp.code.paths": "[\"sample_code/events/outcomes_topic.yaml\", \"sample_code/payments/events.schema.json\"]"
+                },
+                "technology": "Kafka"
+              },
+              {
+                "id": "schema-check",
+                "name": "Schema Check",
+                "description": "Refuses a message that does not fit the schema, before any consumer sees it.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/events/schema_check.ts\", \"sample_code/payments/events.schema.json\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/events/schema_check.ts\", \"name\": \"checkMessage\", \"line\": 8, \"note\": \"What is wrong with a message, in words; an empty list lets it in.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "schema-check--outcomes-topic",
+                    "sourceId": "schema-check",
+                    "destinationId": "outcomes-topic",
+                    "description": "Lets valid messages into",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "TypeScript, JSON Schema"
+              },
+              {
+                "id": "failed-messages-topic",
+                "name": "Failed Messages Topic",
+                "description": "Messages that a consumer could not read three times in a row, kept for 30 days.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "queue",
+                  "dp.notes": "Somebody looks at it every working day. More than 10 messages in an hour page the payments team.",
+                  "dp.code.paths": "[\"sample_code/events/dead_letter_topic.yaml\"]"
+                },
+                "technology": "Kafka"
+              },
+              {
+                "id": "replay-tool",
+                "name": "Replay Tool",
+                "description": "Sends failed messages to the outcomes topic again, once the cause is fixed.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "Run by hand. Consumers must cope with a message they have seen before.",
+                  "dp.code.paths": "[\"sample_code/events/replay.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "replay-tool--failed-messages-topic",
+                    "sourceId": "replay-tool",
+                    "destinationId": "failed-messages-topic",
+                    "description": "Reads failed messages from",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "replay-tool--outcomes-topic",
+                    "sourceId": "replay-tool",
+                    "destinationId": "outcomes-topic",
+                    "description": "Sends repaired messages to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "TypeScript, KafkaJS"
+              }
+            ]
           },
           {
             "id": "notification-service",
@@ -775,7 +1487,8 @@
                 "description": "Consumes payment outcomes from the Payment Events topic.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/notifications/listener.ts\", \"sample_code/notifications/router.ts\"]"
+                  "dp.code.paths": "[\"sample_code/notifications/listener.ts\", \"sample_code/notifications/router.ts\"]",
+                  "dp.notes": "One consumer group for all copies of the service, so each message is handled once."
                 },
                 "relationships": [
                   {
@@ -797,6 +1510,22 @@
                     "destinationId": "channel-router",
                     "description": "Passes each event to",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "event-listener--outcomes-topic",
+                    "sourceId": "event-listener",
+                    "destinationId": "outcomes-topic",
+                    "description": "Reads outcomes from",
+                    "technology": "Kafka, JSON",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "event-listener--failed-messages-topic",
+                    "sourceId": "event-listener",
+                    "destinationId": "failed-messages-topic",
+                    "description": "Puts messages it cannot read in",
+                    "technology": "Kafka, JSON",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "KafkaJS"
@@ -807,7 +1536,8 @@
                 "description": "Picks e-mail, SMS or push for each message from the customer's preferences, and sends it.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/notifications/router.ts\", \"sample_code/notifications/channels.ts\", \"sample_code/notifications/templates.ts\"]"
+                  "dp.code.paths": "[\"sample_code/notifications/router.ts\", \"sample_code/notifications/channels.ts\", \"sample_code/notifications/templates.ts\"]",
+                  "dp.notes": "Customers choose the channel in their settings; push is the first choice of most."
                 },
                 "relationships": [
                   {
@@ -840,6 +1570,14 @@
                     "description": "Sends push notifications using",
                     "technology": "JSON/HTTPS",
                     "tags": "Relationship"
+                  },
+                  {
+                    "id": "channel-router--relay-rules",
+                    "sourceId": "channel-router",
+                    "destinationId": "relay-rules",
+                    "description": "Sends customer e-mails to",
+                    "technology": "SMTP",
+                    "tags": "Relationship"
                   }
                 ],
                 "technology": "TypeScript"
@@ -850,7 +1588,8 @@
                 "description": "Fills message templates in the customer's language.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/notifications/templates.ts\"]"
+                  "dp.code.paths": "[\"sample_code/notifications/templates.ts\"]",
+                  "dp.notes": "Three languages today: English, Welsh and Polish."
                 },
                 "technology": "TypeScript"
               }
@@ -875,7 +1614,60 @@
               "dp.tag.Risk": "Medium",
               "dp.tag.Lifecycle": "Live"
             },
-            "technology": "Redis"
+            "technology": "Redis",
+            "components": [
+              {
+                "id": "session-keys",
+                "name": "Session Keys",
+                "description": "One key per signed-in customer, gone after 15 minutes without a request.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "cache",
+                  "dp.sensitive": "[{\"item\": \"Session tokens\", \"level\": \"restricted\"}]",
+                  "dp.code.paths": "[\"sample_code/session-cache/sessions.yaml\"]"
+                },
+                "technology": "Redis"
+              },
+              {
+                "id": "passcode-keys",
+                "name": "Passcode Keys",
+                "description": "One-time passcodes and password reset codes; each works once.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "cache",
+                  "dp.sensitive": "[{\"item\": \"One-time passcodes\", \"level\": \"restricted\"}]",
+                  "dp.code.paths": "[\"sample_code/session-cache/passcodes.yaml\"]"
+                },
+                "technology": "Redis"
+              },
+              {
+                "id": "memory-settings",
+                "name": "Memory Settings",
+                "description": "What the cache drops first when it is full, and when it warns.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.code.paths": "[\"sample_code/session-cache/memory.yaml\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "memory-settings--session-keys",
+                    "sourceId": "memory-settings",
+                    "destinationId": "session-keys",
+                    "description": "Says how long to keep",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "memory-settings--passcode-keys",
+                    "sourceId": "memory-settings",
+                    "destinationId": "passcode-keys",
+                    "description": "Says how long to keep",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Redis"
+              }
+            ]
           },
           {
             "id": "statement-store",
@@ -892,15 +1684,90 @@
               "dp.tag.Tier": "Tier 2",
               "dp.tag.Hosting": "Cloud",
               "dp.tag.Risk": "Medium",
-              "dp.tag.Lifecycle": "Live"
+              "dp.tag.Lifecycle": "Live",
+              "dp.links": "[{\"label\": \"Bucket metrics\", \"url\": \"https://example.com/dashboards/statement-store\"}]",
+              "dp.notes": "Nobody can delete a statement before its seven years are over, an administrator neither.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"Files cost little to keep, and nobody has to run a server.\"}, {\"kind\": \"cost\", \"text\": \"A statement with a mistake stays; a corrected one is stored beside it.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"monthly\", \"volume\": \"about 9,000 downloads a month\"}]"
             },
-            "technology": "Amazon S3"
+            "technology": "Amazon S3",
+            "components": [
+              {
+                "id": "download-links",
+                "name": "Download Links",
+                "description": "Signs an address for one statement that works for five minutes.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"note\": \"A link that leaks is worth little\"}]",
+                  "dp.code.paths": "[\"sample_code/statement-store/download_links.ts\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/statement-store/download_links.ts\", \"name\": \"downloadLink\", \"line\": 11, \"note\": \"One account, one month, five minutes.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "download-links--statement-bucket",
+                    "sourceId": "download-links",
+                    "destinationId": "statement-bucket",
+                    "description": "Signs links to files in",
+                    "technology": "HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "TypeScript, AWS SDK"
+              },
+              {
+                "id": "statement-bucket",
+                "name": "Statement Bucket",
+                "description": "One encrypted PDF per account and month.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "storage",
+                  "dp.code.paths": "[\"sample_code/statement-store/bucket.tf\"]"
+                },
+                "technology": "Amazon S3, Terraform"
+              },
+              {
+                "id": "retention-rule",
+                "name": "Retention Rule",
+                "description": "Keeps each statement for seven years, and deletes it after them.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.code.paths": "[\"sample_code/statement-store/retention.tf\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "retention-rule--statement-bucket",
+                    "sourceId": "retention-rule",
+                    "destinationId": "statement-bucket",
+                    "description": "Sets how long files stay in",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Amazon S3, Terraform"
+              }
+            ]
           },
           {
             "id": "statement-job",
             "name": "Statement Job",
             "description": "Runs the month-end statement pipeline: one run per month, one statement per account.",
             "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Payments team",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/statement-job\"}, {\"label\": \"Last runs\", \"url\": \"https://example.com/dashboards/statement-job\"}, {\"label\": \"Repository\", \"url\": \"https://example.com/git/statement-job\"}]",
+              "dp.archType": "pipeline",
+              "dp.notes": "Ten steps in a row, each in a file of its own. A failed run starts again from the failed step.\nKnown issue: the printed closing balance is a cent off for foreign-currency accounts.",
+              "dp.details": "[{\"title\": \"Schedule\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Starts\", \"First working day of the month, 01:00 UTC\"], [\"Must end by\", \"06:00 UTC\"], [\"Tried again\", \"Twice, then the payments team is paged\"], [\"Machine\", \"One pod with 4 CPUs\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"Every step can be run alone on one account, to look for a mistake.\"}, {\"kind\": \"cost\", \"text\": \"Three hours for all customers, one after the other.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"monthly\", \"volume\": \"about 310,000 statements a run\"}]",
+              "dp.sensitive": "[{\"item\": \"Transactions, names and addresses while it runs\", \"level\": \"confidential\"}]",
+              "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4, \"note\": \"Each step is a plain function\"}, {\"name\": \"Fault tolerance\", \"rating\": 3, \"note\": \"Starts again from the failed step\"}, {\"name\": \"Performance\", \"rating\": 2, \"note\": \"One account after the other\"}]",
+              "dp.cost": "[{\"item\": \"Compute, three hours a month\", \"monthly\": 25}]",
+              "dp.tag.Risk": "Medium",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "Cloud"
+            },
             "technology": "Node.js, TypeScript",
             "components": [
               {
@@ -910,8 +1777,26 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/fetch_batch.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/fetch_batch.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.notes": "Waits up to an hour for the file, then pages the team."
                 },
+                "relationships": [
+                  {
+                    "id": "batch-fetcher--record-parser",
+                    "sourceId": "batch-fetcher",
+                    "destinationId": "record-parser",
+                    "description": "Hands the file's lines to",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "batch-fetcher--month-end-extract",
+                    "sourceId": "batch-fetcher",
+                    "destinationId": "month-end-extract",
+                    "description": "Fetches the month-end file of",
+                    "technology": "SFTP",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -921,8 +1806,18 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/parse_records.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/parse_records.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.notes": "The layout of a line comes from the mainframe team; see the Month-end Extract."
                 },
+                "relationships": [
+                  {
+                    "id": "record-parser--record-validator",
+                    "sourceId": "record-parser",
+                    "destinationId": "record-validator",
+                    "description": "Passes transactions to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -932,8 +1827,18 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/validate.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/validate.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.notes": "Refused records go to a report that the back office reads the next morning."
                 },
+                "relationships": [
+                  {
+                    "id": "record-validator--account-enricher",
+                    "sourceId": "record-validator",
+                    "destinationId": "account-enricher",
+                    "description": "Passes good transactions to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -945,6 +1850,15 @@
                   "dp.archType": "pipeline",
                   "dp.code.paths": "[\"sample_code/statements/enrich.ts\", \"sample_code/statements/types.ts\"]"
                 },
+                "relationships": [
+                  {
+                    "id": "account-enricher--currency-converter",
+                    "sourceId": "account-enricher",
+                    "destinationId": "currency-converter",
+                    "description": "Passes transactions with names to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -955,8 +1869,18 @@
                 "properties": {
                   "dp.archType": "pipeline",
                   "dp.code.paths": "[\"sample_code/statements/convert_currency.ts\", \"sample_code/statements/types.ts\"]",
-                  "dp.code.key": "[{\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"convert\", \"line\": 7, \"note\": \"Rounds each converted amount to cents: where the closing balance's missing cent starts.\"}, {\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"roundCents\", \"line\": 19}]"
+                  "dp.code.key": "[{\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"convert\", \"line\": 7, \"note\": \"Rounds each converted amount to cents: where the closing balance's missing cent starts.\"}, {\"path\": \"sample_code/statements/convert_currency.ts\", \"name\": \"roundCents\", \"line\": 19}]",
+                  "dp.notes": "Rounds each amount to cents. A sum of rounded amounts can differ from the rounded sum: see the known issue of the Statement Job."
                 },
+                "relationships": [
+                  {
+                    "id": "currency-converter--balance-calculator",
+                    "sourceId": "currency-converter",
+                    "destinationId": "balance-calculator",
+                    "description": "Passes converted amounts to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -968,6 +1892,15 @@
                   "dp.archType": "pipeline",
                   "dp.code.paths": "[\"sample_code/statements/balances.ts\", \"sample_code/statements/types.ts\"]"
                 },
+                "relationships": [
+                  {
+                    "id": "balance-calculator--fee-calculator",
+                    "sourceId": "balance-calculator",
+                    "destinationId": "fee-calculator",
+                    "description": "Passes totals to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -977,8 +1910,18 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/apply_fees.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/apply_fees.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.notes": "Fees come from the price list of the month, not of the day the job runs."
                 },
+                "relationships": [
+                  {
+                    "id": "fee-calculator--pdf-renderer",
+                    "sourceId": "fee-calculator",
+                    "destinationId": "pdf-renderer",
+                    "description": "Passes final totals to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -990,6 +1933,15 @@
                   "dp.archType": "pipeline",
                   "dp.code.paths": "[\"sample_code/statements/render_pdf.ts\", \"sample_code/statements/types.ts\"]"
                 },
+                "relationships": [
+                  {
+                    "id": "pdf-renderer--statement-encryptor",
+                    "sourceId": "pdf-renderer",
+                    "destinationId": "statement-encryptor",
+                    "description": "Passes PDF files to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -999,8 +1951,18 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.archType": "pipeline",
-                  "dp.code.paths": "[\"sample_code/statements/encrypt.ts\", \"sample_code/statements/types.ts\"]"
+                  "dp.code.paths": "[\"sample_code/statements/encrypt.ts\", \"sample_code/statements/types.ts\"]",
+                  "dp.notes": "The key never leaves the key service; the job sends data to it."
                 },
+                "relationships": [
+                  {
+                    "id": "statement-encryptor--store-uploader",
+                    "sourceId": "statement-encryptor",
+                    "destinationId": "store-uploader",
+                    "description": "Passes encrypted files to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               },
               {
@@ -1012,6 +1974,16 @@
                   "dp.archType": "pipeline",
                   "dp.code.paths": "[\"sample_code/statements/upload.ts\", \"sample_code/statements/types.ts\"]"
                 },
+                "relationships": [
+                  {
+                    "id": "store-uploader--statement-bucket",
+                    "sourceId": "store-uploader",
+                    "destinationId": "statement-bucket",
+                    "description": "Stores encrypted statements in",
+                    "technology": "HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "TypeScript"
               }
             ]
@@ -1045,6 +2017,9 @@
           "dp.tag.Lifecycle": "Live",
           "dp.tag.Tier": "Tier 1",
           "dp.tag.Hosting": "On-premises",
+          "dp.links": "[{\"label\": \"Release calendar\", \"url\": \"https://example.com/core-banking/releases\"}]",
+          "dp.notes": "The balance of record of every account. Changes go live four times a year.",
+          "dp.sensitive": "[{\"item\": \"All accounts, balances and transactions\", \"level\": \"restricted\"}]",
           "dp.acks": "[{\"finding\": \"structure/bottleneck:7a57c5bacf-97d170e155\", \"reason\": \"Known. Core banking stays on the mainframe for now, and it is the system we keep most available. Payments reach it over MQ, so a short stop makes them wait instead of fail.\", \"by\": \"Sam (architect)\", \"date\": \"2026-11-12\"}]"
         },
         "relationships": [
@@ -1075,6 +2050,371 @@
               "dp.format": "Fixed-width batch file"
             }
           }
+        ],
+        "containers": [
+          {
+            "id": "message-gateway",
+            "name": "Message Gateway",
+            "description": "The one door to the mainframe: takes requests in XML, MQ and ISO 8583, and starts the program for each.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Core Banking team",
+              "dp.links": "[{\"label\": \"Message catalogue\", \"url\": \"https://example.com/core-banking/messages\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Requests wait on a queue while the programs behind it are busy.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"Callers need no knowledge of the programs behind it.\"}, {\"kind\": \"risk\", \"text\": \"Everything that needs the mainframe goes through here.\"}]",
+              "dp.usage": "[{\"users\": \"Internet Banking System and cash machines\", \"frequency\": \"continuous\", \"volume\": \"about 900 requests a second at peak\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 5, \"driving\": true, \"note\": \"Two regions\"}, {\"name\": \"Performance\", \"rating\": 3, \"note\": \"Under 200 ms for 95 of 100 requests\"}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "IBM MQ, CICS",
+            "components": [
+              {
+                "id": "request-router",
+                "name": "Request Router",
+                "description": "Reads the kind of a request and starts the program for it.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mainframe/gateway/MSGROUTE.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "request-router--message-translator",
+                    "sourceId": "request-router",
+                    "destinationId": "message-translator",
+                    "description": "Has each message read by",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "request-router--balance-enquiry",
+                    "sourceId": "request-router",
+                    "destinationId": "balance-enquiry",
+                    "description": "Passes balance requests to",
+                    "technology": "CICS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "request-router--payment-check",
+                    "sourceId": "request-router",
+                    "destinationId": "payment-check",
+                    "description": "Passes payments and withdrawals to",
+                    "technology": "CICS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "COBOL"
+              },
+              {
+                "id": "message-translator",
+                "name": "Message Translator",
+                "description": "Turns XML, MQ and ISO messages into one layout.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mainframe/gateway/MSGXLATE.cbl\"]"
+                },
+                "technology": "COBOL"
+              }
+            ]
+          },
+          {
+            "id": "account-ledger",
+            "name": "Account Ledger",
+            "description": "Answers balance enquiries, and opens and closes accounts.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Core Banking team",
+              "dp.links": "[{\"label\": \"Program list\", \"url\": \"https://example.com/core-banking/ledger\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Written in 1987 and changed ever since. Three people know it well.",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"Knowledge of it is leaving with the people who built it.\"}]",
+              "dp.usage": "[{\"users\": \"Back office staff\", \"frequency\": \"continuous\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 5, \"driving\": true}, {\"name\": \"Maintainability\", \"rating\": 2, \"note\": \"Few people can read it\"}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "COBOL, CICS",
+            "components": [
+              {
+                "id": "balance-enquiry",
+                "name": "Balance Enquiry",
+                "description": "The balance of an account, less what is reserved today.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mainframe/ledger/BALENQ.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "balance-enquiry--accounts-table",
+                    "sourceId": "balance-enquiry",
+                    "destinationId": "accounts-table",
+                    "description": "Reads balances from",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                    }
+                  }
+                ],
+                "technology": "COBOL"
+              },
+              {
+                "id": "account-maintenance",
+                "name": "Account Maintenance",
+                "description": "Opens and closes accounts for the back office.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "An account can be closed only at a balance of zero.",
+                  "dp.code.paths": "[\"sample_code/mainframe/ledger/ACCTMNT.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "account-maintenance--accounts-table",
+                    "sourceId": "account-maintenance",
+                    "destinationId": "accounts-table",
+                    "description": "Opens and closes accounts in",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                    }
+                  }
+                ],
+                "technology": "COBOL"
+              }
+            ]
+          },
+          {
+            "id": "payment-posting",
+            "name": "Payment Posting",
+            "description": "Checks a payment against the balance, writes it down and sends it for clearing.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Core Banking team",
+              "dp.links": "[{\"label\": \"Program list\", \"url\": \"https://example.com/core-banking/posting\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Reserves the money at once; the balance itself changes in the nightly run.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"A payment is safe as soon as the caller has its answer.\"}]",
+              "dp.usage": "[{\"users\": \"Payments Service\", \"frequency\": \"continuous\", \"volume\": \"about 120,000 payments a day\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 5, \"driving\": true}, {\"name\": \"Fault tolerance\", \"rating\": 4, \"note\": \"Payments wait while the network is down\"}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "COBOL, CICS",
+            "components": [
+              {
+                "id": "payment-check",
+                "name": "Payment Check",
+                "description": "Refuses a payment that the balance does not cover.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mainframe/posting/PAYCHK.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "payment-check--balance-enquiry",
+                    "sourceId": "payment-check",
+                    "destinationId": "balance-enquiry",
+                    "description": "Asks for the available balance from",
+                    "technology": "CICS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "payment-check--posting-program",
+                    "sourceId": "payment-check",
+                    "destinationId": "posting-program",
+                    "description": "Passes covered payments to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "COBOL"
+              },
+              {
+                "id": "posting-program",
+                "name": "Posting Program",
+                "description": "Writes the transaction and reserves the money.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/mainframe/posting/PAYPOST.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "posting-program--transactions-table",
+                    "sourceId": "posting-program",
+                    "destinationId": "transactions-table",
+                    "description": "Adds transactions to",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                    }
+                  },
+                  {
+                    "id": "posting-program--clearing-link",
+                    "sourceId": "posting-program",
+                    "destinationId": "clearing-link",
+                    "description": "Passes payments to other banks to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "COBOL"
+              },
+              {
+                "id": "clearing-link",
+                "name": "Clearing Link",
+                "description": "Hands payments to the national payment network.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "Payments wait on the queue CLEARING.OUT while the network is down.",
+                  "dp.code.paths": "[\"sample_code/mainframe/posting/CLRLINK.cbl\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "clearing-link--payment-network",
+                    "sourceId": "clearing-link",
+                    "destinationId": "payment-network",
+                    "description": "Sends payments for clearing to",
+                    "technology": "ISO 20022",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "COBOL"
+              }
+            ]
+          },
+          {
+            "id": "batch-scheduler",
+            "name": "Batch Scheduler",
+            "description": "Runs the nightly posting and the month-end extract.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Core Banking team",
+              "dp.links": "[{\"label\": \"Batch calendar\", \"url\": \"https://example.com/core-banking/batch\"}]",
+              "dp.archType": "pipeline",
+              "dp.notes": "The nightly run has to end by 05:00.",
+              "dp.details": "[{\"title\": \"Jobs\", \"columns\": [\"Job\", \"Starts\", \"Takes\"], \"rows\": [[\"Nightly Posting Run\", \"22:30\", \"about 4 hours\"], [\"Month-end Extract\", \"First working day, 00:15\", \"about 40 minutes\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Balances are locked for most of the night.\"}]",
+              "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 3, \"note\": \"Runs again from the failed step\"}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "JCL",
+            "components": [
+              {
+                "id": "nightly-posting-run",
+                "name": "Nightly Posting Run",
+                "description": "Moves the day's transactions into the balances.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "pipeline",
+                  "dp.code.paths": "[\"sample_code/mainframe/batch/nightly_posting.yaml\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "nightly-posting-run--transactions-table",
+                    "sourceId": "nightly-posting-run",
+                    "destinationId": "transactions-table",
+                    "description": "Reads the day's transactions from",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"write\", \"ops\": \"RU\"}]"
+                    }
+                  },
+                  {
+                    "id": "nightly-posting-run--accounts-table",
+                    "sourceId": "nightly-posting-run",
+                    "destinationId": "accounts-table",
+                    "description": "Writes new balances to",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"accounts\", \"mode\": \"write\", \"ops\": \"RU\"}]"
+                    }
+                  }
+                ],
+                "technology": "JCL"
+              },
+              {
+                "id": "month-end-extract",
+                "name": "Month-end Extract",
+                "description": "Writes every transaction of the month into one file for the statements.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "pipeline",
+                  "dp.code.paths": "[\"sample_code/mainframe/batch/month_end_extract.yaml\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "month-end-extract--transactions-table",
+                    "sourceId": "month-end-extract",
+                    "destinationId": "transactions-table",
+                    "description": "Reads the month's transactions from",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"transactions\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                    }
+                  }
+                ],
+                "technology": "JCL"
+              }
+            ]
+          },
+          {
+            "id": "ledger-database",
+            "name": "Ledger Database",
+            "description": "The accounts with their balances, and every debit and credit.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Core Banking team",
+              "dp.links": "[{\"label\": \"Table catalogue\", \"url\": \"https://example.com/core-banking/tables\"}]",
+              "dp.archType": "database",
+              "dp.notes": "Every other balance in the bank is a copy of the one in here.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"One place says what a customer has.\"}]",
+              "dp.sensitive": "[{\"item\": \"Balances and transactions\", \"level\": \"restricted\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 5, \"driving\": true, \"note\": \"Copied to a second site\"}, {\"name\": \"Security\", \"rating\": 4}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "DB2",
+            "components": [
+              {
+                "id": "accounts-table",
+                "name": "Accounts Table",
+                "description": "The balance of record of each account.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.data": "[{\"name\": \"accounts\", \"kind\": \"table\", \"description\": \"The balance of record of each account.\", \"owner\": \"Core Banking team\", \"sensitive\": true}]",
+                  "dp.code.paths": "[\"sample_code/mainframe/database/accounts.sql\"]"
+                },
+                "technology": "DB2, SQL"
+              },
+              {
+                "id": "transactions-table",
+                "name": "Transactions Table",
+                "description": "Every debit and credit, and whether the nightly run has counted it.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.data": "[{\"name\": \"transactions\", \"kind\": \"table\", \"description\": \"Every debit and credit.\", \"owner\": \"Core Banking team\", \"sensitive\": true}]",
+                  "dp.code.paths": "[\"sample_code/mainframe/database/transactions.sql\"]"
+                },
+                "technology": "DB2, SQL"
+              }
+            ]
+          }
         ]
       },
       {
@@ -1090,7 +2430,11 @@
           "dp.tag.Risk": "Low",
           "dp.tag.Lifecycle": "Live",
           "dp.tag.Tier": "Tier 3",
-          "dp.tag.Hosting": "On-premises"
+          "dp.tag.Hosting": "On-premises",
+          "dp.links": "[{\"label\": \"Status page\", \"url\": \"https://example.com/it/mail\"}]",
+          "dp.notes": "Sends for every system of the bank, and holds the mailboxes of the staff.",
+          "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"One place signs and keeps every e-mail to a customer.\"}]",
+          "dp.usage": "[{\"users\": \"Notification Service, API Application and all staff\", \"frequency\": \"continuous\", \"volume\": \"about 90,000 e-mails a day\"}]"
         },
         "relationships": [
           {
@@ -1099,6 +2443,133 @@
             "destinationId": "personal-banking-customer",
             "description": "Sends e-mails to",
             "tags": "Relationship"
+          }
+        ],
+        "containers": [
+          {
+            "id": "mail-relay",
+            "name": "Mail Relay",
+            "description": "Takes e-mails from the bank's services, signs them and delivers them.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "IT Operations",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/mail-relay\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Only services on its list may send.",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"When it is slow, password resets are slow too.\"}]",
+              "dp.usage": "[{\"users\": \"The bank's services\", \"frequency\": \"continuous\", \"volume\": \"about 60,000 e-mails a day\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 4, \"note\": \"Two machines\"}, {\"name\": \"Security\", \"rating\": 4}]",
+              "dp.cost": "[{\"item\": \"Two small servers\", \"monthly\": 70}]",
+              "dp.tag.Risk": "Low",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 3",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Postfix",
+            "components": [
+              {
+                "id": "relay-rules",
+                "name": "Relay Rules",
+                "description": "Which service may send, from which address, and how fast.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.code.paths": "[\"sample_code/mail/relay_rules.yaml\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "relay-rules--message-signer",
+                    "sourceId": "relay-rules",
+                    "destinationId": "message-signer",
+                    "description": "Passes allowed e-mails to",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "relay-rules--bounce-mailbox",
+                    "sourceId": "relay-rules",
+                    "destinationId": "bounce-mailbox",
+                    "description": "Puts undelivered e-mails in",
+                    "technology": "SMTP",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Postfix, YAML"
+              },
+              {
+                "id": "message-signer",
+                "name": "Message Signer",
+                "description": "Signs each e-mail, so that a provider can tell it from a fake one.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"note\": \"Fakes in the bank's name are refused\"}]",
+                  "dp.code.paths": "[\"sample_code/mail/signing.yaml\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "message-signer--personal-banking-customer",
+                    "sourceId": "message-signer",
+                    "destinationId": "personal-banking-customer",
+                    "description": "Delivers signed e-mails to",
+                    "technology": "SMTP",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "message-signer--sent-mail-archive",
+                    "sourceId": "message-signer",
+                    "destinationId": "sent-mail-archive",
+                    "description": "Keeps a copy in",
+                    "technology": "SMTP",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "OpenDKIM, YAML"
+              }
+            ]
+          },
+          {
+            "id": "mailbox-server",
+            "name": "Mailbox Server",
+            "description": "Holds the mailboxes of the staff, the bounces and the archive of what customers were sent.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "IT Operations",
+              "dp.links": "[{\"label\": \"Admin guide\", \"url\": \"https://example.com/it/exchange\"}]",
+              "dp.archType": "storage",
+              "dp.notes": "The archive can be searched by the compliance team only.",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Seven years of e-mails take more room every month.\"}]",
+              "dp.sensitive": "[{\"item\": \"E-mails to customers\", \"level\": \"confidential\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 4}]",
+              "dp.cost": "[{\"item\": \"Storage\", \"monthly\": 210}]",
+              "dp.tag.Risk": "Low",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 3",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Microsoft Exchange",
+            "components": [
+              {
+                "id": "bounce-mailbox",
+                "name": "Bounce Mailbox",
+                "description": "E-mails that could not be delivered; customer service corrects the address.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "storage",
+                  "dp.code.paths": "[\"sample_code/mail/bounce_mailbox.yaml\"]"
+                },
+                "technology": "Microsoft Exchange"
+              },
+              {
+                "id": "sent-mail-archive",
+                "name": "Sent Mail Archive",
+                "description": "A copy of every e-mail to a customer, kept for seven years.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "storage",
+                  "dp.code.paths": "[\"sample_code/mail/sent_archive.yaml\"]"
+                },
+                "technology": "Microsoft Exchange"
+              }
+            ]
           }
         ]
       },
@@ -1112,7 +2583,14 @@
           "dp.tag.Risk": "Medium",
           "dp.tag.Lifecycle": "Deprecated",
           "dp.tag.Tier": "Tier 2",
-          "dp.tag.Hosting": "On-premises"
+          "dp.tag.Hosting": "On-premises",
+          "dp.links": "[{\"label\": \"Map of the machines\", \"url\": \"https://example.com/atm/map\"}]",
+          "dp.archType": "service",
+          "dp.notes": "140 machines. The older ones are taken away over the next two years; branches keep one each.",
+          "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Each machine needs a visit to fill it with cash twice a week.\"}]",
+          "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 9,000 withdrawals a day\"}]",
+          "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 4, \"note\": \"Works for small amounts while the mainframe is down\"}, {\"name\": \"Security\", \"rating\": 4}]",
+          "dp.cost": "[{\"item\": \"Machines, cash and visits\", \"monthly\": 21000, \"note\": \"Example value\"}]"
         },
         "relationships": [
           {
@@ -1121,6 +2599,147 @@
             "destinationId": "mainframe-banking-system",
             "description": "Checks balances and records withdrawals in",
             "tags": "Relationship"
+          }
+        ],
+        "containers": [
+          {
+            "id": "cash-machine-software",
+            "name": "Cash Machine Software",
+            "description": "Runs on each machine: reads the card, asks for the PIN and pays out.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Branch and ATM team",
+              "dp.links": "[{\"label\": \"Repository\", \"url\": \"https://example.com/git/atm-machine\"}]",
+              "dp.archType": "service",
+              "dp.notes": "New versions go to ten machines first, and to the others a week later.",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"A machine can be opened by force, so it keeps no customer data.\"}]",
+              "dp.usage": "[{\"users\": \"Personal banking customers\", \"frequency\": \"daily\", \"volume\": \"about 9,000 withdrawals a day\"}]",
+              "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"driving\": true, \"note\": \"The PIN never leaves the machine\"}, {\"name\": \"Deployability\", \"rating\": 2, \"note\": \"Two weeks for all machines\"}]",
+              "dp.tag.Risk": "Medium",
+              "dp.tag.Lifecycle": "Deprecated",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "C#, Windows IoT",
+            "components": [
+              {
+                "id": "withdrawal-screen",
+                "name": "Withdrawal Screen",
+                "description": "Leads the customer from the card to the money; the card comes back first.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/atm/machine/WithdrawalScreen.cs\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/atm/machine/WithdrawalScreen.cs\", \"name\": \"Withdraw\", \"line\": 19, \"note\": \"The order of the steps: the card is returned before the money.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "withdrawal-screen--card-and-pin-check",
+                    "sourceId": "withdrawal-screen",
+                    "destinationId": "card-and-pin-check",
+                    "description": "Checks the card and the PIN with",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "withdrawal-screen--withdrawal-router",
+                    "sourceId": "withdrawal-screen",
+                    "destinationId": "withdrawal-router",
+                    "description": "Asks for approval from",
+                    "technology": "ISO 8583",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "withdrawal-screen--cash-dispenser-driver",
+                    "sourceId": "withdrawal-screen",
+                    "destinationId": "cash-dispenser-driver",
+                    "description": "Pays out through",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "C#"
+              },
+              {
+                "id": "card-and-pin-check",
+                "name": "Card and PIN Check",
+                "description": "Has the chip on the card compare the PIN, and keeps the card after three wrong ones.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 5, \"note\": \"The PIN stays between keypad and chip\"}]",
+                  "dp.code.paths": "[\"sample_code/atm/machine/CardCheck.cs\"]"
+                },
+                "technology": "C#"
+              },
+              {
+                "id": "cash-dispenser-driver",
+                "name": "Cash Dispenser Driver",
+                "description": "Counts out the notes, and knows which amounts it can still pay.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/atm/machine/CashDispenser.cs\"]"
+                },
+                "technology": "C#"
+              }
+            ]
+          },
+          {
+            "id": "atm-switch",
+            "name": "ATM Switch",
+            "description": "Takes the requests of all machines, asks the mainframe and answers for it while it is down.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Branch and ATM team",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/atm-switch\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Waits four seconds for the mainframe. Then the offline limits count.",
+              "dp.details": "[{\"title\": \"Limits\", \"columns\": [\"Limit\", \"Value\"], \"rows\": [[\"Per card and day\", \"300 pounds\"], [\"Per card and day while the mainframe is down\", \"50 pounds\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"A customer can take out money that is not there, up to 50 pounds a day.\"}]",
+              "dp.characteristics": "[{\"name\": \"Fault tolerance\", \"rating\": 4, \"driving\": true, \"note\": \"Goes on without the mainframe\"}, {\"name\": \"Availability\", \"rating\": 4}]",
+              "dp.tag.Risk": "Medium",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Go",
+            "components": [
+              {
+                "id": "withdrawal-router",
+                "name": "Withdrawal Router",
+                "description": "Asks the mainframe about each withdrawal, for at most four seconds.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/atm/switch/router.go\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/atm/switch/router.go\", \"name\": \"Route\", \"line\": 22, \"note\": \"Where a slow mainframe turns into the offline limits.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "withdrawal-router--request-router",
+                    "sourceId": "withdrawal-router",
+                    "destinationId": "request-router",
+                    "description": "Sends withdrawals to",
+                    "technology": "ISO 8583",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "withdrawal-router--offline-limits",
+                    "sourceId": "withdrawal-router",
+                    "destinationId": "offline-limits",
+                    "description": "Asks, while the mainframe is down,",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Go"
+              },
+              {
+                "id": "offline-limits",
+                "name": "Offline Limits",
+                "description": "Says what a machine may pay out while the mainframe is down.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "The mainframe gets the list of these withdrawals once it is back.",
+                  "dp.code.paths": "[\"sample_code/atm/switch/limits.go\"]"
+                },
+                "technology": "Go"
+              }
+            ]
           }
         ]
       },
@@ -1148,7 +2767,15 @@
               "dp.characteristics": "[{\"name\": \"Scalability\", \"rating\": 5, \"driving\": true}, {\"name\": \"Elasticity\", \"rating\": 4}, {\"name\": \"Fault tolerance\", \"rating\": 4, \"driving\": true, \"note\": \"Replication factor 3\"}]",
               "dp.cost": "[{\"item\": \"Managed Kafka\", \"monthly\": 640}]",
               "dp.tag.Tier": "Tier 3",
-              "dp.tag.Hosting": "Cloud"
+              "dp.tag.Hosting": "Cloud",
+              "dp.owner": "Data team",
+              "dp.links": "[{\"label\": \"Topic browser\", \"url\": \"https://example.com/kafka/topics/ib.usage-events.v2\"}]",
+              "dp.notes": "Usage only: what a customer did, never how much money they have.",
+              "dp.details": "[{\"title\": \"Topic\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Name\", \"ib.usage-events.v2\"], [\"Partitions\", \"24\"], [\"Retention\", \"14 days\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Two weeks of events cost more than the reports need, but let a failed night run again.\"}]",
+              "dp.usage": "[{\"users\": \"Data team\", \"frequency\": \"continuous\", \"volume\": \"about 2 million events a day\"}]",
+              "dp.tag.Risk": "Low",
+              "dp.tag.Lifecycle": "Planned"
             },
             "relationships": [
               {
@@ -1169,7 +2796,40 @@
                 }
               }
             ],
-            "technology": "Kafka"
+            "technology": "Kafka",
+            "components": [
+              {
+                "id": "event-check",
+                "name": "Event Check",
+                "description": "Keeps an event out when it lacks a field that the nightly job needs, or holds a balance.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/stream/check_event.py\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/stream/check_event.py\", \"name\": \"problems\", \"line\": 6, \"note\": \"What is wrong with an event, in words.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "event-check--usage-events-topic",
+                    "sourceId": "event-check",
+                    "destinationId": "usage-events-topic",
+                    "description": "Lets valid events into",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Python"
+              },
+              {
+                "id": "usage-events-topic",
+                "name": "Usage Events Topic",
+                "description": "Usage events of the last 14 days.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "queue",
+                  "dp.code.paths": "[\"sample_code/stream/usage_topic.yaml\"]"
+                },
+                "technology": "Kafka"
+              }
+            ]
           },
           {
             "id": "pipeline-worker",
@@ -1181,7 +2841,16 @@
               "dp.characteristics": "[{\"name\": \"Scalability\", \"rating\": 2, \"note\": \"Single scheduler\"}, {\"name\": \"Testability\", \"rating\": 3}, {\"name\": \"Deployability\", \"rating\": 4}]",
               "dp.cost": "[{\"item\": \"Airflow workers\", \"monthly\": 320}]",
               "dp.tag.Tier": "Tier 3",
-              "dp.tag.Hosting": "Cloud"
+              "dp.tag.Hosting": "Cloud",
+              "dp.owner": "Data team",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/pipeline-worker\"}]",
+              "dp.notes": "One run each night at 02:00 UTC. A night can be run again: the warehouse keeps each event once.",
+              "dp.details": "[{\"title\": \"Schedule\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Starts\", \"Every night, 02:00 UTC\"], [\"Tried again\", \"Twice, 15 minutes apart\"], [\"Batch\", \"500 events\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"One scheduler: while it is down, no night runs.\"}]",
+              "dp.usage": "[{\"users\": \"Data team\", \"frequency\": \"daily\"}]",
+              "dp.sensitive": "[{\"item\": \"User IDs and e-mail addresses, before masking\", \"level\": \"restricted\"}]",
+              "dp.tag.Risk": "Medium",
+              "dp.tag.Lifecycle": "Planned"
             },
             "technology": "Python, Airflow",
             "components": [
@@ -1191,8 +2860,26 @@
                 "description": "Reads batches of events from the Kafka topic.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/pipeline/consume.py\"]"
+                  "dp.code.paths": "[\"sample_code/pipeline/consume.py\"]",
+                  "dp.notes": "500 events a batch."
                 },
+                "relationships": [
+                  {
+                    "id": "event-consumer--usage-events-topic",
+                    "sourceId": "event-consumer",
+                    "destinationId": "usage-events-topic",
+                    "description": "Reads batches of events from",
+                    "technology": "Kafka",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "event-consumer--pii-masker",
+                    "sourceId": "event-consumer",
+                    "destinationId": "pii-masker",
+                    "description": "Passes events to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "Python"
               },
               {
@@ -1202,8 +2889,18 @@
                 "tags": "Element,Component",
                 "properties": {
                   "dp.code.paths": "[\"sample_code/pipeline/mask_pii.py\"]",
-                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 5, \"driving\": true}, {\"name\": \"Testability\", \"rating\": 4}]"
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 5, \"driving\": true}, {\"name\": \"Testability\", \"rating\": 4}]",
+                  "dp.notes": "A new personal field has to be added to the list here before it may be sent. See the decision on masking."
                 },
+                "relationships": [
+                  {
+                    "id": "pii-masker--warehouse-loader",
+                    "sourceId": "pii-masker",
+                    "destinationId": "warehouse-loader",
+                    "description": "Passes masked events to",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "Python"
               },
               {
@@ -1212,8 +2909,19 @@
                 "description": "Writes masked events to Snowflake.",
                 "tags": "Element,Component",
                 "properties": {
-                  "dp.code.paths": "[\"sample_code/pipeline/load_warehouse.py\"]"
+                  "dp.code.paths": "[\"sample_code/pipeline/load_warehouse.py\"]",
+                  "dp.notes": "Empties the staging table before each load."
                 },
+                "relationships": [
+                  {
+                    "id": "warehouse-loader--staging-table",
+                    "sourceId": "warehouse-loader",
+                    "destinationId": "staging-table",
+                    "description": "Loads masked events into",
+                    "technology": "SQL",
+                    "tags": "Relationship"
+                  }
+                ],
                 "technology": "Python"
               }
             ]
@@ -1231,9 +2939,68 @@
               "dp.tag.Risk": "Medium",
               "dp.tag.Lifecycle": "Planned",
               "dp.tag.Tier": "Tier 3",
-              "dp.tag.Hosting": "Cloud"
+              "dp.tag.Hosting": "Cloud",
+              "dp.owner": "Data team",
+              "dp.links": "[{\"label\": \"Reports\", \"url\": \"https://example.com/reports/usage\"}]",
+              "dp.notes": "Everything here is masked. A person cannot be found from what it holds.",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Paid by the second of use, so a careless query costs money.\"}]",
+              "dp.usage": "[{\"users\": \"Product teams\", \"frequency\": \"daily\", \"volume\": \"about 60 people\"}]"
             },
-            "technology": "Snowflake"
+            "technology": "Snowflake",
+            "components": [
+              {
+                "id": "staging-table",
+                "name": "Staging Table",
+                "description": "Last night's masked events as they came, emptied before each load.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.code.paths": "[\"sample_code/warehouse/staging.sql\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "staging-table--usage-events-table",
+                    "sourceId": "staging-table",
+                    "destinationId": "usage-events-table",
+                    "description": "Is merged every night into",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Snowflake, SQL"
+              },
+              {
+                "id": "usage-events-table",
+                "name": "Usage Events Table",
+                "description": "Every event once, however often a night was loaded.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.characteristics": "[{\"name\": \"Performance\", \"rating\": 4, \"note\": \"Sorted by day\"}]",
+                  "dp.code.paths": "[\"sample_code/warehouse/usage_events.sql\"]"
+                },
+                "technology": "Snowflake, SQL"
+              },
+              {
+                "id": "reporting-views",
+                "name": "Reporting Views",
+                "description": "What the reports read: counts of at least ten people, never one person.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.code.paths": "[\"sample_code/warehouse/reporting_views.sql\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "reporting-views--usage-events-table",
+                    "sourceId": "reporting-views",
+                    "destinationId": "usage-events-table",
+                    "description": "Counts events in",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Snowflake, SQL"
+              }
+            ]
           }
         ]
       },
@@ -1254,8 +3021,386 @@
           "dp.tag.Tier": "Tier 1",
           "dp.tag.Hosting": "On-premises",
           "dp.tag.Risk": "High",
-          "dp.tag.Lifecycle": "Live"
-        }
+          "dp.tag.Lifecycle": "Live",
+          "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"A payment is checked before the money leaves.\"}, {\"kind\": \"risk\", \"text\": \"A strict rule holds honest payments too; about one in ten held payments is fraud.\"}]",
+          "dp.sensitive": "[{\"item\": \"Payees and amounts of held payments\", \"level\": \"confidential\"}]"
+        },
+        "containers": [
+          {
+            "id": "scoring-api",
+            "name": "Scoring API",
+            "description": "Gives each payment a score from 0 to 1 while the customer waits.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Financial Crime team",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/fraud-scoring\"}, {\"label\": \"Dashboard\", \"url\": \"https://example.com/dashboards/fraud-scoring\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Has 300 ms to answer; after that the payment goes on without a score.",
+              "dp.details": "[{\"title\": \"Service level objectives\", \"columns\": [\"Objective\", \"Target\", \"Window\"], \"rows\": [[\"Answers within 100 ms\", \"99%\", \"30 days\"], [\"Availability\", \"99.95%\", \"30 days\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"risk\", \"text\": \"When it is down, payments go on with a middle score and nobody is held.\"}]",
+              "dp.usage": "[{\"users\": \"Payments Service\", \"frequency\": \"continuous\", \"volume\": \"about 120,000 scores a day\"}]",
+              "dp.characteristics": "[{\"name\": \"Performance\", \"rating\": 4.5, \"driving\": true, \"note\": \"Under 100 ms for 99 of 100 payments\"}, {\"name\": \"Availability\", \"rating\": 4, \"driving\": true, \"note\": \"Three copies\"}, {\"name\": \"Scalability\", \"rating\": 4}]",
+              "dp.cost": "[{\"item\": \"Servers, 3 machines\", \"monthly\": 900}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Python, FastAPI",
+            "components": [
+              {
+                "id": "score-endpoint",
+                "name": "Score Endpoint",
+                "description": "Takes one payment, asks the rules and the model, and answers with the higher score.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/fraud/scoring/score_endpoint.py\", \"sample_code/fraud/scoring/rules_client.py\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/fraud/scoring/score_endpoint.py\", \"name\": \"score\", \"line\": 13, \"note\": \"The whole of a check in five lines.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "score-endpoint--feature-builder",
+                    "sourceId": "score-endpoint",
+                    "destinationId": "feature-builder",
+                    "description": "Turns the payment into numbers with",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "score-endpoint--rule-set",
+                    "sourceId": "score-endpoint",
+                    "destinationId": "rule-set",
+                    "description": "Asks for the rules' score from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "score-endpoint--risk-model",
+                    "sourceId": "score-endpoint",
+                    "destinationId": "risk-model",
+                    "description": "Asks for the model's score from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "score-endpoint--hold-decision",
+                    "sourceId": "score-endpoint",
+                    "destinationId": "hold-decision",
+                    "description": "Passes the score to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Python, FastAPI"
+              },
+              {
+                "id": "feature-builder",
+                "name": "Feature Builder",
+                "description": "Turns a payment into the numbers that the rules and the model look at.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 5, \"note\": \"One function, no calls\"}]",
+                  "dp.code.paths": "[\"sample_code/fraud/scoring/features.py\"]"
+                },
+                "technology": "Python"
+              },
+              {
+                "id": "hold-decision",
+                "name": "Hold Decision",
+                "description": "Opens a case for an analyst when the score is 0.8 or more.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "The Payments Service holds from the same score on. The two numbers have to change together.",
+                  "dp.code.paths": "[\"sample_code/fraud/scoring/hold.py\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "hold-decision--case-endpoint",
+                    "sourceId": "hold-decision",
+                    "destinationId": "case-endpoint",
+                    "description": "Opens a case in",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Python"
+              }
+            ]
+          },
+          {
+            "id": "risk-rules",
+            "name": "Risk Rules",
+            "description": "Judges a payment by the analysts' rules and by a trained model.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Financial Crime team",
+              "dp.links": "[{\"label\": \"Rule book\", \"url\": \"https://example.com/fraud/rules\"}]",
+              "dp.archType": "service",
+              "dp.notes": "Analysts change rules without a release. A new model is tried beside the old one for a week.",
+              "dp.details": "[{\"title\": \"Model\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Kind\", \"Logistic regression\"], [\"Trained\", \"Once a month, on the analysts' decisions\"], [\"Last trained\", \"2026-12-01\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"A new trick of the fraudsters can be answered the same day.\"}, {\"kind\": \"cost\", \"text\": \"Two judges to explain: a rule says why, the model does not.\"}]",
+              "dp.characteristics": "[{\"name\": \"Evolvability\", \"rating\": 4, \"driving\": true, \"note\": \"Rules change without a release\"}, {\"name\": \"Testability\", \"rating\": 3, \"note\": \"Rules have tests, the model has a comparison\"}]",
+              "dp.cost": "[{\"item\": \"Servers, 2 machines\", \"monthly\": 600}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 1",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Python, scikit-learn",
+            "components": [
+              {
+                "id": "rule-set",
+                "name": "Rule Set",
+                "description": "The analysts' rules, each with a name and a score.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "document",
+                  "dp.notes": "Of the rules that fit, the highest score counts.",
+                  "dp.code.paths": "[\"sample_code/fraud/rules/rules.yaml\"]"
+                },
+                "technology": "YAML"
+              },
+              {
+                "id": "risk-model",
+                "name": "Risk Model",
+                "description": "The trained model behind one function.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/fraud/rules/model.py\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/fraud/rules/model.py\", \"name\": \"predict\", \"line\": 15, \"note\": \"The numbers go in, one score comes out.\"}]"
+                },
+                "technology": "Python, scikit-learn"
+              },
+              {
+                "id": "model-trainer",
+                "name": "Model Trainer",
+                "description": "Learns once a month from what the analysts decided.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "pipeline",
+                  "dp.code.paths": "[\"sample_code/fraud/rules/train.py\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "model-trainer--decisions-table",
+                    "sourceId": "model-trainer",
+                    "destinationId": "decisions-table",
+                    "description": "Learns from",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"read\", \"ops\": \"R\"}]"
+                    }
+                  },
+                  {
+                    "id": "model-trainer--risk-model",
+                    "sourceId": "model-trainer",
+                    "destinationId": "risk-model",
+                    "description": "Makes a new version of",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Python, scikit-learn"
+              }
+            ]
+          },
+          {
+            "id": "case-service",
+            "name": "Case Service",
+            "description": "Keeps a case for each held payment, from the first score to the analyst's decision.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Financial Crime team",
+              "dp.links": "[{\"label\": \"Repository\", \"url\": \"https://example.com/git/fraud-cases\"}]",
+              "dp.archType": "service",
+              "dp.notes": "A decision needs a reason, and is never changed afterwards.",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"An auditor can follow every held payment to a person and a reason.\"}]",
+              "dp.usage": "[{\"users\": \"Fraud analysts\", \"frequency\": \"continuous\", \"volume\": \"about 300 cases a day\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 3.5, \"note\": \"Analysts can wait for some minutes\"}, {\"name\": \"Security\", \"rating\": 4}]",
+              "dp.cost": "[{\"item\": \"Servers, 2 machines\", \"monthly\": 400}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "Kotlin, Ktor",
+            "components": [
+              {
+                "id": "case-endpoint",
+                "name": "Case Endpoint",
+                "description": "Opens cases, lists the open ones and takes the analyst's decision.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/fraud/cases/CaseEndpoint.kt\"]",
+                  "dp.code.key": "[{\"path\": \"sample_code/fraud/cases/CaseEndpoint.kt\", \"name\": \"cases\", \"line\": 9, \"note\": \"The three calls of the service.\"}]"
+                },
+                "relationships": [
+                  {
+                    "id": "case-endpoint--cases-table",
+                    "sourceId": "case-endpoint",
+                    "destinationId": "cases-table",
+                    "description": "Keeps cases in",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"cases\", \"mode\": \"write\", \"ops\": \"CRU\"}]"
+                    }
+                  },
+                  {
+                    "id": "case-endpoint--decision-history",
+                    "sourceId": "case-endpoint",
+                    "destinationId": "decision-history",
+                    "description": "Hands each decision to",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "Kotlin, Ktor"
+              },
+              {
+                "id": "decision-history",
+                "name": "Decision History",
+                "description": "Writes down who decided what and why.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.characteristics": "[{\"name\": \"Security\", \"rating\": 4, \"note\": \"Rows can be added, never changed\"}]",
+                  "dp.code.paths": "[\"sample_code/fraud/cases/DecisionHistory.kt\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "decision-history--decisions-table",
+                    "sourceId": "decision-history",
+                    "destinationId": "decisions-table",
+                    "description": "Adds decisions to",
+                    "technology": "SQL",
+                    "tags": "Relationship",
+                    "properties": {
+                      "dp.data.access": "[{\"asset\": \"decisions\", \"mode\": \"write\", \"ops\": \"C\"}]"
+                    }
+                  }
+                ],
+                "technology": "Kotlin, JDBC"
+              }
+            ]
+          },
+          {
+            "id": "review-app",
+            "name": "Review App",
+            "description": "Where an analyst reads a held payment, and releases or blocks it.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Financial Crime team",
+              "dp.links": "[{\"label\": \"Open the app\", \"url\": \"https://example.com/fraud/queue\"}]",
+              "dp.archType": "web",
+              "dp.notes": "Inside the bank's network only. Analysts sign in with their staff card.",
+              "dp.tradeoffs": "[{\"kind\": \"cost\", \"text\": \"Analysts cannot work from outside the bank.\"}]",
+              "dp.usage": "[{\"users\": \"Fraud analysts\", \"frequency\": \"continuous\", \"volume\": \"12 people in two shifts\"}]",
+              "dp.sensitive": "[{\"item\": \"Payees and amounts of held payments\", \"level\": \"confidential\"}]",
+              "dp.characteristics": "[{\"name\": \"Testability\", \"rating\": 4}, {\"name\": \"Deployability\", \"rating\": 4}]",
+              "dp.cost": "[{\"item\": \"Web server\", \"monthly\": 80}]",
+              "dp.tag.Risk": "Medium",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "TypeScript, React",
+            "components": [
+              {
+                "id": "queue-page",
+                "name": "Queue Page",
+                "description": "Lists the held payments, the longest waiting first.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.code.paths": "[\"sample_code/fraud/review/QueuePage.tsx\", \"sample_code/fraud/review/cases.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "queue-page--payment-detail-page",
+                    "sourceId": "queue-page",
+                    "destinationId": "payment-detail-page",
+                    "description": "Opens a payment on",
+                    "tags": "Relationship"
+                  },
+                  {
+                    "id": "queue-page--case-endpoint",
+                    "sourceId": "queue-page",
+                    "destinationId": "case-endpoint",
+                    "description": "Lists open cases from",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "React"
+              },
+              {
+                "id": "payment-detail-page",
+                "name": "Payment Detail Page",
+                "description": "Shows one held payment and takes the decision with a reason.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.notes": "Release and Block stay off until a reason is typed.",
+                  "dp.code.paths": "[\"sample_code/fraud/review/DetailPage.tsx\", \"sample_code/fraud/review/cases.ts\"]"
+                },
+                "relationships": [
+                  {
+                    "id": "payment-detail-page--case-endpoint",
+                    "sourceId": "payment-detail-page",
+                    "destinationId": "case-endpoint",
+                    "description": "Sends the decision to",
+                    "technology": "JSON, HTTPS",
+                    "tags": "Relationship"
+                  }
+                ],
+                "technology": "React"
+              }
+            ]
+          },
+          {
+            "id": "case-database",
+            "name": "Case Database",
+            "description": "Held payments and what was decided about each.",
+            "tags": "Element,Container",
+            "properties": {
+              "dp.owner": "Financial Crime team",
+              "dp.links": "[{\"label\": \"Runbook\", \"url\": \"https://example.com/runbooks/fraud-cases-db\"}]",
+              "dp.archType": "database",
+              "dp.notes": "Kept for five years, as the law asks.",
+              "dp.details": "[{\"title\": \"Connection\", \"columns\": [\"Setting\", \"Value\"], \"rows\": [[\"Host\", \"fraud-db.internal.bigbank.example\"], [\"Port\", \"5432\"], [\"Vault path\", \"secret/fraud/db (the login is kept there, never here)\"]]}]",
+              "dp.tradeoffs": "[{\"kind\": \"benefit\", \"text\": \"Apart from the bank's other databases, so that few people can read it.\"}]",
+              "dp.sensitive": "[{\"item\": \"Payees and amounts of held payments\", \"level\": \"confidential\"}]",
+              "dp.characteristics": "[{\"name\": \"Availability\", \"rating\": 4, \"note\": \"One standby copy\"}, {\"name\": \"Security\", \"rating\": 4, \"driving\": true, \"note\": \"Encrypted, with a key of its own\"}]",
+              "dp.cost": "[{\"item\": \"Servers and backups\", \"monthly\": 520}]",
+              "dp.tag.Risk": "High",
+              "dp.tag.Lifecycle": "Live",
+              "dp.tag.Tier": "Tier 2",
+              "dp.tag.Hosting": "On-premises"
+            },
+            "technology": "PostgreSQL",
+            "components": [
+              {
+                "id": "cases-table",
+                "name": "Cases Table",
+                "description": "One row per held payment, with its score and state.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.data": "[{\"name\": \"cases\", \"kind\": \"table\", \"description\": \"One row per held payment.\", \"owner\": \"Financial Crime team\", \"sensitive\": true}]",
+                  "dp.code.paths": "[\"sample_code/fraud/cases/cases.sql\"]"
+                },
+                "technology": "PostgreSQL, SQL"
+              },
+              {
+                "id": "decisions-table",
+                "name": "Decisions Table",
+                "description": "What the analysts decided, with the reason.",
+                "tags": "Element,Component",
+                "properties": {
+                  "dp.archType": "database",
+                  "dp.data": "[{\"name\": \"decisions\", \"kind\": \"table\", \"description\": \"Who released or blocked a payment, and why. Never changed.\", \"owner\": \"Financial Crime team\"}]",
+                  "dp.code.paths": "[\"sample_code/fraud/cases/decisions.sql\"]"
+                },
+                "technology": "PostgreSQL, SQL"
+              }
+            ]
+          }
+        ]
       },
       {
         "id": "payment-network",
@@ -1275,6 +3420,14 @@
             "sourceId": "payment-network",
             "destinationId": "mainframe-banking-system",
             "description": "Sends incoming payments to",
+            "technology": "ISO 20022",
+            "tags": "Relationship"
+          },
+          {
+            "id": "payment-network--nightly-posting-run",
+            "sourceId": "payment-network",
+            "destinationId": "nightly-posting-run",
+            "description": "Sends the file of incoming payments to",
             "technology": "ISO 20022",
             "tags": "Relationship"
           }
@@ -1327,6 +3480,14 @@
             "sourceId": "push-notification-service",
             "destinationId": "mobile-app",
             "description": "Delivers notifications to",
+            "technology": "HTTPS",
+            "tags": "Relationship"
+          },
+          {
+            "id": "push-notification-service--push-receiver",
+            "sourceId": "push-notification-service",
+            "destinationId": "push-receiver",
+            "description": "Hands notifications to",
             "technology": "HTTPS",
             "tags": "Relationship"
           }
@@ -1522,8 +3683,113 @@
         ]
       },
       {
-        "key": "context-analytics-platform",
+        "key": "context-mainframe-banking-system",
         "order": 3,
+        "description": "Mainframe Banking System — context",
+        "properties": {
+          "dp.level": "context"
+        },
+        "softwareSystemId": "mainframe-banking-system",
+        "elements": [
+          {
+            "id": "mainframe-banking-system"
+          },
+          {
+            "id": "customer-service-staff"
+          },
+          {
+            "id": "back-office-staff"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "payment-network"
+          },
+          {
+            "id": "atm"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "customer-service-staff--mainframe-banking-system"
+          },
+          {
+            "id": "back-office-staff--mainframe-banking-system"
+          },
+          {
+            "id": "internet-banking-system--mainframe-banking-system"
+          },
+          {
+            "id": "mainframe-banking-system--payment-network"
+          },
+          {
+            "id": "atm--mainframe-banking-system"
+          },
+          {
+            "id": "payment-network--mainframe-banking-system"
+          }
+        ]
+      },
+      {
+        "key": "context-e-mail-system",
+        "order": 4,
+        "description": "E-mail System — context",
+        "properties": {
+          "dp.level": "context"
+        },
+        "softwareSystemId": "e-mail-system",
+        "elements": [
+          {
+            "id": "e-mail-system"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "personal-banking-customer"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "internet-banking-system--e-mail-system"
+          },
+          {
+            "id": "e-mail-system--personal-banking-customer"
+          }
+        ]
+      },
+      {
+        "key": "context-atm",
+        "order": 5,
+        "description": "ATM — context",
+        "properties": {
+          "dp.level": "context"
+        },
+        "softwareSystemId": "atm",
+        "elements": [
+          {
+            "id": "atm"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "mainframe-banking-system"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--atm"
+          },
+          {
+            "id": "atm--mainframe-banking-system"
+          }
+        ]
+      },
+      {
+        "key": "context-analytics-platform",
+        "order": 6,
         "description": "Analytics Platform — context",
         "properties": {
           "dp.level": "context"
@@ -1537,12 +3803,37 @@
             "id": "internet-banking-system"
           }
         ]
+      },
+      {
+        "key": "context-fraud-detection-system",
+        "order": 7,
+        "description": "Fraud Detection System — context",
+        "properties": {
+          "dp.level": "context"
+        },
+        "softwareSystemId": "fraud-detection-system",
+        "elements": [
+          {
+            "id": "fraud-detection-system"
+          },
+          {
+            "id": "fraud-analyst"
+          },
+          {
+            "id": "internet-banking-system"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "fraud-analyst--fraud-detection-system"
+          }
+        ]
       }
     ],
     "containerViews": [
       {
         "key": "containers-internet-banking-system",
-        "order": 4,
+        "order": 8,
         "description": "Internet Banking System — containers",
         "properties": {
           "dp.level": "container",
@@ -1645,8 +3936,95 @@
         ]
       },
       {
+        "key": "containers-mainframe-banking-system",
+        "order": 9,
+        "description": "Mainframe Banking System — containers",
+        "properties": {
+          "dp.level": "container"
+        },
+        "softwareSystemId": "mainframe-banking-system",
+        "elements": [
+          {
+            "id": "message-gateway"
+          },
+          {
+            "id": "account-ledger"
+          },
+          {
+            "id": "payment-posting"
+          },
+          {
+            "id": "batch-scheduler"
+          },
+          {
+            "id": "ledger-database"
+          },
+          {
+            "id": "customer-service-staff"
+          },
+          {
+            "id": "back-office-staff"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "payment-network"
+          },
+          {
+            "id": "atm"
+          }
+        ]
+      },
+      {
+        "key": "containers-e-mail-system",
+        "order": 10,
+        "description": "E-mail System — containers",
+        "properties": {
+          "dp.level": "container"
+        },
+        "softwareSystemId": "e-mail-system",
+        "elements": [
+          {
+            "id": "mail-relay"
+          },
+          {
+            "id": "mailbox-server"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "personal-banking-customer"
+          }
+        ]
+      },
+      {
+        "key": "containers-atm",
+        "order": 11,
+        "description": "ATM — containers",
+        "properties": {
+          "dp.level": "container"
+        },
+        "softwareSystemId": "atm",
+        "elements": [
+          {
+            "id": "cash-machine-software"
+          },
+          {
+            "id": "atm-switch"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "mainframe-banking-system"
+          }
+        ]
+      },
+      {
         "key": "containers-analytics-platform",
-        "order": 5,
+        "order": 12,
         "description": "Analytics Platform — containers",
         "properties": {
           "dp.level": "container"
@@ -1671,12 +4049,245 @@
             "id": "event-stream--data-warehouse"
           }
         ]
+      },
+      {
+        "key": "containers-fraud-detection-system",
+        "order": 13,
+        "description": "Fraud Detection System — containers",
+        "properties": {
+          "dp.level": "container"
+        },
+        "softwareSystemId": "fraud-detection-system",
+        "elements": [
+          {
+            "id": "scoring-api"
+          },
+          {
+            "id": "risk-rules"
+          },
+          {
+            "id": "case-service"
+          },
+          {
+            "id": "review-app"
+          },
+          {
+            "id": "case-database"
+          },
+          {
+            "id": "fraud-analyst"
+          },
+          {
+            "id": "internet-banking-system"
+          }
+        ]
       }
     ],
     "componentViews": [
       {
+        "key": "components-single-page-application",
+        "order": 14,
+        "description": "Single-Page Application — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "single-page-application",
+        "elements": [
+          {
+            "id": "sign-in-page"
+          },
+          {
+            "id": "accounts-page"
+          },
+          {
+            "id": "payments-page"
+          },
+          {
+            "id": "statements-page"
+          },
+          {
+            "id": "session-guard"
+          },
+          {
+            "id": "api-client"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "api-application"
+          },
+          {
+            "id": "payments-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--sign-in-page"
+          },
+          {
+            "id": "personal-banking-customer--accounts-page"
+          },
+          {
+            "id": "personal-banking-customer--payments-page"
+          },
+          {
+            "id": "personal-banking-customer--statements-page"
+          },
+          {
+            "id": "sign-in-page--api-client"
+          },
+          {
+            "id": "accounts-page--api-client"
+          },
+          {
+            "id": "accounts-page--session-guard"
+          },
+          {
+            "id": "payments-page--api-client"
+          },
+          {
+            "id": "payments-page--session-guard"
+          },
+          {
+            "id": "statements-page--api-client"
+          },
+          {
+            "id": "statements-page--session-guard"
+          },
+          {
+            "id": "session-guard--api-client"
+          },
+          {
+            "id": "api-client--api-application"
+          },
+          {
+            "id": "api-client--payments-service"
+          }
+        ]
+      },
+      {
+        "key": "components-mobile-app",
+        "order": 15,
+        "description": "Mobile App — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "mobile-app",
+        "elements": [
+          {
+            "id": "sign-in-screen"
+          },
+          {
+            "id": "accounts-screen"
+          },
+          {
+            "id": "payment-screen"
+          },
+          {
+            "id": "push-receiver"
+          },
+          {
+            "id": "secure-storage"
+          },
+          {
+            "id": "mobile-api-client"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "api-application"
+          },
+          {
+            "id": "payments-service"
+          },
+          {
+            "id": "push-notification-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--sign-in-screen"
+          },
+          {
+            "id": "personal-banking-customer--accounts-screen"
+          },
+          {
+            "id": "personal-banking-customer--payment-screen"
+          },
+          {
+            "id": "sign-in-screen--secure-storage"
+          },
+          {
+            "id": "sign-in-screen--mobile-api-client"
+          },
+          {
+            "id": "accounts-screen--mobile-api-client"
+          },
+          {
+            "id": "payment-screen--mobile-api-client"
+          },
+          {
+            "id": "push-receiver--accounts-screen"
+          },
+          {
+            "id": "mobile-api-client--secure-storage"
+          },
+          {
+            "id": "mobile-api-client--api-application"
+          },
+          {
+            "id": "mobile-api-client--payments-service"
+          },
+          {
+            "id": "push-notification-service--push-receiver"
+          }
+        ]
+      },
+      {
+        "key": "components-web-application",
+        "order": 16,
+        "description": "Web Application — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "web-application",
+        "elements": [
+          {
+            "id": "security-headers-filter"
+          },
+          {
+            "id": "page-controller"
+          },
+          {
+            "id": "static-files"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "single-page-application"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--security-headers-filter"
+          },
+          {
+            "id": "security-headers-filter--page-controller"
+          },
+          {
+            "id": "page-controller--static-files"
+          },
+          {
+            "id": "static-files--single-page-application"
+          }
+        ]
+      },
+      {
         "key": "components-api-application",
-        "order": 6,
+        "order": 17,
         "description": "API Application — components",
         "properties": {
           "dp.level": "component"
@@ -1772,8 +4383,39 @@
         ]
       },
       {
+        "key": "components-database",
+        "order": 18,
+        "description": "Database — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "database",
+        "elements": [
+          {
+            "id": "user-tables"
+          },
+          {
+            "id": "sign-in-tables"
+          },
+          {
+            "id": "access-log"
+          },
+          {
+            "id": "purge-job"
+          },
+          {
+            "id": "api-application"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "purge-job--access-log"
+          }
+        ]
+      },
+      {
         "key": "components-payments-service",
-        "order": 7,
+        "order": 19,
         "description": "Payments Service — components",
         "properties": {
           "dp.level": "component"
@@ -1851,8 +4493,48 @@
         ]
       },
       {
+        "key": "components-payment-events",
+        "order": 20,
+        "description": "Payment Events — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "payment-events",
+        "elements": [
+          {
+            "id": "outcomes-topic"
+          },
+          {
+            "id": "schema-check"
+          },
+          {
+            "id": "failed-messages-topic"
+          },
+          {
+            "id": "replay-tool"
+          },
+          {
+            "id": "payments-service"
+          },
+          {
+            "id": "notification-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "schema-check--outcomes-topic"
+          },
+          {
+            "id": "replay-tool--failed-messages-topic"
+          },
+          {
+            "id": "replay-tool--outcomes-topic"
+          }
+        ]
+      },
+      {
         "key": "components-notification-service",
-        "order": 8,
+        "order": 21,
         "description": "Notification Service — components",
         "properties": {
           "dp.level": "component"
@@ -1903,8 +4585,76 @@
         ]
       },
       {
+        "key": "components-session-cache",
+        "order": 22,
+        "description": "Session Cache — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "session-cache",
+        "elements": [
+          {
+            "id": "session-keys"
+          },
+          {
+            "id": "passcode-keys"
+          },
+          {
+            "id": "memory-settings"
+          },
+          {
+            "id": "api-application"
+          },
+          {
+            "id": "payments-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "memory-settings--session-keys"
+          },
+          {
+            "id": "memory-settings--passcode-keys"
+          }
+        ]
+      },
+      {
+        "key": "components-statement-store",
+        "order": 23,
+        "description": "Statement Store — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "statement-store",
+        "elements": [
+          {
+            "id": "download-links"
+          },
+          {
+            "id": "statement-bucket"
+          },
+          {
+            "id": "retention-rule"
+          },
+          {
+            "id": "api-application"
+          },
+          {
+            "id": "statement-job"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "download-links--statement-bucket"
+          },
+          {
+            "id": "retention-rule--statement-bucket"
+          }
+        ]
+      },
+      {
         "key": "components-statement-job",
-        "order": 9,
+        "order": 24,
         "description": "Statement Job — components",
         "properties": {
           "dp.level": "component"
@@ -1940,12 +4690,368 @@
           },
           {
             "id": "store-uploader"
+          },
+          {
+            "id": "mainframe-banking-system"
+          },
+          {
+            "id": "statement-store"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "batch-fetcher--record-parser"
+          },
+          {
+            "id": "record-parser--record-validator"
+          },
+          {
+            "id": "record-validator--account-enricher"
+          },
+          {
+            "id": "account-enricher--currency-converter"
+          },
+          {
+            "id": "currency-converter--balance-calculator"
+          },
+          {
+            "id": "balance-calculator--fee-calculator"
+          },
+          {
+            "id": "fee-calculator--pdf-renderer"
+          },
+          {
+            "id": "pdf-renderer--statement-encryptor"
+          },
+          {
+            "id": "statement-encryptor--store-uploader"
+          }
+        ]
+      },
+      {
+        "key": "components-message-gateway",
+        "order": 25,
+        "description": "Message Gateway — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "message-gateway",
+        "elements": [
+          {
+            "id": "request-router"
+          },
+          {
+            "id": "message-translator"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "account-ledger"
+          },
+          {
+            "id": "payment-posting"
+          },
+          {
+            "id": "atm"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "request-router--message-translator"
+          }
+        ]
+      },
+      {
+        "key": "components-account-ledger",
+        "order": 26,
+        "description": "Account Ledger — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "account-ledger",
+        "elements": [
+          {
+            "id": "balance-enquiry"
+          },
+          {
+            "id": "account-maintenance"
+          },
+          {
+            "id": "customer-service-staff"
+          },
+          {
+            "id": "back-office-staff"
+          },
+          {
+            "id": "message-gateway"
+          },
+          {
+            "id": "ledger-database"
+          },
+          {
+            "id": "payment-posting"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "customer-service-staff--balance-enquiry"
+          },
+          {
+            "id": "back-office-staff--account-maintenance"
+          }
+        ]
+      },
+      {
+        "key": "components-payment-posting",
+        "order": 27,
+        "description": "Payment Posting — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "payment-posting",
+        "elements": [
+          {
+            "id": "payment-check"
+          },
+          {
+            "id": "posting-program"
+          },
+          {
+            "id": "clearing-link"
+          },
+          {
+            "id": "message-gateway"
+          },
+          {
+            "id": "account-ledger"
+          },
+          {
+            "id": "ledger-database"
+          },
+          {
+            "id": "payment-network"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "payment-check--posting-program"
+          },
+          {
+            "id": "posting-program--clearing-link"
+          },
+          {
+            "id": "clearing-link--payment-network"
+          }
+        ]
+      },
+      {
+        "key": "components-batch-scheduler",
+        "order": 28,
+        "description": "Batch Scheduler — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "batch-scheduler",
+        "elements": [
+          {
+            "id": "nightly-posting-run"
+          },
+          {
+            "id": "month-end-extract"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "ledger-database"
+          },
+          {
+            "id": "payment-network"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "payment-network--nightly-posting-run"
+          }
+        ]
+      },
+      {
+        "key": "components-ledger-database",
+        "order": 29,
+        "description": "Ledger Database — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "ledger-database",
+        "elements": [
+          {
+            "id": "accounts-table"
+          },
+          {
+            "id": "transactions-table"
+          },
+          {
+            "id": "account-ledger"
+          },
+          {
+            "id": "payment-posting"
+          },
+          {
+            "id": "batch-scheduler"
+          }
+        ]
+      },
+      {
+        "key": "components-mail-relay",
+        "order": 30,
+        "description": "Mail Relay — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "mail-relay",
+        "elements": [
+          {
+            "id": "relay-rules"
+          },
+          {
+            "id": "message-signer"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "mailbox-server"
+          },
+          {
+            "id": "personal-banking-customer"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "relay-rules--message-signer"
+          },
+          {
+            "id": "message-signer--personal-banking-customer"
+          }
+        ]
+      },
+      {
+        "key": "components-mailbox-server",
+        "order": 31,
+        "description": "Mailbox Server — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "mailbox-server",
+        "elements": [
+          {
+            "id": "bounce-mailbox"
+          },
+          {
+            "id": "sent-mail-archive"
+          },
+          {
+            "id": "mail-relay"
+          }
+        ]
+      },
+      {
+        "key": "components-cash-machine-software",
+        "order": 32,
+        "description": "Cash Machine Software — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "cash-machine-software",
+        "elements": [
+          {
+            "id": "withdrawal-screen"
+          },
+          {
+            "id": "card-and-pin-check"
+          },
+          {
+            "id": "cash-dispenser-driver"
+          },
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "atm-switch"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--withdrawal-screen"
+          },
+          {
+            "id": "withdrawal-screen--card-and-pin-check"
+          },
+          {
+            "id": "withdrawal-screen--cash-dispenser-driver"
+          }
+        ]
+      },
+      {
+        "key": "components-atm-switch",
+        "order": 33,
+        "description": "ATM Switch — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "atm-switch",
+        "elements": [
+          {
+            "id": "withdrawal-router"
+          },
+          {
+            "id": "offline-limits"
+          },
+          {
+            "id": "cash-machine-software"
+          },
+          {
+            "id": "mainframe-banking-system"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "withdrawal-router--offline-limits"
+          }
+        ]
+      },
+      {
+        "key": "components-event-stream",
+        "order": 34,
+        "description": "Event Stream — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "event-stream",
+        "elements": [
+          {
+            "id": "event-check"
+          },
+          {
+            "id": "usage-events-topic"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "pipeline-worker"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "event-check--usage-events-topic"
           }
         ]
       },
       {
         "key": "components-pipeline-worker",
-        "order": 10,
+        "order": 35,
         "description": "Pipeline Worker — components",
         "properties": {
           "dp.level": "component"
@@ -1960,6 +5066,207 @@
           },
           {
             "id": "warehouse-loader"
+          },
+          {
+            "id": "event-stream"
+          },
+          {
+            "id": "data-warehouse"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "event-consumer--pii-masker"
+          },
+          {
+            "id": "pii-masker--warehouse-loader"
+          }
+        ]
+      },
+      {
+        "key": "components-data-warehouse",
+        "order": 36,
+        "description": "Data Warehouse — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "data-warehouse",
+        "elements": [
+          {
+            "id": "staging-table"
+          },
+          {
+            "id": "usage-events-table"
+          },
+          {
+            "id": "reporting-views"
+          },
+          {
+            "id": "pipeline-worker"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "staging-table--usage-events-table"
+          },
+          {
+            "id": "reporting-views--usage-events-table"
+          }
+        ]
+      },
+      {
+        "key": "components-scoring-api",
+        "order": 37,
+        "description": "Scoring API — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "scoring-api",
+        "elements": [
+          {
+            "id": "score-endpoint"
+          },
+          {
+            "id": "feature-builder"
+          },
+          {
+            "id": "hold-decision"
+          },
+          {
+            "id": "internet-banking-system"
+          },
+          {
+            "id": "risk-rules"
+          },
+          {
+            "id": "case-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "score-endpoint--feature-builder"
+          },
+          {
+            "id": "score-endpoint--hold-decision"
+          }
+        ]
+      },
+      {
+        "key": "components-risk-rules",
+        "order": 38,
+        "description": "Risk Rules — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "risk-rules",
+        "elements": [
+          {
+            "id": "rule-set"
+          },
+          {
+            "id": "risk-model"
+          },
+          {
+            "id": "model-trainer"
+          },
+          {
+            "id": "scoring-api"
+          },
+          {
+            "id": "case-database"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "model-trainer--risk-model"
+          }
+        ]
+      },
+      {
+        "key": "components-case-service",
+        "order": 39,
+        "description": "Case Service — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "case-service",
+        "elements": [
+          {
+            "id": "case-endpoint"
+          },
+          {
+            "id": "decision-history"
+          },
+          {
+            "id": "scoring-api"
+          },
+          {
+            "id": "case-database"
+          },
+          {
+            "id": "review-app"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "case-endpoint--decision-history"
+          }
+        ]
+      },
+      {
+        "key": "components-review-app",
+        "order": 40,
+        "description": "Review App — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "review-app",
+        "elements": [
+          {
+            "id": "queue-page"
+          },
+          {
+            "id": "payment-detail-page"
+          },
+          {
+            "id": "fraud-analyst"
+          },
+          {
+            "id": "case-service"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "fraud-analyst--queue-page"
+          },
+          {
+            "id": "fraud-analyst--payment-detail-page"
+          },
+          {
+            "id": "queue-page--payment-detail-page"
+          }
+        ]
+      },
+      {
+        "key": "components-case-database",
+        "order": 41,
+        "description": "Case Database — components",
+        "properties": {
+          "dp.level": "component"
+        },
+        "containerId": "case-database",
+        "elements": [
+          {
+            "id": "cases-table"
+          },
+          {
+            "id": "decisions-table"
+          },
+          {
+            "id": "risk-rules"
+          },
+          {
+            "id": "case-service"
           }
         ]
       }
@@ -1967,7 +5274,7 @@
     "dynamicViews": [
       {
         "key": "flow-sign-in",
-        "order": 11,
+        "order": 42,
         "title": "Sign in",
         "description": "How signing in works in the single-page application.",
         "properties": {
@@ -2030,7 +5337,7 @@
       },
       {
         "key": "flow-publish-usage-event",
-        "order": 12,
+        "order": 43,
         "title": "Publish usage event",
         "description": "How a usage event reaches the warehouse.",
         "properties": {
@@ -2065,7 +5372,7 @@
       },
       {
         "key": "flow-make-a-payment",
-        "order": 13,
+        "order": 44,
         "title": "Make a payment",
         "description": "A customer pays a saved payee from the web app: checks, fraud score, submission to the mainframe and the published outcome.",
         "properties": {
@@ -2211,7 +5518,7 @@
       },
       {
         "key": "flow-payment-confirmation",
-        "order": 14,
+        "order": 45,
         "title": "Payment confirmation",
         "description": "How the customer hears that a payment has been sent: from the event on the topic to a push notification on their phone.",
         "properties": {
@@ -2280,7 +5587,7 @@
       },
       {
         "key": "flow-view-account-balances",
-        "order": 15,
+        "order": 46,
         "title": "View account balances",
         "description": "What happens when a customer opens the accounts page.",
         "properties": {
@@ -2336,8 +5643,410 @@
         ]
       },
       {
+        "key": "flow-reset-a-password",
+        "order": 47,
+        "title": "Reset a password",
+        "description": "A customer who forgot the password gets a link by e-mail that works once.",
+        "properties": {
+          "dp.flow": "true",
+          "dp.stepData": "{\"1\": {\"example\": \"POST /api/password-resets\\n{\\\"username\\\": \\\"alice\\\"}\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"select user_id from users where username = 'alice'\", \"format\": \"SQL\"}, \"4\": {\"example\": \"SET reset:<code> alice EX 900\", \"format\": \"Redis command\"}, \"6\": {\"example\": \"\", \"format\": \"SMTP\"}, \"8\": {\"example\": \"Open https://bigbank.example/reset/<code> within 15 minutes. The link works once.\", \"format\": \"\"}}"
+        },
+        "elementId": "api-application",
+        "elements": [
+          {
+            "id": "single-page-application"
+          },
+          {
+            "id": "reset-password-controller"
+          },
+          {
+            "id": "security-component"
+          },
+          {
+            "id": "user-tables"
+          },
+          {
+            "id": "passcode-keys"
+          },
+          {
+            "id": "e-mail-component"
+          },
+          {
+            "id": "relay-rules"
+          },
+          {
+            "id": "message-signer"
+          },
+          {
+            "id": "personal-banking-customer"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "single-page-application--reset-password-controller",
+            "description": "Asks for a reset link from",
+            "order": "1",
+            "response": false
+          },
+          {
+            "id": "reset-password-controller--security-component",
+            "description": "Asks for a code that works once from",
+            "order": "2",
+            "response": false
+          },
+          {
+            "id": "security-component--user-tables",
+            "description": "Looks up the customer in",
+            "order": "3",
+            "response": false
+          },
+          {
+            "id": "security-component--passcode-keys",
+            "description": "Keeps the code for 15 minutes in",
+            "order": "4",
+            "response": false
+          },
+          {
+            "id": "reset-password-controller--e-mail-component",
+            "description": "Has the link sent by",
+            "order": "5",
+            "response": false
+          },
+          {
+            "id": "e-mail-component--relay-rules",
+            "description": "Sends the e-mail to",
+            "order": "6",
+            "response": false
+          },
+          {
+            "id": "relay-rules--message-signer",
+            "description": "Passes the e-mail on to",
+            "order": "7",
+            "response": false
+          },
+          {
+            "id": "message-signer--personal-banking-customer",
+            "description": "Delivers the e-mail to",
+            "order": "8",
+            "response": false
+          }
+        ]
+      },
+      {
+        "key": "flow-download-a-statement",
+        "order": 48,
+        "title": "Download a statement",
+        "description": "From the statements page to a PDF file: the browser gets it straight from the store, with a link that works for five minutes.",
+        "properties": {
+          "dp.flow": "true",
+          "dp.stepData": "{\"1\": {\"example\": \"GET /api/accounts/11-22-33-44556677/statements\", \"format\": \"JSON over HTTPS\"}, \"4\": {\"example\": \"[\\\"https://bigbank-ib-statements.example/0001029/2026-10.pdf.enc?expires=300\\\"]\", \"format\": \"\"}, \"5\": {\"example\": \"\", \"format\": \"JSON\"}}"
+        },
+        "elementId": "api-application",
+        "elements": [
+          {
+            "id": "single-page-application"
+          },
+          {
+            "id": "accounts-summary-controller"
+          },
+          {
+            "id": "download-links"
+          },
+          {
+            "id": "statement-bucket"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "single-page-application--accounts-summary-controller",
+            "description": "Asks for the statements of an account from",
+            "order": "1",
+            "response": false
+          },
+          {
+            "id": "accounts-summary-controller--download-links",
+            "description": "Asks for one link per month from",
+            "order": "2",
+            "response": false
+          },
+          {
+            "id": "download-links--statement-bucket",
+            "description": "Signs a link to each file in",
+            "order": "3",
+            "response": false
+          },
+          {
+            "id": "accounts-summary-controller--download-links",
+            "description": "Returns the links to",
+            "order": "4",
+            "response": true
+          },
+          {
+            "id": "single-page-application--accounts-summary-controller",
+            "description": "Returns the links to",
+            "order": "5",
+            "response": true
+          }
+        ]
+      },
+      {
+        "key": "flow-review-a-held-payment",
+        "order": 49,
+        "title": "Review a held payment",
+        "description": "A payment with a high score is held, and a fraud analyst decides about it.",
+        "properties": {
+          "dp.flow": "true",
+          "dp.stepData": "{\"1\": {\"example\": \"POST /v1/score\\n{\\\"account\\\": \\\"11-22-33-44556677\\\", \\\"amountPence\\\": 620000, \\\"payee\\\": \\\"608371-12345678\\\"}\", \"format\": \"JSON over HTTPS\"}, \"3\": {\"example\": \"{\\\"score\\\": 0.85, \\\"rule\\\": \\\"Large payment to a new payee\\\"}\", \"format\": \"\"}, \"4\": {\"example\": \"{\\\"score\\\": 0.41}\", \"format\": \"\"}, \"6\": {\"example\": \"\", \"format\": \"JSON over HTTPS\"}, \"7\": {\"example\": \"\", \"format\": \"SQL\"}, \"11\": {\"example\": \"{\\\"release\\\": true, \\\"reason\\\": \\\"The customer confirmed it by phone\\\"}\", \"format\": \"JSON\"}, \"13\": {\"example\": \"\", \"format\": \"SQL\"}}"
+        },
+        "elementId": "case-database",
+        "elements": [
+          {
+            "id": "fraud-check-client"
+          },
+          {
+            "id": "score-endpoint"
+          },
+          {
+            "id": "feature-builder"
+          },
+          {
+            "id": "rule-set"
+          },
+          {
+            "id": "risk-model"
+          },
+          {
+            "id": "hold-decision"
+          },
+          {
+            "id": "case-endpoint"
+          },
+          {
+            "id": "cases-table"
+          },
+          {
+            "id": "fraud-analyst"
+          },
+          {
+            "id": "queue-page"
+          },
+          {
+            "id": "payment-detail-page"
+          },
+          {
+            "id": "decision-history"
+          },
+          {
+            "id": "decisions-table"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "fraud-check-client--score-endpoint",
+            "description": "Asks for a score from",
+            "order": "1",
+            "response": false
+          },
+          {
+            "id": "score-endpoint--feature-builder",
+            "description": "Turns the payment into numbers with",
+            "order": "2",
+            "response": false
+          },
+          {
+            "id": "score-endpoint--rule-set",
+            "description": "Asks for the rules' score from",
+            "order": "3",
+            "response": false
+          },
+          {
+            "id": "score-endpoint--risk-model",
+            "description": "Asks for the model's score from",
+            "order": "4",
+            "response": false
+          },
+          {
+            "id": "score-endpoint--hold-decision",
+            "description": "Passes the higher score to",
+            "order": "5",
+            "response": false
+          },
+          {
+            "id": "hold-decision--case-endpoint",
+            "description": "Opens a case in",
+            "order": "6",
+            "response": false
+          },
+          {
+            "id": "case-endpoint--cases-table",
+            "description": "Keeps the case in",
+            "order": "7",
+            "response": false
+          },
+          {
+            "id": "fraud-analyst--queue-page",
+            "description": "Picks the payment from",
+            "order": "8",
+            "response": false
+          },
+          {
+            "id": "queue-page--case-endpoint",
+            "description": "Reads the open cases from",
+            "order": "9",
+            "response": false
+          },
+          {
+            "id": "fraud-analyst--payment-detail-page",
+            "description": "Releases the payment, with a reason, on",
+            "order": "10",
+            "response": false
+          },
+          {
+            "id": "payment-detail-page--case-endpoint",
+            "description": "Sends the decision to",
+            "order": "11",
+            "response": false
+          },
+          {
+            "id": "case-endpoint--decision-history",
+            "description": "Hands the decision to",
+            "order": "12",
+            "response": false
+          },
+          {
+            "id": "decision-history--decisions-table",
+            "description": "Adds the decision to",
+            "order": "13",
+            "response": false
+          }
+        ]
+      },
+      {
+        "key": "flow-withdraw-cash",
+        "order": 50,
+        "title": "Withdraw cash",
+        "description": "What happens between the card and the money.",
+        "properties": {
+          "dp.flow": "true",
+          "dp.stepData": "{\"3\": {\"example\": \"0200 card=<card> amount=6000\", \"format\": \"ISO 8583\"}, \"4\": {\"example\": \"\", \"format\": \"ISO 8583\"}, \"8\": {\"example\": \"\", \"format\": \"SQL\"}, \"10\": {\"example\": \"\", \"format\": \"SQL\"}, \"11\": {\"example\": \"0210 approved\", \"format\": \"\"}}"
+        },
+        "elementId": "account-ledger",
+        "elements": [
+          {
+            "id": "personal-banking-customer"
+          },
+          {
+            "id": "withdrawal-screen"
+          },
+          {
+            "id": "card-and-pin-check"
+          },
+          {
+            "id": "withdrawal-router"
+          },
+          {
+            "id": "request-router"
+          },
+          {
+            "id": "message-translator"
+          },
+          {
+            "id": "payment-check"
+          },
+          {
+            "id": "balance-enquiry"
+          },
+          {
+            "id": "accounts-table"
+          },
+          {
+            "id": "posting-program"
+          },
+          {
+            "id": "transactions-table"
+          },
+          {
+            "id": "cash-dispenser-driver"
+          }
+        ],
+        "relationships": [
+          {
+            "id": "personal-banking-customer--withdrawal-screen",
+            "description": "Puts in the card and asks for 60 pounds on",
+            "order": "1",
+            "response": false
+          },
+          {
+            "id": "withdrawal-screen--card-and-pin-check",
+            "description": "Checks the card and the PIN with",
+            "order": "2",
+            "response": false
+          },
+          {
+            "id": "withdrawal-screen--withdrawal-router",
+            "description": "Asks for approval from",
+            "order": "3",
+            "response": false
+          },
+          {
+            "id": "withdrawal-router--request-router",
+            "description": "Sends the withdrawal to",
+            "order": "4",
+            "response": false
+          },
+          {
+            "id": "request-router--message-translator",
+            "description": "Has the message read by",
+            "order": "5",
+            "response": false
+          },
+          {
+            "id": "request-router--payment-check",
+            "description": "Passes the withdrawal to",
+            "order": "6",
+            "response": false
+          },
+          {
+            "id": "payment-check--balance-enquiry",
+            "description": "Asks for the available balance from",
+            "order": "7",
+            "response": false
+          },
+          {
+            "id": "balance-enquiry--accounts-table",
+            "description": "Reads the balance from",
+            "order": "8",
+            "response": false
+          },
+          {
+            "id": "payment-check--posting-program",
+            "description": "Passes the covered withdrawal to",
+            "order": "9",
+            "response": false
+          },
+          {
+            "id": "posting-program--transactions-table",
+            "description": "Adds the transaction to",
+            "order": "10",
+            "response": false
+          },
+          {
+            "id": "withdrawal-router--request-router",
+            "description": "Approves the withdrawal to",
+            "order": "11",
+            "response": true
+          },
+          {
+            "id": "withdrawal-screen--cash-dispenser-driver",
+            "description": "Pays out 60 pounds through",
+            "order": "12",
+            "response": false
+          }
+        ]
+      },
+      {
         "key": "flow-make-a-payment-variant-b",
-        "order": 16,
+        "order": 51,
         "title": "Make a payment, variant B",
         "description": "Variant B of the instant-low-value experiment: a payment under £30 to a saved payee skips the synchronous fraud score; it is checked after it is sent.",
         "properties": {

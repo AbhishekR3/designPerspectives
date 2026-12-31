@@ -1,0 +1,14 @@
+{
+  "id": "k-0de0000004",
+  "kind": "question",
+  "section": "My items",
+  "text": "What comes after Xamarin for the Mobile App? Write a decision before the next big feature.",
+  "status": "open",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "mobile-app"
+  },
+  "author": "Ana Lima",
+  "at": "2026-11-17T13:00:00.000Z"
+}

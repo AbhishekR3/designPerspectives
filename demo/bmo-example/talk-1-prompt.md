@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "66e6dc2c767d"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "0c5c012c0fd9"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,26 +84,26 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="8bc568ed27a78f3d">>>
+<<<DATA name="manifest" fence="af5e018d6799456f">>>
 dP wrote this manifest. The data blocks after it hold:
-- subject: 2 items, about 2,466 tokens
-- objects: 18 items, about 2,485 tokens (budget 36,866 tokens)
-- findings: 2 items, about 94 tokens (budget 7,373 tokens)
-- coupling: 19 items, about 479 tokens (budget 4,423 tokens)
-- decisions: 6 items, about 1,069 tokens (budget 10,322 tokens)
-- notes: 8 items, about 376 tokens (budget 10,322 tokens)
+- subject: 2 items, about 2,703 tokens
+- objects: 18 items, about 3,010 tokens (budget 36,866 tokens)
+- findings: 1 item, about 58 tokens (budget 7,373 tokens)
+- coupling: 20 items, about 497 tokens (budget 4,423 tokens)
+- decisions: 7 items, about 1,252 tokens (budget 10,322 tokens)
+- notes: 15 items, about 666 tokens (budget 10,322 tokens)
 - stickies: 1 item, about 89 tokens (budget 4,423 tokens)
-- comments: 1 item, about 93 tokens (budget 7,373 tokens)
-- code: 1 item, about 79 tokens (budget 13,271 tokens)
+- comments: 1 item, about 87 tokens (budget 7,373 tokens)
+- code: 1 item, about 303 tokens (budget 13,271 tokens)
 - round: 1 item, about 30 tokens
 
 Left out (3):
 - dp.acks of internet-banking-system — left out on purpose: an acknowledgement of a finding names who wrote it
 - dp.links of internet-banking-system — left out on purpose: a link may hold a token
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="8bc568ed27a78f3d">>>
+<<<END DATA fence="af5e018d6799456f">>>
 
-<<<DATA name="subject" fence="49efe9d2e1da5702">>>
+<<<DATA name="subject" fence="e3180ddf3a515a52">>>
 Object: system internet-banking-system "Internet Banking System"
 Description: Allows customers to view information about their bank accounts, and make payments.
 Owner: Digital Channels team
@@ -116,7 +116,6 @@ Characteristics:
 
 Diagram: "Internet Banking System — containers" (C2; key containers-internet-banking-system)
 Inside: system internet-banking-system "Internet Banking System"
-A box whose owner is "none of its own" counts as that of the box it is in: system internet-banking-system "Internet Banking System" has "Digital Channels team"
 
 Boxes:
 - container single-page-application "Single-Page Application" [JavaScript, Angular] : Provides all of the Internet banking functionality to customers via their web browser.
@@ -127,7 +126,7 @@ Boxes:
   tags: Risk=Low, Lifecycle=Planned, Tier=Tier 1, Hosting=Third party
 - container web-application "Web Application" [Java, Spring MVC] : Delivers the static content and the Internet banking single page application.
   owner: "Digital Channels team"
-  tags: Tier=Tier 1, Hosting=Cloud
+  tags: Tier=Tier 1, Hosting=Cloud, Risk=Low, Lifecycle=Live
 - container api-application "API Application" [Java, Spring MVC] : Provides Internet banking functionality via a JSON/HTTPS API.
   owner: "Digital Channels team"
   tags: Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud
@@ -150,7 +149,8 @@ Boxes:
   owner: "Payments team"
   tags: Tier=Tier 2, Hosting=Cloud, Risk=Medium, Lifecycle=Live
 - container statement-job "Statement Job" [Node.js, TypeScript] : Runs the month-end statement pipeline: one run per month, one statement per account.
-  owner: none of its own
+  owner: "Payments team"
+  tags: Risk=Medium, Lifecycle=Live, Tier=Tier 2, Hosting=Cloud
 - person personal-banking-customer "Personal Banking Customer" (external) (outside the scope) : A customer of the bank, with personal bank accounts.
 - softwareSystem analytics-platform "Analytics Platform" (outside the scope) : Collects usage events and loads them, with personal data removed, into the data warehouse.
   owner: "Data team"
@@ -185,55 +185,71 @@ Lines (source -> target: what flows):
 - "Mainframe Banking System" -> "Statement Store": "Delivers month-end statements to" [SFTP, Node.js] (id mainframe-banking-system--statement-store)
   kind: data-pipeline
 - "Push Notification Service" -> "Mobile App": "Delivers notifications to" [HTTPS] (id push-notification-service--mobile-app)
-- "Single-Page Application" -> "API Application": "Makes API calls to" [JSON/HTTPS] (summarises lower-level relationships: single-page-application--accounts-summary-controller, single-page-application--reset-password-controller, single-page-application--sign-in-controller)
-- "Single-Page Application" -> "Payments Service": "Makes API calls to" [JSON/HTTPS] (summarises lower-level relationships: single-page-application--payments-controller)
-- "Mobile App" -> "API Application": "Makes API calls to" [JSON/HTTPS] (summarises lower-level relationships: mobile-app--accounts-summary-controller, mobile-app--reset-password-controller, mobile-app--sign-in-controller)
-- "Mobile App" -> "Payments Service": "Makes API calls to" [JSON/HTTPS] (summarises lower-level relationships: mobile-app--payments-controller)
-- "API Application" -> "Analytics Platform": "Publishes usage events to" [Kafka, JSON] (summarises lower-level relationships: api-application--event-stream)
-- "API Application" -> "Statement Store": "Reads statements from" [HTTPS] (summarises lower-level relationships: accounts-summary-controller--statement-store)
-- "API Application" -> "Database": "Reads from and writes to" [SQL/TCP] (summarises lower-level relationships: security-component--database)
-- "API Application" -> "Session Cache": "Stores sessions and one-time passcodes in" [Redis protocol] (summarises lower-level relationships: security-component--session-cache)
-- "API Application" -> "Mainframe Banking System": "Makes API calls to" [XML/HTTPS] (summarises lower-level relationships: mainframe-banking-system-facade--mainframe-banking-system)
-- "API Application" -> "E-mail System": "Sends e-mail using" (summarises lower-level relationships: e-mail-component--e-mail-system)
-- "Payments Service" -> "Session Cache": "Looks up session tokens in" [Redis protocol] (summarises lower-level relationships: payments-controller--session-cache)
-- "Payments Service" -> "Mainframe Banking System": "2 relationships" [MQ] (summarises lower-level relationships: payment-orchestrator--mainframe-banking-system, payment-validator--mainframe-banking-system)
-- "Payments Service" -> "Fraud Detection System": "Requests a risk score from" [JSON/HTTPS] (summarises lower-level relationships: fraud-check-client--fraud-detection-system)
-- "Payments Service" -> "Payment Events": "Publishes payment outcomes to" [Kafka, JSON] (summarises lower-level relationships: event-publisher--payment-events)
-- "Notification Service" -> "Payment Events": "Consumes payment outcomes from" [Kafka, JSON] (summarises lower-level relationships: event-listener--payment-events)
-- "Notification Service" -> "E-mail System": "Sends e-mail using" [SMTP] (summarises lower-level relationships: channel-router--e-mail-system)
+- "Single-Page Application" -> "API Application": "4 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: api-client--api-application, single-page-application--accounts-summary-controller, single-page-application--reset-password-controller, single-page-application--sign-in-controller)
+- "Single-Page Application" -> "Payments Service": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: api-client--payments-service, single-page-application--payments-controller)
+- "Mobile App" -> "API Application": "4 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: mobile-api-client--api-application, mobile-app--accounts-summary-controller, mobile-app--reset-password-controller, mobile-app--sign-in-controller)
+- "Mobile App" -> "Payments Service": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: mobile-api-client--payments-service, mobile-app--payments-controller)
+- "API Application" -> "Analytics Platform": "2 relationships" [Kafka, JSON] (summarises lower-level relationships: api-application--event-check, api-application--event-stream)
+- "API Application" -> "Statement Store": "2 relationships" [HTTPS] (summarises lower-level relationships: accounts-summary-controller--download-links, accounts-summary-controller--statement-store)
+- "API Application" -> "Database": "4 relationships" [SQL/TCP, SQL, TCP] (summarises lower-level relationships: security-component--access-log, security-component--database, security-component--sign-in-tables, security-component--user-tables)
+- "API Application" -> "Session Cache": "3 relationships" [Redis protocol] (summarises lower-level relationships: security-component--passcode-keys, security-component--session-cache, security-component--session-keys)
+- "API Application" -> "Mainframe Banking System": "2 relationships" [XML/HTTPS, XML, HTTPS] (summarises lower-level relationships: mainframe-banking-system-facade--mainframe-banking-system, mainframe-banking-system-facade--request-router)
+- "API Application" -> "E-mail System": "2 relationships" [SMTP] (summarises lower-level relationships: e-mail-component--e-mail-system, e-mail-component--relay-rules)
+- "Payments Service" -> "Session Cache": "2 relationships" [Redis protocol] (summarises lower-level relationships: payments-controller--session-cache, payments-controller--session-keys)
+- "Payments Service" -> "Mainframe Banking System": "4 relationships" [MQ] (summarises lower-level relationships: payment-orchestrator--mainframe-banking-system, payment-orchestrator--request-router, payment-validator--mainframe-banking-system, payment-validator--request-router)
+- "Payments Service" -> "Fraud Detection System": "2 relationships" [JSON/HTTPS, JSON, HTTPS] (summarises lower-level relationships: fraud-check-client--fraud-detection-system, fraud-check-client--score-endpoint)
+- "Payments Service" -> "Payment Events": "2 relationships" [Kafka, JSON] (summarises lower-level relationships: event-publisher--payment-events, event-publisher--schema-check)
+- "Notification Service" -> "Payment Events": "3 relationships" [Kafka, JSON] (summarises lower-level relationships: event-listener--failed-messages-topic, event-listener--outcomes-topic, event-listener--payment-events)
+- "Notification Service" -> "E-mail System": "2 relationships" [SMTP] (summarises lower-level relationships: channel-router--e-mail-system, channel-router--relay-rules)
 - "Notification Service" -> "SMS Gateway": "Sends text messages using" [JSON/HTTPS] (summarises lower-level relationships: channel-router--sms-gateway)
 - "Notification Service" -> "Push Notification Service": "Sends push notifications using" [JSON/HTTPS] (summarises lower-level relationships: channel-router--push-notification-service)
-<<<END DATA fence="49efe9d2e1da5702">>>
+- "Statement Job" -> "Mainframe Banking System": "Fetches the month-end file of" [SFTP] (summarises lower-level relationships: batch-fetcher--month-end-extract)
+- "Statement Job" -> "Statement Store": "Stores encrypted statements in" [HTTPS] (summarises lower-level relationships: store-uploader--statement-bucket)
+<<<END DATA fence="e3180ddf3a515a52">>>
 
-<<<DATA name="objects" fence="d953348056360341">>>
+<<<DATA name="objects" fence="30cd1712b554b25c">>>
 Object: container single-page-application "Single-Page Application"
 Type: web
+Trade-offs:
+- {"kind":"benefit","text":"Pages change without a round trip to the server."}
+- {"kind":"cost","text":"The first visit loads about 300 KB of script."}
 Characteristics:
 - {"name":"Scalability","rating":5,"driving":true,"note":"Static files served from a CDN"}
 - {"name":"Deployability","rating":4}
 - {"name":"Testability","rating":3}
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
+Usage:
+- users "Personal banking customers", how often "daily", volume "about 28,000 a day"
 Cost: 40 (with children 40)
 - "CDN and static hosting": 40 a month
 
 Object: container mobile-app "Mobile App"
 Type: mobile
+Trade-offs:
+- {"kind":"benefit","text":"One code base for both kinds of phone."}
+- {"kind":"risk","text":"Xamarin gets no more updates; the team has to choose what comes after it."}
 Characteristics:
 - {"name":"Deployability","rating":2,"note":"App-store review delays releases"}
 - {"name":"Testability","rating":2}
 - {"name":"Performance","rating":4}
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
+Usage:
+- users "Personal banking customers", how often "daily", volume "about 12,000 a day"
 Cost: 160 (with children 160)
 - "App store accounts": 10 a month
 - "Device test lab": 150 a month
 
 Object: container web-application "Web Application"
 Type: web
+Trade-offs:
+- {"kind":"cost","text":"A server for files that a content delivery network could serve alone."}
 Characteristics:
 - {"name":"Scalability","rating":3}
 - {"name":"Deployability","rating":3}
 - {"name":"Availability","rating":4,"driving":true}
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
+Usage:
+- users "Personal banking customers", how often "daily", volume "about 28,000 page loads a day"
 Cost: 180 (with children 180)
 - "Cloud Run, 2 instances": 180 a month
 
@@ -333,16 +349,33 @@ Cost: 540 (with children 540)
 
 Object: container statement-store "Statement Store"
 Type: storage
+Trade-offs:
+- {"kind":"benefit","text":"Files cost little to keep, and nobody has to run a server."}
+- {"kind":"cost","text":"A statement with a mistake stays; a corrected one is stored beside it."}
 Characteristics:
 - {"name":"Availability","rating":5}
 - {"name":"Security","rating":4,"driving":true}
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
+Usage:
+- users "Personal banking customers", how often "monthly", volume "about 9,000 downloads a month"
 Cost: 500 (with children 500)
 - "Object storage, 18 TB": 410 a month
 - "Requests and transfer": 90 a month
 
 Object: container statement-job "Statement Job"
+Type: pipeline
+Trade-offs:
+- {"kind":"benefit","text":"Every step can be run alone on one account, to look for a mistake."}
+- {"kind":"cost","text":"Three hours for all customers, one after the other."}
+Characteristics:
+- {"name":"Testability","rating":4,"note":"Each step is a plain function"}
+- {"name":"Fault tolerance","rating":3,"note":"Starts again from the failed step"}
+- {"name":"Performance","rating":2,"note":"One account after the other"}
 Needed stars it takes from internet-banking-system, having none of its own: Availability 4.5, Security 4.5, Scalability 4, Extensibility 4
+Usage:
+- users "Personal banking customers", how often "monthly", volume "about 310,000 statements a run"
+Cost: 25 (with children 25)
+- "Compute, three hours a month": 25 a month
 
 Object: system monitoring-platform "Monitoring Platform" (external)
 Type: cloud
@@ -368,20 +401,27 @@ Cost: 9500 (with children 9500)
 
 Object: system e-mail-system "E-mail System"
 Type: cloud
+Trade-offs:
+- {"kind":"benefit","text":"One place signs and keeps every e-mail to a customer."}
 Characteristics:
 - {"name":"Availability","rating":4}
-Cost: 120 (with children 120)
+Usage:
+- users "Notification Service, API Application and all staff", how often "continuous", volume "about 90,000 e-mails a day"
+Cost: 120 (with children 400)
 - "E-mail licences": 120 a month
 
 Object: system fraud-detection-system "Fraud Detection System"
 Type: service
+Trade-offs:
+- {"kind":"benefit","text":"A payment is checked before the money leaves."}
+- {"kind":"risk","text":"A strict rule holds honest payments too; about one in ten held payments is fraud."}
 Characteristics:
 - {"name":"Performance","rating":4,"driving":true,"note":"Scores in under 100 ms"}
 - {"name":"Availability","rating":4,"driving":true}
 - {"name":"Evolvability","rating":3,"note":"Model retrained monthly"}
 Usage:
 - users "Fraud analysts", how often "continuous", volume "about 300 held payments a day"
-Cost: 6800 (with children 6800)
+Cost: 6800 (with children 9300)
 - "Scoring licence": 6800 a month
 
 Object: system sms-gateway "SMS Gateway" (external)
@@ -416,16 +456,15 @@ Stages:
 - "Render PDF statements" [TypeScript, Chromium]
 - "Encrypt" [AWS KMS]
 - "Upload to the store" [Amazon S3]: One object per account per month.
-<<<END DATA fence="d953348056360341">>>
+<<<END DATA fence="30cd1712b554b25c">>>
 
-<<<DATA name="findings" fence="9d15ab063a29ae58">>>
+<<<DATA name="findings" fence="10012112bfd1e4e3">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
 
 - "No decision is about \"Mobile App\"", found by the check "Containers have a decision behind them", about mobile-app
-- "No decision is about \"Single-Page Application\"", found by the check "Containers have a decision behind them", about single-page-application
-<<<END DATA fence="9d15ab063a29ae58">>>
+<<<END DATA fence="10012112bfd1e4e3">>>
 
-<<<DATA name="coupling" fence="28e52ae021146717">>>
+<<<DATA name="coupling" fence="aeeed9a2c686259a">>>
 Figures dP counted from the lines of the model, for each box on the diagram where it is one of the parts. Ca: how many others have a line to it. Ce: how many others it has a line to. Instability: Ce divided by the sum of both, from 0 (others depend on it) to 1 (nothing depends on it). Neither end is good or bad in itself.
 
 - A loop of dependencies, in which each one gets to every other one over the lines: internet-banking-system, mainframe-banking-system, payment-network, push-notification-service
@@ -446,10 +485,11 @@ Figures dP counted from the lines of the model, for each box on the diagram wher
 - container payment-events "Payment Events", Ca 2, Ce 0, instability 0.00
 - container notification-service "Notification Service", Ca 0, Ce 5, instability 1.00
 - container session-cache "Session Cache", Ca 2, Ce 0, instability 0.00
-- container statement-store "Statement Store", Ca 2, Ce 0, instability 0.00
-<<<END DATA fence="28e52ae021146717">>>
+- container statement-store "Statement Store", Ca 3, Ce 0, instability 0.00
+- container statement-job "Statement Job", Ca 0, Ce 2, instability 1.00
+<<<END DATA fence="aeeed9a2c686259a">>>
 
-<<<DATA name="decisions" fence="077abc4142c843bf">>>
+<<<DATA name="decisions" fence="a45fde4370a7c520">>>
 Decision records (cite one by its number):
 
 ### Decision 0001: Keep sessions on the web servers (sticky sessions)
@@ -522,10 +562,34 @@ Decision: Sessions are kept in the Session Cache (Redis). Any server can serve a
 Expected impact: Availability +1, Simplicity -0.5
 Consequences: The Session Cache is now needed for sign-in; it runs with a replica.
 Replaces: 0001
-<<<END DATA fence="077abc4142c843bf">>>
 
-<<<DATA name="notes" fence="859262ed96b25001">>>
+### Decision 0008: Build the web app as a single page with Angular
+Status: accepted (choice)
+Decided by: Digital Channels team
+Date: 2025-02-17
+About: single-page-application, web-application
+Context: The old site loaded a new page for every click. Two of the four developers have used Angular for years.
+Decision: One page in Angular, served by the Web Application. All calls to the bank's services go through its API Client.
+Alternatives:
+- Pages made on the server: Every click waits for the mainframe again.
+- React: As good, but nobody in the team knows it yet.
+Expected impact: Performance +0.5, Deployability +0.5
+Consequences: The first visit loads more. The API has to stay compatible with a page that somebody left open.
+<<<END DATA fence="a45fde4370a7c520">>>
+
+<<<DATA name="notes" fence="51fd55ec07af5f42">>>
 Notes on objects, written by people who edit the model (cite one with kind "note" and the object's ID):
+
+### Note on container single-page-application "Single-Page Application"
+Runs in the customer's browser, so nothing in it is secret.
+Holds no balance after the page is closed.
+
+### Note on container mobile-app "Mobile App"
+New payees can be added in the web app only.
+A release takes about two days, because the app stores look at it first.
+
+### Note on container web-application "Web Application"
+Serves the page and its files. It never sees an account number: the page asks the API Application for those.
 
 ### Note on container api-application "API Application"
 All customer traffic goes through this container.
@@ -544,15 +608,28 @@ Events are keyed by payment ID so all events for one payment arrive in order.
 ### Note on container session-cache "Session Cache"
 Losing the cache signs every customer out; it does not lose data.
 
+### Note on container statement-store "Statement Store"
+Nobody can delete a statement before its seven years are over, an administrator neither.
+
+### Note on container statement-job "Statement Job"
+Ten steps in a row, each in a file of its own. A failed run starts again from the failed step.
+Known issue: the printed closing balance is a cent off for foreign-currency accounts.
+
 ### Note on system monitoring-platform "Monitoring Platform"
 Alerts page the Site Reliability Engineer on call. Every alert links to a runbook.
+
+### Note on system mainframe-banking-system "Mainframe Banking System"
+The balance of record of every account. Changes go live four times a year.
+
+### Note on system e-mail-system "E-mail System"
+Sends for every system of the bank, and holds the mailboxes of the staff.
 
 ### Note on system fraud-detection-system "Fraud Detection System"
 Scores above 0.8 hold the payment for a Fraud Analyst; the customer is told by SMS.
 
 ### Note on relationship mainframe-banking-system--statement-store "Mainframe Banking System → Statement Store: Delivers month-end statements to"
 Runs on the first working day of each month at 01:00 UTC. Takes about three hours for all customers. Known issue: the printed closing balance is a cent off for foreign-currency accounts.
-<<<END DATA fence="859262ed96b25001">>>
+<<<END DATA fence="51fd55ec07af5f42">>>
 
 <<<DATA name="stickies" fence="2192db9b62d1e690">>>
 Sticky notes, written by people who edit the model (cite one with kind "sticky" and its ID):
@@ -562,25 +639,46 @@ Sticky notes, written by people who edit the model (cite one with kind "sticky" 
 See the runbook before changing them.
 <<<END DATA fence="2192db9b62d1e690">>>
 
-<<<DATA name="comment by Sam (architect), not reviewed" fence="bc530fdb5972fc36">>>
+<<<DATA name="comment by Sam (architect), not reviewed" fence="a5d6f7704b9a0bae">>>
 Thread c-0de0000001: a question about the diagram "Internet Banking System — containers" (key containers-internet-banking-system) (open)
-Placed on that diagram, next to container single-page-application "Single-Page Application".
+Placed on that diagram, next to container mobile-app "Mobile App".
 Started by Sam (architect) on 2026-11-10T09:30:00.000Z:
 Should the mobile app call the API Application directly, or go through the gateway?
-<<<END DATA fence="bc530fdb5972fc36">>>
+<<<END DATA fence="a5d6f7704b9a0bae">>>
 
-<<<DATA name="code" fence="d9d5e681574249fd">>>
+<<<DATA name="code" fence="48517b6130e3a911">>>
 File excerpts; values that looked secret are shown as •••
 
-### sample_code/api/mainframe_facade.py (5 lines)
+### sample_code/api/MainframeFacade.java (26 lines)
 ```
-1: """Facade onto the mainframe banking system (XML/HTTPS in production)."""
+1: package bank.api;
 2: 
-3: 
-4: def balances(account_ids: list[str]) -> dict[str, float]:
-5:     return {a: 100.0 for a in account_ids}
+3: import java.math.BigDecimal;
+4: import java.util.List;
+5: import org.springframework.stereotype.Component;
+6: import org.springframework.web.client.RestClient;
+7: 
+8: /** Mainframe Banking System Facade: the one place that knows the mainframe's XML. */
+9: @Component
+10: public class MainframeFacade {
+11:   private final RestClient mainframe;
+12: 
+13:   public MainframeFacade(RestClient.Builder http) {
+14:     this.mainframe = http.baseUrl(System.getenv("MAINFRAME_URL")).build();
+15:   }
+16: 
+17:   /** The balance of each account of a customer. No circuit breaker yet: a slow mainframe makes this call slow. */
+18:   public List<Balance> balances(String customerId) {
+19:     BalanceList reply = mainframe.post().uri("/enquiries").body("<BalanceEnquiry customer=\"" + customerId + "\"/>").retrieve().body(BalanceList.class);
+20:     return reply == null ? List.of() : reply.accounts();
+21:   }
+22: 
+23:   public record Balance(String accountId, String name, BigDecimal available) {}
+24: 
+25:   public record BalanceList(List<Balance> accounts) {}
+26: }
 ```
-<<<END DATA fence="d9d5e681574249fd">>>
+<<<END DATA fence="48517b6130e3a911">>>
 
 <<<DATA name="round" fence="42046b2390119d63">>>
 This round is about the software system "Internet Banking System" (internet-banking-system).

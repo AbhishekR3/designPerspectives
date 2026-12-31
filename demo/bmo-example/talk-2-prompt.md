@@ -8,7 +8,7 @@ This file was written by designPerspectives (dP) for the task `talk`, template `
 
 Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}], "questions": [{"text", "kind", "options", "why": {"text", "cites"}, "about"}]}. Cite only the material in this file; dP checks every cite and holds back statements about the model, code, docs or decisions without a valid one.
 
-Add one more field at the top level of that JSON object: `"dp": "7209385191c1"`. It says which prompt this answers; dP takes it out before it checks the rest.
+Add one more field at the top level of that JSON object: `"dp": "16b9fc3a8e03"`. It says which prompt this answers; dP takes it out before it checks the rest.
 
 If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.
 
@@ -84,14 +84,14 @@ Material for this task follows, in 11 data blocks.
 
 
 
-<<<DATA name="manifest" fence="6b818ccb0e07bb1c">>>
+<<<DATA name="manifest" fence="360746210cbbdf74">>>
 dP wrote this manifest. The data blocks after it hold:
-- subject: 1 item, about 2,369 tokens
-- objects: 6 items, about 378 tokens (budget 23,596 tokens)
+- subject: 1 item, about 2,986 tokens
+- objects: 8 items, about 456 tokens (budget 23,596 tokens)
 - findings: 1 item, about 45 tokens (budget 7,373 tokens)
 - coupling: 6 items, about 203 tokens (budget 4,424 tokens)
 - decisions: 3 items, about 604 tokens (budget 10,323 tokens)
-- notes: 2 items, about 162 tokens (budget 10,323 tokens)
+- notes: 7 items, about 321 tokens (budget 10,323 tokens)
 - code: 8 items, about 1,495 tokens (budget 26,546 tokens)
 - told: 2 items, about 178 tokens (budget 14,747 tokens)
 - bmo-earlier: 3 items, about 174 tokens (budget 5,899 tokens)
@@ -103,9 +103,9 @@ Left out (5):
 - dp.run.url of payments-service — left out on purpose: the address a service runs at
 - dp.sensitive of payments-service — left out on purpose: it may hold secrets, tokens or personal data
 - attached files and Markdown documents — not carried yet: a talk does not read them
-<<<END DATA fence="6b818ccb0e07bb1c">>>
+<<<END DATA fence="360746210cbbdf74">>>
 
-<<<DATA name="subject" fence="ac7cbb05f2a5e878">>>
+<<<DATA name="subject" fence="1be2bf9ac28be99b">>>
 Object: container payments-service "Payments Service"
 Inside: internet-banking-system "Internet Banking System"
 Description: Validates, fraud-checks and submits customer payments, then publishes the outcome.
@@ -137,7 +137,9 @@ Description: Demo: the Internet Banking System example from the C4 model, grown 
 Elements (indented under their parent):
 - system internet-banking-system "Internet Banking System" : Allows customers to view information about their bank accounts, and make payments. (owner "Digital Channels team"; tags Risk=Medium, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud)
   - container single-page-application "Single-Page Application" [JavaScript, Angular] : Provides all of the Internet banking functionality to customers via their web browser. (owner "Digital Channels team"; tags Risk=Low, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud)
+    - component api-client "API Client" [TypeScript, Angular] : The one part of the page that talks to the bank's services. (code sample_code/web-client/api-client.ts, sample_code/web-client/models.ts)
   - container mobile-app "Mobile App" [Xamarin] : Provides a limited subset of the Internet banking functionality to customers via their mobile device. (owner "Mobile team"; tags Risk=Low, Lifecycle=Planned, Tier=Tier 1, Hosting=Third party)
+    - component mobile-api-client "Mobile API Client" [C#] : Calls the same services as the web app, with the session from the phone. (code sample_code/mobile/ApiClient.cs)
   - container payments-service "Payments Service" [TypeScript, Node.js] : Validates, fraud-checks and submits customer payments, then publishes the outcome. (owner "Payments team"; tags Tier=Tier 1, Hosting=Cloud, Risk=High, Lifecycle=Live)
     - component payments-controller "Payments Controller" [Express] : Accepts payment requests, checks the session and returns the payment's status. (code sample_code/payments/controller.ts, sample_code/payments/session.ts, sample_code/payments/types.ts)
     - component payment-orchestrator "Payment Orchestrator" [TypeScript] : Runs each payment through validation, fraud check and submission, and records the outcome. (code sample_code/payments/orchestrator.ts, sample_code/payments/mainframe.ts, sample_code/payments/types.ts)
@@ -145,9 +147,15 @@ Elements (indented under their parent):
     - component fraud-check-client "Fraud Check Client" [TypeScript] : Asks the Fraud Detection System for a risk score, with a 300 ms timeout. (code sample_code/payments/fraud-client.ts, sample_code/payments/types.ts)
     - component event-publisher "Event Publisher" [KafkaJS] : Publishes payment outcomes to the Payment Events topic. (code sample_code/payments/publisher.ts, sample_code/payments/types.ts)
   - container payment-events "Payment Events" [Kafka] : Topic carrying payment outcomes (completed, rejected, held for review) to other services. (owner "Platform team"; tags Tier=Tier 1, Hosting=Cloud, Risk=Medium, Lifecycle=Live)
+    - component schema-check "Schema Check" [TypeScript, JSON Schema] : Refuses a message that does not fit the schema, before any consumer sees it. (code sample_code/events/schema_check.ts, sample_code/payments/events.schema.json)
   - container session-cache "Session Cache" [Redis] : Holds active sessions and one-time passcodes with a short time-to-live. (owner "Platform team"; tags Tier=Tier 1, Hosting=Cloud, Risk=Medium, Lifecycle=Live)
+    - component session-keys "Session Keys" [Redis] : One key per signed-in customer, gone after 15 minutes without a request. (code sample_code/session-cache/sessions.yaml)
 - system mainframe-banking-system "Mainframe Banking System" : Stores all of the core banking information about customers, accounts, transactions, etc. (owner "Core Banking team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+  - container message-gateway "Message Gateway" [IBM MQ, CICS] : The one door to the mainframe: takes requests in XML, MQ and ISO 8583, and starts the program for each. (owner "Core Banking team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+    - component request-router "Request Router" [COBOL] : Reads the kind of a request and starts the program for it. (code sample_code/mainframe/gateway/MSGROUTE.cbl)
 - system fraud-detection-system "Fraud Detection System" : Scores every outgoing payment for fraud risk in real time and queues suspicious ones for review. (owner "Financial Crime team"; tags Tier=Tier 1, Hosting=On-premises, Risk=High, Lifecycle=Live)
+  - container scoring-api "Scoring API" [Python, FastAPI] : Gives each payment a score from 0 to 1 while the customer waits. (owner "Financial Crime team"; tags Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=On-premises)
+    - component score-endpoint "Score Endpoint" [Python, FastAPI] : Takes one payment, asks the rules and the model, and answers with the higher score. (code sample_code/fraud/scoring/score_endpoint.py, sample_code/fraud/scoring/rules_client.py)
 - system monitoring-platform "Monitoring Platform" (external) : Collects metrics, logs and traces from every service, evaluates alert rules and pages the on-call engineer. (owner "Platform team"; tags Tier=Tier 2, Hosting=Third party, Risk=Low, Lifecycle=Live)
 
 Also in the model, with no relationship with payments-service:
@@ -172,29 +180,44 @@ Also in the model, with no relationship with payments-service:
 Relationships (ID: source -> target, what flows [technology]):
 - internet-banking-system--mainframe-banking-system internet-banking-system -> mainframe-banking-system "Gets account information from, and makes payments using"
 - single-page-application--payments-controller single-page-application -> payments-controller "Makes API calls to" [JSON/HTTPS] (contract: OpenAPI file sample_code/payments/openapi.json)
+- api-client--payments-service api-client -> payments-service "Sends payments to" [JSON, HTTPS]
 - mobile-app--payments-controller mobile-app -> payments-controller "Makes API calls to" [JSON/HTTPS]
+- mobile-api-client--payments-service mobile-api-client -> payments-service "Sends payments to" [JSON, HTTPS]
 - payments-service--monitoring-platform payments-service -> monitoring-platform "Sends metrics, logs and traces to" [OpenTelemetry]
 - payments-controller--session-cache payments-controller -> session-cache "Looks up session tokens in" [Redis protocol]
 - payments-controller--payment-orchestrator payments-controller -> payment-orchestrator "Hands each payment to"
+- payments-controller--session-keys payments-controller -> session-keys "Looks up the customer of a session in" [Redis protocol]
 - payment-orchestrator--payment-validator payment-orchestrator -> payment-validator "Validates the payment using"
 - payment-orchestrator--fraud-check-client payment-orchestrator -> fraud-check-client "Checks fraud risk using" when "instant-low-value = off; always on for payments of £30 or more"
 - payment-orchestrator--mainframe-banking-system payment-orchestrator -> mainframe-banking-system "Submits approved payments to" [MQ]
 - payment-orchestrator--event-publisher payment-orchestrator -> event-publisher "Records the outcome with"
+- payment-orchestrator--request-router payment-orchestrator -> request-router "Sends approved payments through" [MQ]
 - payment-validator--mainframe-banking-system payment-validator -> mainframe-banking-system "Checks the available balance with" [MQ]
+- payment-validator--request-router payment-validator -> request-router "Asks for the available balance through" [MQ]
 - fraud-check-client--fraud-detection-system fraud-check-client -> fraud-detection-system "Requests a risk score from" [JSON/HTTPS]
+- fraud-check-client--score-endpoint fraud-check-client -> score-endpoint "Asks for a score from" [JSON, HTTPS]
 - event-publisher--payment-events event-publisher -> payment-events "Publishes payment outcomes to" [Kafka, JSON] (data: creates "payment.outcomes") (contract: JSON Schema file sample_code/payments/events.schema.json, message)
+- event-publisher--schema-check event-publisher -> schema-check "Has each outcome checked by" [Kafka, JSON]
 
 Tag groups (name: values):
 - Risk: Low, Medium, High
 - Lifecycle: Planned, Live, Deprecated
 - Tier: Tier 1, Tier 2, Tier 3
 - Hosting: Cloud, On-premises, Third party
-<<<END DATA fence="ac7cbb05f2a5e878">>>
+<<<END DATA fence="1be2bf9ac28be99b">>>
 
-<<<DATA name="objects" fence="2279ac7fca45f73b">>>
+<<<DATA name="objects" fence="f78e89dfe283e5ab">>>
+Object: component event-publisher "Event Publisher"
+Characteristics:
+- {"name":"Fault tolerance","rating":3,"note":"A failed send is tried again by the client library"}
+
 Object: component fraud-check-client "Fraud Check Client"
 Characteristics:
 - {"name":"Fault tolerance","rating":3,"note":"Timeout and fallback score, no retry"}
+
+Object: component payment-validator "Payment Validator"
+Characteristics:
+- {"name":"Testability","rating":5,"note":"No state, one function"}
 
 Object: component payment-orchestrator "Payment Orchestrator"
 Characteristics:
@@ -231,7 +254,7 @@ Technology: Kafka, JSON
 Kind: async-message
 Data it accesses: creates "payment.outcomes"
 Contract: JSON Schema file sample_code/payments/events.schema.json, message
-<<<END DATA fence="2279ac7fca45f73b">>>
+<<<END DATA fence="f78e89dfe283e5ab">>>
 
 <<<DATA name="findings" fence="813dc586abe90145">>>
 What dP's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):
@@ -290,16 +313,31 @@ Consequences: A schema change to the accounts tables must be checked with the pa
 Compliance: `data/several-writers` (One container writes each piece of data): no table of the Database is written by two containers. dP sees only the tables and data letters that the model has, so the payments team still checks each change of the schema.
 <<<END DATA fence="c124097207b48b50">>>
 
-<<<DATA name="notes" fence="3df8c20cd09098c6">>>
+<<<DATA name="notes" fence="b54db861abe19b8d">>>
 Notes on objects, written by people who edit the model (cite one with kind "note" and the object's ID):
 
 ### Note on container payments-service "Payments Service"
 Split out of the API Application in 2025 so payments can be released on their own schedule.
 Every request carries an idempotency key; a retried request returns the first outcome instead of paying twice.
 
+### Note on component event-publisher "Event Publisher"
+One message per outcome, with the payment's ID as its key.
+
+### Note on component fraud-check-client "Fraud Check Client"
+Goes on with a score of 0.5 when none comes within 300 ms.
+
+### Note on component payment-validator "Payment Validator"
+The daily limit is 25,000 pounds.
+
+### Note on component payment-orchestrator "Payment Orchestrator"
+Holds a payment from a fraud score of 0.8 on. The order of the steps is the order of the file.
+
+### Note on component payments-controller "Payments Controller"
+Answers 202 for a payment that was taken and 422 for one that was refused.
+
 ### Note on relationship fraud-check-client--fraud-detection-system "Fraud Check Client → Fraud Detection System: Requests a risk score from"
 If no score arrives within 300 ms the payment is scored 0.5 and continues; this is logged and alerted on when it exceeds 1% of payments.
-<<<END DATA fence="3df8c20cd09098c6">>>
+<<<END DATA fence="b54db861abe19b8d">>>
 
 <<<DATA name="code" fence="17cd966d19549962">>>
 File excerpts; values that looked secret are shown as •••

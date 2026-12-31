@@ -1,0 +1,14 @@
+{
+  "id": "k-0de0000008",
+  "kind": "task",
+  "section": "My items",
+  "text": "Add up the exact amounts and round once, so the closing balance is right for foreign currencies.",
+  "status": "open",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "currency-converter"
+  },
+  "author": "Tom Becker",
+  "at": "2026-11-18T16:45:00.000Z"
+}

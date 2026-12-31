@@ -122,6 +122,7 @@ export const test = plain.extend<{
   sampleDraft: boolean;
   sampleNotes: boolean;
   sampleRecords: boolean;
+  shippedDemo: boolean;
   bmoFake: BmoFakeOption | null;
   outsideStatus: OutsideStatusOption;
   loopbackCalls: boolean;
@@ -134,6 +135,8 @@ export const test = plain.extend<{
   /** Start the server as `dp serve` does on a loopback address with no other host allowed: it may then accept a repository's programs for commits (`AppOptions.localAdmin`). */
   localAdmin: [false, { option: true }],
   project: ["demo", { option: true }],
+  /** The demo as people get it (`demo/`), with everything in it, in place of the frozen bank that the other tests are written against (`demo/bmo-eval/bank/`). */
+  shippedDemo: [false, { option: true }],
   /** Keep the demo's shipped sample draft (default: left out, so tests start with no drafts). */
   sampleDraft: [false, { option: true }],
   /** Keep the demo's shipped sticky notes and comment thread (default: left out, so tests count their own; kept with `sampleDraft`, which was made from a model that has them). */
@@ -146,13 +149,13 @@ export const test = plain.extend<{
   users: [null, { option: true }],
   /** Plug a fake BMO backend into the server (code, not a request or a setting): `test.use({ bmoFake: { answers: { explain: "text" } } })`. Null: BMO is as the settings say (on, handoff: no LLM). */
   bmoFake: [null, { option: true }],
-  server: async ({ project, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener, loopbackCalls, localAdmin }, use, testInfo) => {
+  server: async ({ project, shippedDemo, readOnly, users, sampleDraft, sampleNotes, sampleRecords, bmoFake, outsideStatus, opener, loopbackCalls, localAdmin }, use, testInfo) => {
     testInfo.skip(staticDir() === null, "UI not built (run `npm ci && npm run build` in ui/)");
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-"));
-    initProject(root, { demo: project === "demo", from: BANK_DIR });
-    if (!sampleDraft) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
-    if (!sampleRecords) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(root, "architecture", sub), { recursive: true, force: true });
-    if (project === "demo" && !sampleNotes && !sampleDraft) {
+    initProject(root, { demo: project === "demo", ...(shippedDemo ? {} : { from: BANK_DIR }) });
+    if (!sampleDraft && !shippedDemo) fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
+    if (!sampleRecords && !shippedDemo) for (const sub of ["checklist", "reference"]) fs.rmSync(path.join(root, "architecture", sub), { recursive: true, force: true });
+    if (project === "demo" && !sampleNotes && !sampleDraft && !shippedDemo) {
       fs.rmSync(path.join(root, "architecture", "comments"), { recursive: true, force: true });
       const file = path.join(root, "architecture", "workspace.json");
       const ws = readWorkspace(file);

@@ -1,0 +1,14 @@
+{
+  "id": "k-0de0000007",
+  "kind": "assumption",
+  "section": "My items",
+  "text": "The mainframe answers a balance enquiry within 200 ms, also on the last day of the month.",
+  "status": "open",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "message-gateway"
+  },
+  "author": "Priya Shah",
+  "at": "2026-11-05T12:00:00.000Z"
+}

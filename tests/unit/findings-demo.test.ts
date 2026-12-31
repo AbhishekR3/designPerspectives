@@ -3,10 +3,10 @@
 import { describe, expect, it } from "vitest";
 import { checkProject } from "../../src/core/cliReports.js";
 import { Project } from "../../src/core/project.js";
-import { demoDir } from "./helpers.js";
+import { shippedDemoDir } from "./helpers.js";
 
 describe("the demo's findings", () => {
-  const r = checkProject(new Project(demoDir({ withSampleDraft: true, withSampleNotes: true, withSampleRecords: true, withSampleAttachments: true })));
+  const r = checkProject(new Project(shippedDemoDir()));
 
   it("has the mainframe as a bottleneck candidate and the loop of four systems, both acknowledged with a reason", () => {
     const answered = r.findings.filter((f) => f.acknowledged);
@@ -20,7 +20,7 @@ describe("the demo's findings", () => {
 
   it("has no other than three containers without a decision, which are hints", () => {
     const open = r.findings.filter((f) => !f.acknowledged);
-    expect(open.map((f) => [f.rule, f.severity, f.target])).toEqual(["single-page-application", "mobile-app", "event-stream"].map((id) => ["structure/no-decision", "info", { type: "element", id }]));
+    expect(open.map((f) => [f.rule, f.severity, f.target])).toEqual(["mobile-app", "event-stream", "review-app"].map((id) => ["structure/no-decision", "info", { type: "element", id }]));
   });
 
   it("checks clean, strictly too", () => {

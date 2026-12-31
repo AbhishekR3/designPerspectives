@@ -1,0 +1,19 @@
+{
+  "id": "k-0de0000005",
+  "kind": "question",
+  "section": "My items",
+  "text": "Who gets told when the month-end file does not come?",
+  "status": "done",
+  "source": "person",
+  "target": {
+    "type": "element",
+    "id": "batch-fetcher"
+  },
+  "answer": "The payments team is paged after an hour. The runbook of the Statement Job says what to do.",
+  "answeredBy": "Ana Lima",
+  "answeredAt": "2026-11-04T15:20:00.000Z",
+  "author": "Tom Becker",
+  "at": "2026-11-02T08:40:00.000Z",
+  "doneBy": "Ana Lima",
+  "doneAt": "2026-11-04T15:20:00.000Z"
+}
