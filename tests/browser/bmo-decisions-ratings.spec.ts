@@ -40,7 +40,7 @@ async function askRatings(page: Page): Promise<void> {
 test.describe("with a fake BMO", () => {
   test.use({ bmoFake: { answers: { "check-decisions": DECISIONS, "propose-ratings": RATINGS } } });
 
-  test("the Decisions page says what dp's rules find for each accepted decision", async ({ page, server }) => {
+  test("the Decisions page says what dP's rules find for each accepted decision", async ({ page, server }) => {
     await send(server, "PUT", "/decisions/0005", { compliance: "Checked by `structure/cycle`.", affects: [] });
     await send(server, "PUT", "/decisions/0007", { compliance: "Checked by structure/bottleneck.", affects: [] });
     await send(server, "PUT", "/decisions/0003", { compliance: "Checked by structure/frontend-database." });
@@ -52,36 +52,36 @@ test.describe("with a fake BMO", () => {
     await go(page, "decisions/0005");
     const followed = page.getByTestId("decision-followed");
     const said = followed.getByTestId("decision-followed-dp");
-    await expect(said).toHaveText(/dp's own check:\s+Possibly violated: dp found 1 finding\./);
+    await expect(said).toHaveText(/dP's own check:\s+Possibly violated: dP found 1 finding\./);
     await expect(followed.getByTestId("decision-followed-findings").locator("li")).toHaveCount(1);
     await expect(page.getByTestId("decision-record").getByTestId("decision-violated")).toBeVisible();
     await expect(page.getByTestId("decision-0005").getByTestId("decision-violated")).toBeVisible();
 
     await page.getByTestId("decision-0007").click();
-    await expect(said).toContainText("What dp found here is acknowledged.");
+    await expect(said).toContainText("What dP found here is acknowledged.");
     await expect(page.getByTestId("decision-0007").getByTestId("decision-violated")).toHaveCount(0);
 
     await page.getByTestId("decision-0003").click();
-    await expect(said).toContainText("dp's checks found nothing, which does not prove that the decision is followed.");
+    await expect(said).toContainText("dP's checks found nothing, which does not prove that the decision is followed.");
 
     await page.getByTestId("decision-0002").click();
     await expect(said).toContainText("Not checked");
     await expect(followed).toContainText("is switched off in this project, so it did not run.");
 
     await page.getByTestId("decision-0006").click();
-    await expect(followed).toContainText("It names no rule, so dp cannot check it. Add one under Compliance.");
+    await expect(followed).toContainText("It names no rule, so dP cannot check it. Add one under Compliance.");
   });
 
-  test("a rule is added in the editor, a typed ID is confirmed, and dp is asked again after the save", async ({ page }) => {
+  test("a rule is added in the editor, a typed ID is confirmed, and dP is asked again after the save", async ({ page }) => {
     await go(page, "decisions/0005");
     await openPart(page, "compliance");
     await page.getByTestId("decision-add-rule").selectOption("structure/cycle");
     await expect(page.getByTestId("decision-compliance")).toHaveValue(/`structure\/cycle` \(No loops of dependencies\)$/);
-    await expect(page.getByTestId("decision-rules-named")).toHaveText("dp checks: One container writes each piece of data, No loops of dependencies");
+    await expect(page.getByTestId("decision-rules-named")).toHaveText("dP checks: One container writes each piece of data, No loops of dependencies");
     await page.getByTestId("decision-compliance").fill("See src/structure/cycle.");
-    await expect(page.getByTestId("decision-rules-named")).toHaveText("dp finds no rule in this text.");
+    await expect(page.getByTestId("decision-rules-named")).toHaveText("dP finds no rule in this text.");
     await page.getByTestId("decision-compliance").fill("Checked by structure/cycle.");
-    await expect(page.getByTestId("decision-rules-named")).toHaveText("dp checks: No loops of dependencies");
+    await expect(page.getByTestId("decision-rules-named")).toHaveText("dP checks: No loops of dependencies");
     await page.getByTestId("decision-save").click();
     await expect(page.getByTestId("decision-followed-dp")).toBeVisible();
   });
@@ -109,7 +109,7 @@ test.describe("with a fake BMO", () => {
     await expect(page.getByTestId("review-ask-bmo-decisions")).toHaveAttribute("aria-disabled", "true");
   });
 
-  test("a decision whose parts are gone can be asked about for any part, and dp says why it could not check it", async ({ page, server }) => {
+  test("a decision whose parts are gone can be asked about for any part, and dP says why it could not check it", async ({ page, server }) => {
     const folder = path.join(server.root, "architecture", "decisions");
     const file = path.join(
       folder,

@@ -511,7 +511,7 @@ describe("too long for the model", () => {
     await refused(c.post(`${LIST}/${conv.id}/plan`, {}), 409, /nothing to plan again/);
   });
 
-  it("an answer dp cannot use, and a backend that fails, are noted by their kind only", async () => {
+  it("an answer dP cannot use, and a backend that fails, are noted by their kind only", async () => {
     let answer: FakeAnswer = "no JSON here";
     const { c } = await start(8192, { answer: (req) => (typeof answer === "function" ? answer(req) : answer) });
     const { id } = await split(c);
@@ -663,7 +663,7 @@ describe("while an answer is on its way", () => {
     expect(backend.calls).toHaveLength(1);
   });
 
-  it("a plan the person gave up while dp made it is not stored", async () => {
+  it("a plan the person gave up while dP made it is not stored", async () => {
     const { c } = await start();
     const stop = new AbortController();
     const plan = c.app.request(LIST, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(WIDE), signal: stop.signal });
@@ -918,7 +918,7 @@ describe("a turn handed to the person's own agent", () => {
     expect(files(dir)).toEqual([]);
   });
 
-  it("an answer dp cannot use keeps the files, so the agent can try again", async () => {
+  it("an answer dP cannot use keeps the files, so the agent can try again", async () => {
     const { c, dir } = await start();
     const { id } = await split(c);
     const body = { conversation: id, turn: 1 };

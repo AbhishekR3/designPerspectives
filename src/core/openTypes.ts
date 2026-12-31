@@ -46,18 +46,18 @@ export { OPEN_BUILT_IN, NEVER_GROUPS, NEVER_OPEN, SOURCE_TEXT, PICK_TEXT, extOf,
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export const NO_FILE = "There is no file at that path on this computer.";
-export const A_FOLDER = "That path is a folder, not a file, so dp will not open it.";
-export const AN_APP = "That path is an application (.app), not a document, so dp will not open it.";
-export const NOT_PLAIN = "That path is not a plain file (a device, a pipe or a socket), so dp will not open it.";
-export const RUNNABLE = "The file can be run as a program, so dp will not open it.";
-export const ODD_PATH = "The file's real path holds a character dp does not pass to the program that opens files (a control character, $ or `), so dp will not open it.";
+export const A_FOLDER = "That path is a folder, not a file, so dP will not open it.";
+export const AN_APP = "That path is an application (.app), not a document, so dP will not open it.";
+export const NOT_PLAIN = "That path is not a plain file (a device, a pipe or a socket), so dP will not open it.";
+export const RUNNABLE = "The file can be run as a program, so dP will not open it.";
+export const ODD_PATH = "The file's real path holds a character dP does not pass to the program that opens files (a control character, $ or `), so dP will not open it.";
 
 /** The absolute path a stored local path names: `~/` is this account's home folder. Text checks first (util.ts). */
 export function localTarget(stored: string, home: string = os.homedir()): string {
   const why = localPathProblem(stored, "the file");
   if (why) throw new ModelError(why);
   if (stored.startsWith("~/")) {
-    if (!home || !path.isAbsolute(home)) throw new ModelError("dp cannot tell this account's home folder, so it cannot find a path that starts with ~/.");
+    if (!home || !path.isAbsolute(home)) throw new ModelError("dP cannot tell this account's home folder, so it cannot find a path that starts with ~/.");
     return path.join(home, stored.slice(2));
   }
   return path.resolve(stored);
@@ -84,7 +84,7 @@ export function realLocalFile(stored: string, home?: string): { real: string; st
   return { real, stat };
 }
 
-export const CHANGED_WHILE_CHECKED = "The file changed while dp checked it, so dp did not open it. Try again.";
+export const CHANGED_WHILE_CHECKED = "The file changed while dP checked it, so dP did not open it. Try again.";
 
 /** True if `abs` still leads to the very file that was checked (the same real path, device and inode, still a plain file):
  *  asked just before the opener starts, so a file swapped for another while dp checked it is not opened. */
@@ -115,8 +115,8 @@ export function runnableProblem(real: string, stat: fs.Stats, platform: "darwin"
 /** How many bytes from the start of a file the content check reads. */
 const HEAD_BYTES = 4096;
 
-export const PROGRAM_INSIDE = "The file holds a program, whatever its name says, so dp will not open it.";
-export const SCRIPT_INSIDE = "The file starts as a script or a shortcut (#! or [Desktop Entry]), whatever its name says, so dp will not open it.";
+export const PROGRAM_INSIDE = "The file holds a program, whatever its name says, so dP will not open it.";
+export const SCRIPT_INSIDE = "The file starts as a script or a shortcut (#! or [Desktop Entry]), whatever its name says, so dP will not open it.";
 
 const startsWith = (b: Buffer, bytes: readonly number[], at = 0): boolean => b.length >= at + bytes.length && bytes.every((x, i) => b[at + i] === x);
 
@@ -213,7 +213,7 @@ export function openProblem(stored: string, real: string, stat: fs.Stats, o: { a
   const allowed = openableTypes(o.added);
   if (!allowed.includes(ext)) {
     const what = ext ? `.${ext} files` : "a file without an extension";
-    return `dp opens only these types of file here: ${allowed.join(", ")}. It does not open ${what}; someone who manages this project can add a type on this computer.`;
+    return `dP opens only these types of file here: ${allowed.join(", ")}. It does not open ${what}; someone who manages this project can add a type on this computer.`;
   }
   return runnableProblem(real, stat, o.platform) ?? contentProblem(real, "document");
 }
@@ -226,7 +226,7 @@ export function sourceOpenProblem(given: string, real: string, stat: fs.Stats, p
     if (never) return never;
   }
   const ext = extOf(real);
-  if (!SOURCE_TEXT.includes(ext)) return `"Open in your editor" opens only source and data files (${SOURCE_TEXT.join(", ")}). This one stays in dp's viewer.`;
+  if (!SOURCE_TEXT.includes(ext)) return `"Open in your editor" opens only source and data files (${SOURCE_TEXT.join(", ")}). This one stays in dP's viewer.`;
   return runnableProblem(real, stat, platform) ?? contentProblem(real, "source");
 }
 
@@ -242,7 +242,7 @@ const LIST: HereList = { file: OPEN_TYPES_FILE, record: "open-types-accepted.jso
 export const MAX_ADDED_TYPES = 50;
 
 /** What the answer says when the added types in the file were not set on this computer. */
-export const NOT_SET_HERE = `The added open types in ${OPEN_TYPES_REL} were not set on this computer, so dp ignores them. Save the list here to use them.`;
+export const NOT_SET_HERE = `The added open types in ${OPEN_TYPES_REL} were not set on this computer, so dP ignores them. Save the list here to use them.`;
 
 /** Why `ext` cannot be added (a sentence), or null. `ext` is as given: it must already be lower case. */
 function addedProblem(ext: string): string | null {
@@ -307,7 +307,7 @@ export function openTypesState(projectRoot: string, dir?: string): OpenTypesList
   try {
     recorded = recordedHash(projectRoot, LIST, dir);
   } catch (e) {
-    return { ...base, added: f.added, accepted: false, problem: `dp ignores the added open types: ${(e as Error).message}` };
+    return { ...base, added: f.added, accepted: false, problem: `dP ignores the added open types: ${(e as Error).message}` };
   }
   const accepted = recorded === f.hash;
   return { ...base, added: f.added, accepted, problem: accepted ? null : NOT_SET_HERE };

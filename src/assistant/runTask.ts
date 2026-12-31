@@ -476,7 +476,7 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
   }
   if (b.entries !== undefined) {
     if (task !== "antipattern-review") throw new ModelError('"entries" is only for the task "antipattern-review".');
-    out.entries = parseAsked(b.entries, "entries", ENTRY, 'a problem of dp\'s list ("list:<key>") or a reference note ("note:<slug>")');
+    out.entries = parseAsked(b.entries, "entries", ENTRY, 'a problem of dP\'s list ("list:<key>") or a reference note ("note:<slug>")');
   }
   if (b.decisions !== undefined) {
     if (task !== "check-decisions") throw new ModelError('"decisions" is only for the task "check-decisions".');
@@ -2375,7 +2375,7 @@ function askedProblems(sel: Selectors, notes: ReadonlyMap<string, ReferenceEntry
       const item = listEntry(id);
       if (!row || !item)
         throw new ModelError(
-          `dp's list has no problem "${id}". It has: ${listRows()
+          `dP's list has no problem "${id}". It has: ${listRows()
             .map((r) => r.from.id)
             .join(", ")}.`,
         );
@@ -2478,7 +2478,7 @@ function planReview(
     const d = of.get(from.id);
     const about = d ? decisionPart(idx, d) : scope.unchecked.length ? { scope: { type: "project" as const }, reasons: [] } : undefined;
     // A person can ask about any decision; one about another part has nothing here that dp could find.
-    const elsewhere = d && !decisionsFor([d], idx, scope).length ? ["The decision is not about this part of the design, so dp did not check it here."] : [];
+    const elsewhere = d && !decisionsFor([d], idx, scope).length ? ["The decision is not about this part of the design, so dP did not check it here."] : [];
     // What is gone from the version may be hidden in another one, so it is not named to a person with a rule.
     const gone = about?.reasons.length && env.sight ? [HIDDEN_NOT_CHECKED] : (about?.reasons ?? []);
     return check(from, rulesFor(from), about && { ...about, reasons: [...gone, ...elsewhere, ...scope.unchecked] });
@@ -2538,7 +2538,7 @@ function planReview(
 // ------------------------------------------------------------------ a round of a talk (Wave 20)
 
 const TALK_WHICH = 'Say which part to talk about ("element": the ID of a software system, a container or a component).';
-export const NO_TALK_AS_IS = '"sendAsIs": "all" is not taken for a round of a talk: what BMO answers is stored, so dp has to know which values it was sent.';
+export const NO_TALK_AS_IS = '"sendAsIs": "all" is not taken for a round of a talk: what BMO answers is stored, so dP has to know which values it was sent.';
 const TALK_NOT_READ: LeftOut = { what: "attached files and Markdown documents", reason: "not carried yet: a talk does not read them" };
 
 /** What kind of part a round is about; a system when there is none to tell, which its plan then refuses. */
@@ -2616,14 +2616,14 @@ function importContext(env: BmoEnv, idx: Index, id: string, rules: ReturnType<ty
   const none = (reason: string) => ({ items: [], leftOut: [{ what: "what people wrote in the guided import", reason, block: "person-context" as const }] });
   if (env.sight) return { items: [], leftOut: [] };
   const { file, problem } = readInterview(env.project.root);
-  if (problem) return none("not opened: dp could not read it");
+  if (problem) return none("not opened: dP could not read it");
   const kind = idx.kindOf(id);
   const section = kind === "component" ? `c3:${idx.parentOf(id)}` : kind === "container" ? "c2" : "c1";
   // The general texts and their files need no plan of the questions, so no scan is read.
   const said = interviewForPrompt({ problem: null, file, inputs: null, plan: null }, section);
   const answers = Object.keys(file.answers).length ? [ANSWERS_NOT_READ] : [];
   if (!said.contexts.length && !said.files.length && !said.local.length) return { items: [], leftOut: answers };
-  if ("problem" in rules) return none("not opened: dp cannot tell which files are closed");
+  if ("problem" in rules) return none("not opened: dP cannot tell which files are closed");
   const whole = new Set(code.flatMap((it) => (it.path && it.sent && it.text.startsWith(`### ${it.path} (${it.sent.lines} line`) ? [it.path] : [])));
   const made = personContext({ contexts: said.contexts, files: said.files.map((f) => f.code), local: said.local, gate: rules.gate, inDigest: whole });
   return { items: made.items, leftOut: [...made.leftOut, ...answers] };
@@ -2707,7 +2707,7 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
   const whole = code.find((l) => l.what === "code excerpts");
   if (whole?.reason.startsWith("lens:")) out.push(`No code excerpts: ${whole.reason.slice("lens: ".length)}.`);
   else if (whole?.reason.includes("intake or ignore list"))
-    out.push("No code excerpts: the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.");
+    out.push("No code excerpts: the import intake or ignore list has problems, so dP cannot tell which files are closed. Fix them on the Import page.");
   else if (whole) out.push(`No code excerpts: there is no code to read in ${codeLabel}.`);
   const closed = code.filter((l) => l.what !== "code excerpts" && l.reason.startsWith("not opened")).length;
   const capped = code.filter((l) => l.by === "cap");
@@ -3263,12 +3263,12 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
   if (plan.importPart && !scope.sentValues().complete)
     throw new BmoError(
       "refused",
-      "dp cannot tell one of the values you want to send as it is from the text around it, so it could not keep it out of the stored answer, and the answer of this part has to be stored for the draft. Leave that item masked.",
+      "dP cannot tell one of the values you want to send as it is from the text around it, so it could not keep it out of the stored answer, and the answer of this part has to be stored for the draft. Leave that item masked.",
     );
   if (plan.cards && !scope.sentValues().complete)
     throw new BmoError(
       "refused",
-      `What BMO answers here is added to the questions of the guided import, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. ${
+      `What BMO answers here is added to the questions of the guided import, and everyone in the project can open them, so dP has to keep the values you send as they are out of it. ${
         scope.sendAsIs === "all"
           ? "It cannot do that for all of them at once. Pick the items one by one, or leave them masked."
           : "It cannot tell one of them from the text around it. Leave that item masked."
@@ -3282,7 +3282,7 @@ function localFileShown(f: PickedFile, placed: readonly string[], task: TaskId):
   const shown = { path: f.path, name: f.name, bytes: f.bytes, redactions: f.redactions };
   if (f.key !== null && placed.includes(f.key)) return { ...shown, sent: true };
   const why =
-    f.key === null ? "dp could not check it for secrets" : `it does not fit in this prompt's share for ${task === "import-level" ? "what people wrote and the files they named" : "attached files"}`;
+    f.key === null ? "dP could not check it for secrets" : `it does not fit in this prompt's share for ${task === "import-level" ? "what people wrote and the files they named" : "attached files"}`;
   return { ...shown, sent: false, notSent: why };
 }
 
@@ -3414,7 +3414,7 @@ export class SightChanged extends BmoError {
       "refused",
       what === "answer"
         ? "What you can see in this project changed while BMO answered, so the answer is not shown. Ask again."
-        : "What you can see in this project changed while dp searched the code, so nothing was sent. Ask again.",
+        : "What you can see in this project changed while dP searched the code, so nothing was sent. Ask again.",
     );
     this.name = "SightChanged";
   }

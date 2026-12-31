@@ -359,7 +359,7 @@ describe("a reply to the prompt of another part", () => {
   const RESULT = "/api/import/handoff/result";
   const C1 = { task: "import-level", level: "c1" };
   const C3 = { task: "import-level", level: "c3", container: "orders" };
-  const pasteAgain = (part: string) => `The last prompt dp wrote was for ${part}. Press “Write the prompt” here, then paste this answer again.`;
+  const pasteAgain = (part: string) => `The last prompt dP wrote was for ${part}. Press “Write the prompt” here, then paste this answer again.`;
   const other = async (r: Promise<Res>, detail: string) => {
     const res = await r;
     expect([res.status, res.json()]).toEqual([409, { detail }]);
@@ -397,7 +397,7 @@ describe("a reply to the prompt of another part", () => {
     const { c, dir } = start();
     await ok(c.post(HANDOFF, C2));
     fs.writeFileSync(path.join(dir, "architecture", "import", "handoff", "result.json"), JSON.stringify(WHOLE));
-    const detail = "The last prompt dp wrote was for the containers. Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.";
+    const detail = "The last prompt dP wrote was for the containers. Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.";
     for (const into of [CARDS, {}]) await other(c.post(RESULT, { for: C3, ...into }), detail);
     expect((await ok(c.post(RESULT, { for: C2, ...CARDS }))).cards).toMatchObject({ stored: true, section: "c2" });
   });
@@ -629,7 +629,7 @@ describe("what is refused", () => {
     const body = { ...C2, ...CARDS, sendAsIs: [item] };
     const run = await send(c, body);
     expect(backend.calls[0]!.user).toContain(SECRET);
-    expect(run).toMatchObject({ output: "import-cards", stored: false, section: "c2", reason: expect.stringMatching(/dp does not keep it/) });
+    expect(run).toMatchObject({ output: "import-cards", stored: false, section: "c2", reason: expect.stringMatching(/dP does not keep it/) });
     expect(run.proposal.objects.length).toBeGreaterThan(0);
     expect(fs.existsSync(bmoSuggestionsPath(dir))).toBe(false);
     expect(checks(dir)).toEqual([]);
@@ -741,7 +741,7 @@ describe("what is refused", () => {
     await ok(c.post("/api/import/handoff", C3));
     const { warnings } = (await ok(c.post("/api/import/handoff/result", { text: JSON.stringify(answer), for: C3, ...CARDS }))).cards;
     expect(warnings.map((w: { message: string }) => w.message)).toEqual([
-      expect.stringMatching(/^Left out of the key code: .*index\.ts.* dp did not find "Handle" in the file\.$/),
+      expect.stringMatching(/^Left out of the key code: .*index\.ts.* dP did not find "Handle" in the file\.$/),
       expect.stringMatching(/^Left out of the key code: .*nofile\.ts.* There is no such file\.$/),
     ]);
   });
@@ -874,7 +874,7 @@ describe("the parts of an import on the cards", () => {
 // ---------------------------------------------------------------- files
 
 describe("files on a person's computer", () => {
-  it("are in no prompt that dp writes to disk, and in a direct run only when picked, without a word of where they are", async () => {
+  it("are in no prompt that dP writes to disk, and in a direct run only when picked, without a word of where they are", async () => {
     const files = tmpDir();
     const notes = path.join(files, "on-call.md");
     fs.writeFileSync(notes, "Page the stock lead after 15 minutes.\n");
@@ -903,7 +903,7 @@ describe("files on a person's computer", () => {
     await refused(c.from("10.0.0.5").post("/api/bmo/preview", { ...turn, again: true, localFile: notes }), 403, /./);
   });
 
-  it("the files dp offers for a card are the same with and without what BMO says of it, and a card of BMO's has none", async () => {
+  it("the files dP offers for a card are the same with and without what BMO says of it, and a card of BMO's has none", async () => {
     const booking = [{ path: `${folderOf("booking")}/index.ts`, name: "run" }];
     const said = importFile("c3", [
       folderObject("booking", { keyCode: booking }),

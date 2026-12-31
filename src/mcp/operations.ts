@@ -133,7 +133,7 @@ const OPERATION: { readonly [K in BatchOp["op"]]: Schema } = {
 export const OPERATIONS: Schema = {
   type: "array",
   description:
-    "The changes, made in this order: all of them, or none when one is wrong. An ID is one that dp shows. What an earlier operation of the list adds has no ID yet: give it a `ref`, and use that in its place.",
+    "The changes, made in this order: all of them, or none when one is wrong. An ID is one that dP shows. What an earlier operation of the list adds has no ID yet: give it a `ref`, and use that in its place.",
   minItems: 1,
   maxItems: BATCH_MAX,
   items: { anyOf: Object.values(OPERATION) },

@@ -56,13 +56,13 @@ describe("what stands above the list of changes", () => {
     expect(newsAbout(news)).toBe("Version 1.2.3, released on 2027-01-05.");
   });
   it("says so when the list is of another version than the server's", () => {
-    expect(newsAbout(news, "1.3.0")).toBe("There is no list for dp 1.3.0. This is the newest one, of version 1.2.3, released on 2027-01-05.");
-    expect(newsAbout({ ...news, date: null }, "1.3.0")).toBe("There is no list for dp 1.3.0. This is the newest one, of version 1.2.3.");
+    expect(newsAbout(news, "1.3.0")).toBe("There is no list for dP 1.3.0. This is the newest one, of version 1.2.3, released on 2027-01-05.");
+    expect(newsAbout({ ...news, date: null }, "1.3.0")).toBe("There is no list for dP 1.3.0. This is the newest one, of version 1.2.3.");
   });
 });
 
 describe("the tour", () => {
-  it("the command is one that dp has, in a folder of its own, and never on the port of the page", () => {
+  it("the command is one that dP has, in a folder of its own, and never on the port of the page", () => {
     const serve = program().commands.find((c) => c.name() === "serve")!;
     for (const port of ["", "80", "8765", "8766", "8767", "5173"]) {
       const words = tourCommand(port).split(" ");
@@ -78,7 +78,7 @@ describe("the tour", () => {
     }
   });
 
-  it("the whole of it is the file of the same version of dp", () => {
+  it("the whole of it is the file of the same version of dP", () => {
     expect(tourAddress("1.2.3")).toBe(`${REPOSITORY}/blob/v1.2.3/demo/README.md`);
     expect(tourAddress()).toBe(`${REPOSITORY}/blob/main/demo/README.md`);
     expect(fs.existsSync(new URL("../../demo/README.md", import.meta.url))).toBe(true);
@@ -150,17 +150,17 @@ describe("a report of a problem", () => {
   let lines: Lines;
   beforeAll(() => void (lines = reportLines("1.2.3", "Mozilla/5.0 (X11; Linux x86_64; rv:143.0) Gecko/20100101 Firefox/143.0")));
 
-  it("has two lines: dp's version, or that it is not known, and the kind of browser", () => {
-    expect(lines).toEqual({ version: "dp 1.2.3", environment: "Firefox on Linux" });
-    expect(reportLines(undefined, "").version).toBe("dp, version not known");
+  it("has two lines: dP's version, or that it is not known, and the kind of browser", () => {
+    expect(lines).toEqual({ version: "dP 1.2.3", environment: "Firefox on Linux" });
+    expect(reportLines(undefined, "").version).toBe("dP, version not known");
   });
 
-  it("the address opens a new issue of dp's own repository and holds the headings and those two lines, and nothing else", () => {
+  it("the address opens a new issue of dP's own repository and holds the headings and those two lines, and nothing else", () => {
     const at = new URL(issueAddress(lines));
     expect(`${at.origin}${at.pathname}`).toBe(`${REPOSITORY}/issues/new`);
     expect([...at.searchParams.keys()]).toEqual(["body"]);
     const body = at.searchParams.get("body")!;
-    expect(body.split("\n").filter(Boolean)).toEqual(["## What happened", "## What you expected", "## Steps to reproduce", "1.", "## Version", "dp 1.2.3", "## Environment", "Firefox on Linux"]);
+    expect(body.split("\n").filter(Boolean)).toEqual(["## What happened", "## What you expected", "## Steps to reproduce", "1.", "## Version", "dP 1.2.3", "## Environment", "Firefox on Linux"]);
   });
 
   it("the headings are those of the template for a bug, in its order", () => {

@@ -60,7 +60,7 @@ describe("a review of the main model", () => {
     expect(made.review).toMatchObject({ where: "here", answered: 1 });
     expect(made.review).not.toHaveProperty("draft");
     const { d } = await newDraft();
-    await readElsewhere(d, made, "main", "This review is about the main model: open the main model to see what dp says.");
+    await readElsewhere(d, made, "main", "This review is about the main model: open the main model to see what dP says.");
     await unchangeable(d, made, MAIN);
     await patch(c, made.rows[1]!, { verdict: "not-found" });
   });
@@ -88,7 +88,7 @@ describe("a review of a draft", () => {
     expect(rowFrom(await start(c, { rules: [CYCLE] }), CYCLE).dp.state).toBe("found");
     await ok(c.delete(`/api/reviews/${(await ok(c.get("/api/checklist"))).reviews.find((r: { draft?: unknown }) => !r.draft).id}`));
 
-    const reason = 'This review is about the draft "Split A": open it to see what dp says.';
+    const reason = 'This review is about the draft "Split A": open it to see what dP says.';
     await readElsewhere(c, made, "draft", reason);
     await unchangeable(c, made, DRAFT);
     const other = await newDraft("Another");
@@ -102,7 +102,7 @@ describe("a review of a draft", () => {
     const made = await answeredIn(d);
     await ok(c.patch(`/api/drafts/${id}`, { title: "Split B" }));
     for (const by of [c, d]) expect((await ok(by.get("/api/checklist"))).reviews[0].draft).toEqual({ id, title: "Split B" });
-    await readElsewhere(c, made, "draft", 'This review is about the draft "Split B": open it to see what dp says.');
+    await readElsewhere(c, made, "draft", 'This review is about the draft "Split B": open it to see what dP says.');
     await unchangeable(c, made, 'This design review is about the draft "Split B". Open that draft to change it.');
     await discard(id);
     expect((await ok(c.get("/api/checklist"))).reviews[0]).toMatchObject({ draft: { id, title: "Split A" }, where: "gone" });
@@ -132,7 +132,7 @@ describe("a review of a draft", () => {
     const made = await answeredIn(d);
     if (how === "applied") await ok(c.post(`/api/drafts/${id}/apply`, {}));
     else await discard(id);
-    const reason = 'This review is about the draft "Split A", which was applied or discarded, so dp has nothing to check.';
+    const reason = 'This review is about the draft "Split A", which was applied or discarded, so dP has nothing to check.';
     await readElsewhere(c, made, "gone", reason);
     await unchangeable(c, made, RECORD);
     const { d: other } = await newDraft("Another");
@@ -185,13 +185,13 @@ describe("a deletion of a review", () => {
 });
 
 describe("a git version", () => {
-  it("is not reviewed, and shows the reviews of main without what dp says", async () => {
+  it("is not reviewed, and shows the reviews of main without what dP says", async () => {
     gitCommit(dir, "The shop", "2026-12-01T10:00:00Z");
     const made = await answeredIn(c);
     const old = c.at("ref:HEAD");
     const { files } = await watched(dir, () => refused(old.post("/api/reviews", { scope: { type: "project" }, list: true }), 409, "A git version cannot be reviewed. Open the main model or a draft."));
     expect(files).toEqual([]);
-    await readElsewhere(old, made, "main", "This review is about the main model: open the main model to see what dp says.");
+    await readElsewhere(old, made, "main", "This review is about the main model: open the main model to see what dP says.");
     await unchangeable(old, made, MAIN);
   });
 });

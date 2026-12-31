@@ -17,7 +17,7 @@ export function BmoLocalFilePick({ files, picked, read, onPick }: { files: reado
     <div className="bmo-local-files" data-testid="bmo-local-files">
       <h4>Files on this computer</h4>
       <p className="muted small">
-        Use one referenced text file for this run only. dp reads it now, hides values that look secret, and shows it in the preview. The preview is then built again, and you confirm the new one.
+        Use one referenced text file for this run only. dP reads it now, hides values that look secret, and shows it in the preview. The preview is then built again, and you confirm the new one.
       </p>
       <ul>
         {files.map((f) => (

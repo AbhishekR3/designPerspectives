@@ -193,8 +193,8 @@ describe("Claude API", () => {
       ["what the model can write", {}, { maxOutputTokens: 120_000 }, 128_000],
       ["a quarter of a typed window", {}, { maxOutputTokens: 3000, limits: limits(40_000, 3000) }, 10_000],
       ["a window so small that the reply is cut already", {}, { maxOutputTokens: 3000, limits: limits(8000, 2000) }, 2000],
-      ["a model dp does not know: a text has its room", { model: "claude-of-a-gateway" }, { maxOutputTokens: 3000 }, 19_000],
-      ["a model dp does not know: a level asks for no more than before", { model: "claude-of-a-gateway" }, { maxOutputTokens: 32_000 }, 32_000],
+      ["a model dP does not know: a text has its room", { model: "claude-of-a-gateway" }, { maxOutputTokens: 3000 }, 19_000],
+      ["a model dP does not know: a level asks for no more than before", { model: "claude-of-a-gateway" }, { maxOutputTokens: 32_000 }, 32_000],
       ["the usual window", {}, { maxOutputTokens: 3000, limits: limits(1_000_000, 3000) }, 19_000],
     ];
     for (const [what, set, over, want] of cases) {
@@ -209,7 +209,7 @@ describe("Claude API", () => {
       const st = stub([{ body: claudeStream(text, "schema_enforcement_failed") }]);
       const e = await fails(directBackend(s, creds("anthropic"), st).run(req({ schema: DECISION_SCHEMA })));
       expect([e.kind, st.calls.length]).toEqual(["invalid-output", 1]);
-      expect(e.message).toBe("The Claude API could not put its answer in the form dp asks for, so nothing of it is used. Asking again can work; this try is billed too.");
+      expect(e.message).toBe("The Claude API could not put its answer in the form dP asks for, so nothing of it is used. Asking again can work; this try is billed too.");
     }
   });
 
@@ -291,7 +291,7 @@ describe("Claude API", () => {
 describe("OpenAI API", () => {
   const s = settings({ provider: "openai" });
 
-  it("leaves room for reasoning with a model dp knows to reason, and with no other", async () => {
+  it("leaves room for reasoning with a model dP knows to reason, and with no other", async () => {
     const cases: [Partial<BmoSettings>, number][] = [
       [{}, 27_000],
       [{ model: "gpt-6-luna", maxOutputTokens: 9000 }, 9000],
@@ -636,7 +636,7 @@ describe("an answer to a prompt that was cut without an error", () => {
     own: JSON.stringify({ choices: [{ message: { content: "Hi." }, finish_reason: "stop" }], usage: { prompt_tokens: prompt } }),
   });
 
-  it("is refused when the server read less than half of dp's estimate, with a lower window to set", async () => {
+  it("is refused when the server read less than half of dP's estimate, with a lower window to set", async () => {
     for (const [s, name, reply] of [
       [ollama, "Ollama", body(16_387).ollama],
       [own, "The model server", body(16_387).own],
@@ -728,7 +728,7 @@ describe("Ollama's context size and how long the model stays loaded", () => {
     expect(sent(st).options.num_predict).toBe(request.limits!.replyTokens);
   });
 
-  it("is asked once more with twice the context when it was too small, never over the window or the most dp asks for", async () => {
+  it("is asked once more with twice the context when it was too small, never over the window or the most dP asks for", async () => {
     for (const [request, contexts] of [
       [sized(400, 32_768), [4096, 8192]],
       [sized(400), [4096, 8192]],

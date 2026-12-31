@@ -164,7 +164,7 @@ describe("another fingerprint", () => {
     ["a default", object({ id: { ...str, default: "a" }, n: { type: "integer" } }, ["id"])],
     ["deprecated", object({ id: { ...str, deprecated: true }, n: { type: "integer" } }, ["id"])],
     ["an x- word", object({ id: { ...str, "x-secret": true }, n: { type: "integer" } }, ["id"])],
-    ["a word dp does not know", { ...base, newKeyword: 1 }],
+    ["a word dP does not know", { ...base, newKeyword: 1 }],
     ["what else it may hold", { ...base, additionalProperties: false }],
     ["the dialect", { ...base, $schema: "https://json-schema.org/draft/2020-12/schema" }],
   ])("for %s", (_, other) => expect(hash(other)).not.toBe(hash(base)));
@@ -209,9 +209,9 @@ describe("another fingerprint", () => {
 
 // ------------------------------------------------------------------ what cannot be read
 
-describe("a schema dp cannot use", () => {
+describe("a schema dP cannot use", () => {
   test("says why", () => {
-    expect(problem(readContractText("openapi: 3.0.0\npaths: {}\n"))).toBe("it is not JSON, and dp reads JSON only: export it to JSON");
+    expect(problem(readContractText("openapi: 3.0.0\npaths: {}\n"))).toBe("it is not JSON, and dP reads JSON only: export it to JSON");
     expect(problem(trySchema("[1, 2]"))).toBe("it is not a schema");
     expect(trySchema({ $defs: { A: str } }, "/$defs/B")).toEqual({ problem: 'nothing is at "/$defs/B" in it', gone: true });
     expect(problem(trySchema({ $defs: { A: str } }, "/$defs/A/type"))).toBe('what is at "/$defs/A/type" in it is not a schema');
@@ -572,7 +572,7 @@ describe("the fields", () => {
     expect(message({ properties: { a: { enum: ["x", 1] } } })).toEqual({ message: { "": "object", a: "number|string" } });
   });
 
-  test('"?" where dp does not compare', () => {
+  test('"?" where dP does not compare', () => {
     const places = {
       oneOf: { oneOf: [str, { type: "number" }] },
       anyOf: { anyOf: [object({ x: str }), object({ y: str })] },

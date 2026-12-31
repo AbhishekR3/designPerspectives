@@ -163,9 +163,9 @@ describe("an answer", () => {
     expect(replyLine({ unknown: true })).toBe("You said you do not know.");
   });
 
-  it("says what dp left out", () => {
+  it("says what dP left out", () => {
     expect(leftOutText({ over: 0, repeated: 0 })).toBeNull();
-    expect(leftOutText({ over: 1, repeated: 1 })).toBe("dp left out 2 questions: 1 over the number asked for, 1 asked before.");
+    expect(leftOutText({ over: 1, repeated: 1 })).toBe("dP left out 2 questions: 1 over the number asked for, 1 asked before.");
   });
 });
 
@@ -181,7 +181,7 @@ describe("what goes into the description box", () => {
     },
   });
 
-  it("holds only what was typed, named by dp, and counts the picks that are left out, also beside something typed", () => {
+  it("holds only what was typed, named by dP, and counts the picks that are left out, also beside something typed", () => {
     expect(typedAnswers(round("api", "done", [asked, turn({ n: 2, notShown: true })]))).toEqual({ lines: ["About api: two lines", "About Database: and more"], picked: 2 });
     expect(pickedNotIn(0)).toBeNull();
     expect(pickedNotIn(1)).toMatch(/^1 answer you picked/);

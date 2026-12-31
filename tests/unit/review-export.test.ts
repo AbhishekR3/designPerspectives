@@ -233,7 +233,7 @@ describe("a git version", () => {
   });
 });
 
-describe("the single file of an earlier dp", () => {
+describe("the single file of an earlier dP", () => {
   it.each(["main", "ref:HEAD"])("alone is exported from %s, without the same rows and tasks", async (version) => {
     const { dir } = await reviewed();
     oneFile(dir);

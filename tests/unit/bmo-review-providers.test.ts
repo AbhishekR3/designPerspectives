@@ -50,7 +50,7 @@ describe.each(BODIES)("$task", (body) => {
     expect(list.items.properties.entry.enum).toEqual(body.task === "check-decisions" ? ["0002"] : ["list:loop", "note-1"]);
   });
 
-  it.each<ApiProvider>(["anthropic", "openai", "ollama", "openai-compatible"])("is one that %s takes, and its answer comes back in dp's shape", (provider) => {
+  it.each<ApiProvider>(["anthropic", "openai", "ollama", "openai-compatible"])("is one that %s takes, and its answer comes back in dP's shape", (provider) => {
     const s = schema();
     const sent = providerSchema(provider, s);
     for (const n of nodes(sent)) {

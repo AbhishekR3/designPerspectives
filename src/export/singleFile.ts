@@ -87,7 +87,7 @@ export function singleFileHtml(files: ReadonlyMap<string, Buffer>, title: string
   const bytes = parts.reduce((n, p) => n + p.length, 0);
   if (bytes > MAX_PAGE_BYTES)
     throw new ExportRefused(
-      `The export as one file would be ${sizeWords(bytes)}, and dp writes at most ${sizeWords(MAX_PAGE_BYTES)} into one file. Leave out --single-file: the same export as a folder has no such limit. Nothing was written.`,
+      `The export as one file would be ${sizeWords(bytes)}, and dP writes at most ${sizeWords(MAX_PAGE_BYTES)} into one file. Leave out --single-file: the same export as a folder has no such limit. Nothing was written.`,
       "page-too-large",
     );
   return Buffer.concat(parts, bytes);

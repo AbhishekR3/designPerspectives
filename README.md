@@ -14,7 +14,7 @@ _The demo that comes with the app: a made-up bank. The app can be dark or light 
 
 Even one product is many pieces: an app, a website, databases, and companies that send the text messages.
 
-In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change.
+In a drawing tool, each diagram goes out of date alone. Here your team keeps one description, the **model**. Change a part once, and all diagrams change.
 
 The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
 
@@ -117,7 +117,7 @@ The app reads your code, shows what it found and asks about the rest. "I don't k
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_"dp" is short for designPerspectives._
+_dP is short for designPerspectives; the command is `dp`._
 
 ### Find it, or ask
 

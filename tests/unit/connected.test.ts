@@ -45,7 +45,7 @@ async function same(c: Client, what: string): Promise<WithoutLine> {
   return page;
 }
 
-describe("the page and dp's own check say the same", () => {
+describe("the page and dP's own check say the same", () => {
   it("on the demo, before and after a line goes and a box comes", async () => {
     const c = client(demoDir());
     const before = await same(c, "the demo");

@@ -41,14 +41,14 @@ async function walk(page: Page): Promise<void> {
 }
 
 test.describe("in a project", () => {
-  test("the first screen has the search, six entries and the version of dp, and each entry and each licence is reached and left by keyboard", async ({ page }) => {
+  test("the first screen has the search, six entries and the version of dP, and each entry and each licence is reached and left by keyboard", async ({ page }) => {
     await openDiagram(page, "landscape");
     await button(page).press("Enter");
     await expect(card(page)).toBeVisible();
     await expect(button(page)).toHaveAttribute("aria-expanded", "true");
     expect(await ids(page)).toEqual(["work", "tour", "keys", "news", "licences", "report"]);
     await expect(page.getByTestId("help-search")).toBeVisible();
-    await expect(page.getByTestId("help-version")).toHaveText(`dp ${version()}`);
+    await expect(page.getByTestId("help-version")).toHaveText(`dP ${version()}`);
     await expect(entry(page, "news")).toContainText(`What is new in ${version()}`);
     await walk(page);
 
@@ -149,7 +149,7 @@ test.describe("in a project", () => {
       const askBmo = async () => {
         await page.getByTestId("bmo-menu").click();
         await page.getByTestId("bmo-ask").click();
-        await page.getByTestId("bmo-chat-input").fill("How do I install dp?");
+        await page.getByTestId("bmo-chat-input").fill("How do I install dP?");
         await page.getByTestId("bmo-ask-dp").click();
         await page.getByTestId("bmo-send").click();
         await page.locator('[data-testid="bmo-cite"][data-cite-to="doc"]').first().click();
@@ -265,12 +265,12 @@ test.describe("in a project", () => {
     await expect(checklist).toHaveCount(0);
   });
 
-  test("what is new: the version, its day and the words of the changelog; when dp does not answer it says so", async ({ page }) => {
+  test("what is new: the version, its day and the words of the changelog; when dP does not answer it says so", async ({ page }) => {
     await openDiagram(page, "landscape");
-    await page.route("**/api/help/news", (r) => r.fulfill({ status: 404, json: { detail: "This dp has no list of what is new in it." } }));
+    await page.route("**/api/help/news", (r) => r.fulfill({ status: 404, json: { detail: "This dP has no list of what is new in it." } }));
     await page.keyboard.press("?");
     await entry(page, "news").click();
-    await expect(page.getByTestId("help-news-about")).toHaveText("The list could not be read: This dp has no list of what is new in it.");
+    await expect(page.getByTestId("help-news-about")).toHaveText("The list could not be read: This dP has no list of what is new in it.");
     await expect(page.getByTestId("help-news")).toHaveCount(0);
     await page.unroute("**/api/help/news");
     await page.getByTestId("help-back").click();
@@ -292,7 +292,7 @@ test.describe("in a project", () => {
     const lines = page.getByTestId("help-report-lines").getByRole("listitem");
     await expect(lines).toHaveCount(2);
     const [dp, browser] = await lines.allInnerTexts();
-    expect(dp).toBe(`dp ${version()}`);
+    expect(dp).toBe(`dP ${version()}`);
     expect(browser).toMatch(/^Chrome on (macOS|Linux|Windows)$/);
     const link = page.getByTestId("help-report-link");
     const at = new URL((await link.getAttribute("href"))!);
@@ -438,7 +438,7 @@ test.describe("on the pages of a hub", () => {
       await page.keyboard.press("?");
       await expect(card(page), at).toBeVisible();
       expect(await ids(page), at).toEqual(["tour", "news", "licences", "report"]);
-      await expect(page.getByTestId("help-version")).toHaveText(`dp ${version()}`);
+      await expect(page.getByTestId("help-version")).toHaveText(`dP ${version()}`);
       const box = (await card(page).boundingBox())!;
       expect(box.x >= 0 && box.x + box.width <= 760 && box.y + box.height <= 700, at).toBe(true);
       await page.keyboard.press("?");
@@ -535,7 +535,7 @@ test.describe("on the pages of a hub", () => {
 });
 
 test.describe("in a static export", () => {
-  test("only the hints, the keys and the licences, by keyboard too; no version, no address of dp's repository but a licence's, and nothing is asked for", async ({ page, site }) => {
+  test("only the hints, the keys and the licences, by keyboard too; no version, no address of dP's repository but a licence's, and nothing is asked for", async ({ page, site }) => {
     await page.goto("about:blank"); // away from the server of the test
     const seen = watch(page);
     await openSite(page, site);

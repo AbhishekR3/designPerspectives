@@ -27,12 +27,12 @@ const CHOICES: Record<StartId, StartChoice> = {
   "code-llm": {
     id: "code-llm",
     label: "From existing code, with an LLM",
-    hint: "dp scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.",
+    hint: "dP scans the code and asks you questions. BMO can add suggestions to them. You decide on each one.",
     recommended: true,
     without: { start: "code", label: "Start without an LLM" },
     folder: "code",
   },
-  code: { id: "code", label: "From existing code, without an LLM", hint: "dp scans the code and asks you questions. No LLM, no network.", folder: "code" },
+  code: { id: "code", label: "From existing code, without an LLM", hint: "dP scans the code and asks you questions. No LLM, no network.", folder: "code" },
   empty: { id: "empty", label: "By hand", hint: "An empty landscape. You draw the people and systems." },
   "hand-llm": {
     id: "hand-llm",
@@ -91,8 +91,8 @@ export function folderText(kind: FolderKind, f: HubFolder): string {
 
 export function noFoldersText(kind: FolderKind, dir: string): string {
   return kind === "code"
-    ? `No folder in this hub holds code yet. On the computer that runs dp, put or clone the code into a folder inside ${dir}, then look again.`
-    : `No folder in this hub holds a model that is not a project yet. On the computer that runs dp, put the folder with architecture/ in it inside ${dir}, then look again.`;
+    ? `No folder in this hub holds code yet. On the computer that runs dP, put or clone the code into a folder inside ${dir}, then look again.`
+    : `No folder in this hub holds a model that is not a project yet. On the computer that runs dP, put the folder with architecture/ in it inside ${dir}, then look again.`;
 }
 
 /** The list is cut. Null when it is not. */
@@ -103,7 +103,7 @@ export const moreFoldersText = (a: HubFoldersAnswer): string | null =>
 
 /** What a picked folder comes to, and where else code can be. */
 export const FOLDER_HINT: Record<FolderKind, string> = {
-  code: "dp keeps the model in architecture/ in that folder, beside the code. Code in another place? Choose “By hand” and give that place as the Code folder.",
+  code: "dP keeps the model in architecture/ in that folder, beside the code. Code in another place? Choose “By hand” and give that place as the Code folder.",
   model: "Folders that are a project here already are not listed.",
 };
 
@@ -155,7 +155,7 @@ export function missingText(f: StartForm): string | null {
 // ---------------------------------------------------------------- own history and code folder
 
 export const OWN_HISTORY_LABEL = "Give this project its own history";
-export const OWN_HISTORY_HINT = "A git repository of its own, apart from the code and from the folder dp runs in. dp makes it; you commit from History.";
+export const OWN_HISTORY_HINT = "A git repository of its own, apart from the code and from the folder dP runs in. dP makes it; you commit from History.";
 /** In place of the tick, for the demo start. */
 export const OWN_HISTORY_DEMO = "The demo bank is a sample, so there is no choice of history for it.";
 export const CODE_FOLDER_LABEL = "Code folder (optional)";
@@ -243,11 +243,11 @@ export function broughtQuestion(a: Pick<BroughtSettingsAnswer, "folder" | "roles
   const plain = (s: string) => s.replace(/`/g, "");
   return {
     title: "This folder brings its own settings",
-    message: `The folder “${a.folder}” holds settings for dp in .dp/. They would count as if someone had accepted them here, so read them first.`,
+    message: `The folder “${a.folder}” holds settings for dP in .dp/. They would count as if someone had accepted them here, so read them first.`,
     lists: [
       ...(a.roles.length ? [{ title: "What its accepted roles change", items: a.roles.map(plain) }] : []),
       ...(a.notSecret.length ? [{ title: "Names on its “not a secret” list: BMO sends their values as they are", items: a.notSecret }] : []),
-      ...(a.also?.length ? [{ title: "What dp would do by itself", items: a.also }] : []),
+      ...(a.also?.length ? [{ title: "What dP would do by itself", items: a.also }] : []),
     ],
     confirmLabel: "Use these settings",
     startOnCancel: true,
@@ -288,7 +288,7 @@ export function isAboutCodeFolder(message: string, typed: string): boolean {
 }
 
 export const EXISTING_REFUSED = "Not created. Pick another folder and ID, or use the model in the folder.";
-export const BROUGHT_REFUSED = "Not created, and nothing was changed. To start without these settings, take them out of the folder's .dp/ on the computer that runs dp, or pick another folder.";
+export const BROUGHT_REFUSED = "Not created, and nothing was changed. To start without these settings, take them out of the folder's .dp/ on the computer that runs dP, or pick another folder.";
 
 /** The body of a 409 answer (an `ApiError` of api.ts), or null for any other failure. */
 function conflict(e: unknown): Record<string, unknown> | null {
@@ -397,7 +397,7 @@ export function emptyCard(p: EmptyPlace): EmptyCard | null {
   const note = !ask
     ? null
     : p.codeOff && p.mayImport
-      ? `dp cannot start from the code now. ${p.codeOff}`
+      ? `dP cannot start from the code now. ${p.codeOff}`
       : !p.mayEdit
         ? `Your role cannot draw on the main model. Import makes a draft${p.mayDraft ? "; you can also create a draft and draw there" : ""}.`
         : code

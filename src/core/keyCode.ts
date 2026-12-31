@@ -124,7 +124,7 @@ export function nearestLine(lines: readonly number[], stored: number | undefined
 /** `text` for key code somebody proposes: nothing says that it was ever there. */
 export const proposedText = (c: KeyCodeCheck): string =>
   c.status === "name-missing"
-    ? `dp did not find "${c.entry.name}" in the file.`
+    ? `dP did not find "${c.entry.name}" in the file.`
     : c.status === "file-missing"
       ? "There is no such file."
       : c.status === "outside-paths"
@@ -172,7 +172,7 @@ export function checkKeyCodes(source: CodeSource, gate: CodeGate, els: readonly 
         if ("status" in p) return p;
         const file = looks.get(p.rel);
         if (file === undefined) cut = true;
-        return file === undefined ? notChecked(p.entry, "dp stopped before it got to this file") : settled(p.entry, p.name, file?.get(p.name) ?? null);
+        return file === undefined ? notChecked(p.entry, "dP stopped before it got to this file") : settled(p.entry, p.name, file?.get(p.name) ?? null);
       }),
     );
     return { checks, cut };
@@ -193,7 +193,7 @@ function planEntry(source: CodeSource, gate: CodeGate, el: KeyCodeElement, entry
   if (closed !== null || rel === null) return notChecked(entry, closed ?? "it is outside the code folder");
   if (missingPaths.length && pathsCover(missingPaths, rel)) return notChecked(entry, "a code path of this element that holds the file is missing or hidden");
   if (source.kind(rel) !== "file") return { entry, status: "file-missing", text: "The file is not there any more.", rule: KEY_CODE_RULES.fileMissing };
-  if (!gate.allows(rel)) return notChecked(entry, "dp does not open this file");
+  if (!gate.allows(rel)) return notChecked(entry, "dP does not open this file");
   if (entry.name === undefined || entry.name === "") return { entry, status: "ok", text: "The file is there." };
   return { entry, rel, name: entry.name };
 }

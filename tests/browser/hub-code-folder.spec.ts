@@ -298,7 +298,7 @@ test("a folder that came with hub.json shows no code until someone confirms it h
   fs.writeFileSync(file, JSON.stringify(json, null, 2));
 
   await home(page, hub);
-  await expect(problem(page, "shop")).toHaveText(`No code: Nobody has confirmed the folder ${path.join(hub.top, "shop-code")} on the computer that runs dp.`);
+  await expect(problem(page, "shop")).toHaveText(`No code: Nobody has confirmed the folder ${path.join(hub.top, "shop-code")} on the computer that runs dP.`);
   await openCode(page, hub, "shop", key);
   await expect(byId(page, "code-panel-off")).toContainText("Nobody has confirmed this folder");
   await expect(canvas(page)).not.toContainText("till.js");

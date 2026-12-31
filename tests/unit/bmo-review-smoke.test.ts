@@ -39,7 +39,7 @@ const cite = (ref: string) => ({ kind: "model" as const, ref });
 describe("antipattern-review", () => {
   const body = { task: "antipattern-review", element: "api-application", entries: ["list:loop", "list:no-clear-job", "note:entity-trap", "list:no-owner"] };
 
-  it("gives a row for each problem: the verdict, whether its reasons hold, and dp's own word", async () => {
+  it("gives a row for each problem: the verdict, whether its reasons hold, and dP's own word", async () => {
     const { pv, result, request } = await run(
       env(),
       body,
@@ -69,7 +69,7 @@ describe("antipattern-review", () => {
     expect(JSON.stringify(request.schema)).toContain('"enum":["list:loop","list:no-clear-job","note-1","list:no-owner"]');
   });
 
-  it("is about exactly one part of the design, and about problems dp knows", () => {
+  it("is about exactly one part of the design, and about problems dP knows", () => {
     const e = env();
     const entries = ["list:loop"];
     const refused = (b: Record<string, unknown>) => () => shown(e, { task: "antipattern-review", ...b });
@@ -93,7 +93,7 @@ describe("antipattern-review", () => {
     expect(plan(32_000)).not.toThrow();
   });
 
-  it("looks at what a draft changes, and says that what it removes was not checked by dp", async () => {
+  it("looks at what a draft changes, and says that what it removes was not checked by dP", async () => {
     const dir = demoDir();
     const c = client(dir);
     const { id } = await ok(c.post("/api/drafts", { title: "Two ledgers" }));

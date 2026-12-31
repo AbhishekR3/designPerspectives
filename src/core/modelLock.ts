@@ -64,21 +64,21 @@ const ID_RE = /^[0-9a-f]{16}$/;
 /** Another process is saving this project, and did not finish while this one waited. */
 export class ProjectBusy extends ModelError {
   constructor() {
-    super("Another dp is saving this project at the moment, so this was not saved. Try again.");
+    super("Another dP is saving this project at the moment, so this was not saved. Try again.");
   }
 }
 
 /** There can be no lock in this project; only for who asked for one (`needed`). */
 export class NoLock extends ModelError {
   constructor(why: string) {
-    super(`dp cannot make sure that no other dp saves this project at the same time (${why}), so nothing was changed.`);
+    super(`dP cannot make sure that no other dP saves this project at the same time (${why}), so nothing was changed.`);
   }
 }
 
 /** The lock's folder is full of locks that dp did not make. */
 export class NotOurLocks extends ModelError {
   constructor() {
-    super(`The folder ${LOCK_FOLDER} of this project holds lock files that dp did not make, so nothing can be saved. Stop every dp that has this project open, remove that folder, then try again.`);
+    super(`The folder ${LOCK_FOLDER} of this project holds lock files that dP did not make, so nothing can be saved. Stop every dP that has this project open, remove that folder, then try again.`);
   }
 }
 
@@ -330,7 +330,7 @@ export function withModelLock<T>(root: string, fn: () => T, { needed = false }: 
  */
 export function renewLock(root: string): void {
   const held = mine.get(realFresh(root));
-  if (held && !stillHeld(held)) throw new ModelError("Saving this took so long that another dp began to save this project. Nothing was changed. Try again.");
+  if (held && !stillHeld(held)) throw new ModelError("Saving this took so long that another dP began to save this project. Nothing was changed. Try again.");
 }
 
 /** Whether this project can have a lock: its folder is made when it is not there, and a file in it. For who does not want to save without one. */

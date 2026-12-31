@@ -87,7 +87,7 @@ describe("withRealpathMemo", () => {
     expect(n.calls()).toBe(2);
   });
 
-  it("a file is read through its path resolved again: a folder swapped for a link while dp checked it opens nothing hidden", () => {
+  it("a file is read through its path resolved again: a folder swapped for a link while dP checked it opens nothing hidden", () => {
     const dir = folder({ "src/a.ts": "fine\n", ".private/a.ts": "SECRET\n" });
     const code = new DiskCode(dir);
     withRealpathMemo(() => {

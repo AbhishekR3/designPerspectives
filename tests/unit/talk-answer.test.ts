@@ -98,7 +98,7 @@ describe("the questions a person gets", () => {
       [2, "Two?"],
     ]);
     expect(a.heldBack.map((x) => [x.n, x.text, x.why?.status])).toEqual([[3, "Forged?", "bad-cite"]]);
-    expect(talkLeftOut(a)).toEqual(["1 question is held back: the reason that BMO gives for it is not in what dp sent."]);
+    expect(talkLeftOut(a)).toEqual(["1 question is held back: the reason that BMO gives for it is not in what dP sent."]);
   });
 
   it("never asks again what was asked before, whatever its signs and capitals; what is over the number is left out and counted, and one that stands twice in the answer is one question", () => {
@@ -129,7 +129,7 @@ describe("a round, from the prompt to the answer", () => {
   const PAY = "payments-service";
   const answer = (questions: unknown[], statements: unknown[] = [because("The Payments Service publishes what became of a payment.", PAY)]) => JSON.stringify({ statements, questions });
 
-  it("gives cited statements and questions, asks for the number dp planned, and stores nothing", async () => {
+  it("gives cited statements and questions, asks for the number dP planned, and stores nothing", async () => {
     const e = env();
     const { pv } = shown(e, { task: "talk", element: PAY });
     expect(pv.template).toBe("talk-container@1");

@@ -259,7 +259,7 @@ describe("the OK", () => {
     expect(programsRefusal(now(), true)?.code).toBe("programs");
     acceptPrograms(place, named.hash, false);
     expect(programsRefusal(now(), true)).toBeNull();
-    expect(programsRefusal(now(), false)).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dp") });
+    expect(programsRefusal(now(), false)).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dP") });
     acceptPrograms(place, named.hash, true);
     expect(now()).toMatchObject({ accepted: true, elsewhere: true });
     expect(programsRefusal(now(), false)).toBeNull();

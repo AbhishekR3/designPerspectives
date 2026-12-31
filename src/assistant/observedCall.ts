@@ -46,10 +46,10 @@ export const CALL_GONE = "That call is not in the run log any more, so it cannot
 /** A call holds what a program sent, so nothing says whether a hidden part of the model is in it. */
 export const CALL_MAIN_ONLY = "System Testing works on the main model, so a call is sent to BMO with the main model alone. Leave the draft, the older version or the comparison first.";
 export const CALL_LINE_GONE = "The relationship of this call is not in the model any more, so BMO cannot be asked about it.";
-const CALL_NOT_REDACTED = "dp could not check this call for secrets, so nothing was sent.";
+const CALL_NOT_REDACTED = "dP could not check this call for secrets, so nothing was sent.";
 /** An answer to a written prompt is asked for, and dp has neither that prompt nor the call any more. */
 export const CALL_PROMPT_GONE =
-  "The prompt about this call is gone: dp removed it together with the run log or when it stopped, or another prompt took its place. So an answer to it cannot be read any more.";
+  "The prompt about this call is gone: dP removed it together with the run log or when it stopped, or another prompt took its place. So an answer to it cannot be read any more.";
 export const STALE_CALL =
   "The prompt is not the one that was shown (the call went on, or the model, the code or the LLM's context window changed since the preview). Look at the preview again and confirm it.";
 export const STALE_PIECES =
@@ -69,7 +69,7 @@ const FACTS = {
   "under-way": "The call is still under way, so there is no reply yet.",
   "reply-paused": "The reply is paused: the caller has not got it yet.",
   "reply-under-way": "The call is still under way: the caller may not have all of this reply yet.",
-  "no-reply": "dp recorded no reply to this call.",
+  "no-reply": "dP recorded no reply to this call.",
 } as const;
 export type CallFact = keyof typeof FACTS;
 const isFact = (v: unknown): v is CallFact => typeof v === "string" && Object.hasOwn(FACTS, v);
@@ -339,7 +339,7 @@ const count = (n: number): string => n.toLocaleString("en-US");
 function bodyNote(side: CallSide, { span, total, body: { kind, bytes } }: CallExcerpt, part: BmoCallPart | null): string | null {
   const size = `${count(bytes)} byte${bytes === 1 ? "" : "s"}`;
   // It can have had one: an event stream and a body over 1 MB go through unread.
-  if (kind === "none") return `dp recorded no body of the ${side}.`;
+  if (kind === "none") return `dP recorded no body of the ${side}.`;
   if (kind === "binary" || kind === "dropped") return `The body of the ${side} is ${BODY_WORDS[kind]}, so it is not here (${size}).`;
   if (part === "no-bodies" && bytes > 0) return `The body of the ${side} was left out on purpose (${BODY_WORDS[kind]}, ${size}).`;
   return part === null && total > span.last ? `The body of the ${side} is not here, because the call is far too long (${BODY_WORDS[kind]}, ${size}).` : null;

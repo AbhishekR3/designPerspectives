@@ -113,7 +113,7 @@ describe("the words of the questions", () => {
     if (typeof x === "string") return ["question", "why", "label", "hint", "note", "title", "page", "detail", "typed"].includes(key) ? [x] : [];
     return x && typeof x === "object" ? Object.entries(x).flatMap(([k, v]) => texts(v, Array.isArray(x) ? key : k)) : [];
   };
-  it("are plain: no name of a permission, no Markdown, no word of dp's own files", () => {
+  it("are plain: no name of a permission, no Markdown, no word of dP's own files", () => {
     const all = [FAMILIES, STANDING, GROUPS].flatMap((t) => texts(t));
     expect(all.length).toBeGreaterThan(200);
     // "import" and "open" are words of their own; a name with a dot is not.
@@ -252,7 +252,7 @@ describe("outside systems", () => {
     expect(i.say("c1:system:Stripe", "part").find(lineCard.id)).toBeUndefined();
   });
 
-  it("asks only about settings that may hold the address of something dp does not know", () => {
+  it("asks only about settings that may hold the address of something dP does not know", () => {
     const asked = ["PARTNER_URL", "BANK_HOST", "partnerApiUrl"];
     const not = ["BASE_URL", "DATABASE_URL", "REDIS_HOST", "TIMEOUT", "URL_PREFIX", "STRIPE_URL", "API_URL", "SEARCH_URL"];
     const i = new Interview([
@@ -296,7 +296,7 @@ describe("outside systems", () => {
   });
 });
 
-describe("packages dp does not know", () => {
+describe("packages dP does not know", () => {
   it("asks once for each container, what sounds like a service first and tools last", () => {
     const i = new Interview(
       [
@@ -628,7 +628,7 @@ describe("containers", () => {
     expect(new Interview([...pieces, link("web", "db", 3)], withShop()).find("c2:ask:calls")).toBeUndefined();
     expect(new Interview(pieces.slice(1), withShop()).find("c2:ask:calls")).toBeUndefined();
     expect(new Interview(pieces.slice(0, 1), withShop()).find("c2:ask:calls")).toBeUndefined();
-    expect(new Interview(pieces, withShop()).card("c2:ask:calls").question).toMatch(/^dp found no line between the parts/);
+    expect(new Interview(pieces, withShop()).card("c2:ask:calls").question).toMatch(/^dP found no line between the parts/);
     const two = new Interview([...pieces, service("api", 3, { folder: "api" }), files("api/a.ts")], withShop());
     expect(two.find("c2:ask:calls")).toBeDefined();
     expect(optionsIn(two.card("c2:web"), "same.which")).toEqual(["card:c2:api", "card:c2:db"]);
@@ -805,7 +805,7 @@ describe("components", () => {
     expect(i.card("c3:src/order_items")).toMatchObject({
       name: "Order items",
       question: "Is Order items a part of its own in app?",
-      why: "The folder src/order_items has 2 source files. dp takes each such folder for a part.",
+      why: "The folder src/order_items has 2 source files. dP takes each such folder for a part.",
     });
     expect(proposal(i, "c3:src/order_items")).toMatchObject({ base: "order_items", object: { parent: "el:app", technologies: ["TypeScript"], codePaths: ["src/order_items"] } });
     // It has the name of the folder and no code of its own, so it is that component.
@@ -816,7 +816,7 @@ describe("components", () => {
     const i = inApp([folders("src/a", "src/b", "src/c"), imports("src/a", "src/b", 1), imports("src/c", "src/b", 4), imports("src/a", "src/c", 2)]);
     const of = () => like(i, "c3:app", "c3:line:");
     expect(of()).toEqual(["c3:line:src/c>src/b", "c3:line:src/a>src/c", "c3:line:src/a>src/b"]);
-    expect(i.card("c3:line:src/a>src/b")).toMatchObject({ backed: true, why: "dp reads imports by their pattern. It found 1 import of B in A, first in src/a/a.ts." });
+    expect(i.card("c3:line:src/a>src/b")).toMatchObject({ backed: true, why: "dP reads imports by their pattern. It found 1 import of B in A, first in src/a/a.ts." });
     expect(proposal(i, "c3:line:src/a>src/b").evidence).toEqual([{ kind: "file", path: "src/a/a.ts", lines: [1, 1], text: "b" }]);
     i.say("c3:src/a", "part", { which: "card:c3:src/c" });
     expect(of()).toEqual(["c3:line:src/c>src/b"]);
@@ -901,7 +901,7 @@ describe("components", () => {
 
 // ---------------------------------------------------------------- step 1
 
-describe("the folders dp left out", () => {
+describe("the folders dP left out", () => {
   it("are listed with what is chosen for each, and an added one stays in the list", () => {
     const pieces = [leftOut("docs/examples", "examples"), files("docs/examples/a.ts", "tests/a.ts"), leftOut("tests", "tests")];
     const i = new Interview(pieces);

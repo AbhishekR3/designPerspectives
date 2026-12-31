@@ -160,7 +160,7 @@ describe("the push routes", () => {
     expect(head(there)).toBe(head(dir));
   });
 
-  it("a person who closes the page while dp asks the remote: git is stopped, and the repository is free again", async () => {
+  it("a person who closes the page while dP asks the remote: git is stopped, and the repository is free again", async () => {
     const started = path.join(tmpDir(), "started");
     standInSsh(`touch "${started}"; exec sleep 60`);
     const dir = shopRepo();
@@ -177,7 +177,7 @@ describe("the push routes", () => {
     expect(gitBusy(common(dir))).toBeNull();
   });
 
-  it("saved credentials that dp cannot read: the state is still told, and no answer says where the file is", async () => {
+  it("saved credentials that dP cannot read: the state is still told, and no answer says where the file is", async () => {
     const { dir } = await shopAndServer();
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const c = local(dir);
@@ -186,7 +186,7 @@ describe("the push routes", () => {
     const state = await c.get("/api/push");
     expect([state.status, state.json()]).toMatchObject([200, { remote: { accepted: true, credential: "gh" }, tokens: [] }]);
     const accept = await c.post("/api/push/accept", { address: "https://git.example.org/x.git", credential: "gh" });
-    expect([accept.status, accept.json().detail]).toEqual([422, "dp cannot read its saved credentials. Its log says why."]);
+    expect([accept.status, accept.json().detail]).toEqual([422, "dP cannot read its saved credentials. Its log says why."]);
     expect(state.text + accept.text).not.toContain(path.basename(path.dirname(dir)));
     expect(said.mock.calls.flat().join("\n")).toContain("is not a credentials file");
   });
@@ -351,7 +351,7 @@ describe("a hub whose projects share a repository", () => {
     const till = await stateOf(tina("till"));
     expect(till).toMatchObject({ can: true, repository: { name: "both", own: false, projects: ["till", "bank"] }, refused: { code: "several" } });
     expect(till.refused?.reason).toBe(
-      "A push sends everything in this repository, and it holds more than this project: you also need the permission `push` in The bank. Someone who has that can push, or anybody with `dp push` on the computer that runs dp.",
+      "A push sends everything in this repository, and it holds more than this project: you also need the permission `push` in The bank. Someone who has that can push, or anybody with `dp push` on the computer that runs dP.",
     );
     expect(await look(tina("till"))).toMatchObject({ ok: false, code: "several" });
     expect(code(await tina("till").post("/api/push", { of: "x" }))).toEqual([403, "several"]);

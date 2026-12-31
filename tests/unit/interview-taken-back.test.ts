@@ -197,7 +197,7 @@ describe("a text of the repository in the intake, when its answer goes", () => {
     expect(typed(w)).toEqual(["We sell tea to people we know.", "tea-app: the app of the shops"]);
   });
 
-  it("dp's own words for a kind of service are still dp's on the card of a system that every scan knows", () => {
+  it("dP's own words for a kind of service are still dP's on the card of a system that every scan knows", () => {
     const dep = cardIds.package("npm", "libpay");
     const w = new Walk(tmpDir(), { "package.json": '{"name":"shop","dependencies":{"libpay":"1"}}', "a.js": "1\n" }).begin();
     w.say(cardIds.packages("."), "some", { items: { yes: ["npm:libpay"], no: [] } });

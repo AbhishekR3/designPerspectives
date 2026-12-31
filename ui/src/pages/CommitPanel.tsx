@@ -132,7 +132,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
     try {
       const r = await api.commit(project, { title: text.title, why: text.why, of: state.of });
       // Closed meanwhile: what happened is still said.
-      if (!open.current) notify.report(r.ok ? doneText(r.commit) : r.code === "unclear" ? r.reason : `dp did not commit. ${r.reason}`);
+      if (!open.current) notify.report(r.ok ? doneText(r.commit) : r.code === "unclear" ? r.reason : `dP did not commit. ${r.reason}`);
       if (r.ok) {
         setDone(r);
         onCommitted();
@@ -147,9 +147,9 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
       const maybe = mayBeDone(e);
       const said = changed
         ? "Something changed since this was shown. Look at it again, then press Commit. What you typed is kept."
-        : `${errorMessage(e)}${maybe ? " dp may have made the commit all the same: look at the history before you commit again." : ""}`;
+        : `${errorMessage(e)}${maybe ? " dP may have made the commit all the same: look at the history before you commit again." : ""}`;
       if (maybe) onCommitted();
-      if (!open.current) notify.report(maybe ? said : `dp did not commit. ${said}`);
+      if (!open.current) notify.report(maybe ? said : `dP did not commit. ${said}`);
       setFailure({ text: said });
       await load();
     } finally {
@@ -266,8 +266,8 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
               </label>
               {state.rest && (
                 <div className="field">
-                  <span aria-hidden="true">dp adds this to the message</span>
-                  <pre className="commit-output" role="group" tabIndex={0} aria-label="What dp adds to the message" data-testid="gitcommit-rest">
+                  <span aria-hidden="true">dP adds this to the message</span>
+                  <pre className="commit-output" role="group" tabIndex={0} aria-label="What dP adds to the message" data-testid="gitcommit-rest">
                     {state.rest}
                   </pre>
                 </div>

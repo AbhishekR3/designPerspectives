@@ -295,7 +295,7 @@ function ImportHome({
               id="guide"
               title="Guided import"
               badge={WITHOUT_LLM_BADGE}
-              intro={`dp reads the code, shows what it found and asks you about the rest. Your answers become a draft that you review.${
+              intro={`dP reads the code, shows what it found and asks you about the rest. Your answers become a draft that you review.${
                 mayAskBmo(bmo, state) ? " You can ask BMO for suggestions along the way." : ""
               }`}
             >
@@ -463,7 +463,7 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
     <div data-testid="scan-result">
       {ev.stale && (
         <p className="warn-note" data-testid="scan-stale">
-          This scan was made by another version of dp. Scan again: it can now find more languages, project files and components.
+          This scan was made by another version of dP. Scan again: it can now find more languages, project files and components.
         </p>
       )}
       <div className="table-wrap">
@@ -790,7 +790,7 @@ function SkippedFolders({
     try {
       const { sections } = await api.interview();
       const answer = addBackAnswer(sections?.flatMap((s) => s.cards.flatMap((c) => (c.id === FOLDERS_CARD ? [cardIn(s, c)] : [])))[0], path);
-      if (!answer) return notify.error("dp could not add this folder back. Scan again, then try once more.");
+      if (!answer) return notify.error("dP could not add this folder back. Scan again, then try once more.");
       await api.interviewSave({ answers: { [FOLDERS_CARD]: answer } });
       flushSync(() => setAdded((x) => new Set([...x, path])));
       // The button is gone: on to the next folder, or to the scan.
@@ -805,7 +805,7 @@ function SkippedFolders({
   return (
     <details className="import-details" data-testid="skipped-folders">
       <summary>Folders left out of the components ({total})</summary>
-      <p className="muted small">dp leaves these out by name. Their files still count as evidence.</p>
+      <p className="muted small">dP leaves these out by name. Their files still count as evidence.</p>
       {folders.some((f) => added.has(f.path)) && (
         <p className="row wrap small" role="status" data-testid="skipped-rescan">
           <span>Scan again to see the folders you added back.{codeOff ? ` ${codeOff}` : ""}</span>

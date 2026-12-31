@@ -299,7 +299,7 @@ describe("rights that go meanwhile", () => {
     await ok(tom.post("/api/bmo/handoff/result", CALL));
   });
 
-  it("also while dp waits for the model server's word on its window", async () => {
+  it("also while dP waits for the model server's word on its window", async () => {
     const lose: { now?: () => void } = {};
     const asked: string[] = [];
     const fetch = (url: string) => {
@@ -476,7 +476,7 @@ describe("clearing the run log while the prompt of a call waits", () => {
     await ok(c.delete("/api/testing/calls"));
   });
 
-  it("does not ask about one that dp read and could not use", async () => {
+  it("does not ask about one that dP read and could not use", async () => {
     const { c, folder, testing } = await callPlace();
     await writtenBy(c);
     fs.writeFileSync(path.join(folder, "result.json"), "{}");

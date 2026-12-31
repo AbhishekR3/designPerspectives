@@ -32,7 +32,7 @@ async function open(who: Client, ...keys: string[]): Promise<void> {
 }
 
 describe("a diagram that somebody opens for the first time", () => {
-  it.each(UNSEEN)("%s: the view that dp makes for it is no other version, of a draft or of main", async (key) => {
+  it.each(UNSEEN)("%s: the view that dP makes for it is no other version, of a draft or of main", async (key) => {
     const { dir, person, folder } = place();
     const id = await newDraft(person);
     const main = (): string => versionNow(new Project(dir));

@@ -36,7 +36,7 @@ describe("`impacts:` in a decision file", () => {
   it.each([
     ["a list", "impacts: [Scalability:+1, Simplicity:-0.5]\n", ["Scalability:+1", "Simplicity:-0.5"]],
     ["items in quotes, one with a comma", 'impacts: ["Speed, under load:+1", Cost: total:-2]\n', ["Speed, under load:+1", "Cost: total:-2"]],
-    ["items dp cannot read", "impacts: [Scalability:+9, nonsense]\n", ["Scalability:+9", "nonsense"]],
+    ["items dP cannot read", "impacts: [Scalability:+9, nonsense]\n", ["Scalability:+9", "nonsense"]],
     ["comments and blank lines beside it", "# why\n\nimpacts: [Scalability:+1]\n# after it\n\n", ["Scalability:+1"]],
     ["unknown keys after it", "tags: [data]\nimpacts: [Scalability:+1]\nowner-team: payments\nzz: [a, b]\n", ["Scalability:+1"]],
   ])("reads %s and writes it back byte for byte", (_what, front, impacts) => {
@@ -64,7 +64,7 @@ describe("`impacts:` in a decision file", () => {
     expect(serializeDecision(d)).toBe(text("impacts: [Scalability:+1, Simplicity:-1]\n"));
   });
 
-  it("reads an empty one as no impacts, and writes it as dp writes any empty list", () => {
+  it("reads an empty one as no impacts, and writes it as dP writes any empty list", () => {
     for (const front of ["impacts: []\n", "impacts:\n"]) {
       const d = parse(front);
       expect([d.error, d.impacts, d.impactsRaw]).toEqual([undefined, [], undefined]);

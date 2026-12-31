@@ -10,21 +10,21 @@ import { dpText } from "./reviewText.js";
 import { plural } from "./plural.js";
 
 export const VIOLATED = "Possibly violated";
-export const NO_RULE = "It names no rule, so dp cannot check it.";
+export const NO_RULE = "It names no rule, so dP cannot check it.";
 
 /** An open finding of a rule the decision names. */
 export const isViolated = (dp: Pick<DesignReviewCheck, "state"> | undefined): boolean => dp?.state === "found";
 
 const WORDS: Partial<Record<DesignReviewCheckState, string>> = {
-  clear: "dp's checks found nothing, which does not prove that the decision is followed.",
-  "not-checked": "Not checked: dp could not check everything here.",
+  clear: "dP's checks found nothing, which does not prove that the decision is followed.",
+  "not-checked": "Not checked: dP could not check everything here.",
   "switched-off": "Not checked: a rule it names is switched off in this project.",
 };
 
 export function followedText(dp: DesignReviewCheck): string {
   if (dp.state === "found") {
     const known = dp.findings.filter((f) => f.acknowledged).length;
-    return `${VIOLATED}: dp found ${plural(dp.findings.length + dp.more, "finding")}${known ? `, ${known} of them acknowledged` : ""}.`;
+    return `${VIOLATED}: dP found ${plural(dp.findings.length + dp.more, "finding")}${known ? `, ${known} of them acknowledged` : ""}.`;
   }
   return WORDS[dp.state] ?? dpText(dp);
 }

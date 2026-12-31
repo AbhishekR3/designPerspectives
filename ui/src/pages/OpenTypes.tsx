@@ -59,7 +59,7 @@ export function OpenTypesSection() {
     <section className="open-types" data-testid="open-types">
       <h3>Files that open on this computer</h3>
       <p className="muted small">
-        When someone clicks Open on a file they referenced, dp asks this computer to open it in its own app. Only these types open. The added types are kept on this computer, not in git.
+        When someone clicks Open on a file they referenced, dP asks this computer to open it in its own app. Only these types open. The added types are kept on this computer, not in git.
       </p>
       {info.problem && (
         <p className="warn-note" data-testid="open-types-problem">

@@ -87,7 +87,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
           <div>
             <h1>BMO settings</h1>
             <p className="muted">
-              {hub.mode === "hub" ? "They count for every project of this hub." : "They count for this project."} The credentials that dp has stored are not shown to you: that needs the permission{" "}
+              {hub.mode === "hub" ? "They count for every project of this hub." : "They count for this project."} The credentials that dP has stored are not shown to you: that needs the permission{" "}
               {permissionWords("credentials")}.
             </p>
           </div>
@@ -141,7 +141,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
         <div>
           <h1>Credentials</h1>
           <p className="muted" data-testid="credentials-sealed">
-            Tokens that dp uses to reach other services, such as a git host or an LLM. They are sealed: only the account that runs dp can read them
+            Tokens that dP uses to reach other services, such as a git host or an LLM. They are sealed: only the account that runs dP can read them
             {list.key.source === "environment" ? ", with the key from DP_SECRET_KEY" : ""}. They are never part of the model and never go into git.
           </p>
         </div>
@@ -211,7 +211,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
                     {c.locked && (
                       <>
                         {" "}
-                        <span className="pill-badge err" title="Sealed with another key (DP_SECRET_KEY or dp's key file), or changed in the file. Rotate it to enter the value again.">
+                        <span className="pill-badge err" title="Sealed with another key (DP_SECRET_KEY or dP's key file), or changed in the file. Rotate it to enter the value again.">
                           locked
                         </span>
                       </>
@@ -496,7 +496,7 @@ function BackupDialog({ onClose }: { onClose(): void }) {
         }}
       >
         <label className="field">
-          <span>Save to (a full path on the machine running dp)</span>
+          <span>Save to (a full path on the machine running dP)</span>
           <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} data-testid="cred-backup-to" />
         </label>
         <label className="field">

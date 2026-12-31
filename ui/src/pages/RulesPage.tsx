@@ -325,7 +325,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
         )}
         {asked !== null && !isRuleId(asked) && (
           <p role="alert" data-testid="rules-unknown">
-            This version of dp has no rule called “{asked}”.
+            This version of dP has no rule called “{asked}”.
           </p>
         )}
         {error && (
@@ -403,7 +403,7 @@ export function RulesPage({ state, findings, mark, can, page, onPage, mutate, on
         </section>
 
         <section aria-labelledby="rules-own">
-          <h2 id="rules-own">dp&apos;s own checks</h2>
+          <h2 id="rules-own">dP&apos;s own checks</h2>
           <p className="muted">On in every project until they are switched off.</p>
           {/* Named with "dp's own checks" too: a preset above is called "Structure" or "Data" as well. */}
           {OWN_RULES.map((g) => (
@@ -651,7 +651,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         {ctx.can && isChanged(ctx.settings, id) && (
           <button
             className="small"
-            onClick={() => void ctx.change(id, null, `${def.title} is back to dp's own settings.`, true)}
+            onClick={() => void ctx.change(id, null, `${def.title} is back to dP's own settings.`, true)}
             aria-label={`Back to the default: ${def.title}`}
             data-testid={`rule-default-${id}`}
           >

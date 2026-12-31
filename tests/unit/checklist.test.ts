@@ -131,7 +131,7 @@ describe("checklist items", () => {
         { file: "architecture/checklist/k-00000000ff.json", reason: "it is not a valid item" },
       ].sort((a, b) => (a.file < b.file ? -1 : 1)),
     );
-    const message = `architecture/checklist/${bad.id}.json could not be read, so dp will not write over it. Fix or remove the file.`;
+    const message = `architecture/checklist/${bad.id}.json could not be read, so dP will not write over it. Fix or remove the file.`;
     for (const r of [await c.patch(`/api/checklist/${bad.id}`, { status: "done" }), await c.delete(`/api/checklist/${bad.id}`)]) {
       expect(r.status).toBe(422);
       expect(r.json().detail).toBe(message);
@@ -143,7 +143,7 @@ describe("checklist items", () => {
     expect((await ok(c.get("/api/checklist"))).items.map((i: any) => i.text)).toEqual(["A new item still works"]);
   });
 
-  it("reads the checklist.json of an earlier dp as it is and splits it into item files on the first write; starter items keep their list's order", () => {
+  it("reads the checklist.json of an earlier dP as it is and splits it into item files on the first write; starter items keep their list's order", () => {
     const dir = tmpDir();
     const legacy = path.join(dir, "architecture", "checklist.json");
     fs.mkdirSync(path.dirname(legacy));
@@ -179,7 +179,7 @@ describe("checklist items", () => {
     const again = new ChecklistStore(checklistPath(dir));
     expect(again.list()).toHaveLength(start.length + 2);
     expect(again.problems()).toEqual([
-      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dP is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
     ]);
   });
 
@@ -192,7 +192,7 @@ describe("checklist items", () => {
     const list = await ok(c.get("/api/checklist"));
     expect(list.items).toEqual([]);
     expect(list.unreadable).toEqual([{ file: "architecture/checklist.json", reason: "it is not valid JSON" }]);
-    const message = "architecture/checklist.json (from an earlier dp) could not be read (it is not valid JSON), so dp will not write any checklist items until it is fixed or removed.";
+    const message = "architecture/checklist.json (from an earlier dP) could not be read (it is not valid JSON), so dP will not write any checklist items until it is fixed or removed.";
     for (const r of [
       await c.post("/api/checklist", { text: "New" }),
       await c.post("/api/checklist/starters/start", {}),
@@ -213,7 +213,7 @@ describe("checklist items", () => {
     // Beside the folder of item files it is listed and ignored, and writes go on.
     fs.writeFileSync(legacy, "not json");
     expect((await ok(c.get("/api/checklist"))).unreadable).toEqual([
-      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dp is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
+      { file: "architecture/checklist.json", reason: "checklist.json from an earlier dP is beside checklist/ and is ignored; copy any items you need by hand, then delete it." },
     ]);
     await ok(c.post("/api/checklist", { text: "Another" }));
   });
@@ -263,7 +263,7 @@ describe("checklist items", () => {
   });
 });
 
-describe("starter lists and the checks dp makes", () => {
+describe("starter lists and the checks dP makes", () => {
   it("adds a starter list once, and a second list without the items both share", async () => {
     const c = client();
     const start = await ok(c.post("/api/checklist/starters/start", {}));
@@ -278,7 +278,7 @@ describe("starter lists and the checks dp makes", () => {
     expect(both.items.every((i: any) => i.source === "starter")).toBe(true);
   });
 
-  it("has a list of what dp cannot check of the diagrams: no item has a rule, none is a question for BMO, and each stands beside the other lists' items", async () => {
+  it("has a list of what dP cannot check of the diagrams: no item has a rule, none is a question for BMO, and each stands beside the other lists' items", async () => {
     const clear = STARTERS.find((s) => s.id === "clear-diagrams")!;
     // The keys are in people's files.
     expect(clear.items.map((i) => i.key)).toEqual(["clear-type", "clear-descriptions", "clear-abbreviations", "clear-labels", "clear-colours", "clear-order"]);
@@ -354,7 +354,7 @@ describe("starter lists and the checks dp makes", () => {
     expect(scanned.status).toBe("done");
   });
 
-  it("clears done items, including the ones dp ticked", async () => {
+  it("clears done items, including the ones dP ticked", async () => {
     const c = client();
     await ok(c.post("/api/checklist/starters/start", {}));
     const mine = await ok(c.post("/api/checklist", { text: "Done by hand" }));
@@ -491,7 +491,7 @@ describe("questions of the import interview nobody could answer", () => {
   const store = (dir: string) => new ChecklistStore(file(dir));
   const ask = (key: string, text = "What does it write?") => ({ key, text });
 
-  it("each is on the checklist once, in dp's words, and its text never counts as typed", () => {
+  it("each is on the checklist once, in dP's words, and its text never counts as typed", () => {
     const dir = demoDir();
     expect(store(dir).syncInterview([ask("c2:ask:stores", "Is there a database?"), ask("c1:person:customers")], [], "Ann")).toEqual({ added: 2, removed: 0 });
     const items = store(dir).list();

@@ -108,7 +108,7 @@ describe("the address of the page", () => {
 // ------------------------------------------------------------------ how far it is
 
 describe("how far a review is", () => {
-  it("a row is answered while it has a verdict, else skipped or open; a verdict of a newer dp is an answer", () => {
+  it("a row is answered while it has a verdict, else skipped or open; a verdict of a newer dP is an answer", () => {
     expect(rowState({ status: "open" })).toBe("open");
     expect(rowState({ status: "skipped" })).toBe("skipped");
     expect(rowState({ status: "done", verdict: "not-found" })).toBe("answered");
@@ -192,12 +192,12 @@ describe("which version a review is about", () => {
 // ------------------------------------------------------------------ the rows
 
 describe("the rows in words", () => {
-  it("where a text comes from, also when that is gone, and from a source of a newer dp", () => {
+  it("where a text comes from, also when that is gone, and from a source of a newer dP", () => {
     const of = (type: string, source: string | null) => sourceText(row("k-1", type, source));
     expect([of("list", "Structure"), of("list", null)]).toEqual(["Design review list, Structure", "Design review list"]);
     expect([of("note", "Entity Trap"), of("note", null)]).toEqual(["Reference note “Entity Trap”", "A reference note that is no longer in the library"]);
-    expect([of("finding", "Loop"), of("finding", null)]).toEqual(["A finding of the rule “Loop”", "A finding of dp"]);
-    expect([of("rule", "Loop"), of("rule", null)]).toEqual(["Rule “Loop”", "A rule of dp"]);
+    expect([of("finding", "Loop"), of("finding", null)]).toEqual(["A finding of the rule “Loop”", "A finding of dP"]);
+    expect([of("rule", "Loop"), of("rule", null)]).toEqual(["Rule “Loop”", "A rule of dP"]);
     expect([of("bmo", null), of("bmo", "BMO")]).toEqual(["bmo", "BMO"]);
     expect(sourceText({ source: null, item: {} })).toBe("");
   });
@@ -238,7 +238,7 @@ describe("the rows in words", () => {
   });
 });
 
-describe("what dp says, in one sentence", () => {
+describe("what dP says, in one sentence", () => {
   const open = finding("a", at("a"));
   const known = finding("b", at("b"), true);
 
@@ -251,9 +251,9 @@ describe("what dp says, in one sentence", () => {
   });
 
   it("how many it found, those it does not show included, and how many of them are acknowledged", () => {
-    expect(dpText({ state: "found", findings: [open], more: 0 })).toBe("dp found something: 1 finding.");
-    expect(dpText({ state: "found", findings: [open, known], more: 0 })).toBe("dp found something: 2 findings, 1 of them acknowledged.");
-    expect(dpText({ state: "found", findings: Array.from({ length: 20 }, () => open), more: 111 })).toBe("dp found something: 131 findings.");
+    expect(dpText({ state: "found", findings: [open], more: 0 })).toBe("dP found something: 1 finding.");
+    expect(dpText({ state: "found", findings: [open, known], more: 0 })).toBe("dP found something: 2 findings, 1 of them acknowledged.");
+    expect(dpText({ state: "found", findings: Array.from({ length: 20 }, () => open), more: 111 })).toBe("dP found something: 131 findings.");
   });
 
   it("each state has a sentence of its own", () => {
@@ -262,12 +262,12 @@ describe("what dp says, in one sentence", () => {
     );
     expect(new Set(said).size).toBe(7);
     expect(said.every((s) => s.endsWith("."))).toBe(true);
-    expect(dpText({ state: "none", findings: [], more: 0 })).toBe("dp has no check for this.");
-    expect(dpText({ state: "clear", findings: [], more: 0 })).toBe("dp looked and found nothing.");
+    expect(dpText({ state: "none", findings: [], more: 0 })).toBe("dP has no check for this.");
+    expect(dpText({ state: "clear", findings: [], more: 0 })).toBe("dP looked and found nothing.");
     expect(dpText({ state: "switched-off", findings: [], more: 0 })).toMatch(/did not look: the rule is switched off/);
   });
 
-  it("never says that nothing was found where dp did not look: the part that is reviewed is gone", async () => {
+  it("never says that nothing was found where dP did not look: the part that is reviewed is gone", async () => {
     const c = client(projectOf(LOOP));
     const made = await start(c, { scope: at("d"), rules: ["structure/cycle"] });
     await ok(c.post("/api/elements/delete", { ids: ["d"] }));
@@ -290,7 +290,7 @@ describe("where a comment can go", () => {
   const LANDSCAPE = { type: "diagram", id: "landscape" };
   const places = (more: Partial<ChecklistItem>, scope: ObjectTarget | null, ...findings: Finding[]) => commentPlaces(row("k-1", "rule", null, more, { findings }), scope);
 
-  it("what the row is about first, else what is reviewed, else the landscape; then what dp's findings are about, each once", () => {
+  it("what the row is about first, else what is reviewed, else the landscape; then what dP's findings are about, each once", () => {
     expect(places({ target: at("a") }, at("shop"))).toEqual([at("a")]);
     expect(places({}, at("shop"))).toEqual([at("shop")]);
     expect(places({}, PROJECT)).toEqual([LANDSCAPE]);
@@ -466,7 +466,7 @@ describe("the form that starts one", () => {
     expect(ruleChoiceNote("switched-off")).toBe("switched off in this project: it will not run");
   });
 
-  it("the rules are under their categories, none twice and none lost, one dp does not know under Others", () => {
+  it("the rules are under their categories, none twice and none lost, one dP does not know under Others", () => {
     const rules = RULE_IDS.map((id) => ({ id, title: ruleDef(id).title, text: "", state: "on" as const }));
     const groups = ruleGroups([...rules, { id: "future/rule", title: "Future", text: "", state: "on" }] as DesignReviewChoices["rules"]);
     expect(groups.flatMap((g) => g.rules.map((r) => r.id)).sort()).toEqual([...RULE_IDS, "future/rule"].sort());

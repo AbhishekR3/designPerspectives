@@ -414,7 +414,7 @@ describe("a round that was opened with a list and answered without one", () => {
 });
 
 describe("what a talk leaves on disk", () => {
-  it("a whole conversation changes no file under architecture/, and nothing of it is outside dp's own private folder", async () => {
+  it("a whole conversation changes no file under architecture/, and nothing of it is outside dP's own private folder", async () => {
     const { dir, c } = start();
     const before = tree(dir, [".dp"]);
     const first = await round(c, SYSTEM);
@@ -460,7 +460,8 @@ describe("the prompts of the other tasks", () => {
       const { built, problems } = await buildCases(fx, cases, { provider: "handoff", model: null, host: null });
       expect(problems).toEqual([]);
       // Another one since the two summaries of a digest are asked for without "Simple Markdown is fine"; the other 49 are the bytes they were.
-      expect(combinedHash(built)).toBe("7bafa780b7b2b89cf4b4fbcfdeee68316622acbd");
+      // And another one since the prompts write dP's name with a capital (PRO-26).
+      expect(combinedHash(built)).toBe("8fa345bdf7163031943e5e59c715b74ef752bddd");
     } finally {
       fx.dispose();
     }

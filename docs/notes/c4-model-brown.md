@@ -207,7 +207,7 @@
 - Elements: name; type/level; what it does; technology; acronyms; meaning of colours, shapes, icons, border styles, sizes.
 - Relationships: every arrow labelled with intent; label matches direction; technology/protocol; acronyms; colours; arrowheads; line styles.
 
-**→ designPerspectives:** dp checks the part that a model can answer: empty descriptions, technologies and labels, a box with no line, and flows that mix levels (the preset "C4 basics", MOD-20). Every diagram has a key of what it draws (MOD-15), and a downloaded picture has a title and that key (PRO-25). The starter list "Clear diagrams" (REC-05) asks what only a person can answer, such as whether an abbreviation is explained and whether a label fits the direction of its arrow.
+**→ designPerspectives:** dP checks the part that a model can answer: empty descriptions, technologies and labels, a box with no line, and flows that mix levels (the preset "C4 basics", MOD-20). Every diagram has a key of what it draws (MOD-15), and a downloaded picture has a title and that key (PRO-25). The starter list "Clear diagrams" (REC-05) asks what only a person can answer, such as whether an abbreviation is explained and whether a label fits the direction of its arrow.
 
 ---
 

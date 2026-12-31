@@ -110,7 +110,7 @@ describe("dp check --preset", () => {
     expect(files(dir)).toEqual(before);
   });
 
-  it("says as a note what a preset asked for could not judge, and nothing of dp's own checks", () => {
+  it("says as a note what a preset asked for could not judge, and nothing of dP's own checks", () => {
     const dir = demoDir({ withSampleRecords: true });
     const notes = (...options: string[]): string[] => {
       const r = dp("check", dir, "--strict", ...options);
@@ -135,7 +135,7 @@ describe("dp check --preset", () => {
 });
 
 describe("dp checklist", () => {
-  it("prints each item under its section with its state, its answer and dp's own result, then the counts, and writes nothing", async () => {
+  it("prints each item under its section with its state, its answer and dP's own result, then the counts, and writes nothing", async () => {
     const dir = demoDir();
     const c = client(dir);
     await ok(c.post("/api/checklist", { text: "Ask Ana about the queue", section: "People" }));
@@ -150,7 +150,7 @@ describe("dp checklist", () => {
     expect(lines).toContain("  open     Ask Ana about the queue");
     expect(lines).toContain("  done     Question: Who pays?");
     expect(lines.some((l) => /^ {11}Answer( \(.+\))?: The bank\.$/.test(l))).toBe(true);
-    expect(lines).toContain("           dp: Every line says what flows.");
+    expect(lines).toContain("           dP: Every line says what flows.");
     const shown = await ok(c.get("/api/checklist"));
     const { open, done, skipped, wrong, total } = (shown as ChecklistResponse).summary;
     expect(lines.at(-2)).toBe(`${open} open, ${done} done, ${skipped} skipped, ${wrong} wrong; ${total} in all.`);
@@ -170,7 +170,7 @@ describe("dp checklist", () => {
     expect([none.status, none.stdout]).toEqual([2, ""]);
   });
 
-  it("reads the single file of an earlier dp and leaves it as it is, and prints no control character of an item", () => {
+  it("reads the single file of an earlier dP and leaves it as it is, and prints no control character of an item", () => {
     const dir = demoDir();
     const file = path.join(dir, "architecture", "checklist.json");
     const item = { id: "k-0123456789", text: "Ring\u001b[31m the\nbell", kind: "task", section: "Old", status: "open", source: "person", at: "2026-01-01T10:00:00.000Z" };

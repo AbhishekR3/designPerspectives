@@ -85,7 +85,7 @@ describe("the page", () => {
 });
 
 describe("a change of a rule", () => {
-  it("is one of its own only when its presets, or dp, say otherwise", () => {
+  it("is one of its own only when its presets, or dP, say otherwise", () => {
     expect(switchRule(DEFAULT_RULES, "labels", false)).toEqual({ off: true });
     expect(switchRule(withRule("labels", { off: true }), "labels", true)).toEqual({ off: null });
     expect(switchRule(off, "labels", true)).toEqual({ off: false });
@@ -109,7 +109,7 @@ describe("a change of a rule", () => {
           }
   });
 
-  it("goes back to dp's own severity and limit instead of storing them", () => {
+  it("goes back to dP's own severity and limit instead of storing them", () => {
     expect(chooseSeverity("labels", "error")).toEqual({ severity: "error" });
     expect(chooseSeverity("labels", "warning")).toEqual({ severity: null });
     expect(setLimit(dependents, 6)).toEqual({ params: { dependents: 6 } });
@@ -132,7 +132,7 @@ describe("the words", () => {
     expect(whyText(off, "labels")).toBe("Off: “C4 basics” is off.");
     expect(whyText(withRule("labels", { off: true }), "labels")).toBe("This rule alone is switched off: “C4 basics” is on.");
     expect(whyText(withRule("labels", { off: false }, []), "labels")).toBe("This rule alone is switched on: “C4 basics” is off.");
-    expect(whyText(DEFAULT_RULES, "code/path-missing")).toBe("One of dp's own checks: on until it is switched off.");
+    expect(whyText(DEFAULT_RULES, "code/path-missing")).toBe("One of dP's own checks: on until it is switched off.");
     expect(whyText(withRule("code/path-missing", { off: true }), "code/path-missing")).toBe("Switched off.");
     expect(whyText(DEFAULT_RULES, "people")).toContain("Off until it is switched on.");
     expect(whyText(withRule("people", { off: false }), "people")).toBe("Switched on.");
@@ -159,7 +159,7 @@ describe("the words", () => {
     expect(severityReason("connection/missing-end")).toBe("This cannot be changed.");
   });
 
-  it("name a rule this dp does not know by its ID", () => {
+  it("name a rule this dP does not know by its ID", () => {
     expect(ruleTitle("labels")).toBe("Every line says what flows");
     expect(ruleTitle("a/newer-rule")).toBe("a/newer-rule");
     expect(ruleTitle("constructor")).toBe("constructor");
@@ -231,9 +231,9 @@ describe("a limit", () => {
     expect(limitSaid(group, "")).toBe("Layers: None chosen");
   });
 
-  it("says what it takes: dp's own value, and where a tag group is made when there is none", () => {
-    expect(limitRange(dependents, 0)).toBe("From 2 to 1000. dp's own: 4.");
-    expect(limitRange(words, 0)).toBe("Words, with commas between them. dp's own: Manager.");
+  it("says what it takes: dP's own value, and where a tag group is made when there is none", () => {
+    expect(limitRange(dependents, 0)).toBe("From 2 to 1000. dP's own: 4.");
+    expect(limitRange(words, 0)).toBe("Words, with commas between them. dP's own: Manager.");
     expect(limitRange(group, 2)).toBe("");
     expect(limitRange(group, 0)).toBe("This model has no tag group yet: make one with “New tag group” in the sidebar.");
   });
@@ -281,10 +281,10 @@ describe("the findings of a rule", () => {
     expect(stillChecking(now, withRule("structure/bottleneck", { params: { dependents: 2 } }), "structure/bottleneck")).toBe(true);
   });
 
-  it("do not hide what was not checked when it is about no rule on the page: a mistyped preset, or a rule of a newer dp", () => {
+  it("do not hide what was not checked when it is about no rule on the page: a mistyped preset, or a rule of a newer dP", () => {
     expect(otherNotChecked(all)).toEqual([]);
-    const notChecked = [...all.notChecked, { rules: [], reason: "A mistyped preset." }, { rules: ["c9/new"], reason: "A rule of a newer dp." }];
-    expect(otherNotChecked({ ...all, notChecked })).toEqual(["A mistyped preset.", "A rule of a newer dp."]);
+    const notChecked = [...all.notChecked, { rules: [], reason: "A mistyped preset." }, { rules: ["c9/new"], reason: "A rule of a newer dP." }];
+    expect(otherNotChecked({ ...all, notChecked })).toEqual(["A mistyped preset.", "A rule of a newer dP."]);
   });
 
   it("are the rule's part of the answer", () => {
@@ -324,7 +324,7 @@ describe("reference notes", () => {
     }
   });
 
-  it("list their rules by title, and keep a name this dp does not know", () => {
+  it("list their rules by title, and keep a name this dP does not know", () => {
     expect(rulesOfNote(note("a", { rules: ["technology", "labels", "a/newer-rule"] }))).toEqual({ known: ["technology", "labels"], unknown: ["a/newer-rule"] });
   });
 

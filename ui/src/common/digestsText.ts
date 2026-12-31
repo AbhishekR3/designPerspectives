@@ -7,7 +7,7 @@ import * as words from "../../../src/shared/digestWords.js";
 import { DIGEST_IDS_MAX, type DigestBuildRequest, type DigestBuildResult, type DigestRow, type DigestsResponse, type DigestState, type DigestSummary } from "../../../src/shared/types.js";
 
 const INTRO =
-  "A digest is a short text on what the code of a container or component holds. dp reads it from the files by fixed rules. BMO gets it when it explains that part or a part next to it, and when it answers a question about them. The digests are committed with the project.";
+  "A digest is a short text on what the code of a container or component holds. dP reads it from the files by fixed rules. BMO gets it when it explains that part or a part next to it, and when it answers a question about them. The digests are committed with the project.";
 /** `canAsk`: this person may run BMO. */
 export const introText = (canAsk: boolean): string => (canAsk ? `${INTRO} Open one to read it, or to have BMO write a summary of it.` : INTRO);
 export const OF_MAIN = "The digests are about the main model, not about the version you are looking at.";
@@ -16,7 +16,7 @@ export const BUILDING = "Reading the code and building the digests. You can go o
 /** Of one digest, and of those in the list. */
 export const NOT_HERE_ONE = "It was not built on this computer, so BMO gets it as text, not as facts that it can cite. Build it again to change that.";
 export const NOT_HERE_SOME = "Some digests were not built on this computer: they came with the project. BMO gets them as text, not as facts that it can cite. Build them again to change that.";
-export const GONE_HINT = "“Build all again” removes the files that dp wrote. It leaves accepted summaries, and files that somebody changed.";
+export const GONE_HINT = "“Build all again” removes the files that dP wrote. It leaves accepted summaries, and files that somebody changed.";
 
 /** Each state shows with its word too (`STATE_LABEL`): the icon and its colour are never alone. */
 export const STATE_ICON: Readonly<Record<DigestState, string>> = {
@@ -154,9 +154,9 @@ export const DECIDED: Readonly<Record<"accept" | "discard" | "remove", string>> 
 /** Nothing of a decision shows any more, and it was refused. `why`: a sentence. */
 export const notDecidedText = (name: string, what: "accept" | "discard" | "remove", why: string): string =>
   `The summary of ${name} was not ${{ accept: "accepted", discard: "discarded", remove: "removed" }[what]}. ${why}`;
-export const notReadAgainText = (why: string): string => `dp could not look at what is there now: ${why}`;
+export const notReadAgainText = (why: string): string => `dP could not look at what is there now: ${why}`;
 /** In BMO's sheet, once the summary above its answer is another one than the answer. */
-export const OTHER_THAN_ANSWER = "Below is still what BMO answered you just now. It is not the summary that dp has now.";
+export const OTHER_THAN_ANSWER = "Below is still what BMO answered you just now. It is not the summary that dP has now.";
 export const MAY_NOT_DECIDE = "You can read it. Accepting or discarding it changes the project's files.";
 
 /** Who asked for a summary that waits, when, and which model wrote it. `when`: the time in words. */
@@ -167,7 +167,7 @@ export const askLabel = (r: Pick<DigestRow, "summary">): string => (r.summary ? 
 /** What asking BMO does. `notKept`: why dp does not keep the answer, in a sentence. */
 export const askHint = (notKept: string | null): string =>
   `BMO writes a few sentences from this digest and its code. You see what is sent before it goes. ${notKept ?? "Only a summary that a person accepts goes into the project's files and into other prompts."}`;
-export const NOT_KEPT = "You can read BMO's answer, and dp does not keep it.";
+export const NOT_KEPT = "You can read BMO's answer, and dP does not keep it.";
 /** BMO summarises what this computer read from the code itself. */
 export const ASK_NOT_HERE = "BMO writes a summary only of a digest that was built on this computer. Build it again first.";
 /** Why no summary can be asked for now, or null. The state of the digest and its reason stand above it. */
@@ -195,7 +195,7 @@ export const NONE_LEFT = "No part is left to ask about now. The others have a su
 /** Why there is no next part. One that dp has not checked yet can be one to ask about. */
 export function noneLeftText(rows: readonly RoundRow[], from: string, asked: ReadonlySet<string>): string {
   const n = rows.filter((r) => r.state === "not-checked" && isOpen(r, from, asked)).length;
-  return n ? `dp has not checked ${words.counted(n, "part")} yet, so there may be more to ask about. Close this and press “Look again”.` : NONE_LEFT;
+  return n ? `dP has not checked ${words.counted(n, "part")} yet, so there may be more to ask about. Close this and press “Look again”.` : NONE_LEFT;
 }
 /** A refusal of the server as this page says it: without the command for a terminal, since the button is right here. */
 export const onPage = (refusal: string): string => refusal.replace(/ \(dp digest [a-z]+\)/g, "");

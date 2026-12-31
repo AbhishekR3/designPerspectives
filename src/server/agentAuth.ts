@@ -61,7 +61,7 @@ export const AGENT_NO_SIGN_IN = "Sign-in is off here, so there are no people an 
 export const AGENT_NEEDS_ROLE = "Some role of this project cannot see everything, so an agent has to say which role it acts as: start it with `dp mcp --as ROLE`.";
 export const AGENT_ROLES_PENDING =
   "Some role of this project cannot see everything, and architecture/roles.json is not what was accepted on this computer, so it is not settled what the agent may see. `dp roles list` shows the difference, and `dp roles accept` accepts it.";
-export const AGENT_ROLES_BROKEN = "The roles of this project cannot be read, so dp cannot tell what the agent may see. `dp roles list` says what is wrong.";
+export const AGENT_ROLES_BROKEN = "The roles of this project cannot be read, so dP cannot tell what the agent may see. `dp roles list` says what is wrong.";
 export const agentNoRole = (as: string): string => `This project has no role "${as}" that can open it, so the agent has no access. \`dp roles list\` shows its roles.`;
 export const agentNoPerson = (name: string): string => `There is no "${name}" in the users file, so the agent has no access.`;
 export const agentNoAccess = (name: string): string => `${name} has no access to this project, so the agent has none either.`;

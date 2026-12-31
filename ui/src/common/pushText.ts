@@ -82,23 +82,23 @@ export const summaryText = (commits: number): string => (commits ? `${waitingTex
 export const pushButton = (commits: number): string => (commits ? `Push ${plural(commits, "commit")}` : "Push the branch");
 /** "ahead" and "up-to-date" are no failures: the remote answered, and there is nothing to press. */
 export const isPlain = (code: PushRefusal): boolean => code === "ahead" || code === "up-to-date";
-export const maybeText = (reason: string): string => `${reason} dp may have pushed all the same. Look again before you push again.`;
+export const maybeText = (reason: string): string => `${reason} dP may have pushed all the same. Look again before you push again.`;
 /** Whether the remote's answer said more than the line on the page does. */
 export const learnt = (line: Pick<PushState, "known">, now: Pick<PushState, "known">): boolean => line.known?.commits !== now.known?.commits || line.known?.other !== now.known?.other;
-export const failedText = (code: PushRefusal, reason: string): string => (code === "unclear" || isPlain(code) ? reason : `dp did not push. ${reason}`);
+export const failedText = (code: PushRefusal, reason: string): string => (code === "unclear" || isPlain(code) ? reason : `dP did not push. ${reason}`);
 
 export const PUSH_PROGRAMS_INTRO =
-  "This repository names programs that git would start on the computer that runs dp. dp asks the remote and pushes only after somebody there has accepted them, and asks again when they change.";
+  "This repository names programs that git would start on the computer that runs dP. dP asks the remote and pushes only after somebody there has accepted them, and asks again when they change.";
 /** For a screen reader: the list of programs comes in with nothing else said. */
-export const PUSH_PROGRAMS_WAIT = "This repository names programs that have to be accepted before dp asks the remote.";
-export const PUSH_PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp push --accept-programs` there.";
+export const PUSH_PROGRAMS_WAIT = "This repository names programs that have to be accepted before dP asks the remote.";
+export const PUSH_PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dP, or with `dp push --accept-programs` there.";
 
 // ------------------------------------------------------------------ the remote dialog
 
-export const NO_TOKEN = "None: use git's own sign-in on the computer that runs dp";
-export const SSH_KEYS = "An ssh address signs in with the ssh keys of the computer that runs dp: there is no token to choose.";
+export const NO_TOKEN = "None: use git's own sign-in on the computer that runs dP";
+export const SSH_KEYS = "An ssh address signs in with the ssh keys of the computer that runs dP: there is no token to choose.";
 export const ACCEPT_MEANS = "Once an address is accepted, everyone who may push in this project can push there.";
-export const PROPOSE_MEANS = "Someone who may accept addresses has to accept it before dp pushes there.";
+export const PROPOSE_MEANS = "Someone who may accept addresses has to accept it before dP pushes there.";
 export const SAME_ADDRESS = "This is the accepted address already.";
 export const TAKES_BACK = "This is the accepted address already. Taking the proposal back leaves it as it is.";
 export const ANSWERED = "The remote answered. Whether it takes a push shows only at a push: a remote that anyone may read answers without a sign-in.";

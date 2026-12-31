@@ -86,7 +86,7 @@ describe("a push", () => {
     expect(notPushed(await lookAtRemote(ask))).toEqual({ ok: false, code: "up-to-date", reason: "The remote has every commit of this branch already." });
   });
 
-  it("another address: what the one before has says nothing of it, until git or dp hears from it", async () => {
+  it("another address: what the one before has says nothing of it, until git or dP hears from it", async () => {
     const { dir, bare } = await overSsh();
     const [ask, now] = [pushAsk(dir), () => pushState(pushAsk(dir), both)];
     pushed(await pushSeen(ask));
@@ -181,7 +181,7 @@ describe("a push", () => {
     expect(now()).toMatchObject({ known: { commits: 1, other: 0 }, lastPush: null });
   });
 
-  it("another address: what dp saw there counts until git or a look has a later word of the branch", async () => {
+  it("another address: what dP saw there counts until git or a look has a later word of the branch", async () => {
     const { dir, bare } = await overSsh();
     const now = () => pushState(pushAsk(dir), both);
     const other = bareRepo(path.dirname(bare), "other.git");
@@ -226,7 +226,7 @@ describe("a push", () => {
     expect(git(bare, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
   });
 
-  it("git and dp say no when the remote has commits that are not here; dp never pulls, and never pushes over them", async () => {
+  it("git and dP say no when the remote has commits that are not here; dP never pulls, and never pushes over them", async () => {
     const { dir, bare } = await overSsh();
     pushed(await pushSeen(pushAsk(dir)));
     // Somebody else pushed: known to nobody here.
@@ -244,7 +244,7 @@ describe("a push", () => {
     expect(branchAt(bare)).toBe(theirs);
   });
 
-  it("somebody pushes between dp's look and git's push: the same answer, or a new look", async () => {
+  it("somebody pushes between dP's look and git's push: the same answer, or a new look", async () => {
     const { dir, bare } = await overSsh();
     pushed(await pushSeen(pushAsk(dir)));
     const [first, other] = [head(dir), shopRepo()];
@@ -368,7 +368,7 @@ describe("which commits are not about the architecture", () => {
 });
 
 describe("when git ends without an answer", () => {
-  it("ssh breaks off after the remote took the commits: git ends as at a first contact that failed, and dp looks again", async () => {
+  it("ssh breaks off after the remote took the commits: git ends as at a first contact that failed, and dP looks again", async () => {
     const { dir, bare } = await overSsh();
     // The server's own git is gone right after it wrote the branch.
     put(bare, "hooks/reference-transaction", '#!/bin/sh\n[ "$1" = committed ] && kill -9 $PPID\nexit 0\n', 0o755);
@@ -376,7 +376,7 @@ describe("when git ends without an answer", () => {
     expect(branchAt(bare)).toBe(head(dir));
   });
 
-  it("ssh breaks off before that: dp says that it looked, and that the remote may still be at work", async () => {
+  it("ssh breaks off before that: dP says that it looked, and that the remote may still be at work", async () => {
     const { dir, bare } = await overSsh();
     put(bare, "hooks/pre-receive", "#!/bin/sh\nkill -9 $PPID\n", 0o755);
     expect(notPushed(await pushSeen(pushAsk(dir)))).toMatchObject({
@@ -386,7 +386,7 @@ describe("when git ends without an answer", () => {
     expect(branchAt(bare)).toBeNull();
   });
 
-  it("no way in at the push: git sent nothing, so dp does not ask a second time", async () => {
+  it("no way in at the push: git sent nothing, so dP does not ask a second time", async () => {
     const { dir, bare, calls } = await overSsh();
     put(bare, "../on-push", 'echo "ERROR: this key may only read." >&2; exit 1');
     expect(notPushed(await pushSeen(pushAsk(dir)))).toMatchObject({
@@ -397,7 +397,7 @@ describe("when git ends without an answer", () => {
     expect(calls().map((c) => /git-\w+-pack/.exec(c)?.[0])).toEqual(["git-upload-pack", "git-upload-pack", "git-receive-pack"]); // what is shown, the look before the push, the push
   });
 
-  it("a hook that changes the repository's settings does not keep dp from looking again", async () => {
+  it("a hook that changes the repository's settings does not keep dP from looking again", async () => {
     const server = await gitServer({ asks: "never", cutAfterPush: true });
     const [dir, bare] = [shopRepo(), bareRepo(server.root)];
     await acceptHere(dir, `${server.url}/shop.git`);
@@ -408,7 +408,7 @@ describe("when git ends without an answer", () => {
     expect(branchAt(bare)).toBe(before);
   });
 
-  it("the connection breaks after the remote took the commits: dp looks again, and it is a push", async () => {
+  it("the connection breaks after the remote took the commits: dP looks again, and it is a push", async () => {
     const server = await gitServer({ asks: "never", cutAfterPush: true });
     const [dir, bare] = [shopRepo(), bareRepo(server.root)];
     await acceptHere(dir, `${server.url}/shop.git`);
@@ -435,7 +435,7 @@ describe("when git ends without an answer", () => {
     });
   });
 
-  it("somebody pushes on top before dp looks again: unclear, not that the commits did not arrive", async () => {
+  it("somebody pushes on top before dP looks again: unclear, not that the commits did not arrive", async () => {
     const server = await gitServer({ asks: "never", cutAfterPush: true });
     const [dir, bare] = [shopRepo(), bareRepo(server.root)];
     await acceptHere(dir, `${server.url}/shop.git`);
@@ -478,7 +478,7 @@ describe("when git ends without an answer", () => {
       const late = notPushed(await pushSeen(pushAsk(dir)));
       expect(late).toMatchObject({
         code: "timeout",
-        reason: expect.stringMatching(/^Git, with the hooks of this repository, took longer than 10 minutes, so dp stopped git\. The remote did not have the commits right after that/),
+        reason: expect.stringMatching(/^Git, with the hooks of this repository, took longer than 10 minutes, so dP stopped git\. The remote did not have the commits right after that/),
       });
     } finally {
       limit.ms = null;
@@ -508,7 +508,7 @@ describe("when git ends without an answer", () => {
 });
 
 describe("what the repository's own hook prints", () => {
-  it("goes where the hook sends it: what dp hears from git does not come in between", async () => {
+  it("goes where the hook sends it: what dP hears from git does not come in between", async () => {
     const { dir } = await overSsh();
     // How a script keeps the output of git and lets its errors through a filter.
     hook(dir, "pre-push", `got=$( { git rev-parse --abbrev-ref HEAD 2>&1 1>&3 | cat >&2; } 3>&1 )\nprintf '%s' "$got" > "${dir}/got"`);
@@ -537,7 +537,7 @@ describe("what the repository's own hook prints", () => {
 });
 
 describe("a clone of one branch", () => {
-  it("another branch counts as pushed once dp pushed it, and a mapping of the repository's own comes first", async () => {
+  it("another branch counts as pushed once dP pushed it, and a mapping of the repository's own comes first", async () => {
     const { root } = standInSsh();
     const [first, bare] = [shopRepo(), bareRepo(root)];
     git(first, "push", "-q", bare, "main");
@@ -618,7 +618,7 @@ describe("the state, when git cannot count", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const nobody = pushState(pushAsk(dir), { push: false, accept: false });
     expect(nobody).toMatchObject({ hasRemote: null, known: null, lastPush: null, refused: null });
-    expect(knownText(nobody)).toBe("dp cannot tell where this history is pushed.");
+    expect(knownText(nobody)).toBe("dP cannot tell where this history is pushed.");
     expect(pushState(pushAsk(dir), both)).toMatchObject({ hasRemote: null, known: null, refused: { code: "failed" } });
   });
 });
@@ -660,9 +660,9 @@ describe("what a remote's no means", () => {
     const server = await gitServer({ password: "x" });
     bareRepo(server.root);
     const address = `${server.url}/shop.git`;
-    expect(await look(address)).toMatchObject({ code: "refused", reason: "The remote asks for a sign-in, and git has none for it on the computer that runs dp." });
+    expect(await look(address)).toMatchObject({ code: "refused", reason: "The remote asks for a sign-in, and git has none for it on the computer that runs dP." });
     vi.stubEnv("GIT_CONFIG_GLOBAL", put(server.root, "global", '[credential]\n\thelper = "!f() { echo username=ann; echo password=wrong; }; f"\n'));
-    expect(await look(address)).toMatchObject({ code: "refused", reason: "The remote refused the sign-in that git has on the computer that runs dp." });
+    expect(await look(address)).toMatchObject({ code: "refused", reason: "The remote refused the sign-in that git has on the computer that runs dP." });
     server.options.asks = "never";
     expect(await look(`${server.url}/none.git`)).toMatchObject({ code: "refused", reason: expect.stringContaining("nothing at this address") });
     server.options.before = (_, res) => !!res.writeHead(503).end();
@@ -678,7 +678,7 @@ describe("what a remote's no means", () => {
       standInSsh(`echo "${text}" >&2; exit 255`);
       return look("git@example.org:shop.git");
     };
-    expect(await says("git@example.org: Permission denied (publickey).")).toMatchObject({ code: "refused", reason: "The remote refused the ssh keys of the computer that runs dp." });
+    expect(await says("git@example.org: Permission denied (publickey).")).toMatchObject({ code: "refused", reason: "The remote refused the ssh keys of the computer that runs dP." });
     expect(await says("Host key verification failed.")).toMatchObject({ code: "unreachable", reason: expect.stringContaining("Connect to it once with ssh there") });
     expect(await says("ssh: connect to host example.org port 22: Connection refused")).toMatchObject({ code: "unreachable" });
     expect(await says("You may not.")).toMatchObject({ code: "refused", reason: "The remote did not let git in, or has nothing at this address." });
@@ -692,7 +692,7 @@ describe("what a remote's no means", () => {
     expect(seen(await lookAtRemote(pushAsk(dir))).commits).toBe(1);
   });
 
-  it("the person's own ssh command keeps its options, after dp's two; another program is left as it is", async () => {
+  it("the person's own ssh command keeps its options, after dP's two; another program is left as it is", async () => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
     await acceptHere(dir, "ssh://git@example.org:2222/shop.git");

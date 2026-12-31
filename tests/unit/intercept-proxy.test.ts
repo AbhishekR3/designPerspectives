@@ -300,7 +300,7 @@ describe("pausing a call", () => {
     expect(session.state().calls.at(-1)!.note).toBe("not paused: no testing page open");
   });
 
-  test("a target that waits for a call dp holds is given more time, and a slow one is not", async () => {
+  test("a target that waits for a call dP holds is given more time, and a slow one is not", async () => {
     const { session, base } = await setup({ upstreamMs: 100 });
     // Nothing is paused: 100 ms are over before /slow answers.
     const late = await fetch(base + "/slow");

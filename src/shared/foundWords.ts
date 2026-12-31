@@ -13,8 +13,8 @@ export function searchText(s: NonNullable<BmoPreview["search"]>): string {
   // The note of a search that did not run says so itself, and why.
   if (s.note?.startsWith(NOT_SEARCHED)) return s.note;
   const what = s.pieces
-    ? `dp searched the code for the words of the request and added ${s.pieces === 1 ? "1 part of a file" : `${s.pieces} parts of files`}.`
-    : "dp searched the code for the words of the request and found nothing that fits.";
+    ? `dP searched the code for the words of the request and added ${s.pieces === 1 ? "1 part of a file" : `${s.pieces} parts of files`}.`
+    : "dP searched the code for the words of the request and found nothing that fits.";
   return s.note === undefined ? what : `${what} ${s.note}`;
 }
 

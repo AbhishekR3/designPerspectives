@@ -159,12 +159,12 @@ test.describe("presets that are off", () => {
     await expect(facing).toBeHidden();
   });
 
-  test("a preset and dp's own checks of the same word are regions with names of their own", async ({ page }) => {
+  test("a preset and dP's own checks of the same word are regions with names of their own", async ({ page }) => {
     await openRules(page);
     const rules = page.getByTestId("rules-page");
     for (const word of ["Structure", "Data"]) {
       await expect(rules.getByRole("region", { name: word, exact: true })).toHaveCount(1);
-      await expect(rules.getByRole("region", { name: `dp's own checks ${word}`, exact: true })).toHaveCount(1);
+      await expect(rules.getByRole("region", { name: `dP's own checks ${word}`, exact: true })).toHaveCount(1);
     }
   });
 
@@ -345,7 +345,7 @@ test.describe("how serious, and the limits", () => {
     await expect(list.locator('[data-testid^="finding-ack-"]')).toHaveCount(0);
 
     await page.getByTestId("rule-default-descriptions").click();
-    await expect(said(page)).toHaveText("Everything has a description is back to dp's own settings.");
+    await expect(said(page)).toHaveText("Everything has a description is back to dP's own settings.");
     await expect(severity).toHaveValue("warning");
     await expect(page.getByTestId("rule-default-descriptions")).toHaveCount(0);
     await expect(page.getByTestId("rule-fold-descriptions")).toBeFocused();
@@ -522,14 +522,14 @@ test.describe("a limit that is a list", () => {
   const NAMES = "structure/entity-trap";
   const WORDS = `rule-limit-${NAMES}-words`;
 
-  test("is tidied and saved on Enter, refused at its field, taken back by Escape, and put back to dp's own", async ({ page, server }) => {
+  test("is tidied and saved on Enter, refused at its field, taken back by Escape, and put back to dP's own", async ({ page, server }) => {
     await openRules(page, NAMES);
     const words = page.getByRole("textbox", { name: "Endings" });
     const problem = page.getByTestId(`${WORDS}-problem`);
     const count = page.getByTestId(`rule-count-${NAMES}`);
     const own = "Manager, Supervisor, Handler, Engine, Processor";
     await expect(words).toHaveValue(own);
-    await expect(words).toHaveAccessibleDescription(/Words, with commas between them\. dp's own: Manager, Supervisor, Controller, Handler, Engine, Processor\.$/);
+    await expect(words).toHaveAccessibleDescription(/Words, with commas between them\. dP's own: Manager, Supervisor, Controller, Handler, Engine, Processor\.$/);
     await expect(count).toHaveText("Nothing found");
 
     await words.fill(`${own}, Controller,, controller `);
@@ -558,7 +558,7 @@ test.describe("a limit that is a list", () => {
     expect(stored(server).overrides[NAMES]).toEqual(saved);
 
     await page.getByTestId(`rule-default-${NAMES}`).press("Enter");
-    await expect(said(page)).toHaveText("Names that say what a box does is back to dp's own settings.");
+    await expect(said(page)).toHaveText("Names that say what a box does is back to dP's own settings.");
     await expect(counted(page)).toHaveText(/^Names that say what a box does: [1-9]\d* open\.$/);
     await expect(words).toHaveValue("Manager, Supervisor, Controller, Handler, Engine, Processor");
     await expect(page.getByTestId(`rule-fold-${NAMES}`)).toBeFocused();
@@ -771,17 +771,17 @@ test.describe("findings on the page", () => {
     expect(fs.readFileSync(wsPath(server.root), "utf-8")).not.toContain("Only until the service is there.");
   });
 
-  test("a preset this version of dp does not know is named here and on the Findings page, though it is about no rule", async ({ page, server }) => {
+  test("a preset this version of dP does not know is named here and on the Findings page, though it is about no rule", async ({ page, server }) => {
     writeRules(server, { presets: ["c4-basic"] });
     await page.reload();
     await openRules(page);
-    await expect(page.getByTestId("rules-not-checked")).toContainText('"c4-basic", which this version of dp does not know');
+    await expect(page.getByTestId("rules-not-checked")).toContainText('"c4-basic", which this version of dP does not know');
     await expect(page.getByRole("checkbox", { name: "C4 basics" })).not.toBeChecked();
     // Any other check that did not run is said at its rule, not here.
     await expect(page.getByTestId("rules-not-checked").getByRole("listitem")).toHaveCount(1);
     await expect(page.getByTestId("rule-count-code/unmapped")).toHaveText("Not checked");
     await page.getByTestId("rules-findings").click();
-    await expect(page.getByTestId("findings-group-not-checked")).toContainText('"c4-basic", which this version of dp does not know');
+    await expect(page.getByTestId("findings-group-not-checked")).toContainText('"c4-basic", which this version of dP does not know');
   });
 });
 
@@ -801,7 +801,7 @@ test.describe("addresses, focus and the search", () => {
     await expect(page).toHaveURL(/p=rules$/);
 
     await page.evaluate(() => (window.location.hash = "#/d/landscape?p=rules/no/such-rule"));
-    await expect(page.getByTestId("rules-unknown")).toHaveText("This version of dp has no rule called “no/such-rule”.");
+    await expect(page.getByTestId("rules-unknown")).toHaveText("This version of dP has no rule called “no/such-rule”.");
     // Escape closes the page.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("rules-page")).toHaveCount(0);

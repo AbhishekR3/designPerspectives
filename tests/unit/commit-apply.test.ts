@@ -189,7 +189,7 @@ describe("a commit that is refused after an apply", () => {
     expect(fs.readFileSync(path.join(dir, ".git/index")).equals(index)).toBe(true);
   });
 
-  it("dp already running git there: busy, and the apply stands", async () => {
+  it("dP already running git there: busy, and the apply stands", async () => {
     const dir = repo();
     const c = local(dir);
     await onApply(c);

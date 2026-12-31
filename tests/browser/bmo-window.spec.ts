@@ -168,7 +168,7 @@ test.describe("the context window in the settings", () => {
       await putSettings(server, ollama(stand));
       await openSettings(page);
       await page.getByTestId("bmo-runtime-check").click();
-      await expect(page.getByTestId("bmo-runtime-status")).toContainText(`dp could not reach Ollama at ${stand.host}`);
+      await expect(page.getByTestId("bmo-runtime-status")).toContainText(`dP could not reach Ollama at ${stand.host}`);
       await expect(page.getByTestId("bmo-window-now")).toHaveText("Counts now: limit not set: not typed, and Ollama gave no window for the model.");
     });
   });

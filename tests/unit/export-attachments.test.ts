@@ -243,7 +243,7 @@ describe("the attached files in an export", () => {
       const bytes = [...expected.values()].reduce((n, b) => n + b.length, 0);
       expect(r.report.counts.attachedFiles).toEqual({ held: 5, bytes, missing: 0, changed: 0, local: 0 });
       expect(formatReport(r.report)).toContain(`  Attached files: 5 (5 files in the export, ${bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`})\n`);
-      expect(noteOf(heading(r.report, "Attached files"))).toContain("dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on.");
+      expect(noteOf(heading(r.report, "Attached files"))).toContain("dP cannot look inside images, PDF files and Office files: open those yourself before you pass the export on.");
     }
   });
 
@@ -321,7 +321,7 @@ describe("the attached files in an export", () => {
     for (const [form, r] of await bothForms(root, { as: "guest" })) expect(r.report.counts.attachedFiles, form).toMatchObject({ held: 1, missing: 1 });
   });
 
-  it("that are missing, changed outside dp, a link or too large are named in the report and are not in the export, which is made all the same", async () => {
+  it("that are missing, changed outside dP, a link or too large are named in the report and are not in the export, which is made all the same", async () => {
     const { dir, c, ids } = await smallProject();
     const files: Record<string, string> = {};
     for (const what of ["whole", "gone", "changed", "link", "large", "linked"]) files[what] = await upload(c, `The ${what} one.\n`, `${what}.txt`);
@@ -346,8 +346,8 @@ describe("the attached files in an export", () => {
           "gone.txt (14 bytes): NOT in the export, this version does not hold it (missing)",
           "link.txt (14 bytes): NOT in the export, this version does not hold it (missing)",
           `${short(files.linked!)} (shown or linked in a text): NOT in the export, this version does not hold it (missing)`,
-          "changed.txt (17 bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
-          "large.txt (15 bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
+          "changed.txt (17 bytes): NOT in the export, it is no longer the file that was attached (changed outside dP, or by git: line endings, Git LFS)",
+          "large.txt (15 bytes): NOT in the export, it is no longer the file that was attached (changed outside dP, or by git: line endings, Git LFS)",
           "whole.txt (15 bytes): in the export",
         ]);
         expect(formatReport(r.report)).toContain("Attached files: 6 (1 file in the export, 15 bytes; not in it: 3 missing, 2 changed)");
@@ -410,7 +410,7 @@ describe("the attached files in an export", () => {
     fs.writeFileSync(picture, "not a picture any more");
     for (const [form, r] of await bothForms(dir, { version: `ref:${sha}` })) {
       expect([...heldFiles(r).keys()], form).toEqual([windows]);
-      expect(rows(r), form).toContain(`board.png (${whole.length} bytes): NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)`);
+      expect(rows(r), form).toContain(`board.png (${whole.length} bytes): NOT in the export, it is no longer the file that was attached (changed outside dP, or by git: line endings, Git LFS)`);
       expect(allOf(r), form).not.toContain("git-lfs");
     }
   });

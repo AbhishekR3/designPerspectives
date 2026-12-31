@@ -13,25 +13,25 @@ const check = (state: DesignReviewCheckState, acknowledged: boolean[] = [], more
   rules: [],
 });
 
-describe("what dp says about a decision", () => {
+describe("what dP says about a decision", () => {
   it("possibly violated, with the number of findings and how many are acknowledged", () => {
-    expect(followedText(check("found", [false]))).toBe("Possibly violated: dp found 1 finding.");
-    expect(followedText(check("found", [false, true], 3))).toBe("Possibly violated: dp found 5 findings, 1 of them acknowledged.");
+    expect(followedText(check("found", [false]))).toBe("Possibly violated: dP found 1 finding.");
+    expect(followedText(check("found", [false, true], 3))).toBe("Possibly violated: dP found 5 findings, 1 of them acknowledged.");
   });
 
   it("acknowledged findings only are no violation", () => {
-    expect(followedText(check("acknowledged", [true]))).toBe("What dp found here is acknowledged.");
+    expect(followedText(check("acknowledged", [true]))).toBe("What dP found here is acknowledged.");
   });
 
   it("finding nothing is no proof", () => {
-    expect(followedText(check("clear"))).toBe("dp's checks found nothing, which does not prove that the decision is followed.");
+    expect(followedText(check("clear"))).toBe("dP's checks found nothing, which does not prove that the decision is followed.");
   });
 
-  it("what dp did not check is not said to hold", () => {
-    expect(followedText(check("not-checked"))).toBe("Not checked: dp could not check everything here.");
+  it("what dP did not check is not said to hold", () => {
+    expect(followedText(check("not-checked"))).toBe("Not checked: dP could not check everything here.");
     expect(followedText(check("switched-off"))).toBe("Not checked: a rule it names is switched off in this project.");
-    expect(followedText(check("none"))).toBe("dp has no check for this.");
-    expect(NO_RULE).toBe("It names no rule, so dp cannot check it.");
+    expect(followedText(check("none"))).toBe("dP has no check for this.");
+    expect(NO_RULE).toBe("It names no rule, so dP cannot check it.");
   });
 
   it("only an open finding marks the decision in the list", () => {
@@ -49,7 +49,7 @@ describe("what dp says about a decision", () => {
 });
 
 describe("Add a rule", () => {
-  it("puts the rule on its own line at the end, and dp reads it back, for every rule offered", () => {
+  it("puts the rule on its own line at the end, and dP reads it back, for every rule offered", () => {
     expect(withRule("", "structure/cycle")).toMatch(/^`structure\/cycle` \(.+\)$/);
     expect(withRule("We check it.\n\n", "people").split("\n")).toEqual(["We check it.", expect.stringMatching(/^`people` \(/)]);
     for (const rule of COMPLIANCE_RULES) expect(namedRules(withRule("We check it.", rule)), rule).toContain(rule);

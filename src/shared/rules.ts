@@ -92,7 +92,7 @@ export const RULES = {
     category: "c4",
     severity: "warning",
     class: "computed",
-    means: 'A line has no label, or only the "Uses" that dp fills in.',
+    means: 'A line has no label, or only the "Uses" that dP fills in.',
     explain: 'Say what one does with the other: "Sends payment requests to", "Reads statements from".',
     gap: true,
   },
@@ -127,11 +127,11 @@ export const RULES = {
 
   // ---- code paths of an element or a relationship. Key fact: the path as stored.
   "code/path-hidden": {
-    title: "Code paths dp can read",
+    title: "Code paths dP can read",
     category: "code",
     severity: "warning",
     class: "computed",
-    means: "A code path is hidden (a name starting with a dot) and dp does not read it, so it maps nothing.",
+    means: "A code path is hidden (a name starting with a dot) and dP does not read it, so it maps nothing.",
     explain: "Take the path out, or map a path that is not hidden.",
   },
   "code/path-own-folder": {
@@ -139,7 +139,7 @@ export const RULES = {
     category: "code",
     severity: "warning",
     class: "computed",
-    means: "A code path lies in the project's own folders, where dp never reads code, so it maps nothing.",
+    means: "A code path lies in the project's own folders, where dP never reads code, so it maps nothing.",
     explain: "Take the path out, or map the folder the code is in.",
   },
   "code/path-missing": {
@@ -211,7 +211,7 @@ export const RULES = {
     category: "records",
     severity: "warning",
     class: "computed",
-    means: "A decision links to a file in the project's own folders, which dp does not open as code.",
+    means: "A decision links to a file in the project's own folders, which dP does not open as code.",
     explain: "Link to the code, or attach the file.",
   },
   // Second: the ID of the checklist item, as written.
@@ -230,7 +230,7 @@ export const RULES = {
     category: "records",
     severity: "warning",
     class: "computed",
-    means: "A decision expects a change that dp cannot put beside a characteristic.",
+    means: "A decision expects a change that dP cannot put beside a characteristic.",
     explain: "Name a characteristic of the list and the stars, like Scalability:+1, or take the item out of the decision.",
   },
 
@@ -325,27 +325,27 @@ export const RULES = {
     class: "computed",
     means: "What a service sends or takes changed since somebody checked it, in a way that can break the one who uses it.",
     explain:
-      'A field is gone, its type changed so that it can break somebody, something new is required, or the operation is not there any more. Look at the code of the one who uses it, change it where it needs to, then press "Mark as checked". dp compares the fields that were there when it was checked: it does not know which of them the code uses.',
+      'A field is gone, its type changed so that it can break somebody, something new is required, or the operation is not there any more. Look at the code of the one who uses it, change it where it needs to, then press "Mark as checked". dP compares the fields that were there when it was checked: it does not know which of them the code uses.',
   },
   "contract/changed": {
     title: "Contracts that are as they were when checked",
     category: "contracts",
     severity: "warning",
     class: "computed",
-    means: "What a service sends or takes changed since somebody checked it, and dp cannot tell whether that breaks the one who uses it.",
+    means: "What a service sends or takes changed since somebody checked it, and dP cannot tell whether that breaks the one who uses it.",
     explain:
-      'A new field, a wider type for what is sent or a narrower one for what comes back, a limit, a list of allowed values: some of it is harmless and some is not, and dp does not guess. Look at the change, then press "Mark as checked".',
+      'A new field, a wider type for what is sent or a narrower one for what comes back, a limit, a list of allowed values: some of it is harmless and some is not, and dP does not guess. Look at the change, then press "Mark as checked".',
   },
   // Target: the relationship that has the contract. Key facts: the kind, file, pointer and direction as the contract has them, then the part
   // that cannot be used: "" for all of it, a pointer, the endpoint that names nothing in the file, or "endpoints" when the relationship names none.
   "contract/unreadable": {
-    title: "Contracts dp can read",
+    title: "Contracts dP can read",
     category: "contracts",
     severity: "warning",
     class: "computed",
-    means: "A contract names a file, or something in a file, that dp cannot use.",
+    means: "A contract names a file, or something in a file, that dP cannot use.",
     explain:
-      "The file is not there, is no JSON or is too large, or it does not have what the contract or an endpoint names. Or it is an OpenAPI file, and the relationship names no endpoints. dp reads JSON only, so export a contract in YAML to JSON. Until then dp cannot say when it changes.",
+      "The file is not there, is no JSON or is too large, or it does not have what the contract or an endpoint names. Or it is an OpenAPI file, and the relationship names no endpoints. dP reads JSON only, so export a contract in YAML to JSON. Until then dP cannot say when it changes.",
   },
   // As contract/breaking, without the fingerprint.
   "contract/unchecked": {
@@ -353,8 +353,8 @@ export const RULES = {
     category: "contracts",
     severity: "info",
     class: "computed",
-    means: "Nobody marked a contract as checked for one who uses it, so dp cannot say when it changes for them.",
-    explain: 'Look once at what the service sends or takes and at the code that uses it, then press "Mark as checked". From then on dp says when it changes.',
+    means: "Nobody marked a contract as checked for one who uses it, so dP cannot say when it changes for them.",
+    explain: 'Look once at what the service sends or takes and at the code that uses it, then press "Mark as checked". From then on dP says when it changes.',
   },
   // Target: the relationship. Key facts: (none).
   "contract/live-shape": {
@@ -373,8 +373,8 @@ export const RULES = {
     category: "records",
     severity: "warning",
     class: "computed",
-    means: "A stored sample is longer than dp takes.",
-    explain: "An older dp or a hand edit stored it. Nothing was cut: shorten it.",
+    means: "A stored sample is longer than dP takes.",
+    explain: "An older dP or a hand edit stored it. Nothing was cut: shorten it.",
   },
 
   // ---- attachments. Target: the project. Key fact: the file's hash.
@@ -691,7 +691,7 @@ export const RULES = {
     severity: "warning",
     class: "computed",
     means: "A container or component of your own has no code path.",
-    explain: "With a code path, a box opens its code, and dp can say when that code is gone.",
+    explain: "With a code path, a box opens its code, and dP can say when that code is gone.",
   },
   decisions: {
     title: "There is a decision record",
@@ -714,7 +714,7 @@ export const RULES = {
     category: "checklist",
     severity: "error",
     class: "computed",
-    means: "The model breaks one of dp's rules for a model.",
+    means: "The model breaks one of dP's rules for a model.",
     explain: "The first problem is named on the checklist, all of them on the Findings page and in dp check.",
     checklistOnly: "dp check always reports the problems of the model.",
   },

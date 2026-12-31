@@ -77,7 +77,7 @@ const labels = (idx: Index): Found[] =>
       target: { type: "relationship", id: r.id },
       facts: [],
       title: `The line "${lineName(idx, r)}" ${label ? `says only "${label}"` : "has no label"}`,
-      detail: `Say what one does with the other, for example "Sends payment requests to".${label ? ' "Uses" is what dp fills in for a new line.' : ""}`,
+      detail: `Say what one does with the other, for example "Sends payment requests to".${label ? ' "Uses" is what dP fills in for a new line.' : ""}`,
       evidence: [{ fact: label ? `Label: ${label}` : "No label" }, ...endsAsEvidence(idx, r)],
       line: inGroup(labelLine, lineName(idx, r)),
     };

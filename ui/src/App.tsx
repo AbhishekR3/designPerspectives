@@ -2406,7 +2406,7 @@ export default function App({
                         <button
                           className={`ghost diagrams-btn decisions-btn${findingsOpen ? " on" : ""}`}
                           onClick={() => (findingsOpen ? closePage() : openFindings())}
-                          title={`Findings: what dp found that needs a look${findingsToLook ? ` (${findingsToLook} to look at)` : ""}`}
+                          title={`Findings: what dP found that needs a look${findingsToLook ? ` (${findingsToLook} to look at)` : ""}`}
                           aria-label={findingsToLook ? `Findings: ${findingsToLook} to look at` : "Findings"}
                           aria-pressed={findingsOpen}
                           data-page="findings rules"
@@ -2601,7 +2601,7 @@ export default function App({
                   onOpenComment={openThread}
                   onOpenSticky={openSticky}
                   onOpenDoc={openHelpOn}
-                  onAskHelp={(question) => setBmoSheet({ title: "Ask about dp", request: { task: "help", text: question } })}
+                  onAskHelp={(question) => setBmoSheet({ title: "Ask about dP", request: { task: "help", text: question } })}
                   onClose={() => setChatOpen(false)}
                 />
               )}

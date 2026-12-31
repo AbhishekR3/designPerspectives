@@ -28,7 +28,7 @@ const MORE: Record<string, { licence: string; text(version: string): string }> =
   elkjs: {
     licence: "EPL-2.0",
     text: (version) =>
-      `Copyright (c) 2017 Kiel University and others.\nelkjs can be had under the Eclipse Public License 2.0 or the GNU General Public License 3.0 or later. dp uses it under the first, as it was published.\nIts source code can be had at the address above, for this version (${version}) too.\n\n`,
+      `Copyright (c) 2017 Kiel University and others.\nelkjs can be had under the Eclipse Public License 2.0 or the GNU General Public License 3.0 or later. dP uses it under the first, as it was published.\nIts source code can be had at the address above, for this version (${version}) too.\n\n`,
   },
 };
 
@@ -71,7 +71,7 @@ function packageEntry(folder: string): LicenceEntry {
   const licence = more?.licence ?? pkg.license;
   const files = fs.readdirSync(folder).sort();
   const file = files.find((f) => /^(licen[sc]e|copying)(\.(md|txt))?$/i.test(f));
-  if (!licence || !file) throw new Error(`The package ${pkg.name} is in the page, and dp finds no licence in it.`);
+  if (!licence || !file) throw new Error(`The package ${pkg.name} is in the page, and dP finds no licence in it.`);
   const notice = files.find((f) => /^notice(\.(md|txt))?$/i.test(f));
   // vite's file goes on with the licences of what vite itself is made with, which is not in the page.
   const [text] = read(path.join(folder, file)).split("\n# Licenses of bundled dependencies");
@@ -128,10 +128,10 @@ function ownEntries(): { dp: LicenceEntry; logos: LicenceEntry[]; demo: LicenceE
       licence: "Apache-2.0",
       source: "https://github.com/structurizr/structurizr",
       text: tidy(`
-The model of the demo started from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, and was changed and extended for dp.
-The parts taken from it stay under the Apache License 2.0. The rest of the demo is dp's own.
+The model of the demo started from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, and was changed and extended for dP.
+The parts taken from it stay under the Apache License 2.0. The rest of the demo is dP's own.
 
-The text of that licence comes with dp, in the file demo/LICENSE-APACHE-2.0, and is at https://www.apache.org/licenses/LICENSE-2.0.
+The text of that licence comes with dP, in the file demo/LICENSE-APACHE-2.0, and is at https://www.apache.org/licenses/LICENSE-2.0.
 The part "Credits" of demo/README.md says more.`),
     },
   };

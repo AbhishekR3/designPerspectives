@@ -61,7 +61,7 @@ describe("cleaning", () => {
       Array.from({ length: KEY_CODE_MAX + 1 }, (_, i) => ({ path: `payments/f${i}.ts` })),
       new RegExp(`at most ${KEY_CODE_MAX} key code entries`),
     );
-    await refuse([{ path: "payments/a.ts", name: "not a name!" }], /not a name dp can find/);
+    await refuse([{ path: "payments/a.ts", name: "not a name!" }], /not a name dP can find/);
     await refuse([{ path: "payments/a.ts", name: "a".repeat(121) }], /at most 120/);
     await refuse([{ path: "payments/a.ts", line: 0 }], /whole number from 1/);
     await refuse([{ path: "payments/a.ts", line: 1.5 }], /whole number from 1/);

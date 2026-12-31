@@ -223,7 +223,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
           <Part title="Design review list" chosen={request.list ? data.list.length : 0} of={data.list.length} testId="list">
             <label className="dreview-tick">
               <input type="checkbox" checked={picked.list} onChange={(e) => setPicked({ ...picked, list: e.target.checked })} data-testid="review-pick-list" />
-              <span>Add the {plural(data.list.length, "row")} of dp&apos;s own list</span>
+              <span>Add the {plural(data.list.length, "row")} of dP&apos;s own list</span>
             </label>
             <details>
               <summary>Show the rows</summary>
@@ -308,7 +308,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                       <>
                         {d.title}
                         {elsewhere.includes(d) && <span className="muted small dreview-about">For BMO only: it names nothing in this part.</span>}
-                        {d.rules.length > 0 && <span className="muted small dreview-about">dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
+                        {d.rules.length > 0 && <span className="muted small dreview-about">dP checks: {d.rules.map(ruleTitle).join(", ")}</span>}
                       </>,
                     ),
                   )}

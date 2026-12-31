@@ -190,7 +190,7 @@ describe("the files of a card (a plan set by hand)", () => {
     }
   });
 
-  it("when dp cannot tell which files are closed, it names none", async () => {
+  it("when dP cannot tell which files are closed, it names none", async () => {
     const dir = codeProject();
     hand.load = () => planOf(cardOf("start", { fields: [keyCode(["api"])] }));
     write(path.join(importDir(dir), "intake.json"), "{ not json");
@@ -398,13 +398,13 @@ describe("a rejection in the review opens the cards again", () => {
 
 // ---------------------------------------------------------------- the intake is never written over when dp cannot tell what it closes
 
-describe("saving the intake over one dp cannot read", () => {
+describe("saving the intake over one dP cannot read", () => {
   it("something that is no readable file is refused for everyone, and stays", async () => {
     const dir = demoDir();
     fs.mkdirSync(path.join(importDir(dir), "intake.json"), { recursive: true });
     const r = await client(dir).put("/api/import/intake", { depth: "c3" });
     expect(r.status).toBe(422);
-    expect(r.json().detail).toContain("architecture/import/intake.json cannot be read, so dp does not write over it: it is not a file.");
+    expect(r.json().detail).toContain("architecture/import/intake.json cannot be read, so dP does not write over it: it is not a file.");
     expect(fs.statSync(path.join(importDir(dir), "intake.json")).isDirectory()).toBe(true);
   });
 
@@ -520,7 +520,7 @@ describe("the interview over the API", () => {
     expect(tree(dir)).toEqual(before);
   });
 
-  it("an interview.json or intake.json dp cannot read: the page says so, and no answer or build writes over it", async () => {
+  it("an interview.json or intake.json dP cannot read: the page says so, and no answer or build writes over it", async () => {
     for (const name of ["interview.json", "intake.json"]) {
       const { dir, c } = await shop();
       const arch = await c.as("architect");

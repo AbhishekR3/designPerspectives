@@ -493,7 +493,7 @@ describe("lines against the layers", () => {
     expect(after.findings.find((f) => f.id === id)!.title).toBe('The line "Db → Web" goes from "Data" up to "Shown"');
   });
 
-  it("a deleted group: nothing is found and dp says so; the acknowledgement is not called stale", async () => {
+  it("a deleted group: nothing is found and dP says so; the acknowledgement is not called stale", async () => {
     const { c, found } = await project();
     await ok(c.delete("/api/tag-groups/Layer"));
     const after = await found();
@@ -501,7 +501,7 @@ describe("lines against the layers", () => {
     expect(saidIn(after)).toEqual([expect.stringMatching(/^No tag group is chosen for the layers/)]);
   });
 
-  it("a group taken out of the file by hand: dp names the one that is missing, and calls nothing stale", async () => {
+  it("a group taken out of the file by hand: dP names the one that is missing, and calls nothing stale", async () => {
     const { dir } = await project();
     const file = path.join(dir, "architecture", "designperspectives.json");
     fs.writeFileSync(file, stableJson({ ...(JSON.parse(fs.readFileSync(file, "utf-8")) as Obj), tagGroups: [] }));
@@ -662,7 +662,7 @@ describe("a front end and a database", () => {
     expect(targets(run(model([...shop(), outside("lake", { properties: { [ARCH_KEY]: "database" } })], ["web>lake", "api>lake"])), FRONT)).toEqual(["web--lake"]);
   });
 
-  it("a line of a front end to a whole system with a database inside: dp says that it cannot tell, and names the system", () => {
+  it("a line of a front end to a whole system with a database inside: dP says that it cannot tell, and names the system", () => {
     const depot = system("depot", symbol("stock", "database"), symbol("desk", "service"));
     const systems = [...shop(), depot, symbol("site", "web"), system("post", symbol("van", "service"))];
     for (const line of ["web>depot", "page>depot", "app>depot", "site>depot"]) {
@@ -684,7 +684,7 @@ describe("a front end and a database", () => {
     for (const box of [el("rows", { technology: "PostgreSQL" }), symbol("rows", "box", { technology: "PostgreSQL" })]) {
       const r = beside(box, ["web>rows"]);
       expect(targets(r, FRONT)).toEqual([]);
-      expect(unchecked(r, FRONT)).toEqual(["1 container has no symbol, so dp cannot tell whether a line there goes from a front end to a database: ROWS."]);
+      expect(unchecked(r, FRONT)).toEqual(["1 container has no symbol, so dP cannot tell whether a line there goes from a front end to a database: ROWS."]);
     }
     const front = beside(el("site", { technology: "React, TypeScript" }), ["site>db", "ana>site"]);
     expect([targets(front, FRONT), unchecked(front, FRONT)]).toEqual([[], [expect.stringMatching(/^1 container has no symbol, .*: SITE\.$/)]]);
@@ -731,7 +731,7 @@ describe("names that say little", () => {
     expect(of(r, NAME)[0]).toMatchObject({ id: findingId(NAME, { type: "element", id: "api" }, []), severity: "info", class: "heuristic" });
   });
 
-  it("the words of the team take the place of dp's", () => {
+  it("the words of the team take the place of dP's", () => {
     const words = (...list: string[]): RulesSettings["overrides"] => limit(NAME, { words: list });
     expect(named(["Order Service", "Order Manager"], words("service"))).toEqual(['The name "Order Service" ends in "Service"']);
   });
@@ -788,7 +788,7 @@ describe("containers and decisions", () => {
     expect(decided(decision(1, "accepted", ["shop", "ana", "nowhere"]))).toEqual(["web", "api", "db"]);
   });
 
-  it("a decision file that cannot be read: dp names it, and with no other to read it finds nothing", () => {
+  it("a decision file that cannot be read: dP names it, and with no other to read it finds nothing", () => {
     const broken = parseDecision("0009-broken.md", "no front matter");
     expect(broken.error).toBeDefined();
     const none = run(shop(), { decisions: [broken] });
@@ -797,12 +797,12 @@ describe("containers and decisions", () => {
     expect([targets(rest, WHY), unchecked(rest, WHY)]).toEqual([["api"], [expect.stringContaining("0009-broken.md")]]);
   });
 
-  it("a model with no decision at all: nothing is found, and dp says why", () => {
+  it("a model with no decision at all: nothing is found, and dP says why", () => {
     const r = run(shop(), { decisions: [] });
     expect([targets(r, WHY), unchecked(r, WHY)]).toEqual([[], [expect.stringMatching(/^The model has no decision record yet/)]]);
   });
 
-  it("decisions that are not there to read, in an export or in a folder dp cannot list, are not taken for none", () => {
+  it("decisions that are not there to read, in an export or in a folder dP cannot list, are not taken for none", () => {
     const left = run(shop(), { noDecisions: "The decisions were left out of this export." });
     expect([targets(left, WHY), unchecked(left, WHY)]).toEqual([[], ["The decisions were left out of this export."]]);
     const file = path.join(tmpDir(), "decisions");
@@ -835,7 +835,7 @@ describe("the number of services in a system", () => {
     expect(targets(run(ws, { overrides: limit(SERVICES, { from: 4 }) }), SERVICES)).toEqual([]);
   });
 
-  it("containers without a symbol: dp names the system where they decide it, and only there", () => {
+  it("containers without a symbol: dP names the system where they decide it, and only there", () => {
     const ws = model([shop(2, el("x"), symbol("y", "box")), system("bank", service("b1"), el("b2"))]);
     const at = (from: number): [string[], string[]] => {
       const r = run(ws, { overrides: limit(SERVICES, { from }) });

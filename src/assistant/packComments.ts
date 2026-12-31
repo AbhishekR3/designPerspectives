@@ -166,7 +166,7 @@ export function rolesItem(defined: readonly RoleDef[], signIn: boolean): PackIte
   ];
   const used = new Set(roles.flatMap((r) => r.permissions));
   for (const p of PERMISSION_INFO) if (used.has(p.name as never)) out.push(`- ${p.name}: ${p.text}`);
-  out.push("", "Roles of this project (the accepted definitions dp acts on):");
+  out.push("", "Roles of this project (the accepted definitions dP acts on):");
   for (const r of roles)
     out.push(`- ${squash(r.name)} (id ${r.id}): ${r.permissions.length ? r.permissions.join(", ") : "no permissions"}${r.permissions.includes("open") ? "" : " (without open: no access)"}`);
   if (!roles.length) out.push("- (none: nobody holds a role here until the roles are accepted again)");

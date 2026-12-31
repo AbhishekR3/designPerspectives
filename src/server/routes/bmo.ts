@@ -235,7 +235,7 @@ import { maySeeCalls } from "./testing.js";
 const COMMAND_READ_ONLY = `${READ_ONLY_SERVER} BMO's command backend writes the prompt's files in the project folder before it runs the command.`;
 
 /** A person with a rule and an answer in the folder that every agent of the project writes to. */
-const PASTE_ONLY = `${ROLE_HIDES} So dp reads no answer from the project folder for you: paste the reply of your agent or chat app.`;
+const PASTE_ONLY = `${ROLE_HIDES} So dP reads no answer from the project folder for you: paste the reply of your agent or chat app.`;
 
 /** The run log, and what is made of it, stays on the computer that runs dp. */
 const CALLS_NOT_HERE = "A call is sent to BMO only from a browser on the machine that runs dp serve.";
@@ -605,7 +605,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         dir = openBmoHandoffDir(project.root, true)!;
       } catch (e) {
         if (e instanceof BmoError) return answer("refused", e.message);
-        return answer("unreachable", `dp cannot make ${BMO_HANDOFF_FOLDER}/: ${(e as Error).message}`);
+        return answer("unreachable", `dP cannot make ${BMO_HANDOFF_FOLDER}/: ${(e as Error).message}`);
       }
       // One command run at a time in a project (the Test runs in the same folder); the program's standard error is never answered.
       try {
@@ -768,7 +768,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (selectors.sendAsIs === "all")
         throw new HttpError(
           422,
-          '"sendAsIs": "all" is not taken for an answer that is added to the questions of the guided import: everyone in the project can open them, so dp has to keep those values out of it. Choose the masked items one by one.',
+          '"sendAsIs": "all" is not taken for an answer that is added to the questions of the guided import: everyone in the project can open them, so dP has to keep those values out of it. Choose the masked items one by one.',
         );
       needCards(ctx);
     }
@@ -797,7 +797,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const { s, problem } = settings();
       if (!s.enabled) throw new HttpError(409, problem ?? LLM_OFF);
       if (JSON.stringify(s) !== asked || dotKey() !== dots)
-        throw new HttpError(409, "The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Ask again.");
+        throw new HttpError(409, "The BMO settings, or the dot files dP may read, changed while dP searched the code, so nothing was sent. Ask again.");
     };
   };
 
@@ -967,7 +967,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (b.replace !== undefined && typeof b.replace !== "boolean")
       throw new HttpError(422, '"replace" must be true or false: whether to write although that deletes an answer to another prompt that nobody has read.');
     if (b.keep !== undefined && typeof b.keep !== "boolean")
-      throw new HttpError(422, '"keep" must be true or false: whether an answer to this same prompt stays although dp cannot tell who wrote it.');
+      throw new HttpError(422, '"keep" must be true or false: whether an answer to this same prompt stays although dP cannot tell who wrote it.');
     try {
       const { asked, s, plan } = await prepare(c, b, ["hash", "replace", "keep"], { write: true });
       const built = preview(plan.task, plan.inputs, plan.context);

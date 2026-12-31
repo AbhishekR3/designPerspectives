@@ -65,7 +65,7 @@ test("a summary is asked for in BMO's sheet, kept, accepted, and seen in the lis
   await expect(made(page).getByTestId("digest-summary-said")).toHaveText(text.DECIDED.accept);
   await expect(made(page).getByTestId("digest-accepted")).toContainText(said("api-application"));
   // What the sheet said of the answer stays there for a screen reader, and has to stay true.
-  await expect(page.getByTestId("bmo-review-said")).toHaveText("BMO answered. dp kept this summary on this computer. It goes into a file of the project only when a person accepts it.");
+  await expect(page.getByTestId("bmo-review-said")).toHaveText("BMO answered. dP kept this summary on this computer. It goes into a file of the project only when a person accepts it.");
   await expect(button(page, "accept")).toHaveCount(0);
   expect(fs.readFileSync(summaryFile(server, "api-application"), "utf-8")).toContain(said("api-application"));
   await expect(mark(page, "api-application")).toHaveText("summary accepted");
@@ -162,7 +162,7 @@ test("in the digest: a summary that waits is accepted in place of the accepted o
   await expect(at.row(page, "payments-service").getByTestId("digest-summary-state")).toHaveCount(0);
 });
 
-test("a summary that was written again meanwhile is not decided about: dp says so and shows the one that is there", async ({ page, server }) => {
+test("a summary that was written again meanwhile is not decided about: dP says so and shows the one that is there", async ({ page, server }) => {
   await buildAll(server);
   propose(server, "payments-service", "The text that the person read.");
   await openDigests(page);
@@ -312,7 +312,7 @@ test("what was decided in the digest is not said any more once BMO wrote another
   }
 });
 
-test("a value that dp hid is listed and cannot be sent as it is", async ({ page, server }) => {
+test("a value that dP hid is listed and cannot be sent as it is", async ({ page, server }) => {
   fs.appendFileSync(codeFile(server, "payments/publisher.ts"), '\nconst password = "Sup3rS3cretPw!";\n');
   await buildAll(server);
   await openDigests(page);
@@ -458,7 +458,7 @@ test.describe("roles", () => {
     expect(readProposal(server.root, "statement-job")?.by).toBe("engineer");
   });
 
-  test("dp keeps no answer of a person who may not import, and says so before and after", async ({ page, server }) => {
+  test("dP keeps no answer of a person who may not import, and says so before and after", async ({ page, server }) => {
     await buildAll(server);
     propose(server, "payments-service", "It takes payments.");
     accept(server, "statement-job", "It makes statements.");

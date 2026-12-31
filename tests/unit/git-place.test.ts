@@ -23,7 +23,7 @@ const whyNot = (dir: string) => {
   return p;
 };
 
-describe("a repository dp commits to", () => {
+describe("a repository dP commits to", () => {
   it("the project's own, and one that holds the project in a folder", () => {
     const dir = shopRepo();
     const real = fs.realpathSync(dir);
@@ -107,7 +107,7 @@ describe("refused", () => {
     expect(whyNot(file).code).toBe("outside");
   });
 
-  it("settings that lead elsewhere: core.worktree, core.bare, an extension dp does not know", () => {
+  it("settings that lead elsewhere: core.worktree, core.bare, an extension dP does not know", () => {
     const elsewhere = tmpDir();
     for (const [key, value] of [
       ["core.worktree", elsewhere],
@@ -132,7 +132,7 @@ describe("refused", () => {
     git(dir, "config", "core.repositoryformatversion", "1");
     git(dir, "config", "extensions.refStorage", `files://${refs}`);
     put(dir, "architecture/note.txt", "x\n");
-    expect(refused(await commit(dir))).toMatchObject({ code: "outside", reason: expect.stringContaining("a form of git that dp does not know") });
+    expect(refused(await commit(dir))).toMatchObject({ code: "outside", reason: expect.stringContaining("a form of git that dP does not know") });
     expect(fs.readFileSync(victim, "utf-8")).toBe("mine\n");
   });
 
@@ -160,10 +160,10 @@ describe("refused", () => {
     expect(fs.readFileSync(victim, "utf-8")).toBe("mine\n");
     const odd = shopRepo();
     fs.writeFileSync(path.join(odd, ".git/HEAD"), Buffer.concat([Buffer.from("ref: refs/heads/caf"), Buffer.from([0xe9, 0x0a])]));
-    expect(whyNot(odd)).toMatchObject({ code: "outside", reason: expect.stringContaining("characters that dp cannot read") });
+    expect(whyNot(odd)).toMatchObject({ code: "outside", reason: expect.stringContaining("characters that dP cannot read") });
   });
 
-  it("a HEAD made to be slow holds nobody up: git stops at the NUL, and dp does not take it", () => {
+  it("a HEAD made to be slow holds nobody up: git stops at the NUL, and dP does not take it", () => {
     const dir = shopRepo();
     fs.writeFileSync(path.join(dir, ".git/HEAD"), `ref: refs/heads/main\0${" ".repeat(300_000)}x`);
     expect(git(dir, "symbolic-ref", "HEAD").trim()).toBe("refs/heads/main");
@@ -200,7 +200,7 @@ describe("refused", () => {
     placeOf(dir);
   });
 
-  it("what dp was started with cannot name another repository", () => {
+  it("what dP was started with cannot name another repository", () => {
     const [dir, other] = [shopRepo(), shopRepo()];
     vi.stubEnv("GIT_DIR", path.join(other, ".git"));
     expect(whyNot(dir).code).toBe("outside");

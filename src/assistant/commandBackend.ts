@@ -160,12 +160,12 @@ export async function runCommand(
   if (r.ok) return { ok: true, stdout: r.stdout.toString("utf-8") };
   switch (r.why) {
     case "start":
-      if (r.errno === "ENOENT") return { ok: false, why: "not-found", message: `dp could not start ${program}: not found.` };
-      return { ok: false, why: "start-failed", message: `dp could not start ${program}: ${r.errno === "EACCES" ? "not allowed to run it (EACCES)" : (r.errno ?? "an error")}.` };
+      if (r.errno === "ENOENT") return { ok: false, why: "not-found", message: `dP could not start ${program}: not found.` };
+      return { ok: false, why: "start-failed", message: `dP could not start ${program}: ${r.errno === "EACCES" ? "not allowed to run it (EACCES)" : (r.errno ?? "an error")}.` };
     case "timeout":
       return { ok: false, why: "timeout", message: `The command did not answer within ${Math.round(call.timeoutMs / 100) / 10} s.` };
     case "too-large":
-      return { ok: false, why: "too-large", message: `The command printed more than ${cap} bytes; dp stopped it.` };
+      return { ok: false, why: "too-large", message: `The command printed more than ${cap} bytes; dP stopped it.` };
     case "cancelled":
       return { ok: false, why: "cancelled", message: "The run was cancelled." };
     case "exit": {

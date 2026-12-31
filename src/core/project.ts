@@ -129,12 +129,12 @@ function readFrom<T>(file: string, shown: string, parse: (text: string) => T): T
   } catch (e) {
     const { code } = e as NodeJS.ErrnoException;
     if (code === "ENOENT") throw e;
-    throw new UnreadableFile(`dp cannot read ${shown}: ${code === "EACCES" || code === "EPERM" ? "the person dp runs as may not open it" : `it does not open (${code})`}.`, { cause: e });
+    throw new UnreadableFile(`dP cannot read ${shown}: ${code === "EACCES" || code === "EPERM" ? "the person dP runs as may not open it" : `it does not open (${code})`}.`, { cause: e });
   }
   try {
     return parse(text);
   } catch (e) {
-    throw new UnreadableFile(`dp cannot read ${shown}: ${(e as Error).message} Put this right in a text editor or with git first.`, { cause: e });
+    throw new UnreadableFile(`dP cannot read ${shown}: ${(e as Error).message} Put this right in a text editor or with git first.`, { cause: e });
   }
 }
 

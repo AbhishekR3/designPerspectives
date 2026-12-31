@@ -38,7 +38,7 @@ export interface DotRule {
 
 /** Names no list opens, by the reason. A "*" stands for any text at that end of the name. */
 const NEVER: readonly { why: string; names: readonly string[] }[] = [
-  { why: "the folders of dp and of version control hold settings, accounts and keys", names: [".git", ".hg", ".svn", ".dp"] },
+  { why: "the folders of dP and of version control hold settings, accounts and keys", names: [".git", ".hg", ".svn", ".dp"] },
   { why: "an environment file holds real values", names: [".env", ".env.*", ".envrc"] },
   {
     why: "it holds keys, passwords or sign-in details",
@@ -61,7 +61,7 @@ export function neverDot(name: string): string | null {
   if (ENV_SAMPLES.includes(name)) return null;
   const lower = name.toLowerCase();
   const group = NEVER.find((g) => g.names.some((n) => fits(n, lower)));
-  return group ? `dp never reads ${name}: ${group.why}.` : null;
+  return group ? `dP never reads ${name}: ${group.why}.` : null;
 }
 
 /** The never-list in words, for the answer of GET /api/code/dot-paths. */

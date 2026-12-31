@@ -352,7 +352,7 @@ describe("counts in words", () => {
 
   it("the containers come after C1 only where they are asked", () => {
     const c1 = { level: "c1", state: "open" } as const;
-    expect(buildText(c1, [c1, { level: "c2", state: "waiting" }])).toMatch(/apply it\. After that, dp asks about the containers \(C2\)\.$/);
+    expect(buildText(c1, [c1, { level: "c2", state: "waiting" }])).toMatch(/apply it\. After that, dP asks about the containers \(C2\)\.$/);
     expect(buildText(c1, [c1, { level: "c2", state: "off" }])).toMatch(/apply it\.$/);
     expect(buildText({ level: "c2" }, [c1, { level: "c2", state: "open" }])).toMatch(/apply it\.$/);
   });
@@ -364,7 +364,7 @@ describe("counts in words", () => {
     expect(waitingText(s(23))).toBe("23 questions waiting: About 4, C1 12, C2 7");
     expect(waitingText(s(7, { ...none, c3: counts({ left: 7 }) }))).toBe("7 questions waiting in C3");
     expect(waitingText(s(1, { ...none, about: counts({ left: 1 }) }))).toBe("1 question waiting in About");
-    expect(waitingText(s(0))).toBe("Every question dp has now is answered.");
+    expect(waitingText(s(0))).toBe("Every question dP has now is answered.");
   });
 
   it("the candidates of the levels in scope only: not the source files, not the questions about the system", () => {
@@ -390,8 +390,8 @@ describe("counts in words", () => {
     expect(groupText([answered("c")])).toBe("1 found, all answered");
     expect(groupText([card("a", { basis: "standing" }), card("b", { basis: "person" })])).toBe("2 questions, 2 not answered");
     expect(ownAnswerText(0)).toBeNull();
-    expect(ownAnswerText(1)).toBe("1 more needs its own answer: dp could not back it with the code.");
-    expect(ownAnswerText(2)).toBe("2 more need their own answer: dp could not back them with the code.");
+    expect(ownAnswerText(1)).toBe("1 more needs its own answer: dP could not back it with the code.");
+    expect(ownAnswerText(2)).toBe("2 more need their own answer: dP could not back them with the code.");
   });
 
   it("how a card and a page stand", () => {
@@ -537,7 +537,7 @@ describe("counts in words", () => {
 });
 
 describe("fields", () => {
-  it("prefillOf: dp's own value, in the shape an answer keeps", () => {
+  it("prefillOf: dP's own value, in the shape an answer keeps", () => {
     expect(prefillOf(text("n", "X"))).toBe("X");
     expect(prefillOf(text("n"))).toBe("");
     expect(prefillOf(ticks({ value: ["b"] }))).toEqual({ yes: ["b"], no: ["a", "c"] });
@@ -546,7 +546,7 @@ describe("fields", () => {
     expect(prefillOf({ key: "k", label: "K", kind: "keyCode", name: "API", paths: ["api"], max: 3 })).toEqual([]);
   });
 
-  it("fieldValue: what was typed, else dp's value; a value of another shape starts afresh", () => {
+  it("fieldValue: what was typed, else dP's value; a value of another shape starts afresh", () => {
     expect(fieldValue(text("n", "X"), {})).toBe("X");
     expect(fieldValue(text("n", "X"), { n: "" })).toBe("");
     expect(fieldValue(text("n", "X"), { n: ["a"] as never })).toBe("X");
@@ -566,7 +566,7 @@ describe("fields", () => {
     expect(fieldValue(r, { r: [{ to: "a" }, { to: "old", name: "N" }] })).toEqual([{ to: "a" }, { to: "", name: "N" }]);
   });
 
-  it("fieldValue: an item with no decision yet gets dp's value", () => {
+  it("fieldValue: an item with no decision yet gets dP's value", () => {
     const each: Of<"each"> = { key: "e", label: "E", kind: "each", items: options("x", "y"), options: options("keep", "back"), value: "keep" };
     expect(fieldValue(each, { e: { x: "back" } })).toEqual({ x: "back", y: "keep" });
     expect(cleanValue(each, { x: "back", y: "keep", gone: "back" })).toEqual({ x: "back", y: "keep" });
@@ -612,7 +612,7 @@ describe("fields", () => {
 
 describe("a card's draft", () => {
   const withFields = card("a", {
-    fields: [text("d", "dp's words", { required: true })],
+    fields: [text("d", "dP's words", { required: true })],
     choices: [
       { key: "yes", label: "Yes", fields: [text("who", undefined, { required: true })] },
       { key: "no", label: "No" },
@@ -629,10 +629,10 @@ describe("a card's draft", () => {
     });
   });
 
-  it("to be answered again: no choice, dp's own old text gives way, what the person typed stays", () => {
-    const d = draftOf({ state: "changed", answer: answer("yes", { values: { d: "dp's old words", who: "Ann" }, taken: { d: "scan" } }) });
+  it("to be answered again: no choice, dP's own old text gives way, what the person typed stays", () => {
+    const d = draftOf({ state: "changed", answer: answer("yes", { values: { d: "dP's old words", who: "Ann" }, taken: { d: "scan" } }) });
     expect(d).toEqual({ choice: null, values: { who: "Ann" }, note: "", files: [] });
-    expect(fieldValue(withFields.fields[0]!, d.values)).toBe("dp's words");
+    expect(fieldValue(withFields.fields[0]!, d.values)).toBe("dP's words");
     // BMO's words that a person approved are nobody else's to replace.
     expect(draftOf({ state: "changed", answer: answer("yes", { values: { d: "BMO's words" }, taken: { d: "bmo" } }) }).values).toEqual({ d: "BMO's words" });
   });
@@ -650,11 +650,11 @@ describe("a card's draft", () => {
     expect(withoutAnswer(withFields, filled, base)).toEqual({ ...NONE, values: { d: "of BMO" }, filled: { d: "of BMO" }, pending: { who: "B" } });
   });
 
-  it("hasUnsaved: text, ticks, a note or a file; not a choice, not spaces, not dp's value typed again", () => {
+  it("hasUnsaved: text, ticks, a note or a file; not a choice, not spaces, not dP's value typed again", () => {
     const base = draftOf(withFields);
     expect(hasUnsaved(withFields, base, base)).toBe(false);
     expect(hasUnsaved(withFields, { ...base, choice: "no" }, base)).toBe(false);
-    expect(hasUnsaved(withFields, { ...base, values: { d: " dp's words " } }, base)).toBe(false);
+    expect(hasUnsaved(withFields, { ...base, values: { d: " dP's words " } }, base)).toBe(false);
     expect(hasUnsaved(withFields, { ...base, values: { d: "mine" } }, base)).toBe(true);
     expect(hasUnsaved(withFields, { ...base, values: { who: "Ann" } }, base)).toBe(true);
     expect(hasUnsaved(withFields, { ...base, values: { gone: "x" } }, base)).toBe(false);
@@ -673,7 +673,7 @@ describe("a card's draft", () => {
     const base = draftOf(withFields);
     expect(changedBy(withFields, { ...base, choice: "no" })).toBe(true);
     expect(changedBy(withFields, { ...base, note: "x" })).toBe(true);
-    expect(changedBy(withFields, { ...base, values: { d: "dp's words" } })).toBe(false);
+    expect(changedBy(withFields, { ...base, values: { d: "dP's words" } })).toBe(false);
   });
 
   it("what is typed or picked and not added yet is part of the answer: asked about, checked and saved", () => {
@@ -719,16 +719,16 @@ describe("a card's draft", () => {
     expect(missing(withFields, { ...NONE, choice: DONT_KNOW })).toBeNull();
   });
 
-  it("answerOf: every value the page shows, dp's own too, with the card's fingerprint", () => {
+  it("answerOf: every value the page shows, dP's own too, with the card's fingerprint", () => {
     expect(answerOf(withFields, { ...NONE, choice: "yes", values: { who: " Ann " }, note: " n ", files: [{ code: "a.ts" }] })).toEqual({
       choice: "yes",
-      values: { d: "dp's words", who: "Ann" },
+      values: { d: "dP's words", who: "Ann" },
       note: "n",
       files: [{ code: "a.ts" }],
       of: "of-a",
     });
     // A field of another answer is not sent.
-    expect(answerOf(withFields, { ...NONE, choice: "no", values: { who: "Ann" } })).toEqual({ choice: "no", values: { d: "dp's words" }, of: "of-a" });
+    expect(answerOf(withFields, { ...NONE, choice: "no", values: { who: "Ann" } })).toEqual({ choice: "no", values: { d: "dP's words" }, of: "of-a" });
     expect(answerOf(withFields, { ...NONE, choice: DONT_KNOW, values: { d: "x" }, note: "ask Bo" })).toEqual({ choice: DONT_KNOW, note: "ask Bo", of: "of-a" });
     expect(answerOf(card("b"), { ...NONE, choice: "yes" })).toEqual({ choice: "yes", of: "of-b" });
   });
@@ -751,7 +751,7 @@ describe("a card's draft", () => {
   });
 
   it("the dialog for a file outside the code says what happens to a home folder", () => {
-    expect(homePathText(true)).toMatch(/dp writes your home folder as ~\//);
+    expect(homePathText(true)).toMatch(/dP writes your home folder as ~\//);
     expect(homePathText(false)).toMatch(/as you type it.*Start it with ~\//);
   });
 
@@ -804,8 +804,8 @@ describe("several cards at once", () => {
     ]);
   });
 
-  it("Approve all of these takes the question on screen as it stands there, and dp's first answer only where dp backs it", () => {
-    const backed = card("b", { fields: [text("d", "dp's words")] });
+  it("Approve all of these takes the question on screen as it stands there, and dP's first answer only where dP backs it", () => {
+    const backed = card("b", { fields: [text("d", "dP's words")] });
     const bare = card("u", { backed: false });
     // Nothing touched: like every other one.
     expect(groupDraft(backed, NONE)).toBeNull();
@@ -950,7 +950,7 @@ describe("enterDoes", () => {
       { key: "no", label: "No" },
     ],
   });
-  it("takes the first answer only where dp backs it or it is the only one", () => {
+  it("takes the first answer only where dP backs it or it is the only one", () => {
     expect(enterDoes(card("a"), NONE, false, false)).toBe("first");
     expect(enterDoes(card("a", { backed: false }), NONE, false, false)).toBeNull();
     expect(enterDoes(card("a", { backed: false, choices: [{ key: "set", label: "Save" }] }), NONE, false, false)).toBe("first");

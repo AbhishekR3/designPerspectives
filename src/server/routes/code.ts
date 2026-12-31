@@ -74,7 +74,7 @@ import { openRefusal, startOpener } from "../openLocal.js";
 import { HttpError, num, objBody, type Ctx } from "../routeContext.js";
 
 /** The refusal of a change to a code file on main (Wave 16b). */
-export const CODE_ON_MAIN = "dp no longer changes code files on main: open a draft and plan the change there; it is written when the draft is applied.";
+export const CODE_ON_MAIN = "dP no longer changes code files on main: open a draft and plan the change there; it is written when the draft is applied.";
 
 export function registerCode(app: Hono, ctx: Ctx): void {
   const { project, drafts, disk, ok, sel, draftId, writable } = ctx;
@@ -226,7 +226,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     if (text === null) throw new ModelError("No such file.");
     if (text.includes("\u0000")) throw new ModelError("This looks like a binary file.");
     const content = gate.mask(rel, text);
-    if (content === null) throw new ModelError("This file is not shown: dp could not hide the secret values in it.");
+    if (content === null) throw new ModelError("This file is not shown: dP could not hide the secret values in it.");
     return { path: rel, content, mtime: 0, planned: null, readOnly: true, masked: true };
   };
 

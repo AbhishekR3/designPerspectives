@@ -186,7 +186,7 @@ describe("--code-root", () => {
     return { root, one, two, to };
   }
 
-  it("may be a link, and what it leads to is the code folder until dp ends", async () => {
+  it("may be a link, and what it leads to is the code folder until dP ends", async () => {
     const { root, one, two, to } = linked();
     const c = new Client("", {}, createApp(root, { codeRoot: to }));
     expect((await ok(c.get("/api/code/file", { path: "src/main.ts" }))).content).toContain("inOne");

@@ -333,7 +333,7 @@ function parsed(raw: unknown): unknown {
 const PATH_RULES = ["code/path-hidden", "code/path-own-folder", "code/path-missing"] as const satisfies readonly RuleId[];
 const KEY_RULES = [KEY_CODE_RULES.fileMissing, KEY_CODE_RULES.nameMissing, KEY_CODE_RULES.outsidePaths] as const satisfies readonly RuleId[];
 
-const OWN_FOLDERS = "one of the project's own folders (architecture/ or .dp/): dp never reads code there";
+const OWN_FOLDERS = "one of the project's own folders (architecture/ or .dp/): dP never reads code there";
 
 /**
  * The code paths of each element with its key code, then those of each relationship. A path gets one finding at most: a hidden
@@ -369,11 +369,11 @@ function codePathsAndKeyCode(input: FindingsInput, idx: Index, notes: string[]):
       for (const later of PATH_RULES.slice(PATH_RULES.indexOf(rule) + 1)) skipped.push({ rule: later, target, facts: [p] });
     };
     for (const p of all.filter((x) => hidden.has(x))) {
-      const detail = "A name that starts with a dot is hidden and dp does not read it, so the path maps nothing. Take it out, or map a path that is not hidden.";
+      const detail = "A name that starts with a dot is hidden and dP does not read it, so the path maps nothing. Take it out, or map a path that is not hidden.";
       add("code/path-hidden", p, "points to a hidden path", detail, "a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.");
     }
     for (const p of all.filter((x) => own.has(x))) {
-      const detail = "dp never reads code in architecture/ or .dp/, so the path maps nothing. Take it out, or map the folder the code is in.";
+      const detail = "dP never reads code in architecture/ or .dp/, so the path maps nothing. Take it out, or map the folder the code is in.";
       add("code/path-own-folder", p, "points into the project's own folders", detail, `which is in ${OWN_FOLDERS}, so it maps nothing.`);
     }
     for (const p of missing) {
@@ -531,7 +531,7 @@ function decisionImpacts(input: FindingsInput): ProducerResult {
       rule: "decision/impact-unknown",
       target: PROJECT,
       facts: [decisionKey(d), text],
-      title: unread ? `Decision ${d.id} has an expected impact that dp cannot read` : `Decision ${d.id} expects a change of "${text}", which is not in the list of characteristics`,
+      title: unread ? `Decision ${d.id} has an expected impact that dP cannot read` : `Decision ${d.id} expects a change of "${text}", which is not in the list of characteristics`,
       detail: unread
         ? `"${d.title}" says "${text}" under impacts. Write the characteristic, a colon and the stars from -4 to +4 in steps of 0.25, like Scalability:+1.`
         : `"${d.title}" names "${text}" under impacts, and the list of characteristics has no such name. Use a name of the list, add this one to it, or take it out of the decision.`,
@@ -578,7 +578,7 @@ function decisionReferences(input: FindingsInput): ProducerResult {
         });
       };
       for (const t of own) {
-        const detail = `dp does not open architecture/ or .dp/ as code, so the link in "${d.title}" opens nothing. Link to the code, or attach the file.`;
+        const detail = `dP does not open architecture/ or .dp/ as code, so the link in "${d.title}" opens nothing. Link to the code, or attach the file.`;
         add("decision/link-own-folder", t, "links into the project's own folders", detail, `which is in ${OWN_FOLDERS}, so the link opens nothing.`);
         skipped.push({ rule: "decision/link-missing", target: PROJECT, facts: [decisionKey(d), t] });
       }
@@ -784,9 +784,9 @@ export function longSamples(idx: Index, ws: Workspace): ProducerResult {
       target,
       facts,
       title: `The sample of ${of} is too long`,
-      detail: `It is ${count(n)} characters, and dp takes ${count(SAMPLE_MAX)} at most. Nothing was changed: shorten it, or acknowledge this and say why it stays.`,
+      detail: `It is ${count(n)} characters, and dP takes ${count(SAMPLE_MAX)} at most. Nothing was changed: shorten it, or acknowledge this and say why it stays.`,
       evidence: [...evidence, { fact: `${count(n)} characters` }],
-      line: `${holder}: its sample is ${count(n)} characters; dp takes ${count(SAMPLE_MAX)} at most. Nothing was changed.`,
+      line: `${holder}: its sample is ${count(n)} characters; dP takes ${count(SAMPLE_MAX)} at most. Nothing was changed.`,
     });
   };
   for (const [id, r] of idx.relationships) {
@@ -861,13 +861,13 @@ function storedFiles(input: FindingsInput): ProducerResult {
   const files = store.list();
   if (storeRules) notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: storeRules.problem });
   if (!store.readable())
-    notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: "architecture/attachments/ is not a folder dp can list, so it does not know which files are stored." });
+    notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: "architecture/attachments/ is not a folder dP can list, so it does not know which files are stored." });
   const src: OrProblem<RefSources> = input.index ? input.attachments.sources : { problem: SHARED_ID };
   let kept: ReadonlySet<string> = new Set();
   if ("problem" in src) notRun.push({ rules: ["attachment/unused", "attachment/missing"], reason: src.problem });
   else {
     if (src.comments.problems().length || src.reference.problems().length) {
-      notRun.push({ rules: ["attachment/unused", "attachment/missing"], reason: "Some comments or reference notes cannot be read, so dp does not know every stored file they use." });
+      notRun.push({ rules: ["attachment/unused", "attachment/missing"], reason: "Some comments or reference notes cannot be read, so dP does not know every stored file they use." });
     }
     kept = keptHashes(src);
     for (const f of storeRules ? [] : files) {

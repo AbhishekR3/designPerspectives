@@ -288,7 +288,7 @@ describe("the checklist", () => {
   });
 });
 
-describe("what dp checks for an item", () => {
+describe("what dP checks for an item", () => {
   type Change = NonNullable<Parameters<typeof shop>[0]>;
   const secret = { tags: { Access: "Secret" } };
   /** The shop with no person, flow, decision or container at all, with hidden ones only, or with one of each that everybody sees. */
@@ -410,7 +410,7 @@ describe("design reviews", () => {
     await sameAsInvented(dir, "0002", (id) => gina.post("/api/reviews", { scope: { type: "project" }, decisions: [id] }));
   });
 
-  it("the choices and a review of their own name nothing hidden, and what dp cannot tell reads the same for hidden and gone", async () => {
+  it("the choices and a review of their own name nothing hidden, and what dP cannot tell reads the same for hidden and gone", async () => {
     // A loop through the vault: a finding that names it, beside one that does not.
     const { ada, gina } = await place((ws) => createRelationship(ws, { sourceId: "vault", destinationId: "api", description: "asks" }));
     for (const scope of ["", "?scope=shop", "?scope=api"]) {

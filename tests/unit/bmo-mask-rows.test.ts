@@ -191,7 +191,7 @@ describe("in the preview", () => {
     expect((await preview(here, choiceAfter(undefined, item, true), { localFile: path.join(files, "payments-runbook.md") })).user).toContain("password: picked-value-31");
   });
 
-  it("the run log keeps dp's own key, not the file's name", async () => {
+  it("the run log keeps dP's own key, not the file's name", async () => {
     const dir = demo();
     const c = client(dir, { bmoBackend: fakeBackend({ explain: "not JSON" }) });
     const first = await preview(c);

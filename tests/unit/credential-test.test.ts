@@ -218,7 +218,7 @@ describe("test connection: a server that speaks the OpenAI chat API", () => {
       if (c) writeSettings(dir, c);
       const { f, calls } = fake({});
       await expect(run(s, dir, f), JSON.stringify(c)).rejects.toThrow(
-        'Choose "cred" in the BMO settings first, with the address of your model server: dp sends a stored key only to the address it is chosen for.',
+        'Choose "cred" in the BMO settings first, with the address of your model server: dP sends a stored key only to the address it is chosen for.',
       );
       expect(calls).toHaveLength(0);
       expect(s.list().credentials[0]!.lastTested).toBeNull();
@@ -265,7 +265,7 @@ describe("test connection: a server that speaks the OpenAI chat API", () => {
     expect(ok.r).toEqual({ result: "works", reason: "Ollama answered at 127.0.0.1:19999." });
     expect(ok.calls).toEqual([{ url: "http://127.0.0.1:19999/api/tags", method: "GET", headers: {} }]);
     expect((await direct(o, { status: 500 }, "ollama")).r.reason).toBe("127.0.0.1:19999 answered HTTP 500.");
-    expect((await direct(o, { status: 403 }, "ollama")).r.reason).toBe("Ollama asks for a key (HTTP 403). dp sends no key to Ollama.");
+    expect((await direct(o, { status: 403 }, "ollama")).r.reason).toBe("Ollama asks for a key (HTTP 403). dP sends no key to Ollama.");
   });
 });
 

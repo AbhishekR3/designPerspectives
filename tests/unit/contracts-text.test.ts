@@ -61,7 +61,7 @@ describe("states", () => {
     ).toEqual(STATES);
   });
 
-  it("need a look when changed and not acknowledged, and can be marked when dp could look", () => {
+  it("need a look when changed and not acknowledged, and can be marked when dP could look", () => {
     expect(STATES.filter((s) => isToLookAt(item("a", s, { finding: "f" })))).toEqual(["breaking", "changed"]);
     expect(isToLookAt(item("a", "breaking", { finding: "f", acknowledged: true }))).toBe(false);
     // No finding: the project switched the rule off.

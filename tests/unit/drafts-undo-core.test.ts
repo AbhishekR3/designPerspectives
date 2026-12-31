@@ -192,7 +192,7 @@ describe("undo and redo of an apply", () => {
     expect(fs.readFileSync(outside, "utf-8")).toBe("mine");
   });
 
-  it("brings a comment of an earlier dp's single file back, as a file of its own", () => {
+  it("brings a comment of an earlier dP's single file back, as a file of its own", () => {
     const s = shop();
     const file = path.join(commentsPath(s.dir), `${s.thread.id}.json`);
     const stored = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
@@ -522,7 +522,7 @@ describe("the copy in .dp/trash", () => {
     expect(applies(s.dir)).toEqual(["apply-7"]);
   });
 
-  it("only real folders that dp named are removed, and nothing behind a link", () => {
+  it("only real folders that dP named are removed, and nothing behind a link", () => {
     const [dir, outside] = [tmpDir(), tmpDir()];
     fs.writeFileSync(path.join(outside, "kept.txt"), "mine");
     fs.mkdirSync(trash(dir, "apply-1", "inside"), { recursive: true });
@@ -581,7 +581,7 @@ describe("the copy in .dp/trash", () => {
     [".dp is a file", /^\.dp must be a plain folder/, (dir) => fs.writeFileSync(path.join(dir, ".dp"), "")],
     [
       ".dp cannot be written",
-      /^dp cannot write \.dp\/trash \(EACCES\)$/,
+      /^dP cannot write \.dp\/trash \(EACCES\)$/,
       (dir) => {
         fs.mkdirSync(path.join(dir, ".dp"));
         close(path.join(dir, ".dp"));
@@ -1025,7 +1025,7 @@ describe("links in the way", () => {
     fs.rmSync(path.join(base, "decisions"), { recursive: true, force: true });
     fs.symlinkSync(outside, path.join(base, "decisions"));
     const before = project(s.dir);
-    expect(() => s.drafts.get(s.id).undo()).toThrow(/base folder.* was changed outside dp/);
+    expect(() => s.drafts.get(s.id).undo()).toThrow(/base folder.* was changed outside dP/);
     expect([fs.readdirSync(outside), project(s.dir)]).toEqual([[], before]);
     const files = readModelFiles(s.main.dir);
     files.set("decisions/0009-new.md", Buffer.from("new"));
@@ -1487,7 +1487,7 @@ describe("a redo after a person only looked at the draft that came back", () => 
     expect((await ok(redo())).applied.draft).toBe("removed");
   });
 
-  it("goes ahead when that was the first save of a model that dp had never written: a save also makes the views", async () => {
+  it("goes ahead when that was the first save of a model that dP had never written: a save also makes the views", async () => {
     const dir = demoDir();
     const file = path.join(dir, "architecture", "workspace.json");
     const { views: _views, ...ws } = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;

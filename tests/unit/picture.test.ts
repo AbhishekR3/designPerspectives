@@ -315,7 +315,7 @@ describe("one SVG file", () => {
     );
   });
 
-  test("words of the model that look like an attribute or a style stay as they are, and so do dp's own title and key", () => {
+  test("words of the model that look like an attribute or a style stay as they are, and so do dP's own title and key", () => {
     const words = 'Set title="x" and data-id="y"; display: flow-root; width: 9px; -webkit-line-clamp: 2; line-clamp: 2 -webkit-legacy; &lt;div class="z"&gt;';
     expect(partOf(composed(`<div title="gone" style="color: red; display: flow-root; -webkit-line-clamp: 2;">${words}</div>`))).toBe(
       `<div style="color: red; display: -webkit-box; -webkit-line-clamp: 2;">${words}</div>`,

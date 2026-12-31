@@ -107,7 +107,7 @@ function PointControls({
             <CopyButton text={point.url} className="small" testId="point-copy" />
           </div>
           <p className="small">
-            Set the base URL that {callerName} uses for {targetName} to this, then restart it. Its calls to {point.target} then pass through dp and show in the run log.
+            Set the base URL that {callerName} uses for {targetName} to this, then restart it. Its calls to {point.target} then pass through dP and show in the run log.
           </p>
           <button className="small" onClick={() => void actions.closePoint(point.id)} data-testid="point-close">
             Close

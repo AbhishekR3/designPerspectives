@@ -286,7 +286,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
         <>
           {card.fields.length > 0 && (
             <div className="iv-fields">
-              {dpWould(card, draft) && <p className="muted small">{isBmoCard(card) ? "BMO" : "dp"} would write this. Change what is wrong.</p>}
+              {dpWould(card, draft) && <p className="muted small">{isBmoCard(card) ? "BMO" : "dP"} would write this. Change what is wrong.</p>}
               {fields(card.fields, null)}
             </div>
           )}

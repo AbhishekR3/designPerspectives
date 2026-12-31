@@ -166,7 +166,7 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
   const dots = code.dots ?? NO_DOTS;
   /** The rules every path is held to: the path as given, and the path it really is once links are resolved. */
   const rulesFor = (rel: string): string | null => {
-    if (!dots.file(rel)) return "it is a hidden path (a name starting with a dot) that dp does not open";
+    if (!dots.file(rel)) return "it is a hidden path (a name starting with a dot) that dP does not open";
     const hit = never.find((n) => globMatches(n.re, rel));
     if (hit) return `${hit.why} ("${hit.glob}")`;
     if (include.length && !include.some((g) => globMatches(g, rel))) return "it is outside the scope given in the intake";

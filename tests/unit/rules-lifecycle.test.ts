@@ -237,7 +237,7 @@ function blockOf(units: Units): string {
 }
 
 describe("main and a draft that both changed the rules", () => {
-  it("every combination of presets, rules and blocks dp cannot read: each change is kept, or there is a conflict, whichever side is main", () => {
+  it("every combination of presets, rules and blocks dP cannot read: each change is kept, or there is a conflict, whichever side is main", () => {
     const all = [...saysOf.keys(), ...WHOLE];
     const units = new Map(all.map((b) => [b, unitsOf(b)]));
     let [kept, conflicts] = [0, 0];
@@ -380,7 +380,7 @@ describe.skipIf(!hasGit)("an older git version", () => {
     ]);
   });
 
-  it("without a block of rules has the default, also when the files on disk have one dp cannot read", async () => {
+  it("without a block of rules has the default, also when the files on disk have one dP cannot read", async () => {
     const dir = bare();
     gitCommit(dir, "first", "2026-12-01T10:00:00Z");
     putBlock(scFile(dir), '{"presets":[],"overrides":"none"}');
@@ -391,7 +391,7 @@ describe.skipIf(!hasGit)("an older git version", () => {
 });
 
 describe("a hub", () => {
-  it("checks each project by its own rules: one switched off, one made a problem, one with a name dp does not know", async () => {
+  it("checks each project by its own rules: one switched off, one made a problem, one with a name dP does not know", async () => {
     const hub = tmpDir();
     copyDemoHub(hub);
     const roots = { onboarding: path.join(hub, "onboarding"), payments: path.join(hub, "payments"), catalog: path.join(hub, "catalog") };

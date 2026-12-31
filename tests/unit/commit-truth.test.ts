@@ -88,14 +88,14 @@ describe("what is listed is what is committed", () => {
     expect(listed(dir)).toEqual(["changed big.txt"]);
   });
 
-  it("what dp keeps out of git in import/ stays out when the .gitignore there is gone", () => {
+  it("what dP keeps out of git in import/ stays out when the .gitignore there is gone", () => {
     const dir = shopRepo();
     for (const f of ["handoff/prompt.md", "handoff/bmo/a.md", "handoff-description.txt", "files/c1.source.txt", "bmo-suggestions.json", "files/c1.json", "evidence.json"])
       put(dir, `architecture/import/${f}`, "x\n");
     expect(listed(dir)).toEqual(["added import/evidence.json", "added import/files/c1.json"]);
   });
 
-  it("names what is not in the commit although dp asked for it, and counts the rest", async () => {
+  it("names what is not in the commit although dP asked for it, and counts the rest", async () => {
     const names = Array.from({ length: 25 }, (_, i) => `out-${String(i).padStart(2, "0")}.txt`);
     const dir = repoWith(...names);
     for (const f of [...names, "in.txt"]) put(dir, `architecture/${f}`, "two\n");
@@ -111,7 +111,7 @@ describe("what is listed is what is committed", () => {
   });
 });
 
-describe("a save while dp commits", () => {
+describe("a save while dP commits", () => {
   // A new file makes dp tell git of it first, and what is written while that runs is there before the commit starts.
   it("is not committed unseen: look again, and the index is as it was", async () => {
     for (const late of ["note.txt", "later.txt"]) {
@@ -136,7 +136,7 @@ describe("a save while dp commits", () => {
       return { dir, answer: await answer };
     };
     const same = await go("note.txt");
-    expect(same.answer).toEqual({ ok: false, code: "changed", reason: "Somebody saved the model again before dp could commit what the apply wrote. Commit it on the History page." });
+    expect(same.answer).toEqual({ ok: false, code: "changed", reason: "Somebody saved the model again before dP could commit what the apply wrote. Commit it on the History page." });
     const other = await go("later.txt");
     expect(other.answer).toMatchObject({ ok: true, commit: { files: 1, besideTotal: 0 } });
     expect(filesIn(other.dir)).toEqual(["architecture/note.txt"]);
@@ -152,7 +152,7 @@ describe("a save while dp commits", () => {
   });
 });
 
-describe("a model in the last commit that dp cannot read", () => {
+describe("a model in the last commit that dP cannot read", () => {
   const BROKEN = "{ half";
   function broken(): { dir: string; good: string } {
     const dir = shopRepo();
@@ -170,7 +170,7 @@ describe("a model in the last commit that dp cannot read", () => {
     expect(state).toMatchObject({ refused: null, summary: null, files: { total: 1 }, suggested: { title: "repair the model files", why: "" } });
     expect(commitOverview(dir)).toMatchObject({ branch: "main", summary: null });
     done(await commit(dir, { text: { title: "Repair", why: "" } }));
-    expect(message(dir)).toBe("arch(shop): Repair\n\nChanges: not known\n(dp could not read the model in the commit before)");
+    expect(message(dir)).toBe("arch(shop): Repair\n\nChanges: not known\n(dP could not read the model in the commit before)");
     system(dir, "Stock");
     expect(commitState(askFor(dir)).summary).toMatchObject({ added: 1 });
   });
@@ -208,7 +208,7 @@ describe("a commit that is there although git failed after it", () => {
     expect(commitState(askFor(dir)).refused?.code).toBe("nothing");
   });
 
-  it("somebody else's commit at the same time is not taken for dp's", async () => {
+  it("somebody else's commit at the same time is not taken for dP's", async () => {
     const dir = shopRepo();
     hook(dir, "pre-commit", 'git update-ref refs/heads/main "$(git commit-tree -p HEAD -m other "HEAD^{tree}")"');
     accept(dir);

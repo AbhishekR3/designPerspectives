@@ -27,7 +27,7 @@ export function DotPathsSection({ project }: { project: string | null }) {
     (buttons?.[Math.min(at, buttons.length - 1)] ?? input.current)?.focus();
   }, [added]);
   const dirty = !!info && JSON.stringify(added) !== JSON.stringify(info.added);
-  useUnsavedGuard(dirty, { scope: "page:people", message: "The changes to the dot files dp may read are not saved.", onDiscard: () => info && setAdded(info.added) });
+  useUnsavedGuard(dirty, { scope: "page:people", message: "The changes to the dot files dP may read are not saved.", onDiscard: () => info && setAdded(info.added) });
   useEffect(() => {
     let gone = false;
     api.dotPaths(project).then(
@@ -62,16 +62,16 @@ export function DotPathsSection({ project }: { project: string | null }) {
       setError(null);
       // Save turns off now: the keyboard goes to the field beside it.
       input.current?.focus();
-      notify.success("Saved the dot files dp may read.");
+      notify.success("Saved the dot files dP may read.");
     } catch (e) {
       setError(errorMessage(e));
     }
   };
   return (
     <section className="open-types" data-testid="dot-paths" ref={section}>
-      <h3>Dot files dp may read</h3>
+      <h3>Dot files dP may read</h3>
       <p className="muted small">
-        dp reads no file or folder whose name starts with a dot, except these. They are read only, and secret values in them are masked. Added entries count on this computer only.
+        dP reads no file or folder whose name starts with a dot, except these. They are read only, and secret values in them are masked. Added entries count on this computer only.
       </p>
       {info.problem && (
         <p className="warn-note" data-testid="dot-paths-problem">

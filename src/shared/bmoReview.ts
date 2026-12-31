@@ -41,8 +41,8 @@ export function stateOfPart({ state, findings, outside }: Pick<DesignReviewCheck
 /** Where dp's own check and BMO's verdict do not agree, as a sentence; null when they do, or when one of them says nothing. */
 export function disagreement(dp: DesignReviewCheckState, verdict: BmoReviewVerdict): string | null {
   const says = `BMO says "${bmoVerdictLabel(verdict)}"`;
-  if (namesProblem(verdict)) return dp === "clear" ? `dp's own check found nothing here; ${says}.` : null;
+  if (namesProblem(verdict)) return dp === "clear" ? `dP's own check found nothing here; ${says}.` : null;
   if (verdict === "cannot-tell") return null;
-  if (dp === "found") return `dp's own check found something here; ${says}.`;
-  return dp === "acknowledged" ? `dp's own check found something here, which is acknowledged; ${says}.` : null;
+  if (dp === "found") return `dP's own check found something here; ${says}.`;
+  return dp === "acknowledged" ? `dP's own check found something here, which is acknowledged; ${says}.` : null;
 }

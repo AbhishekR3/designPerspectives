@@ -33,7 +33,7 @@ describe("the name of the file", () => {
     expect(named(project)).toBe(`${name}-${TODAY}.html`);
   });
 
-  it.each(["", "   ", "...", "/", "商店", "Магазин", "\ud83d\ude00", "\r\n", "-"])("of a project called %j, of which nothing is left, is dp's own", (project) => {
+  it.each(["", "   ", "...", "/", "商店", "Магазин", "\ud83d\ude00", "\r\n", "-"])("of a project called %j, of which nothing is left, is dP's own", (project) => {
     expect(named(project)).toBe(NONE);
   });
 

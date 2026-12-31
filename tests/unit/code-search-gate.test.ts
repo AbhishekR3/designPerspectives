@@ -202,7 +202,7 @@ describe("masking", () => {
 describe("when the intake or ignore list cannot be read", () => {
   const refusesAll = (root: string) => {
     const g = searchGate({ project: { root, codeRoot: root }, view: { code: new DiskCode(root) } });
-    expect(g).toEqual({ problem: expect.stringContaining("dp cannot tell which files are closed") });
+    expect(g).toEqual({ problem: expect.stringContaining("dP cannot tell which files are closed") });
   };
 
   it("an intake that is not valid JSON, or fails its checks, refuses every file (BMO's gate too)", () => {

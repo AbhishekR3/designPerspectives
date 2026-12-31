@@ -16,7 +16,7 @@ import type { GitPlace } from "./gitPlace.js";
 import { gitText } from "./gitRun.js";
 
 /** The words for one commit, as in "commit (dp 1a2b3c4d): arch(shop): Payments" (`GitWriteCall.reflog`). */
-export const newWords = (): string => `commit (dp ${crypto.randomBytes(4).toString("hex")})`;
+export const newWords = (): string => `commit (dP ${crypto.randomBytes(4).toString("hex")})`;
 
 export interface NewCommit {
   sha: string;

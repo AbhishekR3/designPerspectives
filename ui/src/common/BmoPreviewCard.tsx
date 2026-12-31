@@ -100,7 +100,7 @@ export function CommandResult({ result, handlers }: { result: BmoCommandResult; 
         </Fragment>
       ))}
       <p className="muted small" data-testid="bmo-computed-note">
-        computed by dp, no LLM
+        computed by dP, no LLM
       </p>
       {/* Outside the chat's log, which reads out everything that is put into it. */}
       {opener.dialog && createPortal(opener.dialog, document.body)}

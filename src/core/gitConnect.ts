@@ -89,17 +89,17 @@ export function noEntry(o: ChildOutcome, hooks: HooksSeen = NO_HOOKS): NoEntry |
 }
 
 const OWN_NO: Readonly<Record<NoEntry, string>> = {
-  none: "The remote asks for a sign-in, and git has none for it on the computer that runs dp.",
-  wrong: "The remote refused the sign-in that git has on the computer that runs dp.",
-  forbidden: "The remote does not allow this with the sign-in that git has on the computer that runs dp.",
-  hidden: "The remote has nothing at this address, or hides it from the sign-in that git has on the computer that runs dp.",
-  keys: "The remote refused the ssh keys of the computer that runs dp.",
+  none: "The remote asks for a sign-in, and git has none for it on the computer that runs dP.",
+  wrong: "The remote refused the sign-in that git has on the computer that runs dP.",
+  forbidden: "The remote does not allow this with the sign-in that git has on the computer that runs dP.",
+  hidden: "The remote has nothing at this address, or hides it from the sign-in that git has on the computer that runs dP.",
+  keys: "The remote refused the ssh keys of the computer that runs dP.",
 };
 /** The same for the saved token called `name`. */
 export function tokenNo(no: NoEntry, name: string): string {
   switch (no) {
     case "none":
-      return `The remote asks for a sign-in only after a hook of this repository has started, and dp hands out the saved token "${name}" only before that. Push with git.`;
+      return `The remote asks for a sign-in only after a hook of this repository has started, and dP hands out the saved token "${name}" only before that. Push with git.`;
     case "wrong":
     case "keys":
       return `The remote refused the saved token "${name}".`;
@@ -114,18 +114,18 @@ export function tokenNo(no: NoEntry, name: string): string {
   }
 }
 
-const notTried = (name: string): string => `dp did not try the saved token "${name}": a hook of this repository had run by then, and it would have run twice. Push with git.`;
+const notTried = (name: string): string => `dP did not try the saved token "${name}": a hook of this repository had run by then, and it would have run twice. Push with git.`;
 
 /** Other reasons why git got no answer that it could use. Over ssh one of them can also come after the remote took everything, so none says that nothing was sent (`atFirstContact`). */
 const NO_ANSWER: readonly (readonly [RegExp, PushRefusal, string])[] = [
   [/Could not resolve host/i, "unreachable", "The host of the remote was not found."],
-  [/certificate/i, "unreachable", "The remote has a certificate that this computer does not trust, so dp did not go on."],
+  [/certificate/i, "unreachable", "The remote has a certificate that this computer does not trust, so dP did not go on."],
   [
     /Host key verification failed|HOST IDENTIFICATION HAS CHANGED/,
     "unreachable",
-    "ssh on the computer that runs dp does not know this host, or knows it by another key. Connect to it once with ssh there.",
+    "ssh on the computer that runs dP does not know this host, or knows it by another key. Connect to it once with ssh there.",
   ],
-  [/requested URL returned error: 3\d\d/, "refused", "The remote sends git on to another address, and dp does not follow it there. Write the address that the repository really has."],
+  [/requested URL returned error: 3\d\d/, "refused", "The remote sends git on to another address, and dP does not follow it there. Write the address that the repository really has."],
   [/requested URL returned error: \d+/, "unreachable", "The remote answered with an error of its own. Try again later."],
   [/the remote end hung up unexpectedly/, "unreachable", "The connection to the remote broke off."],
   [
@@ -140,11 +140,11 @@ const NO_ANSWER: readonly (readonly [RegExp, PushRefusal, string])[] = [
 export function noAnswer(o: Exclude<ChildOutcome, { ok: true }>, who: string, limitMs: number, hooks: HooksSeen = NO_HOOKS): Refused<PushRefusal> {
   switch (o.why) {
     case "start":
-      return o.errno === "ENOENT" ? refuse("no-git", "Git is not installed on the computer that runs dp, or dp cannot find it.") : refuse("failed", `dp could not start git (${o.errno ?? "error"}).`);
+      return o.errno === "ENOENT" ? refuse("no-git", "Git is not installed on the computer that runs dP, or dP cannot find it.") : refuse("failed", `dP could not start git (${o.errno ?? "error"}).`);
     case "timeout":
-      return refuse("timeout", `${who} took longer than ${limitMs >= 120_000 ? `${limitMs / 60_000} minutes` : `${limitMs / 1000} seconds`}, so dp stopped git.`);
+      return refuse("timeout", `${who} took longer than ${limitMs >= 120_000 ? `${limitMs / 60_000} minutes` : `${limitMs / 1000} seconds`}, so dP stopped git.`);
     case "too-large":
-      return refuse("too-large", "The remote says more than dp can take in: it has too many branches.");
+      return refuse("too-large", "The remote says more than dP can take in: it has too many branches.");
     case "cancelled":
       return refuse("failed", "It was stopped.");
     case "exit": {

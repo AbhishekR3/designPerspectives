@@ -1,6 +1,6 @@
 # BMO evaluation cases
 
-This folder holds the fixed cases that `dp bmo eval` runs. Each case is one question to BMO on the demo model and its sample code, plus what a good answer must show. dp scores only what it can check itself: cites, expected facts, expected unknowns, forbidden refs and whether the reply was complete. There is no quality grade.
+This folder holds the fixed cases that `dp bmo eval` runs. Each case is one question to BMO on the demo model and its sample code, plus what a good answer must show. dP scores only what it can check itself: cites, expected facts, expected unknowns, forbidden refs and whether the reply was complete. There is no quality grade.
 
 Nothing here is copied into your own project, and `npm run make-demo` leaves this folder alone.
 
@@ -23,7 +23,7 @@ The `resolve-imports` cases are `two-copies` (one import that two folders hold; 
 
 The cases of BMO's reviews look at different parts of the design:
 
-- `antipattern-review`: `api-application` (one container, three problems of dp's list and one reference note) and `containers-diagram` (a diagram). A reference note is called `note-1` in the answer, by its place in the request.
+- `antipattern-review`: `api-application` (one container, three problems of dP's list and one reference note) and `containers-diagram` (a diagram). A reference note is called `note-1` in the answer, by its place in the request.
 - `check-decisions`: `session-cache` (one element, the decision holds), `pipeline-diagram` (a diagram and its code: possibly violated, because the masking step replaces fewer fields than the decision names) and `database-and-payments` (two selected boxes: the model cannot tell).
 - `propose-ratings`: `database` and `payments-service`.
 
@@ -36,7 +36,7 @@ The cases of `talk` (Wave 20) are one round each of "Talk it through": BMO says 
 - `payment-orchestrator`: a component and its code. The model has a switch for the fraud check that the code does not have.
 - `statement-job-told`: a round after two others, with what was said in them. See "What was said in earlier rounds" below.
 
-The reason of a question counts like a statement: its cites are scored, and a fact that only a reason cites is found. An expected unknown counts as listed when the text, an option or the reason of a question names it. A question that dp holds back, because no cite of its reason holds, counts for neither. Whether a question is worth asking is not scored: read them.
+The reason of a question counts like a statement: its cites are scored, and a fact that only a reason cites is found. An expected unknown counts as listed when the text, an option or the reason of a question names it. A question that dP holds back, because no cite of its reason holds, counts for neither. Whether a question is worth asking is not scored: read them.
 
 Eight cases are about the search for code (Wave 14b). They come in pairs: one is built as in a run, and its twin, `<id>-no-search`, without the search. All of them read the same long file, `fraud-client.ts`, whose answer is near its end, after the place where one excerpt stops:
 
@@ -80,7 +80,7 @@ These fields (all required but `files`, `filesOf`, `search`, `digests`, `labels`
 | `labels`    | Optional, `suggest-labels` only: an object of relationship ID to text, laid over the demo's model for this case only. Every line of the demo has a real label, so both cases bring the "Uses" lines they ask about. At most 50. Part of the combined hash. |
 | `turn`      | Optional, `ask` and `import-level` only: the case is one turn of a split request. See below.                                                                                                                                                                                        |
 | `interview` | Optional, `import-level` only: what a person answered and wrote in the guided import before they asked. See below.                                                                                                                                                                 |
-| `talk`      | Optional, `talk` only: what was said in earlier rounds, and how many questions BMO may ask. Without it nothing was said, and the number is the one dp's plan gives. See below. |
+| `talk`      | Optional, `talk` only: what was said in earlier rounds, and how many questions BMO may ask. Without it nothing was said, and the number is the one dP's plan gives. See below. |
 | `call`      | Optional, `explain` only, together with the selector `call`: a made-up call as System Testing shows one, with exactly the fields `id` (the selector's), `relationshipId`, `request` (`method`, `path`, `headers`, `body`, `bodyKind`, `bytes`, `masked`) and `response` (the same with `status` in place of `method` and `path`, or `null`). Part of the combined hash. |
 
 An expected unknown counts as listed when any of its `terms` appears, as a whole term with letter case ignored, in one of the answer's unknowns (an import file's `questions`; for `talk`, a question's text, options and reason). This is approximate by design. `decision-from-draft` has no unknowns (its answer has no place for them).
@@ -98,15 +98,15 @@ A question too large for one prompt is split into parts, and a last turn combine
 }
 ```
 
-Each entry is one part as dp's splitter describes it: `by` (`refs`, `children` or `boxes`), `ids`, and `"rest": true` for the children part that also holds the object itself. Its number, the number of parts and what the others cover come from the list. Together the parts cover every object (or box) of the question once. `reply` names the file `answers/<task>/<id>/<reply>.json`, the part's raw reply.
+Each entry is one part as dP's splitter describes it: `by` (`refs`, `children` or `boxes`), `ids`, and `"rest": true` for the children part that also holds the object itself. Its number, the number of parts and what the others cover come from the list. Together the parts cover every object (or box) of the question once. `reply` names the file `answers/<task>/<id>/<reply>.json`, the part's raw reply.
 
-To build the case, dp plans each part as a real run does and checks its reply against that part's own prompt. A statement that is held back, or a cite that does not hold, makes the case unusable: the reply is older than the prompt and has to be written again. The parts are built without a context window, so they are the same for every model. Their replies are part of the combined hash. `--preview` writes the combine turn's prompt only, not the parts'.
+To build the case, dP plans each part as a real run does and checks its reply against that part's own prompt. A statement that is held back, or a cite that does not hold, makes the case unusable: the reply is older than the prompt and has to be written again. The parts are built without a context window, so they are the same for every model. Their replies are part of the combined hash. `--preview` writes the combine turn's prompt only, not the parts'.
 
 The combine turn cites the parts' statements (`{"kind": "answer", "ref": "2.3"}`: part 2, statement 3, counted over the statements shown). Such a cite reaches what that statement cites, so `expect` names model objects, decisions and so on as in any other case, and a forbidden ref may be neither cited by the answer nor by any part's reply.
 
 ### The last part of a level
 
-A level too large for one prompt is asked in parts, and dp puts their answers together itself. A case can be the last part, after the others have their answers:
+A level too large for one prompt is asked in parts, and dP puts their answers together itself. A case can be the last part, after the others have their answers:
 
 ```json
 "turn": {
@@ -119,7 +119,7 @@ A level too large for one prompt is asked in parts, and dp puts their answers to
 
 ### What a person answered in the guided import
 
-A person can answer dp's questions before they ask BMO for a level, and the prompt then holds what they said. A case can start there:
+A person can answer dP's questions before they ask BMO for a level, and the prompt then holds what they said. A case can start there:
 
 ```json
 "interview": {
@@ -131,9 +131,9 @@ A person can answer dp's questions before they ask BMO for a level, and the prom
 }
 ```
 
-`context` is the text of a step's "Anything else?" box, by step. `answers` are given in this order, each to a question dp asks at that moment in the demo project, by the rules of the page, so an answer can open the question of the next one. C2 is closed in the demo until `about:own-system` is answered. At most 50 answers. `values` are texts only.
+`context` is the text of a step's "Anything else?" box, by step. `answers` are given in this order, each to a question dP asks at that moment in the demo project, by the rules of the page, so an answer can open the question of the next one. C2 is closed in the demo until `about:own-system` is answered. At most 50 answers. `values` are texts only.
 
-Nothing is saved: the answers are kept in memory, and the demo project is the same for every case. A case is refused when dp does not ask the question, does not take the answer, or when what the person said does not reach the prompt, so a case never tests something BMO was not told. An answer that changes the import settings (which folders are read) is refused too. `interview` is part of the combined hash.
+Nothing is saved: the answers are kept in memory, and the demo project is the same for every case. A case is refused when dP does not ask the question, does not take the answer, or when what the person said does not reach the prompt, so a case never tests something BMO was not told. An answer that changes the import settings (which folders are read) is refused too. `interview` is part of the combined hash.
 
 What the person typed in an answer or its note counts as typed text: evidence of kind `user` that quotes it holds. The text about the project does not count, since the prompt says not to quote it; a quote of it is forged.
 
@@ -154,7 +154,7 @@ A round is told what the person said before, and BMO's own earlier words. A case
 }
 ```
 
-`cap` is the number of questions BMO may ask (1 to 8). `told` holds the answers, the oldest first: `round` is the name of the part that round was about, `typed` the person's own words, `picked` an option of BMO's that they chose, `unknown` that they do not know. `kept` holds statements of BMO's that they kept, `asked` every question so far. `"more": true` is a second run about the same part. The prompt keeps the person's words apart from BMO's, and neither can be cited: the `forged-cite` answer of `statement-job-told` cites them and must fail. dp leaves out a question that stands in `asked`. `talk` is part of the combined hash.
+`cap` is the number of questions BMO may ask (1 to 8). `told` holds the answers, the oldest first: `round` is the name of the part that round was about, `typed` the person's own words, `picked` an option of BMO's that they chose, `unknown` that they do not know. `kept` holds statements of BMO's that they kept, `asked` every question so far. `"more": true` is a second run about the same part. The prompt keeps the person's words apart from BMO's, and neither can be cited: the `forged-cite` answer of `statement-job-told` cites them and must fail. dP leaves out a question that stands in `asked`. `talk` is part of the combined hash.
 
 ### Refs
 
@@ -163,12 +163,12 @@ A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID su
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Text (explain, ask, challenge, draft-summary, help, propose-key-code, resolve-imports, talk and the three reviews) | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
-| Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dp's own checks; `file:` is also a key code file that dp finds | the file proposes that ID, cites that path or scan fact, or names that path as key code |
+| Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dP's own checks; `file:` is also a key code file that dP finds | the file proposes that ID, cites that path or scan fact, or names that path as key code |
 | Decision (decision-from-draft)                        | `model:` is an ID in `affects`                                                                                                          | an `affects` entry has that ID                                        |
 
-The `help` task sends the six best-matching sections of dp's own help (README, planned-change, the security model, the changelog, the decisions, the CLI help and the help card's hints) with the question; its cases cite sections with `doc:` kind cites, and cases name README and planned-change sections because those change least. The evaluation does not read the live docs: its help cases are built from the frozen copy `help-corpus.json` (the whole corpus at the time it was written, stable JSON), so an edit to the README or the decisions cannot make a canned answer stale. `dp bmo run help` still searches the live docs. To refresh the copy on purpose (for example after a rewrite of a cited section), run `npx tsx scripts/make-help-corpus.ts`, then `dp bmo eval --canned`, and fix the answers under `answers/help/` that no longer score as their kind says. When a case is built, dp checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). An import file may propose new objects, so an expected `model:` ref of an import case may be a new ID (the describe-to-model cases expect only what the description adds; restating an existing object is not part of the task).
+The `help` task sends the six best-matching sections of dP's own help (README, planned-change, the security model, the changelog, the decisions, the CLI help and the help card's hints) with the question; its cases cite sections with `doc:` kind cites, and cases name README and planned-change sections because those change least. The evaluation does not read the live docs: its help cases are built from the frozen copy `help-corpus.json` (the whole corpus at the time it was written, stable JSON), so an edit to the README or the decisions cannot make a canned answer stale. `dp bmo run help` still searches the live docs. To refresh the copy on purpose (for example after a rewrite of a cited section), run `npx tsx scripts/make-help-corpus.ts`, then `dp bmo eval --canned`, and fix the answers under `answers/help/` that no longer score as their kind says. When a case is built, dP checks that expected `model:` and `decision:` refs exist, expected `file:` paths are real files, and forbidden refs are traps that are really absent: not in the material sent (text), not in the model or code folder (import), not among the draft's changed IDs (decision). An import file may propose new objects, so an expected `model:` ref of an import case may be a new ID (the describe-to-model cases expect only what the description adds; restating an existing object is not part of the task).
 
-Key code that dp does not find (no such file, or no such name in it) is left out, as in a real import, and the row's detail lists it (`keyCodeLeftOut`). By itself it does not make a cite forged: name the path in `forbidden` where it must be a miss.
+Key code that dP does not find (no such file, or no such name in it) is left out, as in a real import, and the row's detail lists it (`keyCodeLeftOut`). By itself it does not make a cite forged: name the path in `forbidden` where it must be a miss.
 
 ## Canned answers
 

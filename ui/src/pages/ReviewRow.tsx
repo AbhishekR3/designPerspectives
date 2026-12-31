@@ -331,7 +331,7 @@ function Answered({ item }: { item: ChecklistItem }) {
       <span className="muted small">
         {item.verdictBy ? ` by ${item.verdictBy}` : ""}
         {item.verdictAt ? `, ${timeAgo(item.verdictAt)}` : ""}
-        {isDesignReviewVerdict(item.verdict) ? "" : " (an answer of a newer version of dp)"}
+        {isDesignReviewVerdict(item.verdict) ? "" : " (an answer of a newer version of dP)"}
       </span>
     </span>
   );
@@ -371,8 +371,8 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
   const said = dpText(dp);
   const elsewhere = outsideText(dp);
   return (
-    <div className="dreview-dp" role="group" aria-label={`What dp found: ${text}`} data-testid={`review-dp-${id}`} data-state={dp.state}>
-      <p className="dreview-dp-head">What dp found</p>
+    <div className="dreview-dp" role="group" aria-label={`What dP found: ${text}`} data-testid={`review-dp-${id}`} data-state={dp.state}>
+      <p className="dreview-dp-head">What dP found</p>
       {!lists.length ? (
         <p data-testid={`review-dp-said-${id}`}>{said}</p>
       ) : (
@@ -410,7 +410,7 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
       )}
       {dp.reasons.length > 0 && (
         <div data-testid={`review-dp-reasons-${id}`}>
-          <span className="muted small">What dp could not check</span>
+          <span className="muted small">What dP could not check</span>
           <ul>
             {dp.reasons.map((r, i) => (
               <li key={i}>{r}</li>

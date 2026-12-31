@@ -71,7 +71,7 @@ describe("roles", () => {
     }
   });
 
-  it("saved before `push` existed: nobody gets it by an update of dp, until a person adds it to a role", async () => {
+  it("saved before `push` existed: nobody gets it by an update of dP, until a person adds it to a role", async () => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
     await acceptHere(dir, ADDRESS);
@@ -161,7 +161,7 @@ describe("a hub's saved token", () => {
     const pat = await as("pat");
     const why = async (c: Client): Promise<[string, string]> => {
       const { code, reason } = await look(c);
-      return [code, reason.replace("The remote asks for a sign-in, and git has none for it on the computer that runs dp. ", "")];
+      return [code, reason.replace("The remote asks for a sign-in, and git has none for it on the computer that runs dP. ", "")];
     };
     const GONE = 'The saved token "gh" is not there any more, or is for another host now.';
     expect(await why(await as("pat", fixedKey("another key")))).toEqual(["locked", 'The saved token "gh" cannot be opened: it is sealed with another key.']);

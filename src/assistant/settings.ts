@@ -618,8 +618,8 @@ export const legacyAllowedRoles = (s: BmoSettings, project?: string | null): Rol
  */
 export function canRun(s: BmoSettings, creds: Credentials, root?: string): { ok: true } | { ok: false; reason: string } {
   if (!s.enabled) return { ok: false, reason: LLM_OFF };
-  if (s.backend === "command") return { ok: false, reason: "BMO runs your own agent program (the command backend); dp calls no model itself." };
-  if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` };
+  if (s.backend === "command") return { ok: false, reason: "BMO runs your own agent program (the command backend); dP calls no model itself." };
+  if (s.backend !== "direct") return { ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dP calls no model.` };
   if (!s.provider) return { ok: false, reason: `${NEEDS_LLM} No provider is chosen in the BMO settings.` };
   if (!effectiveModel(s)) return { ok: false, reason: `${NEEDS_LLM} Name the model to use in the BMO settings.` };
   if (s.provider === "claude-code") {
@@ -632,7 +632,7 @@ export function canRun(s: BmoSettings, creds: Credentials, root?: string): { ok:
     if (!c && s.provider === "openai-compatible" && !s.credential)
       return { ok: false, reason: `${NEEDS_LLM} The server is not this computer, so name the stored credential to use for it in the BMO settings.` };
     if (!c) return { ok: false, reason: `${NEEDS_LLM} ${s.credential ? `There is no credential "${s.credential}".` : `There is no stored credential for ${s.provider}.`}` };
-    if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dp's key file).` };
+    if (!c.usable) return { ok: false, reason: `The credential "${c.name}" cannot be used (another provider, or sealed with another key: DP_SECRET_KEY or dP's key file).` };
   }
   return { ok: true };
 }

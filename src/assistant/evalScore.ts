@@ -650,7 +650,7 @@ export function reportMarkdown(r: EvalReport): string {
     `Prompt ${r.promptVersion}, cases from ${r.cases}, budget ${r.budgetTokens} tokens. Destination: ${d.provider ?? "(none)"}${d.model ? ` ${d.model}` : ""}${d.host ? ` at ${d.host}` : ""}.${r.label ? ` Label: ${r.label}.` : ""}`,
     ...(r.combinedHash ? [`Combined hash: ${r.combinedHash}`] : []),
     "",
-    "Scored only on what dp can check: cites, expected facts, expected unknowns (whole-term match, approximate), forbidden refs, whether the reply was complete.",
+    "Scored only on what dP can check: cites, expected facts, expected unknowns (whole-term match, approximate), forbidden refs, whether the reply was complete.",
     "",
     "| Case | Answer | Reply | Valid | Facts | Unknowns | Cites ok | Forged | Held back | Full |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",

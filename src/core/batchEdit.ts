@@ -80,7 +80,7 @@ export const SEARCH_MS = 2_000;
 export const AGENT_DRAFT_BYTES = 20 * 1024 * 1024;
 
 const TOO_LARGE =
-  "This draft would grow larger than dp lets an agent make it, so nothing was changed. Ask the person to look through it and apply or discard it in the app, then go on in a new draft.";
+  "This draft would grow larger than dP lets an agent make it, so nothing was changed. Ask the person to look through it and apply or discard it in the app, then go on in a new draft.";
 const MISFIT =
   "The main model changed so much since this draft was started that the two do not fit together, so nothing was changed. A person updates the draft from main first, in the app. Then read it again, and send what still fits.";
 

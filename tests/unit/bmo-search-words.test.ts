@@ -21,7 +21,7 @@ describe("the words of the page and the command", () => {
   });
 
   it("the sentence on a search: one part, several, none, with a note, and one that did not run", () => {
-    const on = "dp searched the code for the words of the request and";
+    const on = "dP searched the code for the words of the request and";
     expect(searchText({ pieces: 1, words: ["a"] })).toBe(`${on} added 1 part of a file.`);
     expect(searchText({ pieces: 2, words: ["a"] })).toBe(`${on} added 2 parts of files.`);
     expect(searchText({ pieces: 0, words: [] })).toBe(`${on} found nothing that fits.`);

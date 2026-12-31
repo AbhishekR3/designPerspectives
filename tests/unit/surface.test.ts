@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 /** "dp." strings in src/ that are not model properties (trace attributes are checked against their own list). */
 const NOT_PROPERTIES: Record<string, string> = {
-  "dp.": "the start of every key of dp's, to tell them from a person's own properties (visibleModel.ts)",
+  "dp.": "the start of every key of dP's, to tell them from a person's own properties (visibleModel.ts)",
   "dp.work": "the property of linked work, removed in C-9: only cleared when an element is copied, never written",
 };
 

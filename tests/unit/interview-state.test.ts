@@ -162,7 +162,7 @@ describe("the file", () => {
     expect(parseInterview(JSON.parse(bytes)).errors).toEqual([]);
   });
 
-  it("knows no card, choice or field by name, so the answers of a later dp stay readable", () => {
+  it("knows no card, choice or field by name, so the answers of a later dP stay readable", () => {
     const { file, errors } = parseInterview({ schemaVersion: 1, answers: { "bmo:later#1": { choice: "whatever", values: { new: "x" }, taken: { new: "bmo" }, by: null, at: NOW } } });
     expect(errors).toEqual([]);
     expect(file.answers["bmo:later#1"]!.choice).toBe("whatever");
@@ -205,7 +205,7 @@ describe("the file", () => {
   });
 });
 
-describe("a file dp cannot read", () => {
+describe("a file dP cannot read", () => {
   const cases: [string, (file: string) => void, RegExp][] = [
     ["no JSON", (f) => fs.writeFileSync(f, "{oops"), /it is not valid JSON/],
     ["an unknown key", (f) => fs.writeFileSync(f, '{"schemaVersion": 1, "extra": 1}'), /extra unknown field/],
@@ -221,7 +221,7 @@ describe("a file dp cannot read", () => {
       make(f);
       const { file, problem } = readInterview(dir);
       expect(file).toEqual(emptyInterview());
-      expect(problem).toMatch(/^architecture\/import\/interview\.json cannot be read, so dp does not write over it: /);
+      expect(problem).toMatch(/^architecture\/import\/interview\.json cannot be read, so dP does not write over it: /);
       expect(problem).toMatch(reason);
       const was = fs.lstatSync(f);
       expect(() => writeInterview(dir, FULL)).toThrow(ModelError);
@@ -242,7 +242,7 @@ describe("a file dp cannot read", () => {
 });
 
 describe("the body of a save", () => {
-  it("takes no unknown key, and none that only dp sets", () => {
+  it("takes no unknown key, and none that only dP sets", () => {
     const pointers = (b: unknown) => parseSave(b).errors.map((e) => e.pointer);
     expect(pointers({})).toEqual([]);
     expect(pointers("x")).toEqual([""]);
@@ -304,7 +304,7 @@ describe("what an answer stores", () => {
     choices: [{ key: "yes", label: "Yes", fields: [text("name")] }],
   });
 
-  it("every value of the card, also what the page left out, and says which are dp's own", () => {
+  it("every value of the card, also what the page left out, and says which are dP's own", () => {
     const a = answer(c, {}).file.answers[c.id]!;
     expect(a).toEqual({ choice: "yes", values: { description: "Payments service" }, taken: { description: "scan" }, of: OF, by: "Ann", at: NOW });
     // The same text in other letters or spaces, and one of the offers, are dp's too; anything typed is a person's.
@@ -373,8 +373,8 @@ describe("what an answer stores", () => {
     expect(code.asked).not.toContain("secret/a.md");
   });
 
-  it("no path at all while dp cannot tell which files are closed", () => {
-    expect(errorsOf(answer(c, { files: [{ code: "a.md" }] }, { code: { problem: "the intake has problems." } }), c.id)["files/0/code"]).toMatch(/dp cannot look at .* now: the intake has problems\./);
+  it("no path at all while dP cannot tell which files are closed", () => {
+    expect(errorsOf(answer(c, { files: [{ code: "a.md" }] }, { code: { problem: "the intake has problems." } }), c.id)["files/0/code"]).toMatch(/dP cannot look at .* now: the intake has problems\./);
   });
 });
 
@@ -434,7 +434,7 @@ describe("the values of a field", () => {
     expect(errors({ ...f, required: true }, { yes: [], no: [] }).items).toMatch(/still empty/);
   });
 
-  it("one choice for each: what is left out is dp's, what is not listed is refused", () => {
+  it("one choice for each: what is left out is dP's, what is not listed is refused", () => {
     const f: InterviewField = { key: "folders", label: "Folders", kind: "each", items: [{ id: "a", label: "a" }, { id: "b", label: "b" }], options: [{ id: "keep", label: "Keep" }, { id: "back", label: "Back" }], value: "keep" }; // prettier-ignore
     expect(stored(f, { b: "back" })).toEqual({ a: "keep", b: "back" });
     expect(errors(f, { c: "back" }).folders).toMatch(/“c” is not in the list/);
@@ -530,7 +530,7 @@ describe("answers that go to intake.json", () => {
     expect(set("about:owner", { fields: [text("owner")] }, { values: { owner: "Team A" } }).intake.ownership).toBe("Team A");
   });
 
-  it("a text a person typed in the intake before is not dp's, although the page shows it as a prefill", () => {
+  it("a text a person typed in the intake before is not dP's, although the page shows it as a prefill", () => {
     const intake = { ...defaultIntake(), audience: "New developers" };
     const f = [text("audience", { value: "New developers" })];
     const mine = set("about:audience", { fields: f }, {}, { intake });
@@ -593,7 +593,7 @@ describe("answers that go to intake.json", () => {
     expect(foldersAddedBack(r.file)).toEqual(["b/tests"]);
   });
 
-  it("the result is always an intake dp can read", () => {
+  it("the result is always an intake dP can read", () => {
     const r = set("about:name", { fields: [text("name")] }, { values: { name: "Shop" } });
     expect(parseIntake(intakeData(r.intake)).errors).toEqual([]);
   });
@@ -639,7 +639,7 @@ describe("a package known in every scan", () => {
 });
 
 describe("Approve all of these", () => {
-  it("takes the first choice as shown, and only what dp backs, is open, unchanged and complete", () => {
+  it("takes the first choice as shown, and only what dP backs, is open, unchanged and complete", () => {
     const cards = [
       card("c1:a", { fields: [text("description", { value: "Payments" })] }),
       card("c1:b", { backed: false }),

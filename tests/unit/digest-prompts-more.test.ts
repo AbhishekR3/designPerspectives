@@ -52,7 +52,7 @@ describe("while a prompt is planned", () => {
   }
 
   it.each([
-    ["dp looks at the digests", "What does an order need?", /^4 /],
+    ["dP looks at the digests", "What does an order need?", /^4 /],
     ["the code is searched, which finds some", "What does an order need?", /^4 /],
     ["the code is searched for words that are in no file", "What about zebraquux wombatory?", /^0 /],
   ])("a path that is closed while %s: no digest that names it goes in", async (when, text, finds) => {
@@ -63,7 +63,7 @@ describe("while a prompt is planned", () => {
     expect(block(before)).toContain("`tools`");
     expect(`${before.search!.pieces} pieces`).toMatch(finds);
     const close = vi.fn(() => void writeIntake(project.root, { mustNotOpen: ["tools/**"] }));
-    const looking = when.startsWith("dp looks");
+    const looking = when.startsWith("dP looks");
     if (!looking) whileSearched(env, close);
     // The rights are asked for again after the look, and nothing waits between that and what is planned next.
     const plan = await planWithSearch(env, parseSelectors(body), planOptionsOf(S), { again: () => void (looking && !close.mock.calls.length && close()), save: true });

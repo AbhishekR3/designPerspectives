@@ -178,7 +178,7 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
         {labels && askButton(labels, "Ask BMO for labels", "iv-ask-labels")}
       </div>
       <p className="muted small" id={`${id}-w`} data-testid="iv-ask-hint">
-        {mode.how === "off" ? LLM_OFF : `BMO's suggestions appear next to dp's. You decide on each one.${came?.draft ? "" : " No draft is made."}`}
+        {mode.how === "off" ? LLM_OFF : `BMO's suggestions appear next to dP's. You decide on each one.${came?.draft ? "" : " No draft is made."}`}
       </p>
       {missed && (
         <div className="row wrap" ref={line}>
@@ -333,7 +333,7 @@ function OwnAgent({
   const answer = (
     <>
       <label className="field" htmlFor={id}>
-        <span>{chat ? "The reply" : "The answer (optional: without it dp reads the file your agent wrote)"}</span>
+        <span>{chat ? "The reply" : "The answer (optional: without it dP reads the file your agent wrote)"}</span>
         <textarea id={id} ref={box} rows={4} value={reply} onChange={(e) => change({ reply: e.target.value })} data-testid={t("reply")} />
       </label>
       {prompt && trouble}
@@ -364,7 +364,7 @@ function OwnAgent({
           )}
         </p>
       )}
-      <p className="muted small">dp writes a prompt. You give it to your own coding agent or chat app, and bring the answer back here. dp sends nothing.</p>
+      <p className="muted small">dP writes a prompt. You give it to your own coding agent or chat app, and bring the answer back here. dP sends nothing.</p>
       <label className="check">
         <input type="checkbox" checked={chat} onChange={(e) => pickApp(e.target.checked)} data-testid={t("chat")} />
         <span>I use a chat app that cannot open files</span>
@@ -378,7 +378,7 @@ function OwnAgent({
       {!prompt && trouble}
       {!prompt && !problems && gone && (
         <p className="warn-note small" data-testid={t("gone")}>
-          The prompt you wrote here is gone: dp keeps one at a time, and the last one was for {gone}. Press “Write the prompt” here first. An answer you have already can be pasted after that.
+          The prompt you wrote here is gone: dP keeps one at a time, and the last one was for {gone}. Press “Write the prompt” here first. An answer you have already can be pasted after that.
         </p>
       )}
       {prompt ? (

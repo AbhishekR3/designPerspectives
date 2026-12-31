@@ -86,7 +86,7 @@ describe("a scope of several parts", () => {
     expect(about(second, first, ["a", "b", first, second])).toBe(true);
   });
 
-  it("two containers with many lines between them: found from each of the lines, and never clear when dp could not count them all", () => {
+  it("two containers with many lines between them: found from each of the lines, and never clear when dP could not count them all", () => {
     const rule = "runtime/chatty-pair";
     const many: Parts = { ...LOOP, lines: [...(LOOP.lines ?? []), ...times(4, "a", "b"), says("a1", "b")] };
     const dir = projectOf(many, { overrides: { [rule]: { off: false } } });
@@ -113,7 +113,7 @@ describe("a scope of several parts", () => {
     const run = modelRun(new Project(projectOf(LOOP)));
     const skipped = [{ id: `${CYCLE}:x`, rule: CYCLE, target: at("d") }] as const;
     const check = (scope: PartsScope) => reviewChecker({ ...run, run: { ...run.run, items: [], skipped: [...skipped], notChecked: [] } }, scope)({ type: "rule", id: CYCLE }, [CYCLE]);
-    expect(check(parts({ elements: ["d"] }))).toMatchObject({ state: "not-checked", reasons: ['dp could not tell for "D".'] });
+    expect(check(parts({ elements: ["d"] }))).toMatchObject({ state: "not-checked", reasons: ['dP could not tell for "D".'] });
     expect(check(parts({ elements: ["vault"] }))).toMatchObject({ state: "clear", reasons: [] });
   });
 
@@ -218,7 +218,7 @@ describe("a decision as a row of a design review", () => {
     expect((await choices("d")).map((d) => d.id)).toEqual([whole, apart]);
   });
 
-  it("says what to look for, links the decision, and has dp's word; it can be answered", async () => {
+  it("says what to look for, links the decision, and has dP's word; it can be answered", async () => {
     const id = await decide("No loops", { affects: ["a", "a--b"], compliance: "- No part calls itself back.\n- Look at `structure/cycle`. A third sentence." });
     const made = await startWith(at("shop"), id, id);
     expect(made.rows).toHaveLength(1);
@@ -248,7 +248,7 @@ describe("a decision as a row of a design review", () => {
     expect(made.rows[0]).toMatchObject({ source: "No loops", decision: { id, title: "No loops", accepted: true }, dp: { state: "found" }, item: { text: "Not followed: No loops" } });
   });
 
-  it("has a fixed sentence without a Compliance section, and no check of dp's", async () => {
+  it("has a fixed sentence without a Compliance section, and no check of dP's", async () => {
     const made = await startWith(PROJECT, await decide("Plain", { compliance: "" }));
     expect(made.rows[0]).toMatchObject({ look: "Read the decision, and look whether the design still does what it says.", dp: { state: "none" } });
   });
@@ -260,7 +260,7 @@ describe("a decision as a row of a design review", () => {
     const [old] = (await review(c, made.review.id)).rows;
     expect(old).toMatchObject({ source: "No loops", decision: { id, accepted: false }, dp: { state: "not-checked", findings: [], rules: [] } });
     expect(old!.look).toContain('"superseded"');
-    expect(old!.dp.reasons).toEqual(['This decision is not accepted (its status is "superseded"), so it is not in force and dp does not check the design against it.']);
+    expect(old!.dp.reasons).toEqual(['This decision is not accepted (its status is "superseded"), so it is not in force and dP does not check the design against it.']);
     await ok(c.delete(`/api/decisions/${id}`));
     const [gone] = (await review(c, made.review.id)).rows;
     expect(gone).toMatchObject({ source: null, look: "", dp: { state: "none" }, item: { text: "Not followed: No loops" } });

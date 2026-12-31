@@ -218,7 +218,7 @@ describe("the facts, from a project", () => {
     for (const p of facts.parts) expect(tangleSentences(p)).toHaveLength(p.tangles.length);
   });
 
-  it("names no folder that is closed now, though the scan has it, and says nothing of the scan when dp cannot tell what is closed", () => {
+  it("names no folder that is closed now, though the scan has it, and says nothing of the scan when dP cannot tell what is closed", () => {
     const e = withCode();
     writeIntake(e.project.root, { ...defaultIntake(), mustNotOpen: ["private/**"] });
     expect(talkFacts(e).unread).toEqual(["tools"]);

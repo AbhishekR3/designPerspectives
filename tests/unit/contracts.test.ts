@@ -120,7 +120,7 @@ describe("what each one who uses a contract is told", () => {
       const why = `api/payments.json: "${pointer}" is not the place of an operation. One looks like /paths/~1api~1payments/post, which is POST /api/payments: inside the path, write / as ~1`;
       expect(states(dir)[0]).toBe(`web--payments, ${pointer}: unreadable`);
       expect(problems(dir)).toEqual([`unreadable: ${why}`]);
-      expect(said(dir, "web--payments", pointer)).toBe(`dp cannot read it. ${why}.`);
+      expect(said(dir, "web--payments", pointer)).toBe(`dP cannot read it. ${why}.`);
       // The same name when the file is not there yet.
       fs.rmSync(path.join(dir, "api/payments.json"));
       expect(states(dir)[0]).toBe(`web--payments, ${pointer}: unreadable`);
@@ -131,7 +131,7 @@ describe("what each one who uses a contract is told", () => {
     const dir = checkedShop();
     write(dir, "api/payments.json", openApi({ [GETS]: PAYMENTS[GETS]! }, { paths: { "/api/payments": { $ref: "post.json" } } }));
     expect(states(dir)).toEqual([`web--payments, ${GETS}: same`, `web--payments, ${POSTS}: unreadable`, `app--payments, ${POSTS}: unreadable`, "stats--events, Order: same"]);
-    expect(problems(dir)).toEqual([`unreadable: api/payments.json: ${POSTS} is in another file, which dp does not follow`]);
+    expect(problems(dir)).toEqual([`unreadable: api/payments.json: ${POSTS} is in another file, which dP does not follow`]);
   });
 
   it("a mark of another form of the fingerprint says that it was checked, and never that it changed", () => {
@@ -144,7 +144,7 @@ describe("what each one who uses a contract is told", () => {
       );
     });
     expect(item(dir, "app--payments", POSTS)).toMatchObject({ state: "unchecked", checked: { mark: { date: DAY, by: "Ann" } } });
-    expect(said(dir, "app--payments", POSTS)).toMatch(/^It was checked on 2026-12-24 by a version of dp that compares in another way/);
+    expect(said(dir, "app--payments", POSTS)).toMatch(/^It was checked on 2026-12-24 by a version of dP that compares in another way/);
   });
 
   it("a mark whose fields a hand edit broke still says that something changed", () => {
@@ -159,13 +159,13 @@ describe("what each one who uses a contract is told", () => {
     const dir = payShop();
     write(dir, "schemas/order.json", JSON.stringify({ type: "object", properties: { id: { $ref: "id.json" } } }));
     expect(item(dir, "stats--events", "Order").refsElsewhere).toBe(true);
-    expect(said(dir, "stats--events", "Order")).toMatch(/It refers to another file, which dp does not follow, so a change there is not seen\.$/);
+    expect(said(dir, "stats--events", "Order")).toMatch(/It refers to another file, which dP does not follow, so a change there is not seen\.$/);
   });
 
-  it("a contract of a kind that this dp does not know", () => {
+  it("a contract of a kind that this dP does not know", () => {
     const dir = payShop();
     put(dir, "orders--events", CONTRACT_KEY, [{ kind: "other", file: "order.x" }]);
-    expect(look(dir).contracts[1]).toMatchObject({ items: [], problems: [{ state: "unreadable", text: 'order.x: this version of dp cannot read a contract of the kind "other"' }] });
+    expect(look(dir).contracts[1]).toMatchObject({ items: [], problems: [{ state: "unreadable", text: 'order.x: this version of dP cannot read a contract of the kind "other"' }] });
   });
 
   it("an API file on a relationship that names no endpoints says that nothing is known of what it uses, also when others use the file", () => {
@@ -173,7 +173,7 @@ describe("what each one who uses a contract is told", () => {
     put(dir, "orders--payments", CONTRACT_KEY, [API]);
     const [other] = look(dir).contracts.filter((c) => c.relationshipId === "orders--payments");
     expect(other!.problems.map((p) => p.text)).toEqual([
-      "api/payments.json: the relationship names no endpoints, so dp does not know which operations it uses. Add its endpoints, or name one operation in the contract",
+      "api/payments.json: the relationship names no endpoints, so dP does not know which operations it uses. Add its endpoints, or name one operation in the contract",
     ]);
     expect(other!.problems[0]!.finding).toMatchObject({ rule: "contract/unreadable", target: { type: "relationship", id: "orders--payments" } });
     // With an operation in the contract, or an endpoint on the relationship, there is something to watch.
@@ -184,7 +184,7 @@ describe("what each one who uses a contract is told", () => {
     expect(problems(dir)).toEqual([]);
   });
 
-  it("a reader whose letters go is not told any more, but counted as one dp cannot tell of", () => {
+  it("a reader whose letters go is not told any more, but counted as one dP cannot tell of", () => {
     const dir = checkedShop();
     write(dir, "schemas/order.json", schema({ id: "string" }));
     expect(states(dir)).toContain("stats--events, Order: breaking");
@@ -225,20 +225,20 @@ describe("samples", () => {
     expect(states(dir)).toContain("stats--events, Order: unreadable");
   });
 
-  it("each reason that follows a full stop starts as a sentence does, and dp keeps its small letter", () => {
+  it("each reason that follows a full stop starts as a sentence does, and dP keeps its small letter", () => {
     const dir = sampled();
     const text = (over: Parameters<typeof look>[1] = {}): string[] => {
       const found = look(dir, over).contracts.find((c) => c.ref.kind === "sample")!;
       return [...found.items.map(itemText), ...found.problems.map((p) => problemText(found, p))];
     };
     put(dir, "orders--events", EXAMPLE_KEY, null);
-    expect(text()).toEqual(["dp cannot read it. There is no example data on the relationship.", "There is no example data on the relationship."]);
+    expect(text()).toEqual(["dP cannot read it. There is no example data on the relationship.", "There is no example data on the relationship."]);
     put(dir, "orders--events", EXAMPLE_KEY, "id=1");
     const notJson = "The example data of the relationship cannot be used: it is not JSON.";
-    expect(text()).toEqual([`dp cannot read it. ${notJson}`, notJson]);
+    expect(text()).toEqual([`dP cannot read it. ${notJson}`, notJson]);
     // The time is over before the contract is looked at.
     const code = { ...gateOf(dir), budget: { ms: 0, bytes: 1_000_000, now: () => 1 } };
-    expect(text({ code })).toEqual(["dp stopped before it got to this."]);
+    expect(text({ code })).toEqual(["dP stopped before it got to this."]);
     // What it is of, where nothing says which data or endpoints: at the start of what a refused mark says.
     put(dir, "app--payments", ENDPOINTS_KEY, null);
     put(dir, "app--payments", CONTRACT_KEY, [SAMPLE]);
@@ -326,7 +326,7 @@ describe("which files are read", () => {
   it("one that is gone, one in YAML, one that is too large and a folder cannot be read", () => {
     const dir = withFile("schemas/order.json");
     write(dir, "schemas/order.json", "type: object\nproperties: {}\n");
-    expect(problems(dir)).toEqual(["unreadable: schemas/order.json: it is not JSON, and dp reads JSON only: export it to JSON"]);
+    expect(problems(dir)).toEqual(["unreadable: schemas/order.json: it is not JSON, and dP reads JSON only: export it to JSON"]);
     write(dir, "schemas/order.json", `{"type": "object"}${" ".repeat(MAX_BYTES)}`);
     expect(problems(dir)).toEqual(["unreadable: schemas/order.json: it is larger than 1 MB"]);
     fs.rmSync(path.join(dir, "schemas/order.json"));
@@ -394,7 +394,7 @@ describe("which files are read", () => {
   it("a file that the gate refuses for another reason than that it is closed is not opened", () => {
     const dir = payShop();
     const gate: CodeGate = { allows: (rel) => !rel.startsWith("api/"), closed: () => null, mask: (_f, t) => t };
-    expect(problems(dir, { code: { source: new DiskCode(dir), gate } })).toEqual(["not-checked: api/payments.json: dp does not open this file"]);
+    expect(problems(dir, { code: { source: new DiskCode(dir), gate } })).toEqual(["not-checked: api/payments.json: dP does not open this file"]);
   });
 
   it("without a code folder nothing is looked at, with the reason", () => {
@@ -431,7 +431,7 @@ describe("which files are read", () => {
     expect(states(dir)).toContain("stats--events, Order: breaking");
     expect(states(dir, { code: at })).toContain("stats--events, Order: same");
     put(dir, "orders--events", CONTRACT_KEY, [{ ...ORDER, file: "schemas/link.json" }]);
-    expect(problems(dir, { code: at })).toEqual(["not-checked: schemas/link.json: it is a link, and dp does not follow one here"]);
+    expect(problems(dir, { code: at })).toEqual(["not-checked: schemas/link.json: it is a link, and dP does not follow one here"]);
     expect(problems(dir)).toEqual([]);
   });
 
@@ -439,7 +439,7 @@ describe("which files are read", () => {
     const dir = payShop();
     let t = 0;
     const slow = { ...gateOf(dir), budget: { ms: 5, bytes: 1e6, now: () => (t += 10) } };
-    expect(problems(dir, { code: slow })).toEqual(["not-checked: api/payments.json: dp stopped before it got to this", "not-checked: schemas/order.json: dp stopped before it got to this"]);
+    expect(problems(dir, { code: slow })).toEqual(["not-checked: api/payments.json: dP stopped before it got to this", "not-checked: schemas/order.json: dP stopped before it got to this"]);
     expect(problems(dir, { code: { ...gateOf(dir), budget: { ms: 1e6, bytes: 10 } } })).toHaveLength(2);
   });
 });
@@ -567,7 +567,7 @@ describe("marking as checked", () => {
     expect(states(dir)).toEqual([`web--payments, ${GETS}: same`, `web--payments, ${POSTS}: breaking`, "stats--events, Order: same"]);
   });
 
-  it("refuses what is not as the person saw it, what is not there and what dp cannot read", () => {
+  it("refuses what is not as the person saw it, what is not there and what dP cannot read", () => {
     const dir = payShop();
     const seen = item(dir, "app--payments", POSTS);
     const plan = (asked: { id: string; hash: string | null }) => markPlan(look(dir), "app--payments", [asked]);
@@ -579,7 +579,7 @@ describe("marking as checked", () => {
     expect(() => markPlan(null, "app--payments", [seen])).toThrow(ContractMoved);
     mark(dir, "app--payments");
     write(dir, "api/payments.json", "openapi: 3\n");
-    expect(() => plan({ id: seen.id, hash: null })).toThrow(/^POST \/api\/payments cannot be marked as checked\. dp cannot read it\./);
+    expect(() => plan({ id: seen.id, hash: null })).toThrow(/^POST \/api\/payments cannot be marked as checked\. dP cannot read it\./);
     expect(() => plan({ id: seen.id, hash: null })).not.toThrow(ContractMoved);
   });
 
@@ -594,18 +594,18 @@ describe("marking as checked", () => {
     expect(readAcks(line(dir, "web--payments")).map((a) => a.finding)).toEqual([ids[1]]);
   });
 
-  it("drops the marks of contracts that are not in the model any more, and keeps what a newer dp wrote in one", () => {
+  it("drops the marks of contracts that are not in the model any more, and keeps what a newer dP wrote in one", () => {
     const dir = checkedShop();
     byHand(dir, (_, idx) => {
       const r = idx.rel("web--payments");
       const all = storedMarks(r);
       const post = all.find((m) => m.pointer === POST)!;
-      writeMarks(r, [...all.filter((m) => m !== post), { ...post, note: "from a newer dp" }, { ...post, file: "api/other.json", pointer: "/paths/~1x/get" }]);
+      writeMarks(r, [...all.filter((m) => m !== post), { ...post, note: "from a newer dP" }, { ...post, file: "api/other.json", pointer: "/paths/~1x/get" }]);
     });
     mark(dir, "web--payments", [POSTS]);
     expect(new Map(marks(dir, "web--payments").map((m) => [m.pointer, [m.file, m.note]]))).toEqual(
       new Map([
-        [POST, ["api/payments.json", "from a newer dp"]],
+        [POST, ["api/payments.json", "from a newer dP"]],
         [GET, ["api/payments.json", undefined]],
       ]),
     );

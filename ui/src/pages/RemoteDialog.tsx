@@ -100,7 +100,7 @@ export function RemoteDialog({
       onSaved();
       if (open.current) onClose();
     } catch (e) {
-      if (!open.current) notify.report(`dp did not save the remote. ${errorMessage(e)}`);
+      if (!open.current) notify.report(`dP did not save the remote. ${errorMessage(e)}`);
       else setError(errorMessage(e));
     } finally {
       running.current = false;
@@ -198,7 +198,7 @@ export function RemoteDialog({
         )}
         {canAccept && choice.kind === "none" && (
           <p className="muted small" data-testid="remote-no-token">
-            dp uses git's own sign-in on the computer that runs it. No saved token is for {choice.host}: to use one, save it on the <a href="#/settings/credentials">Credentials page</a>.
+            dP uses git's own sign-in on the computer that runs it. No saved token is for {choice.host}: to use one, save it on the <a href="#/settings/credentials">Credentials page</a>.
           </p>
         )}
         <p className="muted small" id={ids.means} data-testid="remote-means">

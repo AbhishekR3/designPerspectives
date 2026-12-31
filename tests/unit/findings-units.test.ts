@@ -136,7 +136,7 @@ describe("split into units and put back", () => {
     expect(dumpWorkspace(back(units({ ...s, workspace: again })))).toBe(dumpWorkspace(s.workspace));
   });
 
-  it("a value that is not as dp writes it stays whole on its object", () => {
+  it("a value that is not as dP writes it stays whole on its object", () => {
     const s = demo();
     const el = buildIndex(s.workspace).el("atm");
     for (const raw of ["not json", `[ {"finding":"${idOf(element("atm"))}","reason":"Known.","date":"2026-12-23"} ]`]) {
@@ -210,7 +210,7 @@ describe("compared", () => {
     expect(diffModels(a, a, "base").acks).toEqual([]);
   });
 
-  it("one typed into the file by hand is shown as an acknowledgement; only what is put back is split by dp's own form", () => {
+  it("one typed into the file by hand is shown as an acknowledgement; only what is put back is split by dP's own form", () => {
     const before = demo();
     const after = changed(before, (ws) => {
       say(ws, element("atm"), "Known.");

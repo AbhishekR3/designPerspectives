@@ -245,11 +245,11 @@ function intakeProblem(root: string, errors: ReturnType<typeof readIntake>["erro
 }
 
 const NO_FIGURES = {
-  unreadable: "architecture/import/{file} cannot be read, so dp cannot tell which folders are closed and shows no figures of the scan: {reason}. Fix or remove that file.",
-  intakeErrors: "The intake has problems, so dp cannot tell which folders are closed and shows no figures of the scan: {errors}.",
+  unreadable: "architecture/import/{file} cannot be read, so dP cannot tell which folders are closed and shows no figures of the scan: {reason}. Fix or remove that file.",
+  intakeErrors: "The intake has problems, so dP cannot tell which folders are closed and shows no figures of the scan: {errors}.",
 };
 
-const TOO_MANY_FOLDERS = "architecture/import/evidence.json names more folders than dp works through, so there are no figures of the scan. Scan the code again.";
+const TOO_MANY_FOLDERS = "architecture/import/evidence.json names more folders than dP works through, so there are no figures of the scan. Scan the code again.";
 
 export const NO_SCAN_METRICS: ScanMetricsResponse = { scan: null, containers: [], outside: { files: 0, bytes: 0 }, withoutCode: [], ambiguousImports: 0, importsNotRead: {} };
 

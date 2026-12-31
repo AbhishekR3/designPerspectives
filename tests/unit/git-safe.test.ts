@@ -118,7 +118,7 @@ describe("a repository whose settings name programs", () => {
     return { dir, ran, drop };
   }
 
-  it("no dp request starts one", async () => {
+  it("no dP request starts one", async () => {
     const { dir, ran, drop } = hostile();
     // The settings do work: git itself starts them.
     git(dir, ["status"]);
@@ -219,7 +219,7 @@ describe("a clone that does not hold every file's content (a partial clone)", ()
       const r = await shown.get("/api/state");
       expect(r.status).toBe(422);
       expect(r.json().detail).toBe(
-        `The model folder in commit ${old.slice(0, 7)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+        `The model folder in commit ${old.slice(0, 7)} cannot be read: the repository was cloned without all its content, and dP downloads nothing. ` +
           "To see this version, clone the repository again in full from its original address.",
       );
     }
@@ -250,7 +250,7 @@ describe("a clone that does not hold every file's content (a partial clone)", ()
 });
 
 describe("a repository git takes too long to read", () => {
-  const MESSAGE = "Git took more than 20 seconds to answer in this repository, so dp does not ask it again for 60 seconds. Try again after that.";
+  const MESSAGE = "Git took more than 20 seconds to answer in this repository, so dP does not ask it again for 60 seconds. Try again after that.";
   /** Runs `ask` and gives how many git commands it started. */
   const started = (ask: () => unknown): number => {
     const before = runs.started;

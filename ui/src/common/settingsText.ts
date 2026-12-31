@@ -27,6 +27,6 @@ export function settingsLinks(hub: Pick<HubInfo, "canManagePeople" | "canSetBmo"
     ...(hub.canSetBmo
       ? [{ id: "bmo" as const, label: "BMO", about: "How the assistant reaches an LLM, or that it uses none.", icon: "comment", href: hub.credentials ? BMO_SETTINGS : CREDENTIALS }]
       : []),
-    ...(hub.credentials ? [{ id: "credentials" as const, label: "Credentials", about: "The tokens that dp uses to reach other services, such as a git host.", icon: "key", href: CREDENTIALS }] : []),
+    ...(hub.credentials ? [{ id: "credentials" as const, label: "Credentials", about: "The tokens that dP uses to reach other services, such as a git host.", icon: "key", href: CREDENTIALS }] : []),
   ];
 }

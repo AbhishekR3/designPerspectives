@@ -211,7 +211,7 @@ describe("who may update a draft from main", () => {
   });
 });
 
-describe("a draft whose files dp did not write", () => {
+describe("a draft whose files dP did not write", () => {
   type Raw = { id: string; name: string; containers?: Raw[]; components?: Raw[] };
   /** A draft whose copy of main has the software system X, which main does not have, and which itself has `x` in its place. */
   function crafted(x: Raw): { dir: string; id: string } {
@@ -244,7 +244,7 @@ describe("a draft whose files dp did not write", () => {
     expect(answer(dir, id, route)).toEqual({ status: 422, detail: expect.stringContaining('Two elements share the ID "x"') });
   });
 
-  it("holds up nothing either when the ID comes again deeper than dp reads a model", () => {
+  it("holds up nothing either when the ID comes again deeper than dP reads a model", () => {
     const deep = { id: "k", name: "K", components: [{ id: "x", name: "X again" }] };
     const { dir, id } = crafted({ id: "x", name: "X", containers: [{ id: "c", name: "C", components: [deep] }] });
     expect(answer(dir, id, "rebase").status).toBe(409); // component in component: a row says what does not fit

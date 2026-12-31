@@ -288,7 +288,7 @@ exported("in an exported page it is there too, from the table to a neighbour, a 
 test.describe("a person whose role hides something", () => {
   test.use({ users: { list: PEOPLE } });
 
-  test("finds no hidden name, and dp says that parts are hidden and not that there is nothing", async ({ browser, server }) => {
+  test("finds no hidden name, and dP says that parts are hidden and not that there is nothing", async ({ browser, server }) => {
     await tagHidden(server);
     await makePartner(server);
     const { context, page } = await openAs(browser, server, "pat");

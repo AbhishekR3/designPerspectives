@@ -5,7 +5,7 @@ import type { ReviewDecision, ReviewLevel } from "../../src/shared/types.js";
 import { acceptedText, acceptedUnchecked, answeredText } from "../../ui/src/drafts/importReviewText.js";
 
 describe("acceptedUnchecked", () => {
-  it("is an accepted item that dp could not check, and nothing else", () => {
+  it("is an accepted item that dP could not check, and nothing else", () => {
     const yes: string[] = [];
     for (const decision of ["pending", "accepted", "rejected"] satisfies ReviewDecision[])
       for (const level of ["verified", "partly", "unverified"] satisfies ReviewLevel[]) if (acceptedUnchecked({ decision, level })) yes.push(`${decision} ${level}`);
@@ -15,15 +15,15 @@ describe("acceptedUnchecked", () => {
 
 describe("acceptedText", () => {
   it("says You for the person who reads it, and without sign-in", () => {
-    expect(acceptedText("anna", "anna")).toBe("You accepted this; dp could not check it");
-    expect(acceptedText(undefined, "anna")).toBe("You accepted this; dp could not check it");
-    expect(acceptedText(undefined, null)).toBe("You accepted this; dp could not check it");
+    expect(acceptedText("anna", "anna")).toBe("You accepted this; dP could not check it");
+    expect(acceptedText(undefined, "anna")).toBe("You accepted this; dP could not check it");
+    expect(acceptedText(undefined, null)).toBe("You accepted this; dP could not check it");
     // The name of an earlier sign-in, read where nobody signs in.
-    expect(acceptedText("anna", null)).toBe("You accepted this; dp could not check it");
+    expect(acceptedText("anna", null)).toBe("You accepted this; dP could not check it");
   });
 
   it("names another person", () => {
-    expect(acceptedText("anna", "bo")).toBe("anna accepted this; dp could not check it");
+    expect(acceptedText("anna", "bo")).toBe("anna accepted this; dP could not check it");
   });
 });
 

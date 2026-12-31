@@ -252,7 +252,7 @@ describe("in the prompt of a level", () => {
 describe("the digest gives way to it when no window limits the prompt (F15)", () => {
   const BIG = { "docs/big.md": `${"word ".repeat(19_000)}\n` };
 
-  it("the two together stay within the budget, the plan has the number, and dp offers to split the level by it", () => {
+  it("the two together stay within the budget, the plan has the number, and dP offers to split the level by it", () => {
     const text = "We sell tea.";
     const [plain, told] = [shopDir({ files: BIG }), shop(text, [{ code: "docs/big.md" }], BIG)].map((d) => {
       const { project } = envOf(d);

@@ -109,7 +109,7 @@ describe("the ID of a finding", () => {
 });
 
 describe("the stored form", () => {
-  it("keeps the order and the fields dp does not know, and writes the same bytes again", () => {
+  it("keeps the order and the fields dP does not know, and writes the same bytes again", () => {
     const h: { properties?: Record<string, string> | null } = { properties: { note: "kept" } };
     const list = [{ ...ack(element("b")), ticket: { nr: 7 } }, ack(element("a"))];
     writeAcks(h, list);

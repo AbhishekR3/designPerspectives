@@ -118,7 +118,7 @@ test.describe("the row in the Download menu", () => {
     await expect(page.getByTestId("export")).toBeFocused();
   });
 
-  test.describe("of a dp that does not serve this computer alone", () => {
+  test.describe("of a dP that does not serve this computer alone", () => {
     test.use({ localAdmin: false });
     test("is not there", async ({ page }) => {
       await openDiagram(page, "landscape");
@@ -203,7 +203,7 @@ test.describe("the whole way", () => {
     await dialog.getByRole("group", { name: "Leave out" }).getByLabel("Decisions").check();
     await dialog.getByLabel("Day the page shows").fill("2026-12-17");
     await firstStep(page).click();
-    await expect(page.getByTestId("export-said")).toHaveText("dp is making the page. That can take half a minute.");
+    await expect(page.getByTestId("export-said")).toHaveText("dP is making the page. That can take half a minute.");
     await expect(page.getByTestId("export-cancel")).toBeFocused();
     await expect(report(page)).toBeFocused({ timeout: 45_000 });
 
@@ -226,7 +226,7 @@ test.describe("the whole way", () => {
     expect(path.basename(file)).toMatch(/-2026-12-17\.html$/);
     const page1 = await byCommand(server, { with: ["metrics"], without: ["decisions"], date: "2026-12-17" });
     same(file, page1);
-    await expect(page.getByTestId("export-status")).toContainText(`Your browser saves it as “${path.basename(file)}”. dp keeps no copy.`);
+    await expect(page.getByTestId("export-status")).toContainText(`Your browser saves it as “${path.basename(file)}”. dP keeps no copy.`);
     await expect(button).toBeFocused();
     expect(left.folders()).toEqual([]);
     // Once more, from the page: dp gives it only once.
@@ -582,7 +582,7 @@ test.describe("what ends the making", () => {
     "leaving the page": (page) => page.reload(),
   };
   for (const [name, end] of Object.entries(ends))
-    test(`${name}: no process and no folder is left, and dp makes the next one`, async ({ page, left }) => {
+    test(`${name}: no process and no folder is left, and dP makes the next one`, async ({ page, left }) => {
       await openDiagram(page, "landscape");
       await openExport(page);
       await start(page, left);
@@ -601,7 +601,7 @@ test.describe("what ends the making", () => {
       expect([left.processes(), left.folders()]).toEqual([[], []]);
     });
 
-  test("Cancel and at once Make the page again, with Enter alone and three times in a row: dp takes the last one, and nothing of the others is left", async ({ page, left }) => {
+  test("Cancel and at once Make the page again, with Enter alone and three times in a row: dP takes the last one, and nothing of the others is left", async ({ page, left }) => {
     await openDiagram(page, "landscape");
     await openExport(page);
     await start(page, left);
@@ -652,16 +652,16 @@ test.describe("a refusal is said where it happened, with the focus in the dialog
     await expect(typed).toHaveAccessibleDescription("Write a branch, a tag or a commit.");
     await typed.fill("no-such-branch");
     await expect(page.getByTestId("export-refusal")).toHaveCount(0);
-    await refusedWith(page, "dp cannot read this version from git. Choose another one.");
+    await refusedWith(page, "dP cannot read this version from git. Choose another one.");
     await expect(typed).toHaveValue("no-such-branch");
   });
 
-  test("another export is made at the moment, and dp takes this one when that is over", async ({ page, server, left }) => {
+  test("another export is made at the moment, and dP takes this one when that is over", async ({ page, server, left }) => {
     await openDiagram(page, "landscape");
     await openExport(page);
     const other = send(server, "POST", "/export", {}, LOCAL);
     await waitUntil(async () => left.processes().length === 1, 15_000);
-    await refusedWith(page, "dp is making an export at the moment, and makes one at a time. Try again when that one is ready.");
+    await refusedWith(page, "dP is making an export at the moment, and makes one at a time. Try again when that one is ready.");
     await other;
     await make(page);
   });
@@ -678,18 +678,18 @@ test.describe("a refusal is said where it happened, with the focus in the dialog
     const file = path.join(server.root, "architecture", "workspace.json");
     const good = fs.readFileSync(file);
     fs.writeFileSync(file, "{ not a model");
-    await refusedWith(page, /^dp cannot read architecture\/workspace\.json: it is not valid JSON/);
+    await refusedWith(page, /^dP cannot read architecture\/workspace\.json: it is not valid JSON/);
     fs.writeFileSync(file, good);
     await make(page);
   });
 
-  test("dp does not answer any more", async ({ page }) => {
+  test("dP does not answer any more", async ({ page }) => {
     await openDiagram(page, "landscape");
     await openExport(page);
     await page.route("**/api/export", (route) => route.abort());
     await firstStep(page).click();
     await expect(page.getByTestId("export-refusal")).toBeFocused();
-    await expect(page.getByTestId("export-refusal")).toHaveText("The server does not answer. Check that dp is still running, then try again.");
+    await expect(page.getByTestId("export-refusal")).toHaveText("The server does not answer. Check that dP is still running, then try again.");
   });
 
   test("a role that could not see everything appears while the dialog is open: the field for it comes with the focus, and the page can be made", async ({ page, server }) => {
@@ -716,7 +716,7 @@ test.describe("a refusal is said where it happened, with the focus in the dialog
     await send(server, "POST", "/export", { date: "2026-12-17" }, LOCAL);
     const button = page.getByTestId("export-download");
     await button.click();
-    await expect(page.getByTestId("export-failed")).toHaveText("This export is not there any more. dp keeps one for 10 minutes, until it is downloaded or the next one is made. Make it again.");
+    await expect(page.getByTestId("export-failed")).toHaveText("This export is not there any more. dP keeps one for 10 minutes, until it is downloaded or the next one is made. Make it again.");
     await expect(button).toBeFocused();
     await expect(button).toHaveText("Make it again");
     await button.click();
@@ -726,7 +726,7 @@ test.describe("a refusal is said where it happened, with the focus in the dialog
     const { roles } = await (await fetch(`${server.url}api/roles`)).json();
     await send(server, "PUT", "/roles", { roles: [...roles, PARTNER] });
     await button.click();
-    await expect(page.getByTestId("export-failed")).toHaveText("What the roles of this project cannot see was changed after this export was made, so dp does not give it out any more. Make it again.");
+    await expect(page.getByTestId("export-failed")).toHaveText("What the roles of this project cannot see was changed after this export was made, so dP does not give it out any more. Make it again.");
     await button.click();
     // A role has to be named now: the first step asks for it.
     await expect(page.getByTestId("export-role")).toBeFocused();

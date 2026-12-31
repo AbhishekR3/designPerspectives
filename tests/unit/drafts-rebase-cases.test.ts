@@ -293,7 +293,7 @@ describe("settings that both sides changed", () => {
 });
 
 describe("how a team meets it", () => {
-  it("picks up a change that was made to main's files outside dp", () => {
+  it("picks up a change that was made to main's files outside dP", () => {
     const s = shop();
     s.draft.edit(patch("web", { description: "The draft's words" }));
     const file = s.main.wsPath;

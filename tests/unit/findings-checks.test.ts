@@ -47,8 +47,8 @@ const WARNINGS = RULE_IDS.filter((r) => ruleState(DEFAULT_RULES, r).on && RULES[
 
 /** What is found in the shop, in the order of the lines: the rule, what it is about, its key facts, and the line `dp check` prints. */
 const inTheShop = (dir: string): [RuleId, ObjectTarget, string[], string][] => {
-  const own = "is in one of the project's own folders (architecture/ or .dp/): dp never reads code there";
-  const cap = "dp takes 1,000 at most. Nothing was changed.";
+  const own = "is in one of the project's own folders (architecture/ or .dp/): dP never reads code there";
+  const cap = "dP takes 1,000 at most. Nothing was changed.";
   return [
     ["code/path-hidden", API, [".secret/x"], `"API" points to ".secret/x", a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.`],
     ["code/path-own-folder", API, ["architecture/import"], `"API" points to "architecture/import", which ${own}, so it maps nothing.`],
@@ -201,7 +201,7 @@ describe("no text of a finding holds a path of this computer", () => {
     expectNoAbsolutePath(shown(r), dir);
   });
 
-  it("nor when somebody wrote one into the model, which dp refuses", () => {
+  it("nor when somebody wrote one into the model, which dP refuses", () => {
     const dir = brokenShop();
     put(dir, "api", CODE_KEY, [`${dir}/src/api`, "~/private/notes", "C:\\work\\api", "/etc/hosts"]);
     put(dir, "api", KEY_CODE_KEY, [{ path: "/etc/hosts", name: "localhost" }]);
@@ -298,7 +298,7 @@ describe("stale acknowledgements", () => {
     expect(r).toMatchObject({ warnings: [], findings: [], acknowledged: 0, notChecked: [] });
     expect(r.stale.map((s) => s.finding).sort()).toEqual([...ids].sort());
     expect(r.infos).toHaveLength(ids.length);
-    const line = (rule: string, name: string): string => `The acknowledgement of "${ruleTitle(rule)}" on ${name} is stale: it stands for no finding dp has now. Clear it on the Findings page.`;
+    const line = (rule: string, name: string): string => `The acknowledgement of "${ruleTitle(rule)}" on ${name} is stale: it stands for no finding dP has now. Clear it on the Findings page.`;
     for (const want of [
       line("code/path-hidden", '"API"'),
       line("data/not-listed", 'the relationship "API → Cards"'),
@@ -433,7 +433,7 @@ const NOT_RUN: NotRunCase[] = [
     gone: ["attachment/unused", "attachment/missing"],
   },
   {
-    what: "the store is no folder dp can list",
+    what: "the store is no folder dP can list",
     change: (dir) => {
       fs.rmSync(path.join(dir, "architecture", "attachments"), { recursive: true });
       writeFile(dir, "architecture/attachments", "not a folder");
@@ -478,7 +478,7 @@ describe("a check that did not run", () => {
     const on = RULE_IDS.filter((x) => ruleState(DEFAULT_RULES, x).on && x !== "contract/live-shape");
     // The expected impacts of decisions need no index, so that rule ran and found nothing.
     expect(notCheckedRules(r)).toEqual(on.filter((x) => x !== "decision/impact-unknown" && !r.findings.some((f) => f.rule === x)).sort());
-    expect(r.notChecked).toEqual([{ rules: expect.any(Array), reason: "Two objects of the model share an ID, so dp cannot tell its objects apart." }]);
+    expect(r.notChecked).toEqual([{ rules: expect.any(Array), reason: "Two objects of the model share an ID, so dP cannot tell its objects apart." }]);
   });
 
   it("a check with nothing to look at did run: a new project says only that its code was not scanned", () => {
@@ -609,7 +609,7 @@ describe("a single finding a check could not tell about is not gone", () => {
     expect(r.notChecked).toEqual([{ rules: ["sample/too-long"], reason: expect.stringContaining(STEP_DATA_PROPERTY) }]);
   });
 
-  it("decisions in a folder dp cannot list", () => {
+  it("decisions in a folder dP cannot list", () => {
     const dir = acknowledgedShop();
     const folder = path.dirname(decisionFile(dir));
     fs.rmSync(folder, { recursive: true });
@@ -832,7 +832,7 @@ describe("information lines", () => {
       "Decision 0007 links to ~/no-such-folder-of-dp/notes.txt, which is not on this computer.",
       'Stage "Mask" of "API → Cards" names an element that is not in the model (nowhere): the stage leads nowhere.',
       'Many parts depend on "Cards": 5 containers and software systems have a line to it: API, B, C, D, E. A suggested risk, not a proven bug.',
-      `The acknowledgement of "${ruleTitle("data/not-listed")}" on the relationship "API → Cards" is stale: it stands for no finding dp has now. Clear it on the Findings page.`,
+      `The acknowledgement of "${ruleTitle("data/not-listed")}" on the relationship "API → Cards" is stale: it stands for no finding dP has now. Clear it on the Findings page.`,
       expect.stringMatching(/^Comments: .*1 comment file could not be read\.$/),
     ]);
   });

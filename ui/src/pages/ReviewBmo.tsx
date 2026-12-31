@@ -315,7 +315,7 @@ export function UseForm({
         <span>Your note</span>
         <textarea rows={4} maxLength={ANSWER_MAX} value={note} onChange={(e) => setNote(e.target.value)} data-testid={`review-use-note-${item.id}`} />
       </label>
-      <p className="muted small">Once saved, this is your answer. dp does not store that BMO proposed it.</p>
+      <p className="muted small">Once saved, this is your answer. dP does not store that BMO proposed it.</p>
       {gone && (
         <p className="warning" data-testid={`review-gone-${item.id}`}>
           This review was deleted, so the answer cannot be saved. Copy your text to keep it.

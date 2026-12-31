@@ -132,7 +132,7 @@ describe("model rules", () => {
     expect(check("labels", { workspace: four })).toEqual(failing(4, '4 lines with no label or "Uses": U → V, U → V, U → gone and 1 more.', ["r1", "r2", "r3", "r4"]));
   });
 
-  it('labels: "Uses 2", as dp names a second line, says nothing either', () => {
+  it('labels: "Uses 2", as dP names a second line, says nothing either', () => {
     // The owner decided it counts as no label: the one result that Wave 8 changed.
     const ws = workspace([el("u", { relationships: [rel("u", "v", "Uses 2")] }), el("v")]);
     expect(check("labels", { workspace: ws })).toEqual(failing(1, '1 line with no label or "Uses": U → V.', ["u--v"]));
@@ -170,14 +170,14 @@ describe("decisions, flows and model errors", () => {
   });
 
   it("model-errors: passes on a clean model, else names the count and the first problem", () => {
-    expect(check("model-errors", { workspace: workspace([el("u")]) })).toEqual(passing("dp finds no problem in the model."));
+    expect(check("model-errors", { workspace: workspace([el("u")]) })).toEqual(passing("dP finds no problem in the model."));
     const one = workspace([el("u"), el("v", { name: "U" })]);
     expect(check("model-errors", { workspace: one })).toEqual(failing(1, '1 problem. First: A person or software system named "U" already exists.'));
     const two = [goodDecision, goodDecision];
     expect(check("model-errors", { workspace: one, decisions: two })).toEqual(failing(2, '2 problems. First: A person or software system named "U" already exists.'));
   });
 
-  it("model-errors: a decision file dp cannot read is a problem", () => {
+  it("model-errors: a decision file dP cannot read is a problem", () => {
     expect(check("model-errors", { decisions: [parseDecision("bad.md", "x")] })).toEqual(
       failing(1, '1 problem. First: Decision file "bad.md" cannot be read: the file name must look like 0007-short-title.md.'),
     );
@@ -230,7 +230,7 @@ describe("import rules", () => {
     expect(check("intake", { root: project({ "intake.json": { runtime: 1, audience: 2 } }) })).toEqual(failing(2, "The intake has problems: “Who are the diagrams for?” must be text"));
   });
 
-  it("scan: passes with a scan, fails with none or with one dp cannot read", () => {
+  it("scan: passes with a scan, fails with none or with one dP cannot read", () => {
     expect(check("scan", { root: project({ "evidence.json": evidence() }) })).toEqual(passing("The code was scanned."));
     expect(check("scan", { root: project({}) })).toEqual(failing(1, "The code has not been scanned yet."));
     // A damaged file is taken for no scan.

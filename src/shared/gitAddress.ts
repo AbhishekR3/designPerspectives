@@ -77,14 +77,14 @@ export function readGitAddress(text: string): GitAddress | { problem: string } {
   if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*:[^/]*@/i.test(address) || /^https:\/\/[^/]*@/i.test(address) || (!address.includes("://") && /:.*@/.test(address))) {
     return { problem: "The address must not hold a user name or a token. Save the token as a credential, and choose it when the address is accepted." };
   }
-  if (!/^[!-~]+$/.test(address) || /[\\?#]/.test(address)) return { problem: `The address holds a character that dp does not take. ${FORMS}` };
-  if (address.startsWith("-") || /^[A-Za-z0-9]+::/.test(address)) return { problem: `dp pushes only over https and ssh. ${FORMS}` };
+  if (!/^[!-~]+$/.test(address) || /[\\?#]/.test(address)) return { problem: `The address holds a character that dP does not take. ${FORMS}` };
+  if (address.startsWith("-") || /^[A-Za-z0-9]+::/.test(address)) return { problem: `dP pushes only over https and ssh. ${FORMS}` };
   const https = HTTPS.exec(address);
   const ssh = https ? null : SSH.exec(address);
   const scp = https || ssh || address.includes("://") ? null : SCP.exec(address);
   const m = https ?? ssh ?? scp;
   // One letter before the colon is a drive, and "https:/host/path" is no host called "https".
-  if (!m || (scp && /^(?:[A-Za-z]|https?):/i.test(address))) return { problem: `dp pushes only over https and ssh. ${FORMS}` };
+  if (!m || (scp && /^(?:[A-Za-z]|https?):/i.test(address))) return { problem: `dP pushes only over https and ssh. ${FORMS}` };
   const where = readHost(m[1]!, scp ? undefined : m[2], https ? 443 : 22);
   if ("problem" in where) return where;
   const wrong = pathProblem(scp ? m[2]! : m[3]!);

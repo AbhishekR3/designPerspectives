@@ -139,7 +139,7 @@ export const OUTSIDE_MESSAGE = "That path is outside the code folder.";
 
 /** The refusal of a code file over MAX_BYTES, to open or to save (SEC-02): its real size in bytes, and what to do instead. */
 export function tooLargeMessage(bytes: number): string {
-  return `The file is ${bytes.toLocaleString("en-US")} bytes; dp opens and saves code files of up to ${MAX_BYTES.toLocaleString("en-US")} bytes (1 MB). Edit it outside dp.`;
+  return `The file is ${bytes.toLocaleString("en-US")} bytes; dP opens and saves code files of up to ${MAX_BYTES.toLocaleString("en-US")} bytes (1 MB). Edit it outside dP.`;
 }
 
 // The hidden-path rule lives in util.ts so the model rules (modelEdits.ts) share it without an import cycle.
@@ -163,7 +163,7 @@ export function shownRel(rel: string, source: Pick<CodeSource, "dots">): string 
 }
 
 export const PROTECTED_MESSAGE =
-  "That path is inside the project's architecture/ or .dp/ folder, which hold the model, its review state and the settings. A code edit cannot change them: they change through dp.";
+  "That path is inside the project's architecture/ or .dp/ folder, which hold the model, its review state and the settings. A code edit cannot change them: they change through dP.";
 
 /**
  * Whether `rel` (under the code folder, symlinks resolved) is, or is inside, one of `folders` (absolute paths of

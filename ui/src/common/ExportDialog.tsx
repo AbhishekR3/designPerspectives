@@ -231,7 +231,7 @@ export function ExportDialog({
     <Modal title="Export the project as a page" onClose={close} wide testId="export-page" describedBy={step.at === "choose" ? `${uid}-about` : undefined}>
       {/* Always there, so that a screen reader hears what is written into it. */}
       <p className="export-said" role="status" data-testid="export-said">
-        {step.at === "making" ? "dp is making the page. That can take half a minute." : said}
+        {step.at === "making" ? "dP is making the page. That can take half a minute." : said}
       </p>
       {step.at === "choose" && (
         <Choose
@@ -341,7 +341,7 @@ function Choose({
       }}
     >
       <p className="muted" id={`${uid}-about`}>
-        You get one file that opens in any browser, without dp and without a server. People can look at everything in it and change nothing. Before you download it, you see what is in it.
+        You get one file that opens in any browser, without dP and without a server. People can look at everything in it and change nothing. Before you download it, you see what is in it.
       </p>
       {why(null)}
       {note && <p data-testid="export-draft-note">{note}</p>}
@@ -577,7 +577,7 @@ function Report({
     saveBlob(file.current, name);
     setSaves((n) => n + 1);
   };
-  const status = told && open ? open : saves ? `${saves > 1 ? `Saved again (${saves} times). ` : ""}Your browser saves it as “${name}”. dp keeps no copy.` : "";
+  const status = told && open ? open : saves ? `${saves > 1 ? `Saved again (${saves} times). ` : ""}Your browser saves it as “${name}”. dP keeps no copy.` : "";
   return (
     <div className="export-report">
       <div className="export-head">
@@ -766,7 +766,7 @@ function NoWay({ way }: { way: ExportField["way"] }) {
           <code>{way.file}</code> <CopyButton text={way.file} label="Copy path" className="tiny" />
         </>
       ) : (
-        "dp puts it together from other texts, so it stands in no file by itself."
+        "dP puts it together from other texts, so it stands in no file by itself."
       )}
     </p>
   );

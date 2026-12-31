@@ -352,7 +352,7 @@ export function Saw({ card, onOpenFile }: { card: FilledCard; onOpenFile: OpenFi
   const byBmo = isBmoCard(card);
   return (
     <details className="import-details iv-saw" open={card.saw.length <= 3} data-testid="iv-saw">
-      <summary>{byBmo ? POINTS_TITLE : "What dp saw"}</summary>
+      <summary>{byBmo ? POINTS_TITLE : "What dP saw"}</summary>
       {byBmo && <p className="muted small">{NOT_CHECKED}</p>}
       <ul>
         {card.saw.map((s, i) => (

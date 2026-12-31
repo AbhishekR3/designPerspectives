@@ -242,7 +242,7 @@ describe("assumptions marked wrong", () => {
   });
 });
 
-describe("names dp keeps for proposals nobody filed", () => {
+describe("names dP keeps for proposals nobody filed", () => {
   it("no account can be named Anonymous or BMO (any case), so nobody can claim those proposals", async () => {
     const { addUser, initUsers, UsersError } = await import("../../src/core/users.js");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-reserved-"));

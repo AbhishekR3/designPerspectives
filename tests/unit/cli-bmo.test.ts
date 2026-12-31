@@ -118,7 +118,7 @@ describe("dp bmo status and set", () => {
     expect(r.stdout).toContain("LLM use: on.");
     expect(r.stdout).toContain("route: handoff");
     expect(r.stdout).toContain("backend:     handoff");
-    expect(r.stdout).toContain("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
+    expect(r.stdout).toContain("Ready through your own agent or chat app: dP writes the prompt to a file and reads the answer back.");
     const j = JSON.parse((await dp("bmo", "status", dir, "--json")).stdout);
     expect(j).toMatchObject({ enabled: true, backend: "handoff", provider: null, canRun: { ok: false }, route: "handoff", routeReady: { ok: true } });
     expect(fs.existsSync(settingsFile(dir))).toBe(false);
@@ -255,7 +255,7 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     const dir = demoDir();
     expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  limit not set (dp bmo set --context-window N)");
     await ok("bmo", "set", dir, "--backend", "direct", "--provider", "anthropic");
-    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  1,000,000 tokens (from dp's table of known models)");
+    expect(line((await ok("bmo", "status", dir)).stdout)).toBe("  context window:  1,000,000 tokens (from dP's table of known models)");
 
     const stand = await ollama(() => "never asked", undefined, { window: 32768, loaded: { size: 100, size_vram: 60 } });
     await ok("bmo", "set", dir, "--provider", "ollama", "--model", "llama3", "--endpoint", stand.endpoint, "--keep-alive", "600");
@@ -290,7 +290,7 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     await new Promise((r) => server!.close(r));
     server = null;
     const down = (await ok("bmo", "status", dir, "--runtime")).stdout;
-    expect(down).toMatch(/\nA run is not possible now: dp could not reach Ollama at \S+, or it gave no answer in time\.\n$/);
+    expect(down).toMatch(/\nA run is not possible now: dP could not reach Ollama at \S+, or it gave no answer in time\.\n$/);
   });
 
   it("run says of a keep-alive of 0 what the page says: the model is unloaded at once", async () => {
@@ -524,12 +524,12 @@ describe("dp bmo run", () => {
     expect(bad.status).toBe(1);
     expect(bad.stdout).toBe("");
     expect(bad.stderr).toContain("could not be used");
-    expect(bad.stderr).toContain("dp could not use your answer (task describe-to-model");
+    expect(bad.stderr).toContain("dP could not use your answer (task describe-to-model");
     expect(fs.readdirSync(path.join(dir, "architecture", "drafts"))).toEqual(drafts);
     expect(runFiles(dir)).toHaveLength(2);
   });
 
-  it("propose-key-code prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is pinned (Wave 5a)", async () => {
+  it("propose-key-code prints the rows dP checked to stdout and the rest, with why, to stderr; nothing is pinned (Wave 5a)", async () => {
     const dir = demoDir();
     const session = "sample_code/payments/session.ts";
     const stand = await ollama(() =>
@@ -542,9 +542,9 @@ describe("dp bmo run", () => {
     const before = modelFiles(dir);
     const r = await dp("bmo", "run", "propose-key-code", dir, "--element", "payments-controller", "--yes-send");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`\nKey code to pin (checked by dp against the code that was sent):\n- ${session}: sessionUser (line 7)\n`);
+    expect(r.stdout).toContain(`\nKey code to pin (checked by dP against the code that was sent):\n- ${session}: sessionUser (line 7)\n`);
     expect(r.stdout).not.toContain("orchestrator.ts:");
-    expect(r.stderr).toContain("1 proposed key code row dp could not check (cannot be pinned):");
+    expect(r.stderr).toContain("1 proposed key code row dP could not check (cannot be pinned):");
     expect(r.stderr).toMatch(/ {2}sample_code\/payments\/orchestrator\.ts: runPayment \(The cite does not hold: .+\)/);
     expect(r.stderr).toContain("Pin a row in the element's Key code section in dp serve.");
     expect(modelFiles(dir)).toEqual(before);
@@ -565,7 +565,7 @@ describe("dp bmo run", () => {
     expect(r.stderr).not.toContain("\u001b");
   });
 
-  it("resolve-imports prints the rows dp checked to stdout and the rest, with why, to stderr; nothing is saved (Wave 5b)", async () => {
+  it("resolve-imports prints the rows dP checked to stdout and the rest, with why, to stderr; nothing is saved (Wave 5b)", async () => {
     const dir = demoDir();
     const importer = "sample_code/pipeline/mask_pii.py";
     const [events, logs] = ["sample_code/libs_events/common/masking.py", "sample_code/libs_logs/common/masking.py"];
@@ -586,11 +586,11 @@ describe("dp bmo run", () => {
     const before = modelFiles(dir);
     const r = await dp("bmo", "run", "resolve-imports", dir, "--element", "pii-masker", "--yes-send");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`\nWhich file each import means (checked by dp against the code that was sent):\n- ${importer}:1 imports "common.masking": ${events} (It redacts an event.)\n`);
+    expect(r.stdout).toContain(`\nWhich file each import means (checked by dP against the code that was sent):\n- ${importer}:1 imports "common.masking": ${events} (It redacts an event.)\n`);
     expect(r.stdout).not.toContain("nope.py");
-    expect(r.stderr).toContain("1 answer about an import dp could not check:");
+    expect(r.stderr).toContain("1 answer about an import dP could not check:");
     expect(r.stderr).toMatch(/ {2}sample_code\/pipeline\/mask_pii\.py:2 imports "common\.tools" \(A cite does not hold: .+\)/);
-    expect(r.stderr).toContain("This is only shown: dp draws no line from it and saves nothing.");
+    expect(r.stderr).toContain("This is only shown: dP draws no line from it and saves nothing.");
     expect(modelFiles(dir)).toEqual(before);
   });
 });
@@ -840,7 +840,7 @@ describe("dp bmo eval", () => {
       expect(fs.readdirSync(path.join(dir, ".dp", "bmo"))).toEqual(["eval"]);
     });
 
-    it("a re-preview leaves a linked case folder and a folder dp did not write", async () => {
+    it("a re-preview leaves a linked case folder and a folder dP did not write", async () => {
       const { dir, v } = project();
       expect((await dp("bmo", "eval", dir, "--case", CASE, "--preview")).status).toBe(0);
       fs.symlinkSync(path.join(v.dir, "explain", "x"), evalPath(dir, "preview", "explain", "linked-case"));
@@ -881,7 +881,7 @@ describe("dp bmo run: the reviews", () => {
     expect(await said("propose-ratings", "--diagram", "landscape")).toContain("Stars are proposed for one element at a time: say which with --element ID");
   });
 
-  it("looks for dp's own list when no reference note is marked for review", async () => {
+  it("looks for dP's own list when no reference note is marked for review", async () => {
     const dir = demoDir();
     note(dir, "unmarked", false);
     const r = await run(dir, "antipattern-review", "--element", "api-application", "--yes-send");
@@ -904,16 +904,16 @@ describe("dp bmo run: the reviews", () => {
     expect(r.stderr).toContain("--entries note:");
   });
 
-  it("prints a row for each problem with dp's own word and where the two do not agree", async () => {
+  it("prints a row for each problem with dP's own word and where the two do not agree", async () => {
     const dir = demoDir();
     const args = ["--element", "api-application", "--entries", "list:loop, list:no-owner"];
     expect((await run(dir, "antipattern-review", ...args, "--yes-send")).status).toBe(0);
     answerIn(dir, { results: [{ entry: "list:loop", verdict: "not-found", statements: [] }], unknowns: [] });
     const r = await run(dir, "antipattern-review", ...args, "--read-result");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("**Not found**\n  - dp's own check: found, and it is acknowledged: ");
-    expect(r.stdout).toContain('  - dp\'s own check found something here, which is acknowledged; BMO says "Not found".');
-    expect(r.stdout).toContain("A container has no owner: no answer\n  - dp's own check: has no check for this");
+    expect(r.stdout).toContain("**Not found**\n  - dP's own check: found, and it is acknowledged: ");
+    expect(r.stdout).toContain('  - dP\'s own check found something here, which is acknowledged; BMO says "Not found".');
+    expect(r.stdout).toContain("A container has no owner: no answer\n  - dP's own check: has no check for this");
     expect(r.stderr).toContain("! A container has no owner: No answer.");
   });
 
@@ -938,13 +938,13 @@ describe("dp bmo run: the reviews", () => {
     fs.writeFileSync(beside, JSON.stringify({ ...JSON.parse(manifest), seal: "0".repeat(64) }));
     const moved = await send(loop);
     expect([moved.status, moved.stdout]).toEqual([1, ""]);
-    expect(moved.stderr).toContain("holds an answer to this same prompt, but dp cannot tell that your own agent wrote it");
+    expect(moved.stderr).toContain("holds an answer to this same prompt, but dP cannot tell that your own agent wrote it");
     expect(moved.stderr).toContain("Read it with the same command and --read-result, or delete the file.");
     const trusted = await read(loop);
     expect([trusted.status, trusted.stderr]).toEqual([0, expect.stringContaining("Trust it only as far as you trust where it came from.")]);
     fs.writeFileSync(beside, manifest);
     // Read with another command: which way out there is, and that writing again is not the first step.
-    expect((await read(owner)).stderr).toContain("read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete");
+    expect((await read(owner)).stderr).toContain("read the answer that is there with the command it was asked with. If the project changed since, dP cannot read it any more: delete");
     const same = await send(loop);
     expect(same.stderr).toContain("An answer to this same prompt already lies there and was kept");
     const own = await read(loop);

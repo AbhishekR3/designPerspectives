@@ -341,7 +341,7 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
 
       {unchecked.length > 0 && (
         <details className="import-details" data-testid="review-unchecked">
-          <summary>Accepted, but dp could not check ({unchecked.length})</summary>
+          <summary>Accepted, but dP could not check ({unchecked.length})</summary>
           <ul className="review-all">
             {unchecked.map(([k, it]) => (
               <li key={k}>

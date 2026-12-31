@@ -45,15 +45,15 @@ describe("the section", () => {
     expect(cards(w).map((c) => c.id)).toEqual(["check:bmo-2", "check:bmo-1"]);
   });
 
-  it("dp's own sections have the same bytes with it", () => {
+  it("dP's own sections have the same bytes with it", () => {
     const w = start();
     const plain = JSON.stringify(w.plan().sections);
     w.questions = [question, assumption];
     expect(JSON.stringify(w.plan().sections.slice(0, -1))).toBe(plain);
   });
 
-  it("takes only BMO's questions and assumptions: a person's items, dp's starters and other kinds are not asked here", () => {
-    const w = start(item("p-1", "question", "Ours?", { source: "person" }), item("s-1", "question", "dp's?", { source: "starter" }), item("i-1", "item" as ChecklistItem["kind"], "Do this"), question);
+  it("takes only BMO's questions and assumptions: a person's items, dP's starters and other kinds are not asked here", () => {
+    const w = start(item("p-1", "question", "Ours?", { source: "person" }), item("s-1", "question", "dP's?", { source: "starter" }), item("i-1", "item" as ChecklistItem["kind"], "Do this"), question);
     expect(cards(w).map((c) => c.id)).toEqual(["check:bmo-1"]);
   });
 });
@@ -126,7 +126,7 @@ describe("a save", () => {
 });
 
 describe("what comes next", () => {
-  it("the page goes on at dp's own questions first, and at BMO's when those are done", () => {
+  it("the page goes on at dP's own questions first, and at BMO's when those are done", () => {
     const w = start(question);
     const plain = start();
     expect(w.plan().resume).toEqual(plain.plan().resume);

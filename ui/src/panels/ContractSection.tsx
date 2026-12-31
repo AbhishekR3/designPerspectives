@@ -340,7 +340,7 @@ export function ContractSection({
     items.length > 1 &&
     (items.length > CONTRACT_MARKS_MAX ? (
       <p className="muted small">
-        dp keeps at most {CONTRACT_MARKS_MAX} checks for one relationship, and there are {items.length} here: mark those you looked at, or point the contract at fewer operations.
+        dP keeps at most {CONTRACT_MARKS_MAX} checks for one relationship, and there are {items.length} here: mark those you looked at, or point the contract at fewer operations.
       </p>
     ) : (
       <button type="button" className="small" onClick={() => void mark(items)} aria-label={`Mark all as checked: ${items.length} for ${name}`} data-testid={`contract-mark-all-${consumer}`}>
@@ -424,7 +424,7 @@ export function ContractSection({
                   <div key={key} className="contract-card" data-part={i} data-testid="contract-card">
                     <div className="contract-title">{contractText(ref)}</div>
                     {ref.kind === "sample" && !ref.file && <p className="muted small">Uses the example data of this relationship.</p>}
-                    {!isKind(ref.kind) && <p className="muted small">This version of dp cannot read it, and keeps it as it is.</p>}
+                    {!isKind(ref.kind) && <p className="muted small">This version of dP cannot read it, and keeps it as it is.</p>}
                     {editable &&
                       isKind(ref.kind) &&
                       (editing === key ? (
@@ -475,7 +475,7 @@ export function ContractSection({
               })}
             </>
           )}
-          {count === 0 && !adding && <p className="muted small">A contract is a file that says what travels along this relationship. With one, dp says when it changes and who reads it.</p>}
+          {count === 0 && !adding && <p className="muted small">A contract is a file that says what travels along this relationship. With one, dP says when it changes and who reads it.</p>}
           {editable &&
             (adding ? (
               <ContractForm

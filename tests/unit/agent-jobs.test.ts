@@ -217,7 +217,7 @@ describe.each(ERAS)("an agent at work, in the protocol of %s", (era) => {
   });
 });
 
-it("a model that dp cannot read gets every tool refused with what a person has to put right, at the start and while an agent is at work, and then all of them work again", async () => {
+it("a model that dP cannot read gets every tool refused with what a person has to put right, at the start and while an agent is at work, and then all of them work again", async () => {
   const at = place();
   allow(deskOf(at.dir, AS));
   const made = await ok(at.person.post("/api/drafts", { title: "Books", operations: LEDGER }));
@@ -261,7 +261,7 @@ it("a model that dp cannot read gets every tool refused with what a person has t
     [draft, "[]", inDraft, "architecture/drafts/books/workspace.json: A workspace must be a JSON object"],
   ] as const) {
     fs.writeFileSync(bad, wrong);
-    await refused([...calls], (text) => expect(split(text).inside).toContain(`dp cannot read ${why}`));
+    await refused([...calls], (text) => expect(split(text).inside).toContain(`dP cannot read ${why}`));
     if (bad === draft) expect((await t.call("search", { query: "the" })).isError).toBe(false); // the others do not need it
     fs.writeFileSync(bad, good.get(bad)!);
     await works(why);

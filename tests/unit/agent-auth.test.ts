@@ -314,7 +314,7 @@ const KINDS: [string, AgentIdentity, boolean][] = [
 ];
 
 describe("the routes an agent gets", () => {
-  it("are routes that dp has, under the keys that the permissions go by", () => {
+  it("are routes that dP has, under the keys that the permissions go by", () => {
     const real = routesOf(createApp(place()), "dpAuthorize");
     // The one that a later step of the wave adds may be missing.
     expect(Object.keys(AGENT_ROUTES).filter((key) => !real.includes(key) && key !== "POST /api/edits")).toEqual([]);
@@ -581,7 +581,7 @@ it("a draft that a person's agent makes is the person's, whatever author it send
   expect(new Drafts(new Project(dir)).info(id).author).toBe("Ann");
 });
 
-it("a draft that an agent makes as a role has the author that dp gives a draft nobody signed, not the agent and not one that it sends", async () => {
+it("a draft that an agent makes as a role has the author that dP gives a draft nobody signed, not the agent and not one that it sends", async () => {
   const dir = place();
   const { id } = await ok(agentOf(dir, { as: "writer" }).post("/api/drafts", { title: "Plan", author: "boss" }));
   const { id: usual } = await ok(new Client("", {}, createApp(dir)).post("/api/drafts", { title: "Another" }));
@@ -590,7 +590,7 @@ it("a draft that an agent makes as a role has the author that dp gives a draft n
   expect(["boss", AGENT_NAME, "The writer"]).not.toContain(drafts.info(id).author);
 });
 
-describe("the name that dp writes down", () => {
+describe("the name that dP writes down", () => {
   /** What dp takes from a request of an agent: the person, whose the change is, and what the log says. */
   async function names(dir: string, agent: AgentIdentity): Promise<unknown> {
     const auth = new AgentAuth(dir, { codeRoot: dir }, agent);

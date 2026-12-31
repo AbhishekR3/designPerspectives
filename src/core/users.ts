@@ -220,7 +220,7 @@ export function parseUsers(text: string, file = USERS_FILE): UserEntry[] {
     seen.add(name.toLowerCase());
     const entry: UserEntry = { name, role, password };
     if (id !== undefined) {
-      if (typeof id !== "string" || !ACCOUNT_ID_RE.test(id)) throw bad(`"${name}" has an "id" that dp did not write (32 digits 0 to 9 and a to f); remove it if you copied the entry by hand.`);
+      if (typeof id !== "string" || !ACCOUNT_ID_RE.test(id)) throw bad(`"${name}" has an "id" that dP did not write (32 digits 0 to 9 and a to f); remove it if you copied the entry by hand.`);
       if (ids.has(id)) throw bad(`"${name}" has the "id" of another user; remove it if you copied the entry by hand.`);
       ids.add(id);
       entry.id = id;
@@ -418,7 +418,7 @@ export function addUser(
   more: Pick<UserChange, "projects" | "hub"> = {},
 ): NewPassword {
   checkName(name);
-  if (isReservedUserName(name)) throw new UsersError(`"${name}" is a name dp uses for proposals that no person filed, so it cannot be an account. Choose another name.`);
+  if (isReservedUserName(name)) throw new UsersError(`"${name}" is a name dP uses for proposals that no person filed, so it cannot be an account. Choose another name.`);
   const r = checkRole(role);
   const users = readUsers(file);
   const list = users ?? [];

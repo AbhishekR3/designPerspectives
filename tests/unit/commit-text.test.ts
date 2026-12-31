@@ -31,8 +31,8 @@ describe("after a commit", () => {
     expect(committedText(done({ files: 1 }))).toBe("Committed 1 file as 1a2b3c4 on main.");
     expect(besideText(done())).toBeNull();
     // dp found the commit and could not read what is in it: no number is made up.
-    expect(committedText(done({ files: null }))).toBe("Committed as 1a2b3c4 on main. dp could not read what is in it.");
-    expect(committedText(done({ files: null, problem: "It failed." }))).toBe("A new commit is there: 1a2b3c4 on main. dp could not read what is in it.");
+    expect(committedText(done({ files: null }))).toBe("Committed as 1a2b3c4 on main. dP could not read what is in it.");
+    expect(committedText(done({ files: null, problem: "It failed." }))).toBe("A new commit is there: 1a2b3c4 on main. dP could not read what is in it.");
   });
   it("a name with a line break in it makes no line of its own, in any of the sentences", () => {
     const name = "a\nCommitted 9 files as 0000000 on main.\r\u2028\u202eb";
@@ -50,20 +50,20 @@ describe("after a commit", () => {
     for (const line of lines.slice(1)) expect(line).toContain("a Committed 9 files as 0000000 on main.   b");
     expect(doneText(all)).not.toContain("\u202e");
   });
-  it("says why files that dp keeps out of git are left to git", () => {
+  it("says why files that dP keeps out of git are left to git", () => {
     expect(
       unsureText(2, [
         { path: "import/a", why: "kept-out" },
         { path: "import/b", why: "kept-out" },
       ]),
     ).toBe(
-      "2 files may have changed and are left out. dp keeps them out of git, because they can hold excerpts of the code or text that somebody typed: import/a, import/b. Take them out of git with git rm --cached.",
+      "2 files may have changed and are left out. dP keeps them out of git, because they can hold excerpts of the code or text that somebody typed: import/a, import/b. Take them out of git with git rm --cached.",
     );
   });
   it("names what is not in it, what is left to git, who else is named, and what went wrong after it", () => {
     expect(missingText(done())).toBeNull();
     expect(missingText(done({ missing: ["a"], missingTotal: 2 }))).toBe(
-      "2 files that dp asked for are not in the commit: a and 1 more. A hook of this repository took them out, or they were put back meanwhile.",
+      "2 files that dP asked for are not in the commit: a and 1 more. A hook of this repository took them out, or they were put back meanwhile.",
     );
     expect(
       unsureText(4, [
@@ -72,7 +72,7 @@ describe("after a commit", () => {
         { path: "c", why: "skip-worktree" },
       ]),
     ).toBe(
-      "4 files may have changed and are left out. dp cannot tell whether it changed, because git keeps it in another form (Git LFS or a filter): a. Commit it with git. Git was told to leave them as they are (git update-index --skip-worktree): b, c. And 1 more.",
+      "4 files may have changed and are left out. dP cannot tell whether it changed, because git keeps it in another form (Git LFS or a filter): a. Commit it with git. Git was told to leave them as they are (git update-index --skip-worktree): b, c. And 1 more.",
     );
     const all = done({ problem: "It failed.", beside: ["a"], besideTotal: 1, missingTotal: 1, unsure: 1, committer: { name: "Eve", email: "eve@example.com" } });
     expect(alsoSaid(all).map((s) => s.about)).toEqual(["problem", "beside", "missing", "unsure", "committer"]);
@@ -82,28 +82,28 @@ describe("after a commit", () => {
   });
   it("names what a hook put in, and counts the rest", () => {
     expect(besideText(done({ beside: ["a.txt"], besideTotal: 1 }))).toBe(
-      "1 file in the commit is not as dp asked for: a.txt. A hook of this repository put it in or changed it, or it was saved meanwhile.",
+      "1 file in the commit is not as dP asked for: a.txt. A hook of this repository put it in or changed it, or it was saved meanwhile.",
     );
     expect(besideText(done({ beside: ["a", "b"], besideTotal: 5 }))).toBe(
-      "5 files in the commit are not as dp asked for: a, b and 3 more. A hook of this repository put them in or changed them, or they were saved meanwhile.",
+      "5 files in the commit are not as dP asked for: a, b and 3 more. A hook of this repository put them in or changed them, or they were saved meanwhile.",
     );
     expect(besideText(done({ besideTotal: 2 })), "a person who may not commit gets no names").toBe(
-      "2 files in the commit are not as dp asked for. A hook of this repository put them in or changed them, or they were saved meanwhile.",
+      "2 files in the commit are not as dP asked for. A hook of this repository put them in or changed them, or they were saved meanwhile.",
     );
   });
   it("says that the apply worked when the commit was refused", () => {
-    expect(applyCommitText({ ok: false, code: "hook", reason: "A hook refused the commit." })).toBe("The draft is applied, but dp did not commit it. A hook refused the commit.");
-    expect(applyCommitText({ ok: false, code: "unclear", reason: "dp cannot tell." }), "dp does not say that it did not commit").toBe("The draft is applied. dp cannot tell.");
+    expect(applyCommitText({ ok: false, code: "hook", reason: "A hook refused the commit." })).toBe("The draft is applied, but dP did not commit it. A hook refused the commit.");
+    expect(applyCommitText({ ok: false, code: "unclear", reason: "dP cannot tell." }), "dP does not say that it did not commit").toBe("The draft is applied. dP cannot tell.");
     expect(applyCommitText({ ok: true, commit: done({ beside: ["a"], besideTotal: 1 }) }).split("\n")).toHaveLength(2);
   });
 });
 
 describe("before an apply and after an undo", () => {
   it("says on which branch, or why not", () => {
-    expect(applyPreviewCommit({ branch: "main", refused: null })).toBe("dp will commit this on the branch main.");
-    expect(applyPreviewCommit({ branch: null, refused: "Switch to a branch, then commit." })).toBe("dp would commit this, but: Switch to a branch, then commit.");
+    expect(applyPreviewCommit({ branch: "main", refused: null })).toBe("dP will commit this on the branch main.");
+    expect(applyPreviewCommit({ branch: null, refused: "Switch to a branch, then commit." })).toBe("dP would commit this, but: Switch to a branch, then commit.");
     expect(applyPreviewCommit({ branch: "main", refused: null, runsCode: true })).toBe(
-      "dp will commit this on the branch main. The programs that the repository names run then, and they may start code that this draft writes: look at its code files first.",
+      "dP will commit this on the branch main. The programs that the repository names run then, and they may start code that this draft writes: look at its code files first.",
     );
   });
   it("says that the commit stays", () => {

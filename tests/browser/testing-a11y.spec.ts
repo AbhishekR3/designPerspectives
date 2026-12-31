@@ -193,7 +193,7 @@ test("before the files of a call are written, the button says so in one sentence
   await press(page.getByTestId("call-row-c1"));
   await press(page.getByTestId("call-ask-bmo"));
   await press(page.getByTestId("bmo-connect-use-handoff"));
-  const sentence = "A file is written. Writing the files puts the masked call into the folder architecture/import/handoff/bmo, which git ignores. dp removes it when the answer is read.";
+  const sentence = "A file is written. Writing the files puts the masked call into the folder architecture/import/handoff/bmo, which git ignores. dP removes it when the answer is read.";
   await expect(page.getByTestId("bmo-handoff-write")).toHaveAccessibleDescription(sentence);
   // As it is drawn: a line of its own for each part would be a line break here.
   expect(await page.getByTestId("bmo-call-folder").evaluate((el: HTMLElement) => el.innerText.trim())).toBe(sentence);

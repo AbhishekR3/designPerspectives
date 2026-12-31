@@ -305,7 +305,7 @@ test.describe("boxes made for it", () => {
     );
   });
 
-  test("a mark with a star, whose width dp only estimates, does not end in dots where it has room", async ({ page, server }) => {
+  test("a mark with a star, whose width dP only estimates, does not end in dots where it has room", async ({ page, server }) => {
     const names = ["Scalability", "Availability", "Fault tolerance", "可用性", "Безопасность", "Ą \u2192 ß"];
     const ids: string[] = [];
     new Project(server.root).edit((ws, sc) => {
@@ -336,7 +336,7 @@ test.describe("boxes made for it", () => {
     }
   });
 
-  test("a mark with letters that are wider than dp thinks ends in dots, and pushes no mark that warns out of sight", async ({ page, server }) => {
+  test("a mark with letters that are wider than dP thinks ends in dots, and pushes no mark that warns out of sight", async ({ page, server }) => {
     let id = "";
     new Project(server.root).edit((ws, sc) => {
       createElement(ws, { kind: "softwareSystem", name: "Shop", description: "Sells things." });

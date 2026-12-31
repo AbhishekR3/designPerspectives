@@ -110,7 +110,7 @@ function whyNotMake(who: Who, as: ApplyFollowUp["as"]): string | null {
   return route === "full" || route === "propose" ? null : route;
 }
 
-const RUN = '"run" must be the number that dp gave a run of the agent\'s changes.';
+const RUN = '"run" must be the number that dP gave a run of the agent\'s changes.';
 
 /** What a request says of an agent's changes: which run of them, and the version of the draft that the person was shown. */
 function aboutRun(b: Obj, ...others: string[]): { run: number; version: string } {

@@ -28,7 +28,7 @@ export const pasteExpectedOf = (task: { output: PasteExpected["output"]; answers
   ...(task.answers ? { list: task.answers.list } : {}),
 });
 
-export const PASTE_WRAPPED_NOTE = "dp read the JSON inside your reply and ignored the text around it.";
+export const PASTE_WRAPPED_NOTE = "dP read the JSON inside your reply and ignored the text around it.";
 const AGAIN = "Send the whole answer again as one fenced ```json block, nothing else.";
 
 const WHAT: Record<PasteExpected["output"], string> = {
@@ -145,7 +145,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
     return {
       ok: false,
       problem: "too-large",
-      message: `The reply is over ${Math.round(MAX_ANSWER_BYTES / 1024)} KB, more than dp reads. Say to the chat app: "Your answer is too long. Send a shorter answer: fewer items, the shortest quotes. ${AGAIN}"`,
+      message: `The reply is over ${Math.round(MAX_ANSWER_BYTES / 1024)} KB, more than dP reads. Say to the chat app: "Your answer is too long. Send a shorter answer: fewer items, the shortest quotes. ${AGAIN}"`,
     };
   }
   const t = text.replace(/^\uFEFF/, "");
@@ -156,7 +156,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
     return {
       ok: false,
       problem: "several-blocks",
-      message: `Your reply has ${good.length} separate JSON blocks, and dp cannot tell which one is the answer. Say to the chat app: "Send one answer only, as one fenced \`\`\`json block, nothing else."`,
+      message: `Your reply has ${good.length} separate JSON blocks, and dP cannot tell which one is the answer. Say to the chat app: "Send one answer only, as one fenced \`\`\`json block, nothing else."`,
     };
   }
   let candidate: string;
@@ -175,7 +175,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
           return {
             ok: false,
             problem: "not-json",
-            message: `Your reply is a list, and dp needs ${whatOf(expected)} as one JSON object, not a list. Say to the chat app: "Send one JSON object, not a list. ${AGAIN}"`,
+            message: `Your reply is a list, and dP needs ${whatOf(expected)} as one JSON object, not a list. Say to the chat app: "Send one JSON object, not a list. ${AGAIN}"`,
           };
         return { ok: true, json: tt, notes: [] };
       } catch {
@@ -217,7 +217,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
       return {
         ok: false,
         problem: "prose-wrapped",
-        message: `There is no JSON answer in this reply: it is text only. dp needs ${whatOf(expected)} as a JSON object. Say to the chat app: "That is not the format I asked for. ${AGAIN}"`,
+        message: `There is no JSON answer in this reply: it is text only. dP needs ${whatOf(expected)} as a JSON object. Say to the chat app: "That is not the format I asked for. ${AGAIN}"`,
       };
     }
     const s = scan(t, from);
@@ -249,7 +249,7 @@ export const pasteProblemBack = (taskId: string, promptVersion: string, message:
   const say = /say to the chat app: "([\s\S]*)"\.?$/i.exec(message)?.[1];
   // The empty box: nothing was wrong with an answer, so the copy-back is only the sentence for the chat app.
   if (say && message.startsWith("There is nothing to check")) return `${say}\n`;
-  return `dp could not use your answer (task ${taskId}, prompt ${promptVersion}). ${say ?? message}\n`;
+  return `dP could not use your answer (task ${taskId}, prompt ${promptVersion}). ${say ?? message}\n`;
 };
 
 /**

@@ -140,4 +140,4 @@ export const badgeWords = (kind: ContractMarkKind): string => (kind === "breakin
 export const checkedWords = (checked: { by?: string; date: string }): string => `Checked${checked.by ? ` by ${checked.by}` : ""} on ${checked.date}`;
 
 export const cannotTellWords = (n: number): string =>
-  `dp cannot tell whether ${n === 1 ? "1 more relationship uses" : `${n} more relationships use`} this: no endpoints and no data letters, or an end at a whole system.`;
+  `dP cannot tell whether ${n === 1 ? "1 more relationship uses" : `${n} more relationships use`} this: no endpoints and no data letters, or an end at a whole system.`;

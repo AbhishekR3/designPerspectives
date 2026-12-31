@@ -26,7 +26,7 @@ import type { DotPaths } from "../shared/types.js";
 const LIST: HereList = { file: "dot-paths.json", record: "dot-paths-accepted.json", what: "the added dot paths", showPath: false };
 
 /** What the answer says when the added entries in the file were not set on this computer for this code folder. */
-export const DOTS_NOT_SET_HERE = `The added dot paths in .dp/${LIST.file} were not set on this computer for this code folder, so dp ignores them. Save the list here to use them.`;
+export const DOTS_NOT_SET_HERE = `The added dot paths in .dp/${LIST.file} were not set on this computer for this code folder, so dP ignores them. Save the list here to use them.`;
 
 /** The answer without what depends on the request (`canSave`). */
 export type DotPathsState = Omit<DotPaths, "canSave">;
@@ -137,7 +137,7 @@ export class DotPathList {
       off,
       users: usersFiles.map(realLoose),
       own: [
-        { dir: realLoose(keyDir()), name: "dp's key folder", holds: "its key and its records on this computer" },
+        { dir: realLoose(keyDir()), name: "dP's key folder", holds: "its key and its records on this computer" },
         { dir: realLoose(path.join(projectRoot, ".dp")), name: "the project's .dp/ folder", holds: "its accounts and settings" },
       ],
     };
@@ -177,10 +177,10 @@ export class DotPathList {
     try {
       if (recordedHash(projectRoot, LIST) !== hashOf(file.bytes, code)) return answer(list.added, DOTS_NOT_SET_HERE);
     } catch (e) {
-      return answer(list.added, `dp ignores the added dot paths: ${e instanceof ModelError ? e.message : "this computer's record of them cannot be read."}`);
+      return answer(list.added, `dP ignores the added dot paths: ${e instanceof ModelError ? e.message : "this computer's record of them cannot be read."}`);
     }
     const why = opensPrivate(list.added, code, real);
-    return answer(list.added, why && `dp ignores the added dot paths: ${why}`);
+    return answer(list.added, why && `dP ignores the added dot paths: ${why}`);
   }
 
   /**

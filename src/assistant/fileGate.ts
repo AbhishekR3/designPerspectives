@@ -37,7 +37,7 @@ export interface GateEnv {
 // The rule is in core, as the import needs it too; kept here for its importers.
 export { ownFolderTest };
 
-const PROBLEM = "the import intake or ignore list has problems, so dp cannot tell which files are closed. Fix them on the Import page.";
+const PROBLEM = "the import intake or ignore list has problems, so dP cannot tell which files are closed. Fix them on the Import page.";
 
 const errorCode = (e: unknown): unknown => (typeof e === "object" && e !== null && "code" in e ? e.code : undefined);
 

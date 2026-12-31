@@ -182,7 +182,7 @@ describe("the room of an answer", () => {
     expect(shareOut(-5, [{ need: 30, part: 1 }])).toEqual([0]);
   });
 
-  it("shrinks until the whole text fits, also around long words of dp's own", () => {
+  it("shrinks until the whole text fits, also around long words of dP's own", () => {
     const made = within(1000, (room) => ({ text: "x".repeat(300) + "y".repeat(Math.min(room, 5000)) }));
     expect(made.text.length).toBeLessThanOrEqual(1000);
     expect(within(10, () => ({ text: "x".repeat(50) })).text).toHaveLength(50);
@@ -254,7 +254,7 @@ describe("a part, for a coding agent", () => {
     expect(shared.match(/OpenAPI file/g)).toHaveLength(1);
     expect(shared).toContain("(on web--payments, app--payments)");
     expect(shared).toContain('  container app "App" names over app--payments what the file does not have: GET /api/refunds');
-    expect(blockOf(await about(c, "events"), "Contracts")).toMatch(/dp cannot use the file: it is not in /);
+    expect(blockOf(await about(c, "events"), "Contracts")).toMatch(/dP cannot use the file: it is not in /);
   });
 
   it("says who writes and who reads its data", async () => {
@@ -558,7 +558,7 @@ describe("the part that a file belongs to", () => {
     expect(await partsOf(c, "src/orders/link.ts")).toEqual([]);
   });
 
-  it("names no path that is closed now, and says so when dp cannot tell which are", async () => {
+  it("names no path that is closed now, and says so when dP cannot tell which are", async () => {
     const dir = filed();
     writeIntake(dir, { mustNotOpen: ["src/orders/**"] });
     const c = client(dir);

@@ -205,7 +205,7 @@ describe("a stored index that is not this one is ignored and made again", () => 
     ["sealed for something else", () => reseal(body(), "dp-bmo-suggestions\u0000")],
     ["of another project", () => reseal(body(), purpose({ root: "/somewhere/else" }))],
     ["of another code folder", () => reseal(body(), purpose({ code: "/somewhere/else" }))],
-    ["of another version of dp", () => reseal(body(), purpose({ version: "0.0.1" }))],
+    ["of another version of dP", () => reseal(body(), purpose({ version: "0.0.1" }))],
     ["in another format", () => reseal(body(), purpose({ format: 2 }))],
   ])("%s", async (_what, spoil) => {
     await madeAgain(spoil);
@@ -271,7 +271,7 @@ describe("a stored index that is not this one is ignored and made again", () => 
     await madeAgain(() => reseal(wrong[what]!(body())));
   });
 
-  it("larger than any that dp writes: it is not even read", async () => {
+  it("larger than any that dP writes: it is not even read", async () => {
     await madeAgain(() => fs.truncateSync(stored(), 256 * 1024 * 1024 + 1));
   });
 
@@ -430,7 +430,7 @@ describe("what a save keeps", () => {
     expect(fs.existsSync(stored())).toBe(true);
   });
 
-  it("no index that is larger than what dp reads: the one that is there stays", async () => {
+  it("no index that is larger than what dP reads: the one that is there stays", async () => {
     await searched(FILES, { save: true });
     const was = everything(root);
     const more = { ...FILES, "d.ts": "const wombat = 1;\n" };

@@ -179,7 +179,7 @@ describe("the hand-off", () => {
     }
   });
 
-  it("a question whose conversation is deleted while dp searches writes no prompt, as nobody would take it away again", async () => {
+  it("a question whose conversation is deleted while dP searches writes no prompt, as nobody would take it away again", async () => {
     const { root, c } = start();
     const first = { ...ask(), conversation: "new" };
     const id: string = (await ok(c.post("/api/bmo/run", { ...first, hash: (await preview(c, first)).hash }))).conversation.conversation;
@@ -204,7 +204,7 @@ describe("the hand-off", () => {
     expect((await result(s.c, plain)).status).toBe(200);
   });
 
-  describe("a found.json that dp did not write", () => {
+  describe("a found.json that dP did not write", () => {
     const good = { path: LONG, first: TAIL_AT, last: TAIL_AT + 4, line: TAIL_AT, words: ["wombat"] };
     const SHAPES: [string, string][] = [
       ["no JSON", "{ not json"],
@@ -354,7 +354,7 @@ const SIGNED = [
 ];
 const roleOf = (permissions: readonly ProjectPermission[], ...cannotSee: string[]): RoleDef => ({ id: "worker", name: "Worker", permissions: [...permissions], defaultLens: "architect", cannotSee });
 
-describe("rights that change while dp searches", () => {
+describe("rights that change while dP searches", () => {
   const all = PROJECT_PERMISSIONS;
   async function signedIn(before: RoleDef): Promise<Started & { ada: Client; bob: Client; change: (to: RoleDef) => void }> {
     const { root } = place(CODE, (ws, sc) => updateElement(ws, sc, "vault", { codePaths: ["src/vault"] }));
@@ -396,7 +396,7 @@ describe("rights that change while dp searches", () => {
       const r = await during(s, url, after);
       expect(r, `${before.cannotSee} to ${after.cannotSee}`).toMatchObject({
         status: 409,
-        detail: expect.stringContaining("What you can see in this project changed while dp searched the code, so nothing was sent."),
+        detail: expect.stringContaining("What you can see in this project changed while dP searched the code, so nothing was sent."),
       });
       expect(r.text).not.toMatch(/wombat/);
       expect(s.backend.calls).toEqual([]);
@@ -413,8 +413,8 @@ describe("rights that change while dp searches", () => {
   });
 });
 
-describe("settings that change while dp searches", () => {
-  const CHANGED = "The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Ask again.";
+describe("settings that change while dP searches", () => {
+  const CHANGED = "The BMO settings, or the dot files dP may read, changed while dP searched the code, so nothing was sent. Ask again.";
   const SETTINGS = { enabled: true, backend: "handoff", contextWindows: { handoff: 100_000 } };
   const dotsOf = (root: string): DotPathList => new DotPathList({ projectRoot: root, codeRoot: root, usersFiles: [] });
   /** What happens in the middle of the search, and what is said then. */
@@ -618,11 +618,11 @@ describe("a question split into turns", () => {
     expect([pv.files, pv.search, search.count]).toEqual([[], undefined, 0]);
   });
 
-  describe("rights that change while dp searches for the split", () => {
+  describe("rights that change while dP searches for the split", () => {
     const BEFORE = roleOf(PROJECT_PERMISSIONS);
     const CHANGES: [string, RoleDef, number, RegExp][] = [
       ["bmo.run is gone", roleOf(PROJECT_PERMISSIONS.filter((p) => p !== "bmo.run")), 403, /You need `bmo\.run` here/],
-      ['a "Cannot see" list is there now', roleOf(PROJECT_PERMISSIONS, "Database"), 409, /^What you can see in this project changed while dp searched the code, so nothing was sent\. Ask again\.$/],
+      ['a "Cannot see" list is there now', roleOf(PROJECT_PERMISSIONS, "Database"), 409, /^What you can see in this project changed while dP searched the code, so nothing was sent\. Ask again\.$/],
     ];
     const change = (root: string, to: RoleDef): void => void saveRoles(root, [...presetRoles(), to], null);
     /** Every stored conversation, by its file. */

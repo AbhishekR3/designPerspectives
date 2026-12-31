@@ -159,7 +159,7 @@ export function talkMarkdown(asked: BmoTalkAsked, answer: Pick<BmoCitedAnswer, "
 export function talkLeftOut({ heldBack, leftOut }: BmoTalkAsked): string[] {
   const questions = (n: number, was: string, were: string): string => `${n} ${n === 1 ? `question ${was}` : `questions ${were}`}`;
   return [
-    ...(heldBack.length ? [`${questions(heldBack.length, "is", "are")} held back: the reason that BMO gives for ${heldBack.length === 1 ? "it" : "them"} is not in what dp sent.`] : []),
+    ...(heldBack.length ? [`${questions(heldBack.length, "is", "are")} held back: the reason that BMO gives for ${heldBack.length === 1 ? "it" : "them"} is not in what dP sent.`] : []),
     ...(leftOut.repeated ? [`${questions(leftOut.repeated, "was", "were")} asked before and left out.`] : []),
     ...(leftOut.over ? [`${questions(leftOut.over, "was", "were")} over the number asked for and left out.`] : []),
   ];

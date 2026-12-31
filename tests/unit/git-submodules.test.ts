@@ -130,7 +130,7 @@ describe("a checked-out submodule", () => {
     put(dir, "architecture/note.txt", "x\n");
     expect(commitState(askFor(dir)).refused).toBeNull();
     const at = head(dir);
-    expect(refused(await commit(dir))).toMatchObject({ code: "outside", reason: expect.stringContaining("A submodule of this repository has a name that dp cannot hand to git") });
+    expect(refused(await commit(dir))).toMatchObject({ code: "outside", reason: expect.stringContaining("A submodule of this repository has a name that dP cannot hand to git") });
     expect([head(dir), ran()]).toEqual([at, false]);
     expect(git(dir, "status", "--porcelain", "architecture").trim()).toBe("?? architecture/note.txt");
     put(dir, ".gitmodules", "[submodule\n");

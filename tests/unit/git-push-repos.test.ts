@@ -101,7 +101,7 @@ describe("a clone that does not hold all of the history", () => {
     expect(refsOf(empty)).toEqual({});
   });
 
-  it("one of a single branch: a new branch that dp pushed counts as pushed, though git was told to hear of main only", async () => {
+  it("one of a single branch: a new branch that dP pushed counts as pushed, though git was told to hear of main only", async () => {
     const { dir, bare } = await cloneOf("--single-branch");
     expect(git(dir, "config", "remote.origin.fetch").trim()).toBe("+refs/heads/main:refs/remotes/origin/main");
     git(dir, "switch", "-q", "-c", "side");
@@ -184,7 +184,7 @@ describe("the name of a branch", () => {
     expect(fs.existsSync(path.join(dir, "ran"))).toBe(false);
   });
 
-  it("that a shell would run is in no command that dp tells people to copy", async () => {
+  it("that a shell would run is in no command that dP tells people to copy", async () => {
     const { dir } = await shopAndServer();
     git(dir, "symbolic-ref", "HEAD", "refs/heads/main;touch${IFS}ran");
     commitOf(dir, "architecture/two.txt", "two");
@@ -212,7 +212,7 @@ describe("the name of a branch", () => {
 });
 
 describe("which history", () => {
-  it("another one at the remote's branch, not here or fetched since, is one that dp does not push over", async () => {
+  it("another one at the remote's branch, not here or fetched since, is one that dP does not push over", async () => {
     const { dir, bare } = await shopAndServer();
     const other = initRepo(tmpDir());
     const theirs = commitOf(other, "a.txt", "of another project");
@@ -295,7 +295,7 @@ describe("where git notes what it pushed", () => {
 });
 
 describe("what git and ssh are started with", () => {
-  it("ssh finds the person's agent and asks nobody; git writes no trace of what it does, whatever dp was started with", async () => {
+  it("ssh finds the person's agent and asks nobody; git writes no trace of what it does, whatever dP was started with", async () => {
     const traces = tmpDir();
     const env = path.join(tmpDir(), "env");
     for (const [name, value] of Object.entries({

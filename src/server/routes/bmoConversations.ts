@@ -550,7 +550,7 @@ export function chatsOf(ctx: Ctx): Chats {
     } catch (e) {
       if (e instanceof BmoError) return no(e.message);
       logError("designPerspectives: the answer of a BMO conversation could not be stored:", e);
-      return no("dp could not store the answer. See the server log.");
+      return no("dP could not store the answer. See the server log.");
     }
   };
 
@@ -865,7 +865,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       } catch (e) {
         // The draft can be made without the scan: only an end that is still a candidate cannot be looked up. The cards are the scan's.
         if (!(e instanceof ModelError) || what === "cards") throw e;
-        notes.push({ pointer: "", message: `dp could not look up the candidates of the scan: ${e.message}` });
+        notes.push({ pointer: "", message: `dP could not look up the candidates of the scan: ${e.message}` });
       }
     }
     project.reloadIfChanged();

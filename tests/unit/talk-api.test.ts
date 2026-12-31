@@ -149,7 +149,7 @@ describe("a round of a talk", () => {
     await ok(reply(c, 1, 2, { choice: "Each week 1", text: "Not in December." }));
     await ok(reply(c, 1, 3, { unknown: true }));
     await ok(change(c, { do: "keep", turn: 1, statement: 0, keep: true }));
-    await refused(reply(c, 1, 4, { text: "No." }), 422, /^dp held this question back/);
+    await refused(reply(c, 1, 4, { text: "No." }), 422, /^dP held this question back/);
     expect(roundOf(await talk(c), SYSTEM).state).toBe("done");
 
     const second = await preview(c, await open(c, API));
@@ -367,7 +367,7 @@ describe("a round whose prompt has a digest of the code", () => {
     const said = (req: BmoRequest) => {
       const [line] = /digest:payments-service:\d+/.exec(block(req.user, "digests"))!;
       const cites = [{ kind: "fact" as const, ref: line }];
-      return talkAnswer([{ text: "It keeps two lists.", cites }], [{ text: "Which list comes first?", why: { text: "dp noted both.", cites } }]);
+      return talkAnswer([{ text: "It keeps two lists.", cites }], [{ text: "Which list comes first?", why: { text: "dP noted both.", cites } }]);
     };
     const { c, dir } = start({ answer: said });
     await ok(c.post("/api/digests/build", { ids: [PAY] }));
@@ -520,7 +520,7 @@ describe("while a round waits for its answer", () => {
       expect(res.status, res.text).toBe(409);
       expect(res.json()).toEqual(
         same
-          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dp cannot tell that your own agent wrote it/), unread: true, same: true }
+          ? { detail: expect.stringMatching(/^An answer to this same prompt lies in BMO's hand-off folder .* dP cannot tell that your own agent wrote it/), unread: true, same: true }
           : { detail: expect.stringMatching(/answer still lies in BMO's hand-off folder \(architecture\/import\/handoff\/bmo\/\).* writing this prompt deletes it/), unread: true },
       );
       expect(res.text).not.toMatch(/internet-banking|Internet Banking|api-application|engineer|Seen in run/i);
@@ -565,7 +565,7 @@ describe("while a round waits for its answer", () => {
       expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
     });
 
-    it("is still one after dp refused it for another prompt: neither that prompt nor its own takes it away", async () => {
+    it("is still one after dP refused it for another prompt: neither that prompt nor its own takes it away", async () => {
       const { a, b, say, result, tag, files } = await two();
       await ok(a.write());
       const mine = tag();
@@ -610,7 +610,7 @@ describe("while a round waits for its answer", () => {
       expect((await ok(a.read())).conversation).toEqual({ stored: true, ...a.body });
     });
 
-    it("makes room once dp read it and could not use it, for its own prompt and for another", async () => {
+    it("makes room once dP read it and could not use it, for its own prompt and for another", async () => {
       const { a, b, result } = await two();
       await ok(a.write());
       fs.writeFileSync(result, '{"statements": [');
@@ -735,7 +735,7 @@ describe("while a round waits for its answer", () => {
       await refused(a.write({ keep: "yes" }), 422, /"keep" must be true or false/);
     });
 
-    it("is asked about too where dp cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
+    it("is asked about too where dP cannot mark its prompts, because then nothing says who wrote the one beside it", async () => {
       const { c, dir } = start({ answer: asking() });
       const explain = { task: "explain", element: API, lens: "architect" };
       const write = async (more: object = {}) => c.post("/api/bmo/handoff", { ...explain, hash: (await preview(c, { ...explain, route: "handoff" })).hash, ...more });
@@ -820,7 +820,7 @@ describe("while a round waits for its answer", () => {
     expect(roundOf(await talk(c), API).turns.map((t) => t.written)).toEqual([undefined]);
   });
 
-  it("the files of a round are taken away only by who has the prompt with its tag, and dp knows whether they are gone", async () => {
+  it("the files of a round are taken away only by who has the prompt with its tag, and dP knows whether they are gone", async () => {
     const { c, dir } = start({ answer: asking() });
     const body = await open(c, API);
     const pv = await preview(c, { ...body, route: "handoff" });
@@ -834,7 +834,7 @@ describe("while a round waits for its answer", () => {
     expect(clearBmoHandoff(dir, hash, tag)).toBe(false);
   });
 
-  it("says no more that the files are there when dp took them away and the round still waits", async () => {
+  it("says no more that the files are there when dP took them away and the round still waits", async () => {
     const { c, dir } = start({ answer: asking() });
     const body = await open(c, API);
     const pv = await preview(c, { ...body, route: "handoff" });
@@ -853,7 +853,7 @@ describe("while a round waits for its answer", () => {
     expect(roundOf(await talk(c), API).turns.map((t) => [t.state, t.written])).toEqual([["waiting", undefined]]);
   });
 
-  it("an answer that dp read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {
+  it("an answer that dP read and could not use is not kept when the same prompt is written again; one the agent wrote since is", async () => {
     const say = asking();
     const { c, dir } = start({ answer: say });
     const body = await open(c, API);
@@ -949,7 +949,7 @@ describe("while a round waits for its answer", () => {
     expect(fs.readdirSync(folder(dir))).toEqual([]);
   });
 
-  it.skipIf(process.getuid?.() === 0)("Start again says so too when dp cannot remove the files", async () => {
+  it.skipIf(process.getuid?.() === 0)("Start again says so too when dP cannot remove the files", async () => {
     const { c, dir } = start();
     const body = await open(c, API);
     const pv = await preview(c, { ...body, route: "handoff" });

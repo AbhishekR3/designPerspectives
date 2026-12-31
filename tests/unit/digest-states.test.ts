@@ -58,7 +58,7 @@ describe("what makes a digest out of date", () => {
     ],
   ];
 
-  it("a new file that sorts last, also where the part has a file whose name dp does not write down", async () => {
+  it("a new file that sorts last, also where the part has a file whose name dP does not write down", async () => {
     const project = await built({ files: { ...CODE, "src/web/app\u200f.ts": "export function odd() {}\n" } });
     expect((await look(project)).states).toEqual(current);
     write(project.root, { "src/web/zoom.ts": "export function zoom() {}\n" });
@@ -90,7 +90,7 @@ describe("what makes a digest out of date", () => {
     expect(await why("kit")).toBe("1 file is new in this part: src/api/helper.ts. Its code paths changed.");
     await build(project);
     project.edit((ws) => void ops.deleteElement(ws, "kit"));
-    expect(await why("api")).toBe("1 file is new in this part: src/api/helper.ts. The number of other files beside its code changed: docs, data, tests, or types dp does not read.");
+    expect(await why("api")).toBe("1 file is new in this part: src/api/helper.ts. The number of other files beside its code changed: docs, data, tests, or types dP does not read.");
   });
 
   it("a file that is there and belongs to no part any more is not said to be gone either, and one that was removed is", async () => {
@@ -102,7 +102,7 @@ describe("what makes a digest out of date", () => {
     expect((await look(project)).rows.web).toMatchObject({ why: "1 file is gone: src/web/more.ts. Its code paths changed.", changed: { left: 0, moved: 0, gone: 1 } });
   });
 
-  it("nor is one in a folder that dp lists only where a code path leads; one that was renamed in the case of its letters is, and its new name is new", async () => {
+  it("nor is one in a folder that dP lists only where a code path leads; one that was renamed in the case of its letters is, and its new name is new", async () => {
     const files = { ...CODE, "build/web/app.ts": "export function app() {}\n", "build/web/more.ts": "export function more() {}\n" };
     const project = await built({ files, paths: { web: ["build/web"] } });
     fs.renameSync(path.join(project.root, "build/web/more.ts"), path.join(project.root, "build/web/More.ts"));
@@ -161,7 +161,7 @@ describe("a look writes nothing", () => {
 describe("a code path that leads to nothing", () => {
   it("is named, on the page and by the command, also when the digest is up to date with it", async () => {
     const project = shop({ paths: { web: ["src/nope"], kit: ["src/api/examples/kit", "src/no", "src/nor"] } });
-    const [web, kit] = ["dp finds no file at its code path src/nope.", "dp finds no file at these of its code paths: src/no, src/nor."];
+    const [web, kit] = ["dP finds no file at its code path src/nope.", "dP finds no file at these of its code paths: src/no, src/nor."];
     expect((await look(project)).rows.web).toMatchObject({ state: "none", why: `${words.NOT_BUILT} ${web}` });
     await build(project);
     const { res, rows, states } = await look(project);
@@ -175,7 +175,7 @@ describe("a code path that leads to nothing", () => {
   it("is named for a container beside what its parts say, and not where the whole code is not here", async () => {
     const project = await built({ paths: { api: ["src/api", "src/gone"] } });
     edit(project, "src/api/orders/place.ts");
-    expect((await look(project)).rows.api!.why).toBe("1 part inside is out of date. dp finds no file at its code path src/gone.");
+    expect((await look(project)).rows.api!.why).toBe("1 part inside is out of date. dP finds no file at its code path src/gone.");
     fs.rmSync(path.join(project.root, "src"), { recursive: true });
     expect((await look(project)).rows.web!.why).toBe(words.NOT_HERE);
   });
@@ -185,7 +185,7 @@ describe("the file with the text of a digest", () => {
   const at = (project: Project, name: string): string => path.join(digestsDir(project.root), name);
   const text = (project: Project, name: string): string => fs.readFileSync(at(project, name), "utf-8");
 
-  it("is said to be missing, changed or not dp's, on the page and by the command, and the digest itself stands as it did", async () => {
+  it("is said to be missing, changed or not dP's, on the page and by the command, and the digest itself stands as it did", async () => {
     const project = await built();
     expect((await look(project)).res.rows.filter((r) => r.textProblem !== undefined)).toEqual([]);
     fs.rmSync(at(project, "web.md"));
@@ -195,8 +195,8 @@ describe("the file with the text of a digest", () => {
     expect(states).toEqual(current);
     const said = {
       web: "web.md, the file to read it in, is missing. Build it again.",
-      api: "Somebody changed api.md, the file to read it in, since dp wrote it. Build it again, and dp writes the file anew.",
-      orders: "dp did not write orders.md, the file to read it in, so it leaves that as it is. Move it away, then build again.",
+      api: "Somebody changed api.md, the file to read it in, since dP wrote it. Build it again, and dP writes the file anew.",
+      orders: "dP did not write orders.md, the file to read it in, so it leaves that as it is. Move it away, then build again.",
     };
     for (const [id, why] of Object.entries(said)) {
       expect(rows[id]!.textProblem).toBe(why);
@@ -219,7 +219,7 @@ describe("the file with the text of a digest", () => {
     for (const id of ["web", "billing", "kit"]) expect(rows[id]).not.toHaveProperty("textProblem");
   });
 
-  it("the map's too: a file that dp did not write in its place is not said to be an old map", async () => {
+  it("the map's too: a file that dP did not write in its place is not said to be an old map", async () => {
     const project = await built();
     fs.writeFileSync(at(project, "MAP.md"), "# My map\n");
     expect((await look(project)).res.map).toEqual({ state: "changed", why: words.textProblem("other", "MAP.md") });
@@ -365,7 +365,7 @@ describe("parts that are gone from the model", () => {
     expect(Object.keys(holds(digestsDir(project.root))).filter((n) => n.startsWith("kit"))).toEqual([]);
   });
 
-  it("but an accepted summary stays and is named, and a file dp does not know is left alone", async () => {
+  it("but an accepted summary stays and is named, and a file dP does not know is left alone", async () => {
     const project = await without();
     const dir = digestsDir(project.root);
     write(dir, { "kit.summary.md": "Accepted.\n", "notes.txt": "mine\n", "other.md": withMark("elsewhere", "# Not the file's own mark\n")!, "plain.json": "{}\n" });
@@ -400,7 +400,7 @@ describe("parts that are gone from the model", () => {
 
   it.each([
     ["a text somebody added to", "kit.md", "A note of mine.\n"],
-    ["a record that dp cannot read", "kit.json", "junk"],
+    ["a record that dP cannot read", "kit.json", "junk"],
   ])("keeps both files beside %s, and names them each time", async (_what, file, added) => {
     const project = await without();
     fs.appendFileSync(path.join(digestsDir(project.root), file), added);
@@ -478,7 +478,7 @@ describe("code that is not on this computer", () => {
   it.each([
     ["moved into a part inside", (p: Project) => fs.renameSync(path.join(p.root, "src/api/server.ts"), path.join(p.root, "src/api/orders/server.ts")), "api"],
     ["went, and a doc stays", (p: Project) => (write(p.root, { "src/web/README.md": "# Web\n" }), fs.rmSync(path.join(p.root, "src/web/app.ts"))), "web"],
-  ])("is not what dp says when the last code file of a part %s", async (_what, move, id) => {
+  ])("is not what dP says when the last code file of a part %s", async (_what, move, id) => {
     const project = await built();
     move(project);
     expect((await look(project)).rows[id]).toMatchObject({ state: "changed", changed: { gone: 1 } });

@@ -647,7 +647,7 @@ export function parseAnthropic(text: string, req: Pick<BmoRequest, "schema" | "l
   if (stop === "model_context_window_exceeded") throw windowFull(req.limits?.window.tokens);
   // What it holds can be empty or cut short. It is not sent again by itself: this try is billed, and a person confirms each run.
   if (stop === "schema_enforcement_failed")
-    throw new BmoError("invalid-output", "The Claude API could not put its answer in the form dp asks for, so nothing of it is used. Asking again can work; this try is billed too.");
+    throw new BmoError("invalid-output", "The Claude API could not put its answer in the form dP asks for, so nothing of it is used. Asking again can work; this try is billed too.");
   if (stop === null) throw new BmoError("invalid-output", "The Claude API's answer ended before it was complete.");
   // After a server-side fallback, only the text after the last switch point is the answer.
   const lastFallback = blocks.reduce((at, b, i) => (b?.type === "fallback" ? i : at), -1);
@@ -807,7 +807,7 @@ const isModelName = (v: unknown): v is string => typeof v === "string" && /^[^\p
 export const NAME_A_CREDENTIAL = "The model server is not this computer, so name the stored credential to use for it in the BMO settings.";
 /** A server that asks for a key when none was sent (`who`: its name). Ollama never gets one, so naming one would not help there. */
 export const keyAskedFor = (who: string, status: number): string =>
-  `${who} asks for a key (HTTP ${status}). ${who === PROVIDER_NAME.ollama ? "dp sends no key to Ollama." : "Name the stored credential to use for it in the BMO settings."}`;
+  `${who} asks for a key (HTTP ${status}). ${who === PROVIDER_NAME.ollama ? "dP sends no key to Ollama." : "Name the stored credential to use for it in the BMO settings."}`;
 
 /** Ollama's answer to a request with `numCtx` as its context size (named as the window only when it was all of it). */
 export function parseOllama(text: string, req: BmoRequest, maxOut: number, numCtx: number): BmoResult {

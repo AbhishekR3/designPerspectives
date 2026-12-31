@@ -116,7 +116,7 @@ export function DiagramKey({
             {rows.length === 0 && <p className="diagram-key-help muted small">Nothing is drawn on this diagram.</p>}
             <p className="diagram-key-help muted small">
               {colourful && "A line with no kind takes one from its technology when that names one (HTTPS, SQL, Kafka, SFTP). "}
-              An overlay, or a colour set by hand, comes first. What is set by hand has no meaning that dp knows, so it is not in this key.
+              An overlay, or a colour set by hand, comes first. What is set by hand has no meaning that dP knows, so it is not in this key.
             </p>
           </div>
         </div>

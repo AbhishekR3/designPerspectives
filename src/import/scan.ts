@@ -263,7 +263,7 @@ const LIST_MAX = {
 } as const;
 /** How a list is called in `limits`. */
 const LIST_NAMES: Record<keyof typeof LIST_MAX, string> = {
-  unknownDependencies: "packages dp does not know",
+  unknownDependencies: "packages dP does not know",
   composeParts: "compose services",
   composeLinks: "lines between compose services",
   ownerRules: "owner rules (the first ones)",
@@ -1673,7 +1673,7 @@ export const evidencePath = (projectDir: string): string => path.join(importDir(
 /** Write `architecture/import/evidence.json` (atomic, stable formatting). Never outside the project, where a link can lead. */
 export function writeEvidence(projectDir: string, ev: Evidence): void {
   if (leavesProject(evidencePath(projectDir)))
-    throw new ModelError("architecture/import/evidence.json leads out of the project through a link, so dp does not write the scan there. Remove that link, then scan again.");
+    throw new ModelError("architecture/import/evidence.json leads out of the project through a link, so dP does not write the scan there. Remove that link, then scan again.");
   atomicWrite(evidencePath(projectDir), stableJson(ev));
 }
 

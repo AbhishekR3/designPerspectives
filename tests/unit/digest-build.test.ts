@@ -99,14 +99,14 @@ describe("what never gets into a digest", () => {
 
 const scanned = (project: Project) => readEvidence(project.root)!.facts;
 
-describe("files of types dp does not know", () => {
+describe("files of types dP does not know", () => {
   const OWN = Object.fromEntries(["a.vue", "b.vue", "c.vue", "lib.DART", "rates.csv", "app.csproj", "Dockerfile", "note.x9\u00e9"].map((f) => [`src/api/orders/${f}`, "x\n"]));
 
   it("are counted apart from data and named by their endings, in the digest, the lines for BMO and the map", async () => {
     const project = await built({ files: { ...CODE, ...OWN } });
-    const unknown = "5 files of types dp does not read (.vue, .dart and others)";
+    const unknown = "5 files of types dP does not read (.vue, .dart and others)";
     expect(partMarkdown(project, "orders")).toContain(`\n- 2 code files (TypeScript); beside them 1 doc, 4 data files, 1 test or sample and ${unknown}\n`);
-    expect(partLines(project, "orders")![0]!.text).toMatch(/ and 5 files of types dp does not read \(\.vue, \.dart and others\)$/);
+    expect(partLines(project, "orders")![0]!.text).toMatch(/ and 5 files of types dP does not read \(\.vue, \.dart and others\)$/);
     expect(partMarkdown(project, "api")).toContain(`\n- \`The orders\`: 2 code files and ${unknown} in \`src/api/orders\`, `);
     const map = (await mapText(project))!;
     expect(map).toContain(`    - \`The orders\`: 2 code files and ${unknown} in `);
@@ -119,7 +119,7 @@ describe("files of types dp does not know", () => {
     write(project.root, { "src/api/orders/a.vue": "another text\n" });
     expect((await look(project)).states.orders).toBe("current");
     fs.renameSync(path.join(project.root, "src/api/orders/a.vue"), path.join(project.root, "src/api/orders/a.svelte"));
-    expect((await look(project)).rows.orders).toMatchObject({ state: "changed", why: "The number of other files beside its code changed: docs, data, tests, or types dp does not read." });
+    expect((await look(project)).rows.orders).toMatchObject({ state: "changed", why: "The number of other files beside its code changed: docs, data, tests, or types dP does not read." });
   });
 });
 
@@ -170,7 +170,7 @@ describe("what the code scan found", () => {
     expect([(await look(project)).states.web, (await look(project, { ids: ["web"] })).states.web]).toEqual(["current", "current"]);
   });
 
-  it("in a file or folder whose name looks like a secret, or that dp could not write down, is left out", async () => {
+  it("in a file or folder whose name looks like a secret, or that dP could not write down, is left out", async () => {
     const [key, odd] = ["AKIA" + "Z7QX3M9K2LPT4WVB", "x\u0000/etc"];
     const project = shop({ files: { ...CODE, [`src/web/${key}/docker-compose.yml`]: service("zzkey"), "src/web/docker-compose.yml": service("zzopen") } });
     gitInit(project.root, "");
@@ -190,7 +190,7 @@ describe("what the code scan found", () => {
 describe("files that are in the way", () => {
   const read = (project: Project, name: string): string => fs.readFileSync(path.join(digestsDir(project.root), name), "utf-8");
 
-  it("a text dp did not write is left alone, and named", async () => {
+  it("a text dP did not write is left alone, and named", async () => {
     const project = shop();
     write(digestsDir(project.root), { "web.md": "# My notes on the web\n", "MAP.md": "# My map\n" });
     const r = await build(project);
@@ -199,7 +199,7 @@ describe("files that are in the way", () => {
     expect([read(project, "web.md"), read(project, "MAP.md")]).toEqual(["# My notes on the web\n", "# My map\n"]);
   });
 
-  it("a text of dp's that was changed since is written anew, and dp says so", async () => {
+  it("a text of dP's that was changed since is written anew, and dP says so", async () => {
     const project = await built();
     const was = read(project, "web.md");
     write(digestsDir(project.root), { "web.md": was.replace("# ", "# My ") });
@@ -210,8 +210,8 @@ describe("files that are in the way", () => {
 
   it.each([
     ["that git put together from two, with the marks of a conflict in it", (was: string) => was.replace(/(<!-- dp .*-->\n)$/, "<<<<<<< HEAD\n$1=======\n$1>>>>>>> other\n")],
-    ["with a line below dp's own", (was: string) => `${was}A note.\n`],
-  ])("a text of dp's %s is written anew too, and dp says so", async (_what, change) => {
+    ["with a line below dP's own", (was: string) => `${was}A note.\n`],
+  ])("a text of dP's %s is written anew too, and dP says so", async (_what, change) => {
     const project = await built();
     const was = [read(project, "web.md"), read(project, "MAP.md")];
     write(digestsDir(project.root), { "web.md": change(was[0]!), "MAP.md": change(was[1]!) });
@@ -220,7 +220,7 @@ describe("files that are in the way", () => {
     expect([read(project, "web.md"), read(project, "MAP.md")]).toEqual(was);
   });
 
-  it("the text of a container whose own record a newer dp made is left as it is", async () => {
+  it("the text of a container whose own record a newer dP made is left as it is", async () => {
     const project = await built();
     const file = path.join(digestsDir(project.root), "api.json");
     fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace('"schemaVersion": 1', '"schemaVersion": 2'));
@@ -234,7 +234,7 @@ describe("files that are in the way", () => {
 });
 
 describe("a record that a build would remove", () => {
-  it("stays when a newer dp's came in its place meanwhile", async () => {
+  it("stays when a newer dP's came in its place meanwhile", async () => {
     const project = await built();
     fs.rmSync(path.join(project.root, "src/api/server.ts")); // the last file of the container's own
     const file = path.join(digestsDir(project.root), "api.json");
@@ -251,7 +251,7 @@ describe("a record that a build would remove", () => {
     expect(Object.keys(holds(digestsDir(project.root))).filter((n) => n.startsWith("api"))).toEqual(["api.md"]);
   });
 
-  it("goes too when dp cannot read it, as after a conflict", async () => {
+  it("goes too when dP cannot read it, as after a conflict", async () => {
     const project = await built();
     fs.rmSync(path.join(project.root, "src/api/server.ts"));
     fs.appendFileSync(path.join(digestsDir(project.root), "api.json"), "<<<<<<< HEAD\n");

@@ -25,7 +25,7 @@ afterEach(() => {
 /** How many changes each of the two makes. DP_TWO_SAVES asks for more. */
 const SAVES = Number(process.env.DP_TWO_SAVES ?? 200);
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const BUSY = /^Another dp is saving this project at the moment/;
+const BUSY = /^Another dP is saving this project at the moment/;
 
 it("a person and an agent change one draft at once, and main too: every change that was taken is there, and no other", { timeout: 120_000 }, async () => {
   const at = place();

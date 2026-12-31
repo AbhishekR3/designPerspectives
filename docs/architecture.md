@@ -1,18 +1,18 @@
 # designPerspectives architecture overview (draft)
 
-> **Draft, written from .claude/CLAUDE.md and the source tree on 2026-11-20. Not generated from a dp model. Check against the code.**
+> **Draft, written from .claude/CLAUDE.md and the source tree on 2026-11-20. Not generated from a dP model. Check against the code.**
 >
-> A real dp model of this repository does not exist yet. This page is a hand-written sketch for new contributors, for the owner to correct. Facts come from `.claude/CLAUDE.md`, the folder listing and the top comments of `src/cli.ts`, `src/server/app.ts`, `src/server/hub.ts` and `src/core/project.ts`. Anything not confirmed is marked "(unconfirmed)".
+> A real dP model of this repository does not exist yet. This page is a hand-written sketch for new contributors, for the owner to correct. Facts come from `.claude/CLAUDE.md`, the folder listing and the top comments of `src/cli.ts`, `src/server/app.ts`, `src/server/hub.ts` and `src/core/project.ts`. Anything not confirmed is marked "(unconfirmed)".
 >
 > **Checked 2026-11-20 against the source for five items that were unconfirmed** (where `users.json` and `credentials.json` live, the order of steps in `Project.edit`, how the CLI reaches the model, two UI files, the `--hub` flag). Each is now stated as fact with its file. What is still unconfirmed is listed in section 6. The release checklist ([release-1.0.0-checklist.md](release-1.0.0-checklist.md), section 8) requires this page to be brought up to date again before 1.0.0, because the planned waves add folders, routes and containers.
 >
 > Diagram syntax: levels 1 and 2 use Mermaid's C4 syntax (`C4Context`, `C4Container`), which is experimental and may render differently between Mermaid versions. Level 3 uses a plain `flowchart LR`, because it needs more boxes than the C4 syntax lays out well.
 
-dp is an MIT-licensed, model-based C4 architecture tool. One model (a Structurizr workspace on disk) feeds every diagram, and lenses present the same model differently per audience. Everything is TypeScript.
+dP is an MIT-licensed, model-based C4 architecture tool. One model (a Structurizr workspace on disk) feeds every diagram, and lenses present the same model differently per audience. Everything is TypeScript.
 
 ## 1. Context
 
-Who uses dp and which outside things it touches. Every outside link is optional: dp runs with only a model folder.
+Who uses dP and which outside things it touches. Every outside link is optional: dP runs with only a model folder.
 
 ```mermaid
 C4Context
@@ -39,9 +39,9 @@ C4Context
 
 Notes:
 
-- Git is read through `src/core/git.ts` (the git CLI, DRF-05). dp writes to it to commit `architecture/`, when a person asks or when a draft is applied with that setting on (`src/core/gitCommit.ts`), and to set the address of the remote and push to it when a person asks (`src/core/gitPush.ts`, `gitRemote.ts`; DRF-07). It never forces and never pulls. The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
+- Git is read through `src/core/git.ts` (the git CLI, DRF-05). dP writes to it to commit `architecture/`, when a person asks or when a draft is applied with that setting on (`src/core/gitCommit.ts`), and to set the address of the remote and push to it when a person asks (`src/core/gitPush.ts`, `gitRemote.ts`; DRF-07). It never forces and never pulls. The CI pipeline of dP itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
 - LLM calls happen only through BMO, which is on by default with the handoff backend (PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
-- A person's coding agent can ask dp by itself through `dp mcp` (PRO-12). dp calls no LLM for that; what the agent reads goes to the LLM of its own app, once a person has allowed it on this computer.
+- A person's coding agent can ask dP by itself through `dp mcp` (PRO-12). dP calls no LLM for that; what the agent reads goes to the LLM of its own app, once a person has allowed it on this computer.
 
 ## 2. Containers
 
@@ -78,7 +78,7 @@ Technologies from the sources: TypeScript throughout, Hono (server), commander (
 Other container-level facts:
 
 - `static/` (built UI) is committed and shipped in the npm package; `dist/` (compiled server and CLI) is not committed.
-- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `testing-log.jsonl` (only when switched on), `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dp acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19), `lock/` the lock of a save (`src/core/modelLock.ts`), and `trash/` the copies for undoing an apply and for what a coding agent changed in a draft (`src/core/recovery.ts`, `draftCopies.ts`).
+- `.dp/` holds machine-local settings outside the model, git-ignored: `bmo.json`, `testing.json`, `testing-log.jsonl` (only when switched on), `users.json` (`<project>/.dp/users.json`, `src/core/users.ts`), `roles-accepted.json` (the role definitions dP acts on, `src/core/roles.ts`) and `credentials.json` (`<hub or project>/.dp/credentials.json`, mode 0600, `src/core/credentials.ts`). `index/` in it is the word index that `dp find` and BMO's prompts store (`src/assistant/retrieval/`, COD-19), `lock/` the lock of a save (`src/core/modelLock.ts`), and `trash/` the copies for undoing an apply and for what a coding agent changed in a draft (`src/core/recovery.ts`, `draftCopies.ts`).
 - A hub (`dp serve --hub DIR`) serves several project folders from one server, with a shared catalog and one sign-in (HUB-04).
 - Three commands build the server app (`buildApp` or, with `--hub`, `createHubApp`): `dp serve` (`src/cli.ts`), and in their own process, with no port, `dp mcp` (`src/mcp/desk.ts`) and `dp export html` (`src/export/snapshot.ts`). The other commands import `core/`, `import/` and `assistant/` directly and read or write the files themselves. No command calls the server over HTTP.
 
@@ -135,7 +135,7 @@ One sentence each, from CLAUDE.md:
 - **core/drafts.ts, diff.ts, merge.ts, modelUnits.ts, codingPlan.ts, git.ts**: planned change; a draft is a copy of the model under `architecture/drafts/<id>/`, compared with `ChangeSet` and applied by three-way merge.
 - **core/batch.ts, batchEdit.ts, intoView.ts**: a list of changes as one edit: read strictly, run through `modelEdits.ts`, all or nothing, with an answer that says what went along; for an agent only in a draft, and refused when it would show people what their role cannot see. `server/routes/edits.ts` holds the route.
 - **core/draftCopies.ts, agentStep.ts, agentChanges.ts, takeOut.ts**: what a coding agent changed in a draft: the copies from before and after it, the mark in `draft.json`, the list of its changes, taking single ones out, and putting the draft back.
-- **core/modelLock.ts**: one save at a time in a project, whichever dp process makes it.
+- **core/modelLock.ts**: one save at a time in a project, whichever dP process makes it.
 - **core/gitCommit.ts, gitPlace.ts, commitFiles.ts, commitMessage.ts, commitSetting.ts, gitNewCommit.ts, gitPrograms.ts, gitSubmodules.ts, gitWriteRun.ts, gitIndex.ts**: the commit of the model folder: where the repository is, which files changed, the message, the setting to commit on apply, the OK for the programs a repository names, keeping git out of submodules, knowing its own new commit, the one place git is started to change a repository, and putting the index back after a failed commit; `server/routes/commit.ts` holds the routes.
 - **core/gitPush.ts, gitRemote.ts, gitConnect.ts, gitTokenRun.ts, gitSaid.ts**: the push: what would go and the push itself, the accepted and proposed address of the remote, how git signs in and what a remote's no means, handing a saved token to git over a pipe, and showing what git printed; `server/routes/push.ts` holds the routes.
 - **core/codeFolder.ts, codeFolderRecord.ts, ownRepository.ts, newProjectFiles.ts**: the code folder of a hub project (which folders are refused, the record on this computer) and a git repository of a project's own (how it is made, when a removal takes it).
@@ -150,11 +150,11 @@ One sentence each, from CLAUDE.md:
 - **server/routeContext.ts, requestProtection.ts, auth.ts**: the shared `Ctx`, the request protection (security headers, Host and cross-site checks, body limit, JSON only, read-only server) and sign-in, sessions and permissions (`decide()` and `ROUTE_RULES`); `routes/people.ts` holds the people and roles routes.
 - **server/readFilters.ts, seenFiles.ts, audience.ts**: how each route leaves out what a role cannot see (`READ_FILTERS`; a route with no entry is refused to such a person), which stored files it may read, and which roles miss an element (for people who see everything).
 - **server/agentAuth.ts, core/mcpAccept.ts**: a coding agent as the one who asks: its role or person, the short list of routes that its app answers (`AGENT_ROUTES`), and the OK that a project needs on this computer.
-- **mcp/**: `dp mcp` (PRO-12): the MCP server over standard input and output (`serve.ts`, the only file that loads the MCP library), what each tool asks (`tools.ts`), the one way to ask dp (`desk.ts`), its texts (`answers.ts`, `texts.ts`, `operations.ts`), and `dp mcp accept` and `revoke` (`accept.ts`).
+- **mcp/**: `dp mcp` (PRO-12): the MCP server over standard input and output (`serve.ts`, the only file that loads the MCP library), what each tool asks (`tools.ts`), the one way to ask dP (`desk.ts`), its texts (`answers.ts`, `texts.ts`, `operations.ts`), and `dp mcp accept` and `revoke` (`accept.ts`).
 - **core/users.ts, roles.ts, shared/permissions.ts**: the users file (who holds which role, hub permissions, the last-manager guard), each project's role definitions (`architecture/roles.json` and the accepted copy `.dp/roles-accepted.json`), and the permission names and presets. `shared/roleWords.ts` holds the plain-word wording and diffs of roles and access that the People and permissions page (`ui/src/pages/PeoplePage.tsx`), History and `dp diff` share.
 - **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `edits`, `model`, `sidecar`, `code`, `decisions`, `findings`, `metrics`, `characteristics`, `contracts`, `traces`, `testing`, `comments`, `checklist`, `reviews`, `reference`, `attachments`, `notices`, `commit`, `push`, `people`, `hub`, `hubSettings`, `import`, `digests`, `bmo`, `bmoConversations`, `bmoTalk`, `help`, `ui`).
 - **server/interceptProxy.ts, testSession.ts, keptMessage.ts, testingLog.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project. A message is kept as its bytes and masked each time it is asked for; the log file is optional.
-- **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file; what BMO suggests is added beside dp's questions by `assistant/interviewSuggest.ts` and changes none of them), checks, importer, review; review data stays in `architecture/import/`, never in the model.
+- **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file; what BMO suggests is added beside dP's questions by `assistant/interviewSuggest.ts` and changes none of them), checks, importer, review; review data stays in `architecture/import/`, never in the model.
 - **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model), command (the person's own agent program) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16). `talk*.ts` is "Talk it through" (COD-13): the plan of the rounds with no LLM, what a round is told, and the person's own talk, kept outside the model. `agentContext.ts` and `agentText.ts` write what a coding agent reads about a part, with no LLM, and `dataBlocks.ts` puts the texts of a model into blocks that are marked as data.
 - **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.
 
@@ -235,8 +235,8 @@ Unconfirmed:
 
 ## 7. Questions for the owner
 
-1. Should this overview become a real dp model of this repository (and then replace this page, or be generated into it)?
+1. Should this overview become a real dP model of this repository (and then replace this page, or be generated into it)?
 2. Where would that model live? `.gitignore` ignores `/architecture/` at the repo root (it is the output of a local `dp serve --demo`) and `/local/`. A committed model would need another folder (for example under `docs/`) or a change to that ignore rule, which also affects what a local `dp serve` in the repo root writes.
 3. Should the UI get its own component diagram, or stay out of this overview?
-4. Is the "CI" actor in the context diagram worth keeping, or should it be limited to dp's own GitLab pipeline?
+4. Is the "CI" actor in the context diagram worth keeping, or should it be limited to dP's own GitLab pipeline?
 5. Mermaid's C4 syntax is experimental. Is a flowchart-only version preferred for stability?

@@ -49,7 +49,7 @@ setInterval(() => {
 }
 
 describe("dp mcp", () => {
-  it.each(["2025-06-18", "2026-07-28"])("speaks the protocol of %s, with nothing else on standard output whatever dp writes, and ends with its input", async (era) => {
+  it.each(["2025-06-18", "2026-07-28"])("speaks the protocol of %s, with nothing else on standard output whatever dP writes, and ends with its input", async (era) => {
     const dir = demoDir({ withSampleDraft: true });
     allow(deskOf(dir));
     const s = start([dir, "--as", "architect"], [noise()]);

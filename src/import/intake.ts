@@ -64,7 +64,7 @@ export { IMPORT_GITIGNORE };
  * project (`leavesProject`), nothing is written and this throws a ModelError.
  */
 export function ensureImportGitignore(dir: string): void {
-  if (leadsOut(path.resolve(dir, ".."), realLoose(dir))) throw new ModelError("architecture/import leads out of the project through a link, so dp writes nothing there.");
+  if (leadsOut(path.resolve(dir, ".."), realLoose(dir))) throw new ModelError("architecture/import leads out of the project through a link, so dP writes nothing there.");
   const file = path.join(dir, ".gitignore");
   let text = "";
   try {
@@ -77,7 +77,7 @@ export function ensureImportGitignore(dir: string): void {
   if (!missing.length) return;
   fs.mkdirSync(dir, { recursive: true });
   // The rename at the end of an atomic write puts the new file in the place of a link.
-  atomicWrite(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "" : "# Written by dp: excerpts of the code and what people typed. Do not commit.\n"}${missing.join("\n")}\n`);
+  atomicWrite(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "" : "# Written by dP: excerpts of the code and what people typed. Do not commit.\n"}${missing.join("\n")}\n`);
 }
 
 /** The deepest `settings.componentDepth` the intake takes. */
@@ -372,8 +372,8 @@ export function unreadableFile(file: string): string | null {
   }
 }
 const REASONS: Readonly<Record<string, string>> = {
-  EACCES: "dp has no permission to read it",
-  EPERM: "dp has no permission to read it",
+  EACCES: "dP has no permission to read it",
+  EPERM: "dP has no permission to read it",
   ENOENT: "it is a link to a file that is not there",
   ENOTDIR: "a folder above it is a file",
   ELOOP: "it is a link to itself",

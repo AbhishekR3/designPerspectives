@@ -147,7 +147,7 @@ describe("our own system when it is gone from main", () => {
   });
 });
 
-describe("a name with a mark of dp's own IDs", () => {
+describe("a name with a mark of dP's own IDs", () => {
   it("gives a key without that mark", () => {
     for (const name of ["Склад > x", "支払い/返金", "支払い#2", "Склад~about", "a/b", "C#"]) expect(rowKey(MISSING, name).slice(MISSING.length + 1), name).not.toMatch(/[#/>~]/);
     // The marks that dp wrote before stay as they were for names in this alphabet.
@@ -316,7 +316,7 @@ describe("who uses a store", () => {
 
   it("is asked when no line reaches it, also with one part: a Kubernetes file does not say", () => {
     const w = atC2(REPO);
-    expect(w.card(CALLS).question).toBe("dp found no line between the parts. Which of them talk to each other, or to an outside system that dp did not ask about?");
+    expect(w.card(CALLS).question).toBe("dP found no line between the parts. Which of them talk to each other, or to an outside system that dP did not ask about?");
     w.approve("c2");
     w.say(CALLS, "some", rows(row("card:c2:api", "card:c2:db", "Reads from and writes to")));
     w.bring("c2");
@@ -384,7 +384,7 @@ describe("the scan's new lists, changed by hand or from before", () => {
       const w = ticked();
       change(w, (ev) => Object.assign(ev, { fileImports: value, workloads: value }));
       expect(w.find(LINE), JSON.stringify(value)).toBeUndefined();
-      expect(w.card(WIRING).question).toMatch(/^dp found no line between the parts/);
+      expect(w.card(WIRING).question).toMatch(/^dP found no line between the parts/);
       expect(planProblems(w.plan())).toEqual([]);
       w.scan();
       expect(w.find(LINE)).toBeDefined();

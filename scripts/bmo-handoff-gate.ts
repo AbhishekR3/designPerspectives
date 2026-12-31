@@ -287,7 +287,7 @@ async function main(): Promise<void> {
     for (const r of result.review.rows) {
       const word = r.verdict === null ? "no answer" : bmoVerdictLabel(r.verdict);
       console.log(
-        terminalLine(`- ${entryKey(r.from)} · ${word}${r.problem ? ` (${r.problem})` : ""}${r.status ? ` · ${r.status}?` : ""} · dp: ${r.dp.state}${r.disagreement ? ` · ${r.disagreement}` : ""}`),
+        terminalLine(`- ${entryKey(r.from)} · ${word}${r.problem ? ` (${r.problem})` : ""}${r.status ? ` · ${r.status}?` : ""} · dP: ${r.dp.state}${r.disagreement ? ` · ${r.disagreement}` : ""}`),
       );
     }
   }

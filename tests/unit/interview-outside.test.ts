@@ -99,7 +99,7 @@ describe("architecture/import as a link, or a file in it", () => {
     fs.symlinkSync(path.join("..", "..", "bb", "architecture", "import"), imports("aa"));
     const before = files(imports("bb"));
     const page = await ok(a.get("/api/import/interview"));
-    expect(page.problem).toBe("architecture/import/interview.json cannot be read, so dp does not write over it: it leads out of the project through a link. Fix or remove that file, then try again.");
+    expect(page.problem).toBe("architecture/import/interview.json cannot be read, so dP does not write over it: it leads out of the project through a link. Fix or remove that file, then try again.");
     expect(JSON.stringify(page)).not.toMatch(/twilio/i);
     expect((await a.get("/api/import")).text).not.toMatch(/twilio/i);
     expect((await a.put("/api/import/interview/answers", about)).status).toBe(422);
@@ -120,7 +120,7 @@ describe("architecture/import as a link, or a file in it", () => {
     fs.mkdirSync(here, { recursive: true });
     for (const name of ["intake.json", "evidence.json", "interview.json"]) fs.symlinkSync(path.join(there, name), path.join(here, name));
     expect(readEvidence(at("aa"))).toBeNull();
-    expect(() => writeEvidence(at("aa"), readEvidence(at("bb"))!)).toThrow(/evidence\.json leads out of the project through a link, so dp does not write the scan there/);
+    expect(() => writeEvidence(at("aa"), readEvidence(at("bb"))!)).toThrow(/evidence\.json leads out of the project through a link, so dP does not write the scan there/);
     expect(readIntake(at("aa"))).toEqual({ intake: defaultIntake(), errors: [{ path: "", message: "intake.json is not read: it leads out of the project through a link" }] });
     expect(() => writeIntake(at("aa"), defaultIntake())).toThrow(/leads out of the project through a link/);
     expect(readInterview(at("aa")).problem).toContain("it leads out of the project through a link");
@@ -179,7 +179,7 @@ describe("architecture/import as a link, or a file in it", () => {
   });
 });
 
-describe("a folder of the hub that dp cannot list", () => {
+describe("a folder of the hub that dP cannot list", () => {
   it.skipIf(process.getuid?.() === 0)("is left out with a reason of its own; the others, and a project that has one, are as before", async () => {
     const dir = path.join(tmpDir(), "hub");
     initProject(path.join(dir, "mine"), { name: "Mine" });
@@ -202,7 +202,7 @@ describe("a folder of the hub that dp cannot list", () => {
     ]) {
       const r = await c.post("/api/hub/projects", { id: `new-${name!}`, path: name });
       expect(r.status).toBe(422);
-      expect(r.json().detail).toContain(`holds "${holds!}", which dp cannot read`);
+      expect(r.json().detail).toContain(`holds "${holds!}", which dP cannot read`);
     }
   });
 });
@@ -228,7 +228,7 @@ describe("the path of a file on this computer", () => {
     return readInterview(dir).file.context.about!.files!.map((f) => ("local" in f ? f.local : f.code));
   };
 
-  it("is stored with ~/ where dp may open files here, so no account's name is committed", async () => {
+  it("is stored with ~/ where dP may open files here, so no account's name is committed", async () => {
     expect(await stored(project(), stubOpener(), "127.0.0.1")).toEqual(["~/Documents/api-contract.pdf", "~/notes.md", "/srv/share/plan.pdf", `${home}-old/x.pdf`]);
   });
 

@@ -121,7 +121,7 @@ describe("the file of BMO's answers", () => {
     expect(fs.existsSync(keyFile())).toBe(false);
   });
 
-  it("is refused whole when something in it is not what dp writes, though the seal is right", () => {
+  it("is refused whole when something in it is not what dP writes, though the seal is right", () => {
     writeRun(root, "c2", run(1));
     const key = Buffer.from(fs.readFileSync(keyFile(), "utf-8").trim(), "base64");
     const good = JSON.parse(fs.readFileSync(stored, "utf-8")) as { seal?: string; schemaVersion: number; runs: Record<string, Record<string, unknown>> };
@@ -153,7 +153,7 @@ describe("the file of BMO's answers", () => {
   });
 
   it("is written over when it cannot be read, but never through a link", () => {
-    fs.writeFileSync(stored, "not a file of dp's");
+    fs.writeFileSync(stored, "not a file of dP's");
     writeRun(root, "c2", run(1));
     expect(readKept(root).runs).toEqual({ c2: run(1) });
 
@@ -163,7 +163,7 @@ describe("the file of BMO's answers", () => {
     fs.rmSync(stored);
     fs.symlinkSync(outside, stored);
     expect(readKept(root)).toEqual(cannot);
-    expect(() => writeRun(root, "c2", run(2))).toThrow("dp does not write architecture/import/bmo-suggestions.json: it leads out of the project through a link. Remove the link, then ask BMO again.");
+    expect(() => writeRun(root, "c2", run(2))).toThrow("dP does not write architecture/import/bmo-suggestions.json: it leads out of the project through a link. Remove the link, then ask BMO again.");
     // Inside the project too: it can be the model.
     const inside = path.join(root, "architecture", "workspace.json");
     fs.copyFileSync(outside, inside);
@@ -188,13 +188,13 @@ describe("the file of BMO's answers", () => {
   it("is a problem and no crash when it is a folder or cannot be opened", () => {
     fs.mkdirSync(stored);
     expect(readKept(root)).toEqual(cannot);
-    expect(() => writeRun(root, "c2", run(1))).toThrow(/^dp cannot write architecture\/import\/bmo-suggestions\.json \(E/);
+    expect(() => writeRun(root, "c2", run(1))).toThrow(/^dP cannot write architecture\/import\/bmo-suggestions\.json \(E/);
   });
 
   it("says why nothing can be kept when the key cannot be used, and leaves the key as it is", () => {
     fs.mkdirSync(keys, { recursive: true });
     fs.writeFileSync(keyFile(), "broken", { mode: 0o600 });
-    expect(() => writeRun(root, "c2", run(1))).toThrow(/bmo-conversations\.key \(next to dp's key file\) is damaged, so BMO's suggestions are not kept/);
+    expect(() => writeRun(root, "c2", run(1))).toThrow(/bmo-conversations\.key \(next to dP's key file\) is damaged, so BMO's suggestions are not kept/);
     expect(fs.readFileSync(keyFile(), "utf-8")).toBe("broken");
     fs.writeFileSync(keyFile(), `${crypto.randomBytes(32).toString("base64")}\n`);
     fs.chmodSync(keyFile(), 0o644);
@@ -392,7 +392,7 @@ describe("an answer of BMO's goes onto the cards", () => {
     expect(readKept(w.dir).runs).toEqual({ ...before, c2: { ...before.c2, scan: scanMark(w.dir) } });
   });
 
-  it("an answer that adds nothing is no refusal when dp cannot write: what is there stays, and its questions still come", () => {
+  it("an answer that adds nothing is no refusal when dP cannot write: what is there stays, and its questions still come", () => {
     const w = new Kept();
     w.keep(file({ objects: [web] }));
     const { runs } = readKept(w.dir);
@@ -476,7 +476,7 @@ describe("an answer of BMO's goes onto the cards", () => {
     );
     expect(made).toMatchObject({ stored: true, extras: 0 });
     const said = (made as { warnings: FieldError[] }).warnings.map((x) => x.message).join("\n");
-    expect(said).toContain("files or folders that dp may not open for BMO");
+    expect(said).toContain("files or folders that dP may not open for BMO");
     expect(said).toContain("api/old");
     expect(said).not.toContain("api/keys");
     const text = fs.readFileSync(bmoSuggestionsPath(w.dir), "utf-8");
@@ -499,11 +499,11 @@ describe("an answer of BMO's goes onto the cards", () => {
       { kind: "file", path: "web/src/index.ts" },
     ]);
     expect((made as { warnings: FieldError[] }).warnings.map((x) => x.message)).toEqual([
-      "The answer names 6 files or folders that dp may not open for BMO. dp leaves out those, and what stands only there.",
+      "The answer names 6 files or folders that dP may not open for BMO. dP leaves out those, and what stands only there.",
     ]);
   });
 
-  it("keeps only key code that dp finds", () => {
+  it("keeps only key code that dP finds", () => {
     const w = new Kept();
     const keyCode = [
       { path: "api/src/prices.ts", name: "price" },
@@ -516,16 +516,16 @@ describe("an answer of BMO's goes onto the cards", () => {
     expect(messages).toHaveLength(2);
     expect(messages.join("\n")).toMatch(/api\/src\/gone\.ts/);
     // Not that it is not there "any more": nothing says that it ever was.
-    expect(messages).toContain('Left out of the key code: api/src/prices.ts: discount. dp did not find "discount" in the file.');
+    expect(messages).toContain('Left out of the key code: api/src/prices.ts: discount. dP did not find "discount" in the file.');
   });
 
-  it("is not kept when dp cannot tell what is closed, or the file cannot be written", () => {
+  it("is not kept when dP cannot tell what is closed, or the file cannot be written", () => {
     const w = new Kept();
     fs.symlinkSync(path.join(tmpDir(), "x.json"), bmoSuggestionsPath(w.dir));
     expect(w.keep(file({ objects: [web], questions: ["Who?"] }))).toMatchObject({ stored: false, reason: expect.stringContaining("leads out of the project") as unknown });
     fs.rmSync(bmoSuggestionsPath(w.dir));
     fs.writeFileSync(path.join(importDir(w.dir), "intake.json"), "{ not json");
-    expect(w.keep(file({ objects: [web], questions: ["Who?"] }))).toMatchObject({ stored: false, reason: expect.stringContaining("dp cannot tell which files are closed") as unknown });
+    expect(w.keep(file({ objects: [web], questions: ["Who?"] }))).toMatchObject({ stored: false, reason: expect.stringContaining("dP cannot tell which files are closed") as unknown });
     expect(fs.existsSync(bmoSuggestionsPath(w.dir))).toBe(false);
     expect(new ChecklistStore(checklistPath(w.dir)).fromBmo()).toEqual([]);
   });
@@ -546,7 +546,7 @@ describe("an answer of BMO's goes onto the cards", () => {
 describe("the page with BMO's answers", () => {
   const answer = file({ objects: [web, api, search], relationships: [rel("web", "search", "Looks up tea in")] });
 
-  it("has nothing of BMO, not even a key, while there is nothing, and the same bytes of dp's with it", () => {
+  it("has nothing of BMO, not even a key, while there is nothing, and the same bytes of dP's with it", () => {
     const w = new Kept();
     const before = interviewResponse(loadInterview(w.main, w.drafts));
     expect("bmo" in before).toBe(false);
@@ -626,7 +626,7 @@ describe("the page with BMO's answers", () => {
     expect(JSON.stringify(w.bmo)).not.toMatch(/tools|Search/);
   });
 
-  it("offers no key code whose file is gone since, which dp would not save", () => {
+  it("offers no key code whose file is gone since, which dP would not save", () => {
     const w = new Kept();
     w.change({ "api/src/orders/take.ts": "export {};\n", "api/src/prices/list.ts": "export {};\n", "api/src/prices/sale.ts": "export {};\n" });
     w.say("c2:api", "yes").bring("c2");

@@ -283,7 +283,7 @@ export class ImportReader {
     const several = new Map<string, Several>();
     const folders = new Map<string, FileLinks["folders"][number]>();
     const imports = this.imports.get(file);
-    let cut = imports !== undefined && "cut" in imports && imports.cut ? "it has more imports than dp reads, or code on a very long line" : null;
+    let cut = imports !== undefined && "cut" in imports && imports.cut ? "it has more imports than dP reads, or code on a very long line" : null;
     for (const { found, target } of this.targets(resolver, file)) {
       const { line } = found;
       if (target === null) continue;
@@ -317,7 +317,7 @@ export class ImportReader {
   }
 }
 
-const placesLeft = (line: number): string => `the import in line ${line} could lead to more places than dp looks in`;
+const placesLeft = (line: number): string => `the import in line ${line} could lead to more places than dP looks in`;
 
 const readFailed = (imports: FileImports | undefined): boolean => imports !== undefined && "notRead" in imports;
 

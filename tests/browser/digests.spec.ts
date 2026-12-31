@@ -146,7 +146,7 @@ test("a digest opens as text, whatever the model and the code say; one that name
   await expect(page.getByTestId("digest-markdown")).toHaveCount(0);
 });
 
-test("code that is not here is not called up to date, and what dp refuses to build says why", async ({ page, server }) => {
+test("code that is not here is not called up to date, and what dP refuses to build says why", async ({ page, server }) => {
   await buildAll(server);
   // As after a clone: the digests came with the project, and this computer has no record of them.
   fs.rmSync(path.join(server.root, ".dp", "digests"), { recursive: true });
@@ -234,7 +234,7 @@ test("a build is asked for once, and the page stays usable meanwhile", async ({ 
   expect(builds).toBe(1);
 });
 
-test("dp looks once at a time; a change of the model drops the look that runs and starts another, and nothing looks by itself", async ({ page, server }) => {
+test("dP looks once at a time; a change of the model drops the look that runs and starts another, and nothing looks by itself", async ({ page, server }) => {
   await openDigests(page);
   const looks: string[] = [];
   page.on("request", (r) => void (isLook(r) && looks.push("asked")));
@@ -268,7 +268,7 @@ test("dp looks once at a time; a change of the model drops the look that runs an
   expect([...looks].sort()).toEqual(three);
 });
 
-test("why dp cannot look at the digests stands where the list would be, and Look again takes it away", async ({ page, server }) => {
+test("why dP cannot look at the digests stands where the list would be, and Look again takes it away", async ({ page, server }) => {
   fs.mkdirSync(path.dirname(folder(server)), { recursive: true });
   fs.writeFileSync(folder(server), "a file in the folder's place");
   await openDigests(page);
@@ -283,7 +283,7 @@ test("why dp cannot look at the digests stands where the list would be, and Look
   await expect(page.getByTestId("digests-said")).toHaveText("5 containers and 27 components: 32 not built.");
 });
 
-test("without the code the digests can still be read: the list says once that dp cannot check them, and offers no build", async ({ page, server }) => {
+test("without the code the digests can still be read: the list says once that dP cannot check them, and offers no build", async ({ page, server }) => {
   await buildAll(server);
   await page.route(
     (url) => url.pathname === "/api/digests",
@@ -332,7 +332,7 @@ test("Look again says what it found while the page shows it: a build takes that 
   await expect(page.locator('[data-testid="digests-error"]:not([data-first])')).toContainText("The disk is full.");
 });
 
-test("what dp refused to build is read out once: opening the rest of it is no news", async ({ page, server }) => {
+test("what dP refused to build is read out once: opening the rest of it is no news", async ({ page, server }) => {
   await buildAll(server);
   const written = fs.readdirSync(folder(server)).filter((f) => /^[a-z].*\.md$/.test(f));
   for (const f of written) fs.writeFileSync(digestFile(server, f), "My own notes.\n");

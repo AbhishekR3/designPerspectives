@@ -21,8 +21,8 @@ const ENTRIES: Record<HelpEntryId, Omit<HelpEntry, "id">> = {
   tour: { icon: "play", label: "Take the tour", line: "A made-up bank where you can try everything." },
   keys: { icon: "keyboard", label: "Keys", line: "Every keyboard shortcut." },
   news: { icon: "star", label: "What is new", line: "What was added, fixed and changed." },
-  licences: { icon: "document", label: "Licences", line: "Of dp and of what it is built with." },
-  report: { icon: "comment", label: "Report a problem", line: "Write an issue on GitHub, with dp's version filled in." },
+  licences: { icon: "document", label: "Licences", line: "Of dP and of what it is built with." },
+  report: { icon: "comment", label: "Report a problem", line: "Write an issue on GitHub, with dP's version filled in." },
 };
 
 /** The hints and the keys are about diagrams, which a page of the server does not have. A static export has no server to ask, and is read by people who may not have dp. */
@@ -38,7 +38,7 @@ export const helpEntries = (place: HelpPlace, dp?: string): HelpEntry[] => AT[pl
 /** What stands above the list of changes: which version it is about, and why that is another one than the server's. */
 export function newsAbout(news: { version: string; date: string | null }, dp?: string): string {
   const released = news.date ? `, released on ${news.date}` : "";
-  return dp && dp !== news.version ? `There is no list for dp ${dp}. This is the newest one, of version ${news.version}${released}.` : `Version ${news.version}${released}.`;
+  return dp && dp !== news.version ? `There is no list for dP ${dp}. This is the newest one, of version ${news.version}${released}.` : `Version ${news.version}${released}.`;
 }
 
 /** The tour in full: the file that belongs to this version of dp. */
@@ -91,7 +91,7 @@ export function browserWords(userAgent: string): string {
 
 /** The two lines that a report starts with. The card shows them before the link is pressed: nothing else is filled in. */
 export const reportLines = (dp: string | undefined, userAgent: string): { version: string; environment: string } => ({
-  version: dp ? `dp ${dp}` : "dp, version not known",
+  version: dp ? `dP ${dp}` : "dP, version not known",
   environment: browserWords(userAgent),
 });
 

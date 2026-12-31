@@ -152,7 +152,7 @@ export function Tour({ dp, state }: { dp?: string; state: AppState | null }) {
         <code data-testid="help-tour-command">{command}</code>
         <CopyButton text={command} testId="help-tour-copy" />
       </div>
-      <p>{whole} on GitHub. It says at each stop what to press and what to notice, and how to install dp.</p>
+      <p>{whole} on GitHub. It says at each stop what to press and what to notice, and how to install dP.</p>
     </>
   );
 }
@@ -183,7 +183,7 @@ export function News({ dp }: { dp?: string }) {
 export function Licences({ entries, onOpen }: { entries: readonly LicenceEntry[]; onOpen(i: number): void }) {
   return (
     <>
-      <p>dp is free to use, to change and to pass on under the MIT licence. Its page is built with other people's work, which has licences of its own.</p>
+      <p>dP is free to use, to change and to pass on under the MIT licence. Its page is built with other people's work, which has licences of its own.</p>
       <ul className="help-entries" role="list" data-testid="help-licences">
         {entries.map((e, i) => (
           <li key={e.names[0]}>
@@ -220,7 +220,7 @@ export function Report({ dp }: { dp?: string }) {
   return (
     <>
       <p>
-        Problems with dp are collected as issues on GitHub. The link opens a new one there, for which you need an account. You write it and send it yourself. The headings of a report are filled in,
+        Problems with dP are collected as issues on GitHub. The link opens a new one there, for which you need an account. You write it and send it yourself. The headings of a report are filled in,
         and of your computer only these two lines:
       </p>
       <ul className="help-lines" role="list" data-testid="help-report-lines">

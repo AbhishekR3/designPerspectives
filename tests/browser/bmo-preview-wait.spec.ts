@@ -4,7 +4,7 @@ import type { Page, Route } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { expect, openDiagram, test } from "./fixtures.js";
 
-const READING_CODE = "dp is reading the code. The first time after a start this can take a while on a large folder.";
+const READING_CODE = "dP is reading the code. The first time after a start this can take a while on a large folder.";
 test.use({ bmoFake: { answers: { ask: citedAnswer([]), explain: citedAnswer([]) } } });
 
 /** Holds every preview until `go`. */

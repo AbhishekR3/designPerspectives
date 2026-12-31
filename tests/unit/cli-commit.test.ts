@@ -66,7 +66,7 @@ describe("dp commit", () => {
     expect(made.status, made.stderr).toBe(COMMIT_EXIT.done);
     expect(made.stdout).toContain("Accepted for commits and pushes made on this computer:\n  hook pre-commit");
     expect(made.stdout).toContain("on main: arch(shop): update other files\n");
-    expect(made.stdout).toContain("\n1 file in the commit is not as dp asked for: hooked.txt. A hook of this repository put it in or changed it, or it was saved meanwhile.\n");
+    expect(made.stdout).toContain("\n1 file in the commit is not as dP asked for: hooked.txt. A hook of this repository put it in or changed it, or it was saved meanwhile.\n");
     // Accepted once: the next commit does not ask.
     put(dir, "architecture/note.txt", "y\n");
     expect(dp(dir).status).toBe(COMMIT_EXIT.done);
@@ -77,7 +77,7 @@ describe("dp commit", () => {
     const alone = dp(dir, "--also-elsewhere");
     expect([alone.status, alone.stderr]).toEqual([COMMIT_EXIT.refused, "--also-elsewhere goes with --accept-programs.\n"]);
     const wider = dp(dir, "--accept-programs", "--also-elsewhere");
-    expect(wider.stdout, wider.stderr).toContain("Accepted for every commit and push from dp, whoever asks for it and on whichever computer:");
+    expect(wider.stdout, wider.stderr).toContain("Accepted for every commit and push from dP, whoever asks for it and on whichever computer:");
     expect(accepted().map((a) => a.elsewhere)).toEqual([true]);
   });
 
@@ -106,7 +106,7 @@ describe("dp commit", () => {
     const ignored = dp(dir, "-m", "x");
     expect([ignored.status, ignored.stderr]).toEqual([
       COMMIT_EXIT.done,
-      "The file .dp/commit.json says that dp commits each time a draft is applied, but nobody switched that on on this computer, so dp does not. Run dp commit --on-apply on to switch it on.\n",
+      "The file .dp/commit.json says that dP commits each time a draft is applied, but nobody switched that on on this computer, so dP does not. Run dp commit --on-apply on to switch it on.\n",
     ]);
     expect(dp(dir, "--on-apply", "on").status).toBe(COMMIT_EXIT.done);
     expect(commitsOnApply(dir)).toBe(true);
@@ -128,8 +128,8 @@ describe("dp commit", () => {
     expect(r.status, r.stderr).toBe(COMMIT_EXIT.done);
     expect(r.stdout.split("\n").slice(-5)).toEqual([
       expect.stringMatching(/^Committed 1 file as [0-9a-f]{7} on main: /),
-      "1 file that dp asked for is not in the commit: architecture/out.txt. A hook of this repository took it out, or it was put back meanwhile.",
-      "The commit names a committer who is not its author: Robot <ann@example.com>. That comes from git's settings on the computer that runs dp.",
+      "1 file that dP asked for is not in the commit: architecture/out.txt. A hook of this repository took it out, or it was put back meanwhile.",
+      "The commit names a committer who is not its author: Robot <ann@example.com>. That comes from git's settings on the computer that runs dP.",
       "1 file may have changed and is left out. Git was told to leave it as it is (git update-index --skip-worktree): kept.txt.",
       "",
     ]);

@@ -158,7 +158,7 @@ export function writeRun(root: string, section: string, run: BmoRunKept): void {
   const file = bmoSuggestionsPath(root);
   // Before anything is written, the .gitignore and the key too.
   const link = leavesProject(file) ? OUTSIDE : fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? "it is a link" : null;
-  if (link) throw new ModelError(`dp does not write ${NAME}: ${link}. Remove the link, then ask BMO again.`);
+  if (link) throw new ModelError(`dP does not write ${NAME}: ${link}. Remove the link, then ask BMO again.`);
   try {
     // What is written has to be readable again: one bad run would take every other with it.
     if (!SECTION_RE.test(section)) throw new NotKept("not a section");
@@ -183,7 +183,7 @@ export function writeRun(root: string, section: string, run: BmoRunKept): void {
   } catch (e) {
     if (e instanceof ModelError) throw e;
     if (e instanceof StoreProblem) throw new ModelError(e.message);
-    if (e instanceof NotKept) throw new ModelError("The answer holds something that dp does not keep.");
-    throw new ModelError(`dp cannot write ${NAME} (${codeOf(e)}).`);
+    if (e instanceof NotKept) throw new ModelError("The answer holds something that dP does not keep.");
+    throw new ModelError(`dP cannot write ${NAME} (${codeOf(e)}).`);
   }
 }

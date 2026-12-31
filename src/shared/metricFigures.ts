@@ -95,9 +95,9 @@ export const OTHER_COUNTS =
 
 /** Classic figures that dp does not compute, and why. */
 export const NOT_COMPUTED: readonly { name: string; why: string }[] = [
-  { name: "Cohesion (LCOM)", why: "It needs to know which methods of a class use which fields. dp finds imports and names in code by pattern and does not read what is inside a function." },
-  { name: "Complexity", why: "It counts the branches inside each function, which dp does not read." },
-  { name: "Abstractness", why: "It needs to know which types are abstract and which are not. dp does not tell them apart." },
+  { name: "Cohesion (LCOM)", why: "It needs to know which methods of a class use which fields. dP finds imports and names in code by pattern and does not read what is inside a function." },
+  { name: "Complexity", why: "It counts the branches inside each function, which dP does not read." },
+  { name: "Abstractness", why: "It needs to know which types are abstract and which are not. dP does not tell them apart." },
   { name: "Distance from the main sequence", why: "It is computed from abstractness." },
 ];
 

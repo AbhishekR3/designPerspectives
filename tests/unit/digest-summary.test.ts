@@ -97,7 +97,7 @@ describe("asking for one", () => {
     for (const state of ["none", "changed", "closed", "unreadable"] as const) expect(words.notToSummarise(name, state)).toMatch(/Build it (again )?first: /);
   });
 
-  it("not where dp cannot look, and not from a prompt that brings no digest", async () => {
+  it("not where dP cannot look, and not from a prompt that brings no digest", async () => {
     const away = await built({ apart: true });
     fs.rmSync(away.codeRoot!, { recursive: true });
     await refused(envOf(new Project(away.root, away.codeRoot!)), ASK, /code folder/i);
@@ -297,7 +297,7 @@ describe("an answer is kept as a proposal", () => {
     }
   });
 
-  it("not when it names a path that dp may not open", async () => {
+  it("not when it names a path that dP may not open", async () => {
     const project = shop();
     writeIntake(project.root, { mustNotOpen: ["tools/**"] });
     await build(project);
@@ -308,7 +308,7 @@ describe("an answer is kept as a proposal", () => {
   });
 });
 
-describe("what happens while BMO answers, or while dp looks at the digest again", () => {
+describe("what happens while BMO answers, or while dP looks at the digest again", () => {
   type Change = (root: string) => unknown;
   const other: Change = (root) => {
     write(root, { "src/api/orders/place.ts": "export function placeOrder() {}\n" });
@@ -493,7 +493,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect([r.answer.shown.length, r.summary.notKept, r.summary.hash]).toEqual([1, undefined, expect.any(String)]);
     });
 
-    it("dp has nothing of that prompt any more: it says so and where the answer is, and never to build the digest again", async () => {
+    it("dP has nothing of that prompt any more: it says so and where the answer is, and never to build the digest again", async () => {
       const { project, c } = await written();
       change(project.root);
       fs.rmSync(path.join(bmoHandoffDir(project.root), "digests.json"));
@@ -520,7 +520,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect(fs.existsSync(resultFile(project))).toBe(false);
     });
 
-    it("dp cannot tell for now which files are closed: it says so, and the answer is still wanted", async () => {
+    it("dP cannot tell for now which files are closed: it says so, and the answer is still wanted", async () => {
       const { project, c } = await written();
       const intake = path.join(project.root, "architecture", "import", "intake.json");
       fs.mkdirSync(path.dirname(intake), { recursive: true });
@@ -589,7 +589,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
     expect(readProposal(project.root, "orders")!.text).toBe(TEXT);
   }, 30_000);
 
-  it("what let a value through as it is never gets in: with values dp cannot list, nothing is kept, and those it can are masked", async () => {
+  it("what let a value through as it is never gets in: with values dP cannot list, nothing is kept, and those it can are masked", async () => {
     const project = await built();
     const m = await keepSummary(project, await answerOf(project, TEXT, { sent: { values: [], complete: false } }), { by: null });
     expect([m.hash, typeof m.notKept]).toEqual([undefined, "string"]);
@@ -788,7 +788,7 @@ describe("accepting and discarding", () => {
     expect(readProposal(project.root, "orders")).toBeNull();
   });
 
-  it("discarding with no proposal removes the accepted one; a file that a person changed or wrote is no summary of dp's and stays", async () => {
+  it("discarding with no proposal removes the accepted one; a file that a person changed or wrote is no summary of dP's and stays", async () => {
     const project = await built();
     const c = client(project.root);
     const gone = (await ok(decide(c, { do: "discard", hash: accept(project) }))) as DigestResponse;
@@ -859,7 +859,7 @@ describe("accepting and discarding", () => {
     expect([one.accepted!.text, one.hiddenSummary]).toEqual([TEXT, undefined]);
   });
 
-  it("needs `edit` on main, whatever version is shown, and asks again when dp has looked", async () => {
+  it("needs `edit` on main, whatever version is shown, and asks again when dP has looked", async () => {
     const project = await built();
     const c = client(project.root, { users: true });
     const [architect, engineer] = [await c.as("architect"), await c.as("engineer")];
@@ -929,7 +929,7 @@ describe("reading what the project's files say", () => {
       ].join("\n"),
     )!;
 
-  it("only the very form that dp writes: anything else in it, and it is no summary", async () => {
+  it("only the very form that dP writes: anything else in it, and it is no summary", async () => {
     const project = await built();
     const dir = digestsDir(project.root);
     const read = (text: string): AcceptedSummary | null => {
@@ -1048,7 +1048,7 @@ describe("reading what the project's files say", () => {
     const project = await built();
     accept(project);
     propose(project);
-    fs.writeFileSync(summaryFile(project.root, "billing"), "not dp's\n");
+    fs.writeFileSync(summaryFile(project.root, "billing"), "not dP's\n");
     const c = client(project.root);
     await ok(c.get("/api/digests"));
     const before = holds(project.root, true);

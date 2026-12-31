@@ -43,7 +43,7 @@ land model and code together. Everything here runs locally; git is the only coll
 1. In the coding plan, set the **Branch** the code will be written on (e.g. `feature/audit-log`).
    It is saved in `draft.json`.
 2. Write the code on that branch, by hand or with a coding agent; the plan's Markdown is a good brief.
-   An agent that you [connected to dp](user-guide.md#connect-a-coding-agent) reads the plan by itself, checked against
+   An agent that you [connected to dP](user-guide.md#connect-a-coding-agent) reads the plan by itself, checked against
    the code folder.
 
 ### 4. Check the code against the plan
@@ -65,7 +65,7 @@ What is checked automatically:
 | Planned code edit           | the file exists / was changed / is gone (matching the planned content is reported, not required) |
 
 Technology changes, protocols, flows and unmapped objects are listed **to check by hand**, and so is a
-connection or removal where dp cannot tell whether an import exists (an import that several files match, or
+connection or removal where dP cannot tell whether an import exists (an import that several files match, or
 a file it could not read in full). Model-only
 changes (descriptions, tags, cost, ratings, owners) need no code work and are listed separately.
 
@@ -87,7 +87,7 @@ changes (descriptions, tags, cost, ratings, owners) need no code work and are li
 
 In a draft, what the draft adds is **Future**, what it deletes is **Removed**, and the rest is **Live**. You can
 also tick **Deprecated** on a person, a software system, a container or a component that stays for now but is going
-away ([user guide](user-guide.md#drafts-and-review)). The mark lives in the draft only. When you apply, dp lists
+away ([user guide](user-guide.md#drafts-and-review)). The mark lives in the draft only. When you apply, dP lists
 the marked elements and offers for each a checklist item or a proposed decision, "Retire" and its name, so that it
 is not forgotten. The coding plan does not list the marks.
 
@@ -111,12 +111,12 @@ row. Pick one answer for each row:
 | The draft's   | the object as the draft has it                                                                  |
 | **Keep both** | the changes of both to one object, or both objects when each side added its own under one ID    |
 
-**Keep both** is offered only where dp has nothing to guess: the two sides changed different fields, or added
+**Keep both** is offered only where dP has nothing to guess: the two sides changed different fields, or added
 to or took from the same list. For two different elements, relationships or decisions under one ID, the
 draft's gets a new ID (a decision a new number); this is not offered on an import draft. If both changed the
 same text or field in different ways, choose one side.
 
-Under a choice, dp says what else comes back or goes with it, and it checks again after each choice. A choice
+Under a choice, dP says what else comes back or goes with it, and it checks again after each choice. A choice
 made before main or the draft changed is asked again. What goes without a question, such as the link of a
 connector stage to an element that main removed, is listed under **Also** before you update. A rule that the
 two changes break together, such as two containers with one name, has no choice: change the draft, then update
@@ -129,20 +129,20 @@ back. Afterwards **main +N** is gone, and you can apply. Planned code edits are 
 
 **Undo** right after an apply brings back the model, the draft, the code files the apply wrote and the comment
 threads it deleted. It takes away the checklist items and decisions that the apply made for Deprecated elements;
-an item that somebody changed stays. A code file that was changed since is left as it is, and dp names it. **Redo** applies
+an item that somebody changed stays. A code file that was changed since is left as it is, and dP names it. **Redo** applies
 again and leaves the threads; it is refused when you changed the draft after it came back. Of an import draft
 applied in part, the accepted items come back into the review too; when that draft and main have changed the
-same thing since, the draft stays as it is, and dp says so. Undo and redo of an apply need the right to apply
+same thing since, the draft stays as it is, and dP says so. Undo and redo of an apply need the right to apply
 a draft.
 
-Undo works as long as dp keeps running and no file of the model is changed outside dp (an editor, a `git pull`):
-dp then reads the files again and starts a new undo history. dp keeps what an apply took away in
-`.dp/trash/apply-<n>/` (not in git; the last 5 applies). When dp starts, and after an apply, it deletes those
-older than 30 days. After a change outside dp the page says once, to who may apply drafts and sees the whole
+Undo works as long as dP keeps running and no file of the model is changed outside dP (an editor, a `git pull`):
+dP then reads the files again and starts a new undo history. dP keeps what an apply took away in
+`.dp/trash/apply-<n>/` (not in git; the last 5 applies). When dP starts, and after an apply, it deletes those
+older than 30 days. After a change outside dP the page says once, to who may apply drafts and sees the whole
 project, that the apply cannot be undone any more and which folder holds the copy. From there, and after a
 restart, you can bring it back by hand:
 
-1. Stop dp. Open `.dp/trash/`; the highest number is the newest. Its `apply.json` names the draft, says when it
+1. Stop dP. Open `.dp/trash/`; the highest number is the newest. Its `apply.json` names the draft, says when it
    was applied, lists the code files and says where each folder goes.
 2. The draft: copy `draft/` to `architecture/drafts/<id>/`. The main model: copy the files of `main/` over
    those in `architecture/`, and delete the files in `architecture/decisions/` that are not in
@@ -172,7 +172,7 @@ above, on the part of the model that you see:
 - You see and compare the visible part of every draft. A draft that changes parts you cannot see is listed as "A draft with parts you
   cannot see". You cannot change its title, update, apply or discard it: ask someone who sees everything.
 - Apply and **Update from main…** compare and merge what you see. The parts you cannot see stay as main has them. When a step would
-  change one of them, dp refuses it whole: "This contains parts you cannot see; ask someone who can." The same is true for undo and redo.
+  change one of them, dP refuses it whole: "This contains parts you cannot see; ask someone who can." The same is true for undo and redo.
 - An import draft whose review still holds something back can only be applied by someone who can see the whole project.
 - The coding plan has only steps about parts you see, and checks only files you may read.
 
@@ -198,18 +198,18 @@ nobody can apply a draft that renames or removes a tag that a role's list names:
   so such connections are checked by hand.
 - A draft's planned code edits are compared with the code folder as it is now, not as it was when the
   draft started.
-- Undo of an apply works while dp keeps running, for the last 5 applies. It is also lost when main's files
-  change outside dp (a `git pull`, a hand edit); the page says so and names the copy. The draft that comes
-  back has no undo history of its own. When dp cannot make the copy, the apply still goes ahead and says that
+- Undo of an apply works while dP keeps running, for the last 5 applies. It is also lost when main's files
+  change outside dP (a `git pull`, a hand edit); the page says so and names the copy. The draft that comes
+  back has no undo history of its own. When dP cannot make the copy, the apply still goes ahead and says that
   undo will not bring back the draft or the code files.
 - A rule that two changes break together (two containers with one name) has no choice in **Update from
   main…**: change the draft.
 
-### Other known limits of dp
+### Other known limits of dP
 
-Facts about what dp does today, not only about drafts. They are not tasks; some are covered by items in [planned_features.md](planned_features.md).
+Facts about what dP does today, not only about drafts. They are not tasks; some are covered by items in [planned_features.md](planned_features.md).
 
 - Line routing is drawn by the app. Structurizr ignores the sidecar `layouts`, and connector stages are not model elements, so they do not appear in Structurizr views [Review, stage-a2].
 - Imports are found by pattern in the languages listed under "Limits" above, with no parser. The scan, the code diagram, the coding plan and the import checks share that one reader [COD-06].
-- dp supports macOS and Linux only. The packed tarball install was run for 0.4.0; the GitHub URL install and Structurizr's own tools were not (the owner's steps).
+- dP supports macOS and Linux only. The packed tarball install was run for 0.4.0; the GitHub URL install and Structurizr's own tools were not (the owner's steps).
 - Shared libraries and services are modelled as their own container or system (MOD-02); an element has one parent. The built UI (`static/`) is committed.

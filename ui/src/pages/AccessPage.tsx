@@ -320,7 +320,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
         <details className="access-legend" open data-testid="access-legend">
           <summary>How to read this</summary>
           <p className="small">
-            Rows are the people and containers of your model, not dp's own roles. C creates, R reads, U updates and D deletes the data of the column, as the lines of the model say. Letters in normal
+            Rows are the people and containers of your model, not dP's own roles. C creates, R reads, U updates and D deletes the data of the column, as the lines of the model say. Letters in normal
             type are on the row's own lines. Greyed letters mean <strong>can reach</strong>: the row can get there by following lines, which says what the path allows, not what the role may do. A line
             to a whole software system counts only that system's own lines; draw lines to its containers to see further. A cell marked "old write" has letters from a write whose letters were never
             chosen.
@@ -332,7 +332,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
                   <a href={peopleLink("roles", project)} data-testid="access-link-people">
                     People and permissions
                   </a>{" "}
-                  for dp's own roles ·{" "}
+                  for dP's own roles ·{" "}
                 </>
               )}
               <a href="#/catalog" data-testid="access-link-data">

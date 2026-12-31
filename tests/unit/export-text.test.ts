@@ -52,7 +52,7 @@ const plain = firstChoices("main");
 const facts = async (dir: string, o: Partial<ExportOptions> = {}): Promise<ExportFacts> => factsOf((await runOneFile(dir, o)).report);
 const hiding = [...presetRoles(), GUEST];
 
-describe("what is asked of dp", () => {
+describe("what is asked of dP", () => {
   it("starts as the command does: the main model with nothing added or left out, also while a draft is on screen; a git version on screen is the one to start with", () => {
     expect(plain).toEqual({ version: "main", typed: null, role: "", with: [], without: [], date: "" });
     expect(firstChoices("draft:later")).toEqual(plain);
@@ -139,7 +139,7 @@ describe("when a role is asked for", () => {
     other: false,
   };
 
-  it("is told from the sentence that dp has for each reason, and from no other", async () => {
+  it("is told from the sentence that dP has for each reason, and from no other", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { dir } = await smallProject();
     const c = served(dir);
@@ -173,7 +173,7 @@ describe("when a role is asked for", () => {
     expect(asksForRole(await refused({ version: "ref:nowhere" }))).toBe(false);
   });
 
-  it("not for what dp says of who asks, of the page that waits, or of a field", async () => {
+  it("not for what dP says of who asks, of the page that waits, or of a field", async () => {
     const { dir } = await smallProject();
     const c = served(dir);
     const others = [
@@ -192,7 +192,7 @@ describe("when a role is asked for", () => {
 });
 
 describe("the choices in words", () => {
-  it("offer what an export can hold now, which dp takes, and not what is not available yet, which dp refuses", async () => {
+  it("offer what an export can hold now, which dP takes, and not what is not available yet, which dP refuses", async () => {
     expect([...CAN_ADD, ...EXPORT_NOT_YET].sort()).toEqual([...EXPORT_WITH].sort());
     expect(CAN_ADD).toEqual(["attachments", "checklist", "metrics"]);
     const { dir } = await smallProject();

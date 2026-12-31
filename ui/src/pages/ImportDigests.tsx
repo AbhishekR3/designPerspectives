@@ -100,7 +100,7 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
       {state.model.ref !== "main" && <p className="small">{text.OF_MAIN}</p>}
       {error !== null && (
         <p key={failed} className="error-text" role="alert" data-testid="digests-error">
-          dp could not look at the digests: {error}
+          dP could not look at the digests: {error}
         </p>
       )}
       {!data && error === null && (

@@ -95,5 +95,5 @@ export function extOf(p: string): string {
 /** Why files with extension `ext` are never opened (a sentence), or null. */
 export function neverReason(ext: string): string | null {
   const why = NEVER_WHY.get(ext.toLowerCase());
-  return why ? `dp never opens .${ext.toLowerCase()} files: ${why}.` : null;
+  return why ? `dP never opens .${ext.toLowerCase()} files: ${why}.` : null;
 }

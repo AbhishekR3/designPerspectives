@@ -15,7 +15,7 @@ ownGitWorld();
 const KEY = "a fixed test key";
 const TOKEN = "glpat-PLANTEDsecretVALUE1234567890";
 const keys = fixedKey(KEY);
-const CHOOSE = 'Choose "deploy" for a project\'s remote first: dp sends a stored token only to the address it was chosen for.';
+const CHOOSE = 'Choose "deploy" for a project\'s remote first: dP sends a stored token only to the address it was chosen for.';
 
 const accept = async (root: string, address: string, credential: string | null, store: CredentialStore) =>
   expect(await acceptRemote(root, { address, credential, hostOf: (name) => store.forGit(name)?.host ?? null, terminal: true, who: "a test" })).toBeNull();
@@ -70,7 +70,7 @@ describe("Test connection for a git token, against a server", () => {
     const c = client(dir, { keys });
     expect((await c.post("/api/credentials/deploy/test")).json()).toMatchObject({
       result: "works",
-      reason: "The server answered without asking dp for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.",
+      reason: "The server answered without asking dP for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.",
       saved: false,
     });
     expect(server.requests.length).toBeGreaterThan(0);

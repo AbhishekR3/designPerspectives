@@ -77,7 +77,7 @@ describe("PUT /api/attachments/open-types", () => {
     expect(fs.readFileSync(listFile(s.dir), "utf-8")).toBe(openTypesText([]));
   });
 
-  it("refuses a type dp never opens, a name that is not an extension, a list that is not one, more than the most, and other fields", async () => {
+  it("refuses a type dP never opens, a name that is not an extension, a list that is not one, more than the most, and other fields", async () => {
     const s = setup();
     expect(await detail(s.save(["drawio", "sh"]), 422)).toBe(neverReason("sh"));
     expect(await detail(s.save([".HTML"]), 422)).toBe(neverReason("html"));
@@ -130,12 +130,12 @@ describe("PUT /api/attachments/open-types", () => {
 });
 
 describe("what counts on this computer", () => {
-  it("a list dp did not write here is ignored, and says so; saving it here makes it count; a change by hand undoes that", async () => {
+  it("a list dP did not write here is ignored, and says so; saving it here makes it count; a change by hand undoes that", async () => {
     const s = setup();
     fs.mkdirSync(path.join(s.dir, ".dp"), { recursive: true });
     fs.writeFileSync(listFile(s.dir), openTypesText(["drawio"]));
     expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual({ ...DEFAULT, added: ["drawio"], accepted: false, problem: NOT_SET_HERE });
-    expect(NOT_SET_HERE).toBe("The added open types in .dp/open-types.json were not set on this computer, so dp ignores them. Save the list here to use them.");
+    expect(NOT_SET_HERE).toBe("The added open types in .dp/open-types.json were not set on this computer, so dP ignores them. Save the list here to use them.");
     await ok(s.save(["drawio"]));
     expect(list(await ok(s.base.get("/api/attachments/open-types")))).toMatchObject({ added: ["drawio"], accepted: true, problem: null });
     fs.writeFileSync(listFile(s.dir), openTypesText(["drawio", "vsdx"]));
@@ -162,7 +162,7 @@ describe("what counts on this computer", () => {
     fs.chmodSync(recordFile(), 0o644);
     const state = list(await ok(s.base.get("/api/attachments/open-types")));
     expect(state).toMatchObject({ added: ["drawio"], accepted: false });
-    expect(state.problem).toBe(`dp ignores the added open types: ${recordFile()} can be read or written by other accounts; dp will not use it. Run \`chmod 600 ${recordFile()}\`.`);
+    expect(state.problem).toBe(`dP ignores the added open types: ${recordFile()} can be read or written by other accounts; dP will not use it. Run \`chmod 600 ${recordFile()}\`.`);
     expect(await detail(s.save(["vsdx"]), 422)).toMatch(/can be read or written by other accounts/);
     expect(fs.readFileSync(listFile(s.dir), "utf-8")).toBe(before);
     expect(mode(recordFile())).toBe(0o644);
@@ -171,7 +171,7 @@ describe("what counts on this computer", () => {
     const real = recordFile() + ".real";
     fs.renameSync(recordFile(), real);
     fs.symlinkSync(real, recordFile());
-    expect(list(await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is a symbolic link; dp only uses a plain file it made\.$/);
+    expect(list(await ok(s.base.get("/api/attachments/open-types"))).problem).toMatch(/is a symbolic link; dP only uses a plain file it made\.$/);
     expect(await detail(s.save(["vsdx"]), 422)).toMatch(/is a symbolic link/);
     expect(fs.lstatSync(recordFile()).isSymbolicLink()).toBe(true);
 
@@ -189,9 +189,9 @@ describe("what counts on this computer", () => {
     fs.writeFileSync(target, openTypesText(["drawio"]));
     fs.mkdirSync(path.join(s.dir, ".dp"), { recursive: true });
     fs.symlinkSync(target, listFile(s.dir));
-    const unusable = (why: string) => ({ ...DEFAULT, added: [], accepted: false, problem: `.dp/open-types.json cannot be used (${why}), so dp ignores it. Save the list here to replace it.` });
+    const unusable = (why: string) => ({ ...DEFAULT, added: [], accepted: false, problem: `.dp/open-types.json cannot be used (${why}), so dP ignores it. Save the list here to replace it.` });
     expect(list(await ok(s.base.get("/api/attachments/open-types")))).toEqual(unusable("it is not a plain file: a link or a folder"));
-    expect(await detail(s.save(["vsdx"]), 422)).toBe(".dp/open-types.json is a link or a folder; dp does not write through it.");
+    expect(await detail(s.save(["vsdx"]), 422)).toBe(".dp/open-types.json is a link or a folder; dP does not write through it.");
     expect(fs.readFileSync(target, "utf-8")).toBe(openTypesText(["drawio"]));
     fs.rmSync(listFile(s.dir));
     for (const [text, why] of [
@@ -199,7 +199,7 @@ describe("what counts on this computer", () => {
       ['{"added": ["drawio"], "builtIn": ["exe"]}', 'it must be {"added": [...]}'],
       ['{"added": "drawio"}', 'it must be {"added": [...]}'],
       ['{"added": [1]}', "an entry is not text"],
-      ['{"added": ["exe"]}', "dp never opens .exe files: programs, installers, packages, libraries and plug-ins start or install a program"],
+      ['{"added": ["exe"]}', "dP never opens .exe files: programs, installers, packages, libraries and plug-ins start or install a program"],
       ['{"added": ["Draw.IO"]}', '"Draw.IO" is not a file extension: use 1 to 16 lower-case letters and digits, without the dot'],
     ] as const) {
       fs.writeFileSync(listFile(s.dir), text);

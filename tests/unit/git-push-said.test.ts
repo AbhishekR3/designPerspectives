@@ -162,7 +162,7 @@ describe("a server that answers in its own way", () => {
     expect(answer.reason + (answer.output ?? "")).not.toMatch(CODES);
   });
 
-  it("nothing said of the branch, or of another one only: dp asks what is there, and does not call it pushed", async () => {
+  it("nothing said of the branch, or of another one only: dP asks what is there, and does not call it pushed", async () => {
     for (const lines of [["unpack ok\n"], ["unpack ok\n", "ok refs/heads/other\n"]]) {
       const { dir, server } = await answering(lines);
       const answer = no(await push(local(dir)));

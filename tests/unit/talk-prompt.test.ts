@@ -107,7 +107,7 @@ describe("what was said before", () => {
     expect(left(null)).toEqual(["A file's."]);
   });
 
-  it("sends nothing that BMO wrote when dp cannot tell what is closed, and what the person typed all the same", () => {
+  it("sends nothing that BMO wrote when dP cannot tell what is closed, and what the person typed all the same", () => {
     const b = saidBlocks(talk({ told: [said("Why?", { picked: "One", typed: "It is old." })], kept: [{ round: "The API", text: "Kept." }], asked: ["Why?", "Who?"] }), "all");
     expect(texts(b.told)).toMatch(/The person said: "It is old\."/);
     expect(JSON.stringify([b.told, b.earlier])).not.toMatch(/Why\?|One|Kept|Who\?|The API/);
@@ -133,7 +133,7 @@ describe("what was said before", () => {
 });
 
 describe("the prompt of a round", () => {
-  it("is about one part, by the kind of it, ends with dp's own block, and holds nothing outside the blocks that a person or the repository wrote", () => {
+  it("is about one part, by the kind of it, ends with dP's own block, and holds nothing outside the blocks that a person or the repository wrote", () => {
     const e = env();
     const t = talk({ cap: 5, told: [said("Zebra question?", { typed: "Zebra answer." })], kept: [{ round: "The API", text: "Zebra kept." }] });
     for (const [element, id] of [
@@ -298,8 +298,8 @@ describe("what people wrote in the guided import", () => {
     const closed = told();
     fs.writeFileSync(intakePath(closed.project.root), "not JSON");
     for (const [e, reason] of [
-      [broken, "dp could not read it"],
-      [closed, "dp cannot tell which files are closed"],
+      [broken, "dP could not read it"],
+      [closed, "dP cannot tell which files are closed"],
     ] as const) {
       const { in: b, leftOut } = round(e, PAY);
       expect(b).not.toHaveProperty(NAME);
@@ -320,7 +320,7 @@ describe("what people wrote in the guided import", () => {
   });
 });
 
-describe("the selectors dp stores", () => {
+describe("the selectors dP stores", () => {
   const stored =
     (t: unknown, more: object = {}) =>
     () =>

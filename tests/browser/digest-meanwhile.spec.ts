@@ -140,7 +140,7 @@ test("a second press on Discard does not go to Remove, which comes into its plac
   await expect(page.getByTestId("dialog")).toContainText("Remove the summary of Payments Service?");
 });
 
-test("the sheet shows at once what accepting would replace, also when dp cannot look at the digest again", async ({ page, server }) => {
+test("the sheet shows at once what accepting would replace, also when dP cannot look at the digest again", async ({ page, server }) => {
   await buildAll(server);
   accept(server, "event-publisher", "The text of a colleague.");
   change(server, "export function twice() {}");
@@ -216,7 +216,7 @@ for (const [way, what] of [
     }
   });
 
-test("a part that dp refuses, or whose answer is not kept, comes once in a round, and the list looks again", async ({ page, server }) => {
+test("a part that dP refuses, or whose answer is not kept, comes once in a round, and the list looks again", async ({ page, server }) => {
   await buildAll(server);
   await acceptAllBut(server, "payments-service", "event-publisher", "statement-job");
   await openDigests(page);
@@ -240,7 +240,7 @@ test("a part that dp refuses, or whose answer is not kept, comes once in a round
   await expect(button(page, "next")).toHaveCount(0);
 });
 
-test("two parts that dp refuses do not take turns for ever, also while the list still calls them up to date", async ({ page, server }) => {
+test("two parts that dP refuses do not take turns for ever, also while the list still calls them up to date", async ({ page, server }) => {
   await buildAll(server);
   await acceptAllBut(server, "payments-service", "event-publisher");
   await openDigests(page);
@@ -260,21 +260,21 @@ test("two parts that dp refuses do not take turns for ever, also while the list 
   await expect(at.row(page, "payments-service")).toHaveAttribute("data-state", "changed");
 });
 
-test("where dp has not checked every part, none left is not said as if it had", async ({ page, server }) => {
+test("where dP has not checked every part, none left is not said as if it had", async ({ page, server }) => {
   await buildAll(server);
   await acceptAllBut(server, "payments-service", "statement-job");
   await page.route(
     (u) => u.pathname === "/api/digests",
     async (route) => {
       const json = (await (await fetch(route.request().url())).json()) as DigestsResponse;
-      const rows = json.rows.map((r) => (r.id === "statement-job" ? { ...r, state: "not-checked", why: "dp did not get to it." } : r));
+      const rows = json.rows.map((r) => (r.id === "statement-job" ? { ...r, state: "not-checked", why: "dP did not get to it." } : r));
       await route.fulfill({ json: { ...json, notChecked: 1, rows } });
     },
   );
   await openDigests(page);
   await askFor(page, "payments-service");
   await send(page);
-  await expect(page.getByTestId("digest-none-left")).toHaveText("dp has not checked 1 part yet, so there may be more to ask about. Close this and press “Look again”.");
+  await expect(page.getByTestId("digest-none-left")).toHaveText("dP has not checked 1 part yet, so there may be more to ask about. Close this and press “Look again”.");
 });
 
 test("an open digest is read again when a build ends", async ({ page, server }) => {
@@ -333,7 +333,7 @@ test("a build that ends while a summary is accepted does not bring it back as on
   await expect(dialog(page).getByTestId("digest-proposal")).toHaveCount(0);
 });
 
-test("with a draft on screen, dp looks again when main changes", async ({ page, server }) => {
+test("with a draft on screen, dP looks again when main changes", async ({ page, server }) => {
   await buildAll(server);
   const { json: draft } = await callAs(server, "architect", "POST", "/drafts", { body: { title: "Try" } });
   await openDigests(page);

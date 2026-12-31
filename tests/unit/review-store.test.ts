@@ -44,7 +44,7 @@ describe("the Design review list", () => {
     expect(REVIEW_LIST.map((p) => (p.rule === undefined ? [p.topic, p.text] : [p.topic, p.text, p.rule]))).toEqual(APPROVED);
   });
 
-  it("names each row by a key of its own, and says where to look for each one dp has no check for", () => {
+  it("names each row by a key of its own, and says where to look for each one dP has no check for", () => {
     expect(new Set(REVIEW_LIST.map((p) => p.key)).size).toBe(12);
     for (const p of REVIEW_LIST) if (p.rule === undefined) expect(p.look, p.key).toBeTruthy();
     expect(listRows()).toEqual(REVIEW_LIST.map(({ key, text }) => ({ text, from: { type: "list", id: key } })));
@@ -245,14 +245,14 @@ describe("clearing and deleting", () => {
     }
   });
 
-  it("Clear done leaves an item whose review dp cannot read; by itself it can be deleted, as an ordinary item", async () => {
+  it("Clear done leaves an item whose review dP cannot read; by itself it can be deleted, as an ordinary item", async () => {
     const dir = projectOf(LOOP);
     const c = client(dir);
-    const base = { id: "k-0000000001", kind: "task", section: "Design reviews", text: "Of a newer dp", status: "done", source: "starter", author: "A", at: AT };
+    const base = { id: "k-0000000001", kind: "task", section: "Design reviews", text: "Of a newer dP", status: "done", source: "starter", author: "A", at: AT };
     putItem(dir, { ...base, review: { id: "r-new-kind", scope: { type: "team", id: "x" } } });
     putItem(dir, { ...base, id: "k-0000000002", text: "Plain" });
     const after = await ok(c.post("/api/checklist/clear", { status: "done" }));
-    expect(after.items.map((i: ChecklistItem) => i.text)).toEqual(["Of a newer dp"]);
+    expect(after.items.map((i: ChecklistItem) => i.text)).toEqual(["Of a newer dP"]);
     await ok(c.delete("/api/checklist/k-0000000001"));
     expect((await ok(c.get("/api/checklist"))).items).toEqual([]);
   });
@@ -364,7 +364,7 @@ describe("item files", () => {
     store.update(id, item.review ? { answer: item.answer ?? "" } : { section: item.section }, "Zoe");
   };
 
-  it("those of an older dp load and are saved byte for byte, the ones dp ships too", () => {
+  it("those of an older dP load and are saved byte for byte, the ones dP ships too", () => {
     const root = path.join(__dirname, "..", "..");
     const shipped = [path.join(root, "demo"), path.join(root, "tests", "fixtures", "compat")].flatMap((folder) =>
       fs
@@ -409,7 +409,7 @@ describe("item files", () => {
     id: "k-00000000aa",
     kind: "task",
     section: "Design reviews",
-    text: "A row of a newer dp",
+    text: "A row of a newer dP",
     status: "done",
     source: "starter",
     review: {
@@ -430,7 +430,7 @@ describe("item files", () => {
     links: [{ b: 1, a: 2 }],
   };
 
-  it("fields, sources and verdicts of a newer dp are kept through a save, and a word it does not know shows as it is", () => {
+  it("fields, sources and verdicts of a newer dP are kept through a save, and a word it does not know shows as it is", () => {
     const dir = tmpDir();
     putItem(dir, NEWER);
     const before = bytes(dir, NEWER.id);
@@ -453,7 +453,7 @@ describe("item files", () => {
     expect(bytes(dir, plain.id)).toBe(old);
   });
 
-  it("the API sends none of the fields dp does not know", async () => {
+  it("the API sends none of the fields dP does not know", async () => {
     const dir = projectOf(LOOP);
     putItem(dir, { ...NEWER, review: { ...(NEWER.review as Obj), draft: undefined } }); // of the main model, so it can be changed here
     putItem(dir, { ...OLD[0], priority: "high" });
@@ -471,7 +471,7 @@ describe("item files", () => {
     for (const word of ["confidence", "links", "proposed", "parts", "hash", "priority", "secretPlan", "reviewExtra", '"extra"']) expect(text, word).not.toContain(word);
   });
 
-  it("an item whose review dp cannot read is an ordinary one: no review shows, no verdict counts, and the file keeps both", () => {
+  it("an item whose review dP cannot read is an ordinary one: no review shows, no verdict counts, and the file keeps both", () => {
     const from = { type: "rule", id: "x" };
     const damaged: unknown[] = [
       "r-0123456789",
@@ -567,7 +567,7 @@ describe("a write that fails", () => {
     }
   });
 
-  it("an earlier dp's checklist that cannot be read stops a review before anything is written", async () => {
+  it("an earlier dP's checklist that cannot be read stops a review before anything is written", async () => {
     const dir = projectOf(LOOP);
     fs.writeFileSync(`${checklistPath(dir)}.json`, "not json");
     const before = filesIn(dir);
@@ -623,7 +623,7 @@ describe("the limits", () => {
 
 // ------------------------------------------------------------------ the earlier single file
 
-describe("the single file of an earlier dp", () => {
+describe("the single file of an earlier dP", () => {
   it("is split by the first review, and its items stay as they were", () => {
     const dir = tmpDir();
     fs.mkdirSync(path.join(dir, "architecture"));

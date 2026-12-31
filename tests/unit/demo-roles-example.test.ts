@@ -26,7 +26,7 @@ const boxes = async (c: Client, key: string): Promise<string[]> => (await ok(c.g
 const PLANNED = ["analytics-platform", "mobile-app"];
 
 describe("the example role file of the demo", () => {
-  it("holds the presets as they are and Partner, and is written as dp writes a role file", () => {
+  it("holds the presets as they are and Partner, and is written as dP writes a role file", () => {
     const text = fs.readFileSync(EXAMPLE, "utf-8");
     const roles = parseRolesText(text);
     expect(roles.slice(0, -1)).toEqual(presetRoles());

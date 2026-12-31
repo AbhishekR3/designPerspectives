@@ -444,7 +444,7 @@ function SuggestFiles({
         className="ghost tiny"
         onClick={() => void ask()}
         disabled={asking}
-        title="dp looks at this element's files and suggests main files; nothing is sent anywhere"
+        title="dP looks at this element's files and suggests main files; nothing is sent anywhere"
         data-testid="key-code-suggest"
       >
         {got ? "Suggest files again" : "Suggest files"}
@@ -453,18 +453,18 @@ function SuggestFiles({
         {asking && <p className="muted small">Looking at the files…</p>}
         {failed && (
           <p className="small key-code-warn" data-testid="key-code-suggest-failed">
-            dp could not suggest files: {failed}
+            dP could not suggest files: {failed}
           </p>
         )}
         {got && !asking && open.length === 0 && (
           <p className="muted small" data-testid="key-code-no-hints">
-            dp has no other file to suggest.
+            dP has no other file to suggest.
           </p>
         )}
       </div>
-      {open.length > 0 && <h4 className="small">dp suggests these files</h4>}
+      {open.length > 0 && <h4 className="small">dP suggests these files</h4>}
       {open.length > 0 && (
-        <ul className="key-code-list" aria-label="Files dp suggests as key code">
+        <ul className="key-code-list" aria-label="Files dP suggests as key code">
           {open.map((h) => (
             <li key={h.path} className="key-code-row" data-testid="key-code-hint">
               <div className="key-code-main">
@@ -475,7 +475,7 @@ function SuggestFiles({
                   type="button"
                   className="ghost tiny"
                   onClick={() => void onPin({ path: h.path })}
-                  aria-label={`Pin file ${h.path}, suggested by dp`}
+                  aria-label={`Pin file ${h.path}, suggested by dP`}
                   disabled={busy}
                   data-testid="key-code-pin-hint"
                 >

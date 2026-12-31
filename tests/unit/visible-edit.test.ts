@@ -216,7 +216,7 @@ describe("a change of what is seen", () => {
     expect(by["0005"]).toMatchObject({ status: "superseded", supersededBy: ["0003"] });
   });
 
-  it("leaves alone what dp shows nobody", () => {
+  it("leaves alone what dP shows nobody", () => {
     const p = byHand(shop(), (ws, sc) => {
       ws.model.deploymentNodes = [{ id: "n1", name: "Server room" }];
       ws.views.configuration = { theme: "x" };

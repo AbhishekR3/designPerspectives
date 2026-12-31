@@ -184,7 +184,7 @@ describe("a text that rests on closed files alone", () => {
     expect(both(at("api/vault/a.ts"), said("f2", "f99"))).toEqual({ before: text, after: [] });
   });
 
-  it("is nothing dp finds new either when main has its ID by now for something of another kind", () => {
+  it("is nothing dP finds new either when main has its ID by now for something of another kind", () => {
     const o = { model: modelOf(shop, outside("safe", { name: "Safe" })) };
     const found = (closed: boolean): string[] => {
       const inputs = c2({ ...o, ...(closed ? { intake: (x: Intake) => void x.mustNotOpen.push("api/vault/") } : {}) }).inputs();

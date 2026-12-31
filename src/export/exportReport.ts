@@ -550,7 +550,7 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
     ...rowsOf(missing, "NOT in the export, this version does not hold it (missing)"),
     ...rowsOf(
       all.filter((hash) => changed.has(hash)),
-      "NOT in the export, it is no longer the file that was attached (changed outside dp, or by git: line endings, Git LFS)",
+      "NOT in the export, it is no longer the file that was attached (changed outside dP, or by git: line endings, Git LFS)",
     ),
     ...rowsOf(
       all.filter((hash) => held.has(hash)),
@@ -561,7 +561,7 @@ function attachedPart(listed: readonly AttachmentRef[], attached: AttachedFiles 
   const says = held.size
     ? {
         about:
-          "The files are in the export as they are. dp cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken.",
+          "The files are in the export as they are. dP cannot look inside images, PDF files and Office files: open those yourself before you pass the export on. A photo can carry where and when it was taken.",
         stays: "It does not change what is inside a file.",
       }
     : { about: "None of the files is in the export." };
@@ -641,7 +641,7 @@ function audienceLines({ role, seen }: Pick<ReportInput, "role" | "seen">): stri
   );
   const nothing = matchesNothing(real.workspace, role.rule.cannotSee);
   if (nothing.length) out.push(`Matches nothing in this version, so it leaves nothing out: ${nothing.join(", ")}.`);
-  out.push("dp leaves out objects, not words: a comment, a note or a document in which somebody wrote about them stays as it is.", "People who have the repository can still read every file in it.");
+  out.push("dP leaves out objects, not words: a comment, a note or a document in which somebody wrote about them stays as it is.", "People who have the repository can still read every file in it.");
   return out;
 }
 

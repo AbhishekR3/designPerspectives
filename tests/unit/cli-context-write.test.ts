@@ -34,7 +34,7 @@ describe("dp context --write", { timeout: 90_000 }, () => {
     fs.appendFileSync(fileOf(dir), "Ours.\n");
     const changed = dp(dir, "--write");
     expect([changed.status, changed.stdout]).toEqual([CONTEXT_EXIT.refused, ""]);
-    expect(changed.stderr).toContain("somebody changed the file since dp wrote it");
+    expect(changed.stderr).toContain("somebody changed the file since dP wrote it");
     expect(read(fileOf(dir))).toMatch(/Ours\.\n$/);
   });
 
@@ -114,7 +114,7 @@ describe("dp context --write", { timeout: 90_000 }, () => {
     expect(read(apart)).toContain("The vault");
   });
 
-  it("judges code paths by the folder of --code-root, and by dp's own list of dot paths, which is the same on every computer", async () => {
+  it("judges code paths by the folder of --code-root, and by dP's own list of dot paths, which is the same on every computer", async () => {
     const p = shop((ws, sc) => ops.updateElement(ws, sc, "web", { codePaths: ["pages"] }));
     const code = tmpDir();
     // There the pages are a link into a folder that the intake closes.

@@ -267,7 +267,7 @@ function ScanFirst({ button, codeOff }: { button: ReactNode; codeOff: string | u
   return (
     <section className="iv-card" data-testid="iv-scan-first">
       <h2 className="iv-question" tabIndex={-1} ref={head}>
-        First dp reads the code.
+        First dP reads the code.
       </h2>
       <p>It reads files only, with no LLM and no network.</p>
       {codeOff && (

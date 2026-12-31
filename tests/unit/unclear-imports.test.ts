@@ -231,23 +231,23 @@ describe("the coding plan", () => {
     const item = plan(before, after, memory(texts)).items.find((i) => i.kind === "connect" || i.kind === "disconnect");
     return item && [item.status, item.evidence];
   };
-  const byHand = (why: string) => ["manual", `Check by hand: dp cannot tell whether the source's files import the destination's files (${why}).`];
+  const byHand = (why: string) => ["manual", `Check by hand: dP cannot tell whether the source's files import the destination's files (${why}).`];
 
   it("a connection to make: done, open, or to check by hand with the reason", () => {
     expect(connection(apart, linked, ONE)).toEqual(["done", "a/main.py imports b/k/m.py"]);
     expect(connection(apart, linked, NONE)).toEqual(["open", "No import from the source's files to the destination's files yet"]);
     expect(connection(apart, linked, SEVERAL)).toEqual(byHand("an import in a/main.py, line 1, matches 2 files"));
-    expect(connection(apart, linked, LONG)).toEqual(byHand("a/main.py: it has more imports than dp reads, or code on a very long line"));
+    expect(connection(apart, linked, LONG)).toEqual(byHand("a/main.py: it has more imports than dP reads, or code on a very long line"));
     expect(connection(apart, linked, { "a/main.swift": "import B", "b/k/m.py": "" })?.[0]).toBe("manual");
     // No code at one end yet: there is nothing that could be unclear.
     expect(connection(apart, linked, { "a/main.py": "import k.m" })?.[0]).toBe("open");
   });
 
-  it("a connection to take away: never done when dp cannot tell", () => {
+  it("a connection to take away: never done when dP cannot tell", () => {
     expect(connection(linked, apart, NONE)).toEqual(["done", "No imports left"]);
     expect(connection(linked, apart, ONE)).toEqual(["open", "Still imported: a/main.py → b/k/m.py"]);
     expect(connection(linked, apart, SEVERAL)).toEqual(byHand("an import in a/main.py, line 1, matches 2 files"));
-    expect(connection(linked, apart, LONG)).toEqual(byHand("a/main.py: it has more imports than dp reads, or code on a very long line"));
+    expect(connection(linked, apart, LONG)).toEqual(byHand("a/main.py: it has more imports than dP reads, or code on a very long line"));
     expect(connection(linked, apart, { "b/k/m.py": "" })?.[0]).toBe("done");
   });
 
@@ -308,7 +308,7 @@ describe("the coding plan", () => {
     expect(p.items.filter((i) => i.auto).map((i) => i.status)).toEqual(["manual", "manual", "done"]);
     const text = planMarkdown(p);
     expect(text.split(CODE_COVERAGE)).toHaveLength(2);
-    expect(text.split("  - _Check by hand: dp cannot tell")).toHaveLength(3);
+    expect(text.split("  - _Check by hand: dP cannot tell")).toHaveLength(3);
     expect(code.listed).toBe(1);
     // No connection that dp checks: nothing to say about imports.
     expect(planMarkdown(plan(apart, model({ ...PATHS, d: ["d"] }), memory(SEVERAL)))).not.toContain(CODE_COVERAGE);
@@ -324,7 +324,7 @@ describe("the check of an import file", () => {
   });
   const warnings = (f: ImportFile, code: CodeSource) => checkImport(f, model({}), code).warnings.map((w) => w.message);
 
-  it("no warning about a relationship whose import dp cannot tell", () => {
+  it("no warning about a relationship whose import dP cannot tell", () => {
     expect(warnings(file([["a", "b"]]), memory(NONE))).toEqual(['No import from the code of "New a" to the code of "New b" was found; check the relationship and its direction.']);
     for (const unclear of [SEVERAL, LONG]) expect(warnings(file([["a", "b"]]), memory(unclear))).toEqual([]);
   });
@@ -350,7 +350,7 @@ describe("the check of an import file", () => {
 });
 
 describe("the review level", () => {
-  it("makes no check of an import that dp cannot tell", () => {
+  it("makes no check of an import that dP cannot tell", () => {
     const edge = { source: "a", target: "b", sourcePaths: ["a"], targetPaths: ["b"] };
     const checks = (texts: Texts) =>
       reviewLevel({ kind: "relationship", name: "Uses", evidence: [], codePaths: [], edge }, null, memory(texts))

@@ -146,7 +146,7 @@ describe("what a repository can bring to make the work large", () => {
     fs.writeFileSync(path.join(digests, "x.json"), JSON.stringify(Array.from({ length: 150_000 }, (_, n) => ({ n }))));
     for (let n = 0; n < 250; n++) fs.linkSync(path.join(digests, "x.json"), path.join(digests, `x${n}.json`));
     const opened = vi.spyOn(fs, "openSync");
-    expect((await longestHold("look at files dp does not know", () => digestStates(project))).gone).toEqual([]);
+    expect((await longestHold("look at files dP does not know", () => digestStates(project))).gone).toEqual([]);
     const read = opened.mock.calls.filter(([file]) => /\/x\d*\.json$/.test(String(file))).length;
     opened.mockRestore();
     expect(read).toBeGreaterThan(0);

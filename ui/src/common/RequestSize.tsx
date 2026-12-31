@@ -6,7 +6,7 @@ import type { BmoPreview, BmoWindowSource } from "../types";
 export const WINDOW_SOURCE: Record<BmoWindowSource, string> = {
   typed: "set in the BMO settings",
   reported: "reported by Ollama",
-  table: "from dp's table of known models",
+  table: "from dP's table of known models",
 };
 
 const n = (v: number): string => v.toLocaleString("en-US");

@@ -51,7 +51,7 @@ describe("commit on apply", () => {
     expect(fs.readFileSync(file, "utf-8")).toBe(ON);
   });
 
-  it("is forgotten when dp makes a new project in the folder: the file is the same in every project", () => {
+  it("is forgotten when dP makes a new project in the folder: the file is the same in every project", () => {
     const dir = path.join(tmpDir(), "shop");
     initProject(dir);
     setCommitsOnApply(dir, true);
@@ -63,7 +63,7 @@ describe("commit on apply", () => {
     expect(onApplySetting(dir)).toBe("ignored");
   });
 
-  it("is forgotten when dp makes the demo hub's projects and its catalog again, and stays for one that is still there", () => {
+  it("is forgotten when dP makes the demo hub's projects and its catalog again, and stays for one that is still there", () => {
     const hub = path.join(tmpDir(), "hub");
     copyDemoHub(hub);
     const roots = ["onboarding", "payments", "catalog"].map((name) => path.join(hub, name));

@@ -284,13 +284,13 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   if (silent.length)
     reasons.push({
       rules: [rule],
-      reason: `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dp cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${named(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`,
+      reason: `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dP cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${named(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`,
       restsOn: resting(silent.map((r) => r.id)),
     });
   if (open.length)
     reasons.push({
       rules: [rule],
-      reason: `${plural(open.length, "line that is", "lines that are")} not encrypted ${open.length === 1 ? "goes" : "go"} to or from a box with sensitive data and ${open.length === 1 ? "has" : "have"} no data letters, so dp cannot tell whether that data goes over ${open.length === 1 ? "it" : "them"}: ${named(open)}. Choose the letters on ${open.length === 1 ? "it" : "them"}.`,
+      reason: `${plural(open.length, "line that is", "lines that are")} not encrypted ${open.length === 1 ? "goes" : "go"} to or from a box with sensitive data and ${open.length === 1 ? "has" : "have"} no data letters, so dP cannot tell whether that data goes over ${open.length === 1 ? "it" : "them"}: ${named(open)}. Choose the letters on ${open.length === 1 ? "it" : "them"}.`,
       // The sensitive data can be that of a part of the box.
       restsOn: restingAround(
         idx,

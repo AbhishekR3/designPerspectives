@@ -1,6 +1,6 @@
 # Planned features
 
-Features that are being thought through seriously and are meant to be built, but have no release version. Each entry says what exists today, what is missing and what is still open, so that someone new can pick one up. Loose ideas with no clear scope are not here. Anything with a release target is in a wave, not here: scheduling (which release or wave builds what) is in [waves/README.md](waves/README.md), together with the work that no feature entry covers. For what dp is for and what 1.0.0 contains see [product-vision.md](product-vision.md).
+Features that are being thought through seriously and are meant to be built, but have no release version. Each entry says what exists today, what is missing and what is still open, so that someone new can pick one up. Loose ideas with no clear scope are not here. Anything with a release target is in a wave, not here: scheduling (which release or wave builds what) is in [waves/README.md](waves/README.md), together with the work that no feature entry covers. For what dP is for and what 1.0.0 contains see [product-vision.md](product-vision.md).
 
 Status: **draft.** Planned features have no release version; an entry moves to a wave when it gets a release target. Nothing in this file is decided or built unless an entry says so.
 
@@ -33,7 +33,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | --------------------------------------- | ---------------------------------- | ------------------------------ |
 | PRO - Project, releases and sharing     | Sharing                            | A9, A26, A47                   |
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
-| PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
+| PRO - Project, releases and sharing     | How dP is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42, A44        |
 | MOD - Model and diagrams                | Look of a diagram                  | A50                            |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23 (built, Wave 32b)          |
@@ -71,8 +71,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A2 - 01
 
 - Status: Built (Wave 25a and Wave 25b). Nothing is left to do here.
-- Feature Information: BMO, the assistant, is on from the start, with `handoff` as the default backend, so that nothing is sent without a connected LLM and a previewed hash. dp asks for an LLM only when a feature that needs one is used, and shows a quiet line on the home page ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine. Every task, text tasks and chat included, can run through the person's own agent or chat: dp writes the prompt to a file (one question per file, earlier turns included), the agent answers, and dp reads the answer back, checks it and shows it. A status says which route is ready (`direct`, `handoff` or `none`). The setting is relabelled "Use an LLM" (COD-10).
-- Feature Value to this tool: BMO is a fundamental part of dp, so it should work from the first run. People who have an LLM subscription but no API credits can use it.
+- Feature Information: BMO, the assistant, is on from the start, with `handoff` as the default backend, so that nothing is sent without a connected LLM and a previewed hash. dP asks for an LLM only when a feature that needs one is used, and shows a quiet line on the home page ("BMO has no LLM yet: Connect"); there is no dialog, and "Not now" is remembered per machine. Every task, text tasks and chat included, can run through the person's own agent or chat: dP writes the prompt to a file (one question per file, earlier turns included), the agent answers, and dP reads the answer back, checks it and shows it. A status says which route is ready (`direct`, `handoff` or `none`). The setting is relabelled "Use an LLM" (COD-10).
+- Feature Value to this tool: BMO is a fundamental part of dP, so it should work from the first run. People who have an LLM subscription but no API credits can use it.
 - Current Implementation: Built in Wave 25a and Wave 25b.
   - `DEFAULT_SETTINGS.enabled` is `true` and the default backend is `handoff` (`src/assistant/settings.ts`). A run with no LLM connected is refused with "This needs an LLM: connect one".
   - Route status: `GET /api/bmo` answers `route` (`direct`, `handoff` or `none`) and `routeReady`; `dp bmo status` prints `route:`.
@@ -84,7 +84,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Built in Wave 25b: the backend `command` (`src/assistant/commandBackend.ts`, settings `command: {argv, timeoutSeconds}` in `src/assistant/settings.ts`) and the paste box (`src/assistant/pasteCheck.ts`, `ui/src/common/PasteBox.tsx`); see A4 and COD-08. No new route: the existing BMO routes take the command route (`POST /api/bmo/test` accepts `route: "command"`).
 - Proposal: [interpretation]
   1. Route status and ask on use: built (Wave 25a).
-  2. Handoff for the text tasks and chat: built (Wave 25a); the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A "copy the one line" button gives the agent its instruction. The paste box (built, Wave 25b): a pasted reply is checked at once and the failure is named (A4). The `command` backend (built, Wave 25b): dp runs the person's own agent program from a list of arguments (no shell, never built from model text), set by a person with the `bmo.settings` permission, from `dp bmo set --backend command --command-arg ARG --command-timeout N` or the BMO settings page; the safeguards are in COD-08 and the security model in [CONTRIBUTING.md](CONTRIBUTING.md#security-model).
+  2. Handoff for the text tasks and chat: built (Wave 25a); the prompt goes to a file, the person's own agent answers, and the answer is read back, checked by the task's validator and the hash in the manifest, and shown (a text answer is shown, not stored). A "copy the one line" button gives the agent its instruction. The paste box (built, Wave 25b): a pasted reply is checked at once and the failure is named (A4). The `command` backend (built, Wave 25b): dP runs the person's own agent program from a list of arguments (no shell, never built from model text), set by a person with the `bmo.settings` permission, from `dp bmo set --backend command --command-arg ARG --command-timeout N` or the BMO settings page; the safeguards are in COD-08 and the security model in [CONTRIBUTING.md](CONTRIBUTING.md#security-model).
   3. The setting label "Use an LLM" (COD-10): built.
 
   Validate with the unit and browser tests updated to the new default, plus one real handoff round trip.
@@ -93,7 +93,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: M to L.
   - Links: PRO-01, COD-02, COD-03, COD-08, COD-09, COD-10, COD-11.
   - Trade-offs: a subscription user with no API credits gets a working BMO. A "ready" label for a route that needs a copy-and-paste step may mislead. Text answers through a file are slower than a direct call.
-- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is built (`dp mcp`, PRO-12, [Wave 36](waves/wave-36-review.md)): there the person's own agent asks dp, and dp calls no LLM.
+- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is built (`dp mcp`, PRO-12, [Wave 36](waves/wave-36-review.md)): there the person's own agent asks dP, and dP calls no LLM.
 
 ---
 
@@ -109,7 +109,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - `Hub.removalPlan` and `Hub.removeProject` in `src/server/hub.ts`; the delete rules in `src/core/projectRemoval.ts`; routes `GET /api/hub/projects/:id/removal` and `DELETE /api/hub/projects/:id` (rules and refusals in HUB-05). Only a project entry with `"madeByDp": true` in `hub.json` can have its whole folder deleted.
   - A removed demo can be added again from New project ("Demo bank"). A project removed with its files kept is added back by adopting its folder.
   - Left as they are: the project's role assignments in the users file and its entries in `.dp/bmo.json` (harmless; picked up again if the ID is added again).
-- Proposal: [interpretation] Built as proposed, with these differences: the removal is `Hub.removeProject(id, {deleteFiles, expected})`; the routes are in `src/server/hub.ts`, not `src/server/auth.ts`; the dialog is `ui/src/pages/RemoveProjectDialog.tsx`, not part of `HomePage.tsx`; the delete guard is the "made by dp" flag and the exact-path check in HUB-05.
+- Proposal: [interpretation] Built as proposed, with these differences: the removal is `Hub.removeProject(id, {deleteFiles, expected})`; the routes are in `src/server/hub.ts`, not `src/server/auth.ts`; the dialog is `ui/src/pages/RemoveProjectDialog.tsx`, not part of `HomePage.tsx`; the delete guard is the "made by dP" flag and the exact-path check in HUB-05.
 - Technical Notes:
   - Size: M.
   - Links: HUB-01, HUB-04, HUB-05, HUB-07. HUB-05 states the built rules.
@@ -119,13 +119,13 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ---
 
-# A4 - Using an LLM subscription (copying between dp and a chat app)
+# A4 - Using an LLM subscription (copying between dP and a chat app)
 
 ## A4 - 01
 
 - Status: Partly built. The copy button (one line for the agent, Wave 25a), the paste box, the single-block prompt, the size against a chat app limit and the remembered chat app (Wave 25b) are built. The numbered parts are built (Wave 33: chat questions, imports of C2 and C3, label suggestions). An import prompt for an app that opens no files, with everything in its one text, is built in the guided import (Wave 15b). Not built: the smaller import for chat-only users, which has no wave.
-- Feature Information: Make it comfortable to use a paid LLM app (the Claude or OpenAI app or web page) as the model behind dp, with the person as the go-between and the text moved back and forth with as little effort as possible. Parts: one copy button for one block with the size shown against a limit the person can set; a prompt that asks for the answer in a single fenced block; a large prompt split into numbered parts that each fit; a paste box that checks the reply at once and says exactly what is wrong, so the person can paste that message back to the chat; dp remembers the chat app the person uses so the instructions match it; a smaller import for chat-only users (paste the digest, get the import file back in one reply). The limit shown against the copy button is the context window of the model (a typed value wins, else a local runtime reports it, else a short shipped table, else "limit not set").
-- Feature Value to this tool: Many people pay for an LLM app but not for API credits. They can use their own subscription with dp.
+- Feature Information: Make it comfortable to use a paid LLM app (the Claude or OpenAI app or web page) as the model behind dP, with the person as the go-between and the text moved back and forth with as little effort as possible. Parts: one copy button for one block with the size shown against a limit the person can set; a prompt that asks for the answer in a single fenced block; a large prompt split into numbered parts that each fit; a paste box that checks the reply at once and says exactly what is wrong, so the person can paste that message back to the chat; dP remembers the chat app the person uses so the instructions match it; a smaller import for chat-only users (paste the digest, get the import file back in one reply). The limit shown against the copy button is the context window of the model (a typed value wins, else a local runtime reports it, else a short shipped table, else "limit not set").
+- Feature Value to this tool: Many people pay for an LLM app but not for API credits. They can use their own subscription with dP.
 - Current Implementation: The file route works for agents that can read and write files, for every task, the chat included (Wave 25a). Built in Wave 25b for chat apps that cannot read files:
   - The paste box (`src/assistant/pasteCheck.ts` `checkPaste`, `ui/src/common/PasteBox.tsx`, used by the handoff steps and the Import page) names what is wrong with a reply: cut off, wrapped in prose (no JSON found), not valid JSON (line and column), several blocks, empty or too large. Prose around one valid block is accepted with a note. A result written for another prompt (the folder was rewritten) answers 409. Every failure gives a message to paste back to the chat app. The `prompt.md` wrapper asks a chat app for one fenced `json` block; the wrapper is not in the hash, so no template version changed.
   - The chat app limit (`dp.bmoChatLimit`) and the remembered kind of chat app, a coding agent or a chat app (`dp.bmoChatApp`), are kept in this browser; the size of the copy block is shown against the limit.
@@ -138,9 +138,9 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   |                     | Direct API                     | Subscription, through the person                            |
   | ------------------- | ------------------------------ | ----------------------------------------------------------- |
   | Cost                | Per token; a key and a balance | Included in the plan, within the plan's limits              |
-  | Setup in dp         | Credential, provider, model    | None                                                        |
-  | Who moves the text  | dp                             | The person, by copy and paste or by a file an agent reads   |
-  | Size limit          | Known (`runTokenLimit`)        | The chat app's limit is not known to dp                     |
+  | Setup in dP         | Credential, provider, model    | None                                                        |
+  | Who moves the text  | dP                             | The person, by copy and paste or by a file an agent reads   |
+  | Size limit          | Known (`runTokenLimit`)        | The chat app's limit is not known to dP                     |
   | Check of the result | Validator and manifest hash    | The same, after the person pastes it back                   |
   | How it fails        | An HTTP error                  | A reply that is cut off, wrapped in prose or not valid JSON |
 
@@ -150,7 +150,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: COD-02, COD-03, COD-08; entry A2.
   - Context limits (COD-08, COD-16): built (Wave 14a) are one window per model and, when it is known, the refusal of a prompt that does not fit and the smaller of the chat app limit and the window in the paste box. Built (Wave 33): a chat question, an import of C2 or C3 or the label suggestions that do not fit are split into previewed parts.
   - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt, except in the guided import, where a chat app can get the prompt of a direct run); how to keep a long import with a chat app going across several replies (the guided import, COD-17, asks the person and needs no replies; one reply of BMO adds suggestions to it).
-- Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dp, so it is the number the person types.
+- Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dP, so it is the number the person types.
 
 ---
 
@@ -175,16 +175,16 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Feature Value to this tool: In 1.0.0 an account is a user in the local users file of one project or hub, and people share a project through git. That fits a team that shares a folder or a server it runs itself. It does not fit people who are apart and want one service, or who want to work in one model at the same time.
 - Current Implementation: Only the local, self-hosted form.
   - Sign-in is optional and off by default. With no `.dp/users.json` every request has every permission (`src/server/auth.ts`). Passwords are scrypt hashes; sessions are in memory, end after 12 hours idle, and are lost on restart.
-  - dp binds to 127.0.0.1 by default. A non-loopback `--host` refuses to start unless users exist, or `--read-only` or `--insecure` is given. Passwords travel in clear text unless a TLS proxy is in front.
+  - dP binds to 127.0.0.1 by default. A non-loopback `--host` refuses to start unless users exist, or `--read-only` or `--insecure` is given. Passwords travel in clear text unless a TLS proxy is in front.
   - There is no hosted server, no sign-up, no password reset, no e-mail.
   - Sharing today is through git commits. The last write wins; the server reloads when a file changes on disk (`Project.reloadIfChanged`, `src/core/project.ts`) and the UI polls a revision tag. Undo and redo are per server process (`undoStack`), so one person can undo another's edit. There is no live push channel and no presence. Comments are kept apart behind one module (`src/core/comments.ts`), which would let them go live first.
-- Proposal: [interpretation] Do not build accounts of our own first. Offer sign-in through a standard identity protocol (OpenID Connect) to the self-hosted server, so a team can put dp behind its own provider. Decide after that whether dp is ever offered as a hosted service. For collaboration the order is: live comments and "someone changed this", then presence, then merged edits with per-person undo. Validate the sign-in step with a test provider in automated tests and one real provider by hand; validate collaboration with two browsers on one project and a test of conflicting edits to one element.
+- Proposal: [interpretation] Do not build accounts of our own first. Offer sign-in through a standard identity protocol (OpenID Connect) to the self-hosted server, so a team can put dP behind its own provider. Decide after that whether dP is ever offered as a hosted service. For collaboration the order is: live comments and "someone changed this", then presence, then merged edits with per-person undo. Validate the sign-in step with a test provider in automated tests and one real provider by hand; validate collaboration with two browsers on one project and a test of conflicting edits to one element.
 - Technical Notes:
   - Size: L.
   - Links: PRO-01, SEC-04, SEC-05, HUB-07, REC-01; [product-vision.md](product-vision.md) feature E.
   - Trade-offs: OpenID Connect for a self-hosted server is a small, bounded change and avoids storing passwords. A hosted service is a large commitment (running it, securing other people's architecture, supporting it) for an open-source tool that makes no money.
-  - Open: which identity providers matter first; whether roles come from the provider's groups or stay in dp; how edits merge (per object, as drafts do in `src/core/merge.ts`, or by an operation log) and how that fits git as the store. Two people editing one draft at once belongs here too.
-- Non-Technical Notes: Hosting is a business and operating decision more than a feature. Open: whether dp is ever hosted by the project; what a viewer outside the organisation may see.
+  - Open: which identity providers matter first; whether roles come from the provider's groups or stay in dP; how edits merge (per object, as drafts do in `src/core/merge.ts`, or by an operation log) and how that fits git as the store. Two people editing one draft at once belongs here too.
+- Non-Technical Notes: Hosting is a business and operating decision more than a feature. Open: whether dP is ever hosted by the project; what a viewer outside the organisation may see.
 
 ---
 
@@ -193,7 +193,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A7 - 01
 
 - Status: Built in [Wave 23](waves/wave-23-review.md) (SEC-07)
-- Feature Information: Every saved secret is sealed with a key, with no setup step. The key comes from `DP_SECRET_KEY`, else from a key file dp creates on the first save (32 random bytes, mode 0600, in a mode 0700 folder under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/`; never in a project or hub folder). Saving is refused, with the reason, when neither source works; there is never a fallback to plain text.
+- Feature Information: Every saved secret is sealed with a key, with no setup step. The key comes from `DP_SECRET_KEY`, else from a key file dP creates on the first save (32 random bytes, mode 0600, in a mode 0700 folder under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/`; never in a project or hub folder). Saving is refused, with the reason, when neither source works; there is never a fallback to plain text.
 - Feature Value to this tool: Two features keep secrets in the credentials store: BMO's provider keys and a git token (Wave 17c). Credentials are saved in the tool, encrypted and secure, without a setup step.
 - Technical Notes:
   - Size: S to M.
@@ -218,7 +218,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed
 - Feature Information: One run of the static export writes a site for a hub: an index page that lists the projects the person chose, and one read-only snapshot per project, each made the way PRO-18 makes a project export.
 - Feature Value to this tool: A team with several projects shares them as one site instead of one export per project.
-- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, and from the app where dp serves one project, not in a hub): one project, one version, a folder or one file, with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
+- Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, and from the app where dP serves one project, not in a hub): one project, one version, a folder or one file, with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
 - Proposal: [interpretation] On top of that export (one project per export; a project where a role has a "Cannot see" list needs `--as ROLE`, and roles are defined per project), run the project export once per project the person names, with the role for each; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
 - Technical Notes:
   - Size: M.
@@ -250,7 +250,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A11 - 01
 
 - Status: Proposed, builds on the findings of [Wave 6](waves/wave-06-review.md) (built)
-- Feature Information: dp compares the model with the code and says where they differ in either direction: a component whose code paths are gone, code no component maps, a relationship with no import behind it, an import with no relationship. Each result is found, not found or not checkable (with the reason), and a person can acknowledge it. A "update the model from code" action writes an ordinary import file from the findings the person picks, so it ends in a draft.
+- Feature Information: dP compares the model with the code and says where they differ in either direction: a component whose code paths are gone, code no component maps, a relationship with no import behind it, an import with no relationship. Each result is found, not found or not checkable (with the reason), and a person can acknowledge it. A "update the model from code" action writes an ordinary import file from the findings the person picks, so it ends in a draft.
 - Feature Value to this tool: A team can see when the model has stopped matching the code, without reading both.
 - Current Implementation: Partly. `dp check` warns about missing code paths and unmapped code (`src/import/unmappedCode.ts`, used in `src/core/cliReports.ts`). Imports are found by pattern in the major languages (`src/core/importReader.ts`, `codeReader.ts`, `languagePacks/`). The import file, its checks, the importer and the review already turn a change into a draft (`src/import/`). Missing: a compare step in both directions, the found / not found / not checkable result, `dp drift`, a Drift page, a CI example. The Finding shape, acknowledgements (`dp.acks`), the Findings page and its overlay are built (Wave 6, MOD-19), with missing code paths and unmapped code as two of the findings; drift results would be more rules in `RULES` (`src/shared/rules.ts`) on the same shape, which a project can then switch on and off like any other (MOD-20).
 - Proposal: [interpretation] Build on the findings of Wave 6: each difference is a finding with its own kind. Compare the model's relationships and component paths with the imports the code reader finds (COD-06); report each difference as a finding; offer a fix through the import review; add `dp drift [--ref REF] [--fail-on new|any]` and a CI example that fails on new unacknowledged findings. A container-to-container line is found only when a config host points at the other's service name, otherwise not checkable; an external system with no evidence is never "missing". Validate on the demo and on two real repositories.
@@ -306,7 +306,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Technical Notes:
   - Size: M.
   - Links: HUB-01, A2, Wave 26 (the People and permissions page).
-- Non-Technical Notes: Every step can be skipped; dp works without an LLM.
+- Non-Technical Notes: Every step can be skipped; dP works without an LLM.
 
 ---
 
@@ -331,14 +331,14 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A16 - 01
 
 - Status: Proposed, after 1.0.0 (builds on the basic trace files of 1.0.0, RUN-03, and on [A32](#a32---detailed-trace-analysis))
-- Feature Information: dp finds anti-patterns in how a running system behaves (chatty or repeated calls, cycles and deep chains, the observed A/B split) from trace files or other telemetry, and labels each as a suggestion for a person to check.
+- Feature Information: dP finds anti-patterns in how a running system behaves (chatty or repeated calls, cycles and deep chains, the observed A/B split) from trace files or other telemetry, and labels each as a suggestion for a person to check.
 - Feature Value to this tool: A model shows what is allowed; observed behaviour shows what the system does.
-- Current Implementation: dp reads OpenTelemetry trace files and lays one trace over the model (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`). The reference library (REC-06, built in Wave 3) holds a team's own written notes and finds nothing; the anti-patterns dp finds from the model and code (rules, BMO review) are separate (Waves 8, 11). Nothing analyses many traces (see A32). Nothing is collected live.
-- Proposal: [interpretation] Compute counts and chains from trace files without an LLM; BMO may read the figures dp computes, never produce them. Trace files exported from any telemetry tool are enough for a first cut, so a live cloud telemetry connection is not required to start. Validate on recorded trace files with known patterns.
+- Current Implementation: dP reads OpenTelemetry trace files and lays one trace over the model (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`). The reference library (REC-06, built in Wave 3) holds a team's own written notes and finds nothing; the anti-patterns dP finds from the model and code (rules, BMO review) are separate (Waves 8, 11). Nothing analyses many traces (see A32). Nothing is collected live.
+- Proposal: [interpretation] Compute counts and chains from trace files without an LLM; BMO may read the figures dP computes, never produce them. Trace files exported from any telemetry tool are enough for a first cut, so a live cloud telemetry connection is not required to start. Validate on recorded trace files with known patterns.
 - Technical Notes:
   - Size: L.
   - Open: whether trace files are enough or a live collector is needed.
-- Non-Technical Notes: Needs the detailed trace analysis of A32, which comes after 1.0.0 (1.0.0 has basic trace files only). The "look here" findings that dp computes from the model alone (Wave 6) are a separate, earlier thing.
+- Non-Technical Notes: Needs the detailed trace analysis of A32, which comes after 1.0.0 (1.0.0 has basic trace files only). The "look here" findings that dP computes from the model alone (Wave 6) are a separate, earlier thing.
 
 ---
 
@@ -356,7 +356,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A18 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: dp stays fast and usable for large organisations: hundreds of projects, thousands of elements in a model, long git histories, big codebases.
+- Feature Information: dP stays fast and usable for large organisations: hundreds of projects, thousands of elements in a model, long git histories, big codebases.
 - Feature Value to this tool: 1.0.0 is a local project; larger organisations need to know where it stops.
 - Current Implementation: Local only. A project's whole model is held in memory and rewritten per edit (`src/core/project.ts`, `src/core/util.ts`). A hub builds one app per project when first used (`src/server/hub.ts`). The scan has limits (20,000 files, 25 folders deep; `src/import/intake.ts`). Wave 28a plans a generated model of more than 100 containers with time budgets (`docs/waves/wave-28-quality-for-1-0.md`). Nothing is tested beyond that.
 - Proposal: [interpretation] Measure first: scale the Wave 28a model up, find the first limit (diagram computation, diff, merge, hub home page, scan), then decide what to change. Validate with time budgets in CI.
@@ -388,14 +388,14 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A20 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: Bring a model or a diagram from another tool into dp, in a draft the person reviews. First, a Structurizr workspace JSON file: its elements, relationships and views become an import file that goes through the usual checks. Then a diagram drawn in a modelling or drawing tool: shapes and labels become elements and relationships. In 1.0.0 only the dp import file is read ("convert a DSL file outside dp").
+- Feature Information: Bring a model or a diagram from another tool into dP, in a draft the person reviews. First, a Structurizr workspace JSON file: its elements, relationships and views become an import file that goes through the usual checks. Then a diagram drawn in a modelling or drawing tool: shapes and labels become elements and relationships. In 1.0.0 only the dP import file is read ("convert a DSL file outside dP").
 - Feature Value to this tool: Teams with existing diagrams do not redraw them.
 - Current Implementation: The route in exists but not for drawings. An import file (`src/import/schema.ts`), its checks (`checks.ts`), the importer into a draft (`importer.ts`) and the review (`review.ts`) are built; BMO has import tasks (`src/assistant/importTasks.ts`: `import-level`, `describe-to-model`, `suggest-labels`). No reader of any drawing format exists in `src/` (searched).
 - Proposal: [interpretation] A drawing has shapes and labels, not a model, so it needs BMO: a reader turns the drawing file into plain text (shapes, labels, lines), BMO proposes the C4 kind of each shape and each relationship, and the result is an import file that goes through the usual checks into a draft. What maps to nothing is listed, not dropped. Validate on a few real diagrams, scoring the share of shapes mapped correctly.
 - Technical Notes:
   - Size: L.
   - Needs an LLM (BMO) for the mapping; without one, only the reader's plain-text listing is possible.
-- Non-Technical Notes: The workspace JSON comes first because dp already writes that format; drawing formats come after, and which ones is open. The workspace import is after 1.0.0.
+- Non-Technical Notes: The workspace JSON comes first because dP already writes that format; drawing formats come after, and which ones is open. The workspace import is after 1.0.0.
 
 ---
 
@@ -404,9 +404,9 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A21 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: Two ways to run dp without a command line: an installable desktop app, and a cloud web app that people sign in to.
-- Feature Value to this tool: People who do not use a terminal can use dp.
-- Current Implementation: dp is a Node.js server and command line (`dp serve`) with the UI in the browser, bound to 127.0.0.1 by default (`src/cli.ts`); it is installed from GitHub, not from npm (`docs/CONTRIBUTING.md`, "Making a release"). No desktop shell and no hosted service exists. The static export (PRO-18, Wave 21) gives a read-only snapshot, not an editor.
+- Feature Information: Two ways to run dP without a command line: an installable desktop app, and a cloud web app that people sign in to.
+- Feature Value to this tool: People who do not use a terminal can use dP.
+- Current Implementation: dP is a Node.js server and command line (`dp serve`) with the UI in the browser, bound to 127.0.0.1 by default (`src/cli.ts`); it is installed from GitHub, not from npm (`docs/CONTRIBUTING.md`, "Making a release"). No desktop shell and no hosted service exists. The static export (PRO-18, Wave 21) gives a read-only snapshot, not an editor.
 - Proposal: [interpretation] Desktop: a shell that starts the server on a free port and opens a window; no change to the server. Cloud: see A6 (accounts and online collaboration); it is mainly an operating decision. Validate the desktop shell on macOS and Linux (Windows is A33).
 - Technical Notes:
   - Size: M (desktop shell), L (cloud).
@@ -420,7 +420,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A22 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: Open the running web application of a system inside dp, click in it, and see which calls each click makes and which parts of the C4 model they touch. The likeliest reading is the live UI inspector that was pushed to the future. The other reading, a live shared web UI for C4 (hosted and collaborative), is A6 and A21.
+- Feature Information: Open the running web application of a system inside dP, click in it, and see which calls each click makes and which parts of the C4 model they touch. The likeliest reading is the live UI inspector that was pushed to the future. The other reading, a live shared web UI for C4 (hosted and collaborative), is A6 and A21.
 - Feature Value to this tool: Someone clicking in a real UI sees the architecture behind it.
 - Current Implementation: The inspector itself is not built. Parts it would use are: API endpoints on relationships (`dp.endpoints`, `src/core/endpoints.ts`), which match a seen HTTP call to a relationship; an address per element (`dp.run.url`, with the older `dp.ui.url` read as a fallback by `runUrlOf` in `src/core/modelEdits.ts`); and System Testing's intercept points, which already watch calls on local ports (`src/server/interceptProxy.ts`, RUN-06). Missing: the framed page, click reporting, attributing calls to a click.
 - Proposal: [interpretation] Use System Testing's intercept points rather than a proxy of the page: point the UI's backend address at a point, record the calls, and attribute them to a click by trace id when the UI sends `traceparent`, else by a time window. Validate on the demo system's web page.
@@ -428,7 +428,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: L.
   - Links: RUN-06, RUN-07, A15.
   - A window-based attribution is approximate and mixes concurrent clicks.
-- Non-Technical Notes: Needs System Testing (RUN-06). A page shown inside dp needs a decision on the server's frame protection.
+- Non-Technical Notes: Needs System Testing (RUN-06). A page shown inside dP needs a decision on the server's frame protection.
 
 ---
 
@@ -450,10 +450,10 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A24 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: Test the calls of a draft's model: the intercept points use the draft's endpoints and relationships, while the targets (the addresses dp forwards to) still come only from the main model.
+- Feature Information: Test the calls of a draft's model: the intercept points use the draft's endpoints and relationships, while the targets (the addresses dP forwards to) still come only from the main model.
 - Feature Value to this tool: A planned change to a call between services can be tried against the real services before it is applied.
 - Current Implementation: Intercept points resolve against the main model only, never a draft (`src/core/testing.ts`, `src/server/testSession.ts`, RUN-06). Drafts are separate projects with their own folder (`src/core/drafts.ts`).
-- Proposal: [interpretation] Let a session be opened on a draft: match calls against the draft's `dp.endpoints`, mark calls that match only the draft, and refuse any target address that main does not list, so a draft cannot point dp at a new host. Validate with tests of a draft that adds an endpoint, and one that tries to add a target.
+- Proposal: [interpretation] Let a session be opened on a draft: match calls against the draft's `dp.endpoints`, mark calls that match only the draft, and refuse any target address that main does not list, so a draft cannot point dP at a new host. Validate with tests of a draft that adds an endpoint, and one that tries to add a target.
 - Technical Notes:
   - Size: M.
   - Links: RUN-06, RUN-07, DRF-04.
@@ -466,7 +466,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A25 - 01
 
 - Status: Proposed, after Waves 7 and 8
-- Feature Information: A decision's "revisit when" becomes a rule dp can check: a date, a metric over a limit (from the model metrics of Wave 7), or a rule that fails (from the rules of Wave 8). A decision whose trigger has fired needs a look.
+- Feature Information: A decision's "revisit when" becomes a rule dP can check: a date, a metric over a limit (from the model metrics of Wave 7), or a rule that fails (from the rules of Wave 8). A decision whose trigger has fired needs a look.
 - Feature Value to this tool: A decision is looked at when the reason for it may have changed, without a person remembering.
 - Current Implementation: Triggers are ticked by people. Decision files hold kinds, alternatives, triggers and review dates (`src/core/decisions.ts`, REC-04). Nothing computes a trigger.
 - Proposal: [interpretation] A small fixed grammar for the three kinds, written in the decision file's front matter; the "needs a look" list reads them; BMO may suggest triggers later, never set them. Validate with tests of each kind firing and not firing.
@@ -484,7 +484,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, only if people ask
 - Feature Information: A route that serves one read-only diagram so that another page can show it in a frame.
 - Feature Value to this tool: A team can put a diagram on its own wiki page.
-- Current Implementation: None on purpose. The server forbids being shown in a frame (SEC-01); the advice is to open dp in its own browser tab. The static export is the way to share a read-only view.
+- Current Implementation: None on purpose. The server forbids being shown in a frame (SEC-01); the advice is to open dP in its own browser tab. The static export is the way to share a read-only view.
 - Proposal: [interpretation] A separate route, off by default, that allows a frame only from hosts the person lists, serves no editing and no sign-in page. Validate with a test that no other route can be framed.
 - Technical Notes:
   - Size: S to M.
@@ -515,9 +515,9 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 - Status: Proposed, after 1.0.0
 - Feature Information: Read a report that a metrics tool already wrote (complexity, coupling, cohesion) and show the figures on the matching components, labelled by their source.
-- Feature Value to this tool: Figures dp does not compute, such as cohesion within a class, can still be seen next to the model.
-- Current Implementation: dp computes coupling, instability and cycles from the model's lines, and the same kind of numbers from the code scan (COD-12, built in Wave 7). The Metrics page names what it does not compute: cohesion within a class, complexity, abstractness and distance, which need a parser dependency that is not in 1.0.0. No report reader exists.
-- Proposal: [interpretation] One import format for figures keyed by file or component, checked like the import file; figures are shown as "from a report", never as dp's own. Validate on one real report.
+- Feature Value to this tool: Figures dP does not compute, such as cohesion within a class, can still be seen next to the model.
+- Current Implementation: dP computes coupling, instability and cycles from the model's lines, and the same kind of numbers from the code scan (COD-12, built in Wave 7). The Metrics page names what it does not compute: cohesion within a class, complexity, abstractness and distance, which need a parser dependency that is not in 1.0.0. No report reader exists.
+- Proposal: [interpretation] One import format for figures keyed by file or component, checked like the import file; figures are shown as "from a report", never as dP's own. Validate on one real report.
 - Technical Notes:
   - Size: M.
   - Links: COD-12; Wave 7.
@@ -532,7 +532,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: A person with the `bmo.settings` permission switches, per source (comments, notes, decisions, attachments' text), whether the text written by some accounts is sent to BMO.
 - Feature Value to this tool: A team that does not trust text from every account can keep it out of a prompt.
-- Current Implementation: BMO reads comments whose author may edit the project; other threads only when a person picks them (REC-03). Every block is labelled and shown in the preview, and text answers carry citations that dp checks against the pack sent (`src/assistant/citations.ts`); text is not vetted and BMO treats it as data (COD-11).
+- Current Implementation: BMO reads comments whose author may edit the project; other threads only when a person picks them (REC-03). Every block is labelled and shown in the preview, and text answers carry citations that dP checks against the pack sent (`src/assistant/citations.ts`); text is not vetted and BMO treats it as data (COD-11).
 - Proposal: [interpretation] A per-source, per-role list in BMO's settings; the preview shows what was left out and why. Validate with tests that an excluded source never reaches a prompt.
 - Technical Notes:
   - Size: S to M.
@@ -548,7 +548,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: A read-only view of the first and last part of a code file larger than 1 MB, with a plain message that the middle is not shown.
 - Feature Value to this tool: A person can see what a very large generated or legacy file starts and ends with without opening an editor.
-- Current Implementation: Code files over 1 MB are refused for reads and writes. The message names the size and says to edit the file outside dp (`src/core/codeFiles.ts`).
+- Current Implementation: Code files over 1 MB are refused for reads and writes. The message names the size and says to edit the file outside dP (`src/core/codeFiles.ts`).
 - Proposal: [interpretation] A read route that returns two slices of fixed size with their line numbers; never editable, never sent to BMO. Validate with a 5 MB file.
 - Technical Notes:
   - Size: S.
@@ -578,9 +578,9 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A32 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: dp goes beyond the basic trace files of 1.0.0: more formats (Jaeger and Zipkin), a live collector, durations with the critical path and self time (to find bottlenecks), backtracking from a trace to its code, and trace data as BMO evidence.
+- Feature Information: dP goes beyond the basic trace files of 1.0.0: more formats (Jaeger and Zipkin), a live collector, durations with the critical path and self time (to find bottlenecks), backtracking from a trace to its code, and trace data as BMO evidence.
 - Feature Value to this tool: A person sees where time goes in one real request and which part of the model it belongs to, not only which path it took.
-- Current Implementation: dp reads OpenTelemetry trace files (OTLP JSON) from one folder (`dp serve --traces`), matches spans to elements and hops to relationships, shows hops the model lacks as differences, and draws one trace in System Testing's screens (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`, RUN-03). No other format, no live collection, no durations analysis, no backtracking from a trace, and BMO does not read traces.
+- Current Implementation: dP reads OpenTelemetry trace files (OTLP JSON) from one folder (`dp serve --traces`), matches spans to elements and hops to relationships, shows hops the model lacks as differences, and draws one trace in System Testing's screens (`src/core/traces.ts`, `src/server/routes/traces.ts`, `ui/src/testing/TraceView.tsx`, RUN-03). No other format, no live collection, no durations analysis, no backtracking from a trace, and BMO does not read traces.
 - Proposal: [interpretation] Add one reader per format behind the same matching; compute durations, the critical path and self time without an LLM; offer a trace's figures as a labelled "observed" block to BMO, masked like other observed data (RUN-02). Validate on recorded trace files with known timings.
 - Technical Notes:
   - Size: L.
@@ -595,15 +595,15 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A33 - 01
 
 - Status: Proposed, after 1.0.0
-- Feature Information: dp runs on Windows as well as macOS and Linux.
-- Feature Value to this tool: People on Windows can use dp without a Linux subsystem.
-- Current Implementation: dp supports macOS and Linux only (STK-01). The Windows branches were removed (the browser opener in `src/cli.ts`, the shell flag in `scripts/ci-local.ts`, the Windows guards in `tests/unit/auth.test.ts`). The file opener of Wave 16b uses `open` and `xdg-open` only. The key file sits under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/` (SEC-07).
+- Feature Information: dP runs on Windows as well as macOS and Linux.
+- Feature Value to this tool: People on Windows can use dP without a Linux subsystem.
+- Current Implementation: dP supports macOS and Linux only (STK-01). The Windows branches were removed (the browser opener in `src/cli.ts`, the shell flag in `scripts/ci-local.ts`, the Windows guards in `tests/unit/auth.test.ts`). The file opener of Wave 16b uses `open` and `xdg-open` only. The key file sits under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/` (SEC-07).
 - Proposal: [interpretation] Add Windows paths and line endings, a browser opener, a key folder under the user's application data, the file opener (with its never list tested), and a Windows runner in CI. Validate with one run of `dp serve --demo` and the manual test plan on a Windows machine.
 - Technical Notes:
   - Size: M to L.
   - Links: STK-01, SEC-03, SEC-07.
   - Open: a Windows machine or CI runner is needed.
-- Non-Technical Notes: Until then, Windows users run dp in a Linux environment on their machine.
+- Non-Technical Notes: Until then, Windows users run dP in a Linux environment on their machine.
 
 ---
 
@@ -615,7 +615,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Feature Information: attachments go beyond today's types and size: files over 10 MB, video and audio, and a permission per file (who may open or remove one file) instead of one `attach` permission for the project.
 - Feature Value to this tool: A recorded walkthrough or a large diagram export can sit next to the thing it explains, and a sensitive file can be limited to some roles.
 - Current Implementation: the store holds images, PDF, docx, xlsx, pptx and text files, up to 10 MB each and 500 MB per project, checked by their bytes (`src/core/attachments.ts`, REC-07). Video and audio are refused. `attach` is one project permission (SEC-04); files have no permission of their own. A stored file that only hidden parts refer to is not there for a role with a "Cannot see" list (`src/server/seenFiles.ts`).
-- Proposal: [interpretation] Allow a larger file only as a reference on this computer (SEC-03) or in a store outside git; add video and audio types only with a check dp can make of their bytes; add a visibility rule per file next to the "Cannot see" lists of the roles, which name tags of elements and no files. Validate with the attachment tests plus a file over the cap.
+- Proposal: [interpretation] Allow a larger file only as a reference on this computer (SEC-03) or in a store outside git; add video and audio types only with a check dP can make of their bytes; add a visibility rule per file next to the "Cannot see" lists of the roles, which name tags of elements and no files. Validate with the attachment tests plus a file over the cap.
 - Technical Notes:
   - Size: L.
   - Links: REC-07, SEC-03, SEC-04.
@@ -630,14 +630,14 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 - Status: Proposed, after 1.0.0
 - Feature Information: a read-only head-and-tail view for code files over 1 MB, and highlighting of the differences in the code Compare view of a draft.
-- Feature Value to this tool: A person can look at a large generated or legacy file in dp, and can see what a planned code edit changes without reading two panes line by line.
-- Current Implementation: a code file over 1 MB does not open in dp, and the code level reads only its first 1 MB (`MAX_BYTES`, `src/core/codeFiles.ts`, SEC-02). The Compare tab of a draft shows the planned change and the code folder's file side by side with no highlighting (`ui/src/panels/CodePickers.tsx`, DRF-02).
+- Feature Value to this tool: A person can look at a large generated or legacy file in dP, and can see what a planned code edit changes without reading two panes line by line.
+- Current Implementation: a code file over 1 MB does not open in dP, and the code level reads only its first 1 MB (`MAX_BYTES`, `src/core/codeFiles.ts`, SEC-02). The Compare tab of a draft shows the planned change and the code folder's file side by side with no highlighting (`ui/src/panels/CodePickers.tsx`, DRF-02).
 - Proposal: [interpretation] Show the first and last part of a large file read-only, with the size named; mark changed lines in Compare with a line diff computed in shared code. Validate with a large generated file and a draft that changes a few lines.
 - Technical Notes:
   - Size: S to M.
   - Links: DRF-02, SEC-02, COD-04.
   - Open: how many lines to show at each end.
-- Non-Technical Notes: Until then, edit or read a very large file outside dp.
+- Non-Technical Notes: Until then, edit or read a very large file outside dP.
 
 ---
 
@@ -648,7 +648,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: a note or a sticky note can reference a file on this computer and open it, as an element, a decision or a comment can.
 - Feature Value to this tool: A note that explains a spreadsheet or a spec can point at it without copying it into the project.
-- Current Implementation: elements, relationships, diagrams, comments and decisions take `{local}` references with a Reference button and an Open button where dp runs on this computer (REC-07, SEC-03). Notes and sticky notes are Markdown only and take no local reference (`src/shared/markdown.ts`).
+- Current Implementation: elements, relationships, diagrams, comments and decisions take `{local}` references with a Reference button and an Open button where dP runs on this computer (REC-07, SEC-03). Notes and sticky notes are Markdown only and take no local reference (`src/shared/markdown.ts`).
 - Proposal: [interpretation] Allow a reference list on a note or sticky note the way `dp.attachments` works on an element; never turn a path written in Markdown text into an open link. Validate with the open tests on a note.
 - Technical Notes:
   - Size: S.
@@ -689,7 +689,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, not planned (a second set of letters needs a decision first)
 - Feature Information: a second set of letters on a person or container, saying what the model's owner allows (allowed), beside the letters that the lines do (does). The Data access page would then show where the two differ.
 - Feature Value to this tool: A reader can see where a path reaches data that policy does not allow, not only what the path does.
-- Current Implementation: Letters on a line record what it does (C, R, U, D, MOD-17). The Data access page shows what a path can reach (MOD-17). There are no policy letters: MOD-17 records that a role's allowed letters are not modelled for now, because a second set of letters is a second thing to keep true. dp's own permissions (SEC-04) are a different thing and are not policy about data.
+- Current Implementation: Letters on a line record what it does (C, R, U, D, MOD-17). The Data access page shows what a path can reach (MOD-17). There are no policy letters: MOD-17 records that a role's allowed letters are not modelled for now, because a second set of letters is a second thing to keep true. dP's own permissions (SEC-04) are a different thing and are not policy about data.
 - Proposal: [interpretation] Add an "allowed" letter set to the same `dp.data.access` rows, or to a separate property on the person, with a cell mark where "does" goes beyond "allowed". Validate on a model with one known gap and one known match.
 - Technical Notes:
   - Size: M.
@@ -706,7 +706,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0 (deployment diagrams come first)
 - Feature Information: a deployment diagram shows two copies of one container in one environment, with the share of traffic that each copy takes (a canary release, or a blue/green switch).
 - Feature Value to this tool: The release plan is in the model next to the structure, not only in a deployment tool.
-- Current Implementation: dp has no deployment diagrams. A line can carry a condition as text, such as "10% of users" (MOD-17), and dp does not evaluate it. The C4 book notes cover deployment diagrams (`docs/notes/c4-model-brown.md`, lines 123 to 132) but do not name canary or blue/green releases.
+- Current Implementation: dP has no deployment diagrams. A line can carry a condition as text, such as "10% of users" (MOD-17), and dP does not evaluate it. The C4 book notes cover deployment diagrams (`docs/notes/c4-model-brown.md`, lines 123 to 132) but do not name canary or blue/green releases.
 - Proposal: [interpretation] Build deployment diagrams first, then give a deployment node a version and the share of traffic on its routing line. Validate on a model of a canary release and of a blue/green switch.
 - Technical Notes:
   - Size: L.
@@ -721,10 +721,10 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A40 - 01
 
 - Status: Proposed, after 1.0.0 (runtime telemetry is not planned for 1.0.0)
-- Feature Information: dp counts how calls really split between the variants of an experiment, from telemetry that records which variant each request used, and shows the share on the variant's flow.
+- Feature Information: dP counts how calls really split between the variants of an experiment, from telemetry that records which variant each request used, and shows the share on the variant's flow.
 - Feature Value to this tool: The model says what a condition is; the observed split says how much traffic took each path.
-- Current Implementation: dp reads OpenTelemetry trace files (`src/core/traces.ts`), and it sees a variant only when an app puts that attribute on its spans. Conditions on lines (MOD-17) are text and are not evaluated. OpenTelemetry's feature flag convention (a `feature_flag.evaluation` event with the flag key and the variant; its status is Release Candidate, as the planning notes of Wave 4 record) is not read. Nothing is collected live.
-- Proposal: [interpretation] Count the variant attribute in the trace files dp already reads, per flow variant, with no LLM. Validate on trace files with a known split.
+- Current Implementation: dP reads OpenTelemetry trace files (`src/core/traces.ts`), and it sees a variant only when an app puts that attribute on its spans. Conditions on lines (MOD-17) are text and are not evaluated. OpenTelemetry's feature flag convention (a `feature_flag.evaluation` event with the flag key and the variant; its status is Release Candidate, as the planning notes of Wave 4 record) is not read. Nothing is collected live.
+- Proposal: [interpretation] Count the variant attribute in the trace files dP already reads, per flow variant, with no LLM. Validate on trace files with a known split.
 - Technical Notes:
   - Size: M.
   - Links: [A16](#a16---architecture-anti-patterns-from-observed-behaviour) (anti-patterns from observed behaviour; this entry is the split only), A32 (detailed trace analysis), MOD-17, RUN-03.
@@ -739,8 +739,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 - Status: Proposed, after 1.0.0
 - Feature Information: The tab "From the code scan" of the Metrics page also shows, per container and folder, how often its files changed lately (from git), and the source files that no other file imports and that import none.
-- Feature Value to this tool: A folder that many others depend on and that changes every week is where a change costs most. A file with no import line may be unused, or be reached in a way dp does not see.
-- Current Implementation: The tab shows files, languages, size and coupling (COD-12, Wave 7). The scan keeps imports between folders, not between files, and reads no git history. dp starts git to read a repository in one place, with a repository's own programs turned off (`src/core/gitRun.ts`).
+- Feature Value to this tool: A folder that many others depend on and that changes every week is where a change costs most. A file with no import line may be unused, or be reached in a way dP does not see.
+- Current Implementation: The tab shows files, languages, size and coupling (COD-12, Wave 7). The scan keeps imports between folders, not between files, and reads no git history. dP starts git to read a repository in one place, with a repository's own programs turned off (`src/core/gitRun.ts`).
 - Proposal: [interpretation] Count the commits per file in a chosen period with one `git log` through `gitRun.ts`, and add them up per folder. For files with no import line, let the scan keep the list of such files beside its folder imports. Validate on a repository with a known history and one known unused file.
 - Technical Notes:
   - Size: M.
@@ -759,7 +759,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Feature Value to this tool: A container that takes many requests and waits for one that cannot keep up fails under load, however well it scales itself. A queue between the two takes up bursts, although it can overflow. The book on architecture fundamentals has this example, an auction service that waits for a slow payment service (`docs/notes/fundamentals-of-software-architecture-richards-ford.md`, "Synchronous communication", p. 99 to 100).
 - Current Implementation:
   - Ratings are `dp.characteristics`, current and needed stars from 1 to 5 on an element (MOD-14). Scalability and Elasticity are in the default list (`src/core/designPerspectivesFile.ts`), and a project can change its list.
-  - dp knows which kinds of line wait for an answer: a synchronous API, a database connection and a cloud service (`WAITS` in `src/core/rules/runtime.ts`). The rule `runtime/long-chain` uses it.
+  - dP knows which kinds of line wait for an answer: a synchronous API, a database connection and a cloud service (`WAITS` in `src/core/rules/runtime.ts`). The rule `runtime/long-chain` uses it.
   - No rule reads the stars today (`structure/many-driving` reads the "driving" marks only). MOD-20 names this one among the rules that were left out.
 - Proposal: [interpretation] Add a row to the table in `src/shared/rules.ts` and a check in `src/core/rules/runtime.ts`, with a limit for how many stars apart the two containers are. Put it in a preset that a project switches on, because a rule in no preset is on in every project (`ruleState`). A line whose container has no rating, or whose kind is not known, is "not checked" and never clean. Validate on a model with one known pair, one pair with a queue between them, and one unrated container.
 - Technical Notes:
@@ -778,7 +778,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, no release version
 - Feature Information: A role's "Cannot see" list can also name a kind of field, such as the cost, the notes or the sensitive information of every element, while the elements themselves stay in view.
 - Feature Value to this tool: A partner may see every part of a design and still not what it costs. Today the choice is the whole element or nothing.
-- Current Implementation: A list names tags, and dp hides whole elements with what belongs to them (SEC-04, `src/core/visibility.ts`). Every property, decision field and part of the sidecar already has a row in one table that says how it is cleaned for a role (`CLEANED` in `src/core/visibleModel.ts`), which is where a field could be left out. A lens can leave sections out of the panels, but that hides nothing on the server (MOD-13).
+- Current Implementation: A list names tags, and dP hides whole elements with what belongs to them (SEC-04, `src/core/visibility.ts`). Every property, decision field and part of the sidecar already has a row in one table that says how it is cleaned for a role (`CLEANED` in `src/core/visibleModel.ts`), which is where a field could be left out. A lens can leave sections out of the panels, but that hides nothing on the server (MOD-13).
 - Proposal: [interpretation] Start with a short, fixed list of fields that a role can name, not with any property. Leave the field out of the version the role sees, and refuse a change of it with the sentence that is there for hidden parts. Totals made from such a field go too, because one total next to a guess gives the value away. Validate with the test that walks every route, and with one role that sees no cost.
 - Technical Notes:
   - Size: M.
@@ -800,10 +800,10 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Proposal: [interpretation] Add one well-known YAML parser as a dependency and use it for contract files only. Read the types that JSON has and refuse the rest with a sentence (tags of a language, a file with several documents). Keep the limits: 1 MB, and a limit on aliases, which can make a small file very large. Validate with one contract in both forms: it has to give the same fingerprint, so that changing from the exported JSON to the YAML file asks nobody to check again.
 - Technical Notes:
   - Size: S to M.
-  - Trade-off: dp has five runtime dependencies (two of them only for `dp mcp`), and each one more has to be kept up to date and trusted with files from a repository. The owner decided on JSON only for the first version (Wave 13, Q13.1) and decides on the dependency when this is built.
+  - Trade-off: dP has five runtime dependencies (two of them only for `dp mcp`), and each one more has to be kept up to date and trusted with files from a repository. The owner decided on JSON only for the first version (Wave 13, Q13.1) and decides on the dependency when this is built.
   - A mark names its file, so a contract that moves from `openapi.json` to `openapi.yaml` is a file that moved (MOD-21).
   - Links: MOD-21, STK-02.
-  - Open: which parser; whether dp shows the line in the YAML file where a field is.
+  - Open: which parser; whether dP shows the line in the YAML file where a field is.
 - Non-Technical Notes: Until then: most tools for OpenAPI can write JSON in one command, which fits in the CI job that runs `dp contracts`.
 
 ---
@@ -815,7 +815,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, no release version
 - Feature Information: When BMO suggests labels for the lines that say only "Uses", it gets a little of the code that shows each connection, and names where it read the label.
 - Feature Value to this tool: A label is the text that people read first on a diagram. Today a suggested one is a guess from two names, and the review of the draft says so: a person has to open the code for each line, or trust the guess.
-- Current Implementation: The task `suggest-labels` sends a list: for each line its ID, both ends with their names, technologies and code paths, and its own technology (`labelText` in `src/assistant/modelText.ts`). No code and no fact of the scan goes in, although the template has a place for them (the block `evidence-digest`, never filled for this task). So a direct run and a chat app can cite nothing that dp could look up, and the review level of such a label (COD-03, `src/import/review.ts`) stays "unverified". Two exceptions: between two components with mapped code dp itself looks for an import, and one that it finds makes the item "verified", which proves that there is a connection and not that the label fits; and a coding agent that opens the files itself can cite one, which gives "partly verified".
+- Current Implementation: The task `suggest-labels` sends a list: for each line its ID, both ends with their names, technologies and code paths, and its own technology (`labelText` in `src/assistant/modelText.ts`). No code and no fact of the scan goes in, although the template has a place for them (the block `evidence-digest`, never filled for this task). So a direct run and a chat app can cite nothing that dP could look up, and the review level of such a label (COD-03, `src/import/review.ts`) stays "unverified". Two exceptions: between two components with mapped code dP itself looks for an import, and one that it finds makes the item "verified", which proves that there is a connection and not that the label fits; and a coding agent that opens the files itself can cite one, which gives "partly verified".
 - Proposal: [interpretation] For each line, send the few places that show the connection: the import lines from the code of one end to the code of the other (`ImportReader`), the lines of a config file where the scan found the host or the topic, and the code under the line's own code paths. All of it goes through the file gate and the masking, and through the split into parts that the label list has already. Ask for the file and the lines as evidence, so that the existing checks apply. Validate with the label cases of the evaluation, before and after, and with one project whose right labels a person wrote first.
 - Technical Notes:
   - Size: M.
@@ -831,8 +831,8 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 ## A46 - 01
 
 - Status: Proposed, no release version
-- Feature Information: BMO can point to a line that a diagram draws for lines further down (a system that uses another one because one of its containers does), and dp takes that as a reference to the lines behind it.
-- Feature Value to this tool: What two systems have to do with each other is often what an answer is about. Today a true statement about such a line can be held back, because dp accepts no reference to it.
+- Feature Information: BMO can point to a line that a diagram draws for lines further down (a system that uses another one because one of its containers does), and dP takes that as a reference to the lines behind it.
+- Feature Value to this tool: What two systems have to do with each other is often what an answer is about. Today a true statement about such a line can be held back, because dP accepts no reference to it.
 - Current Implementation: A diagram computes these lines from relationships of lower levels (MOD-08), and stores none of them, so they have no ID. The text of a diagram in a prompt marks such a line with "summarises lower-level relationships" and lists up to 8 IDs of them (`diagramText` in `src/assistant/modelText.ts`). Those IDs are not among the objects of the prompt that can be cited (`diagramIds` and `lineDetails` in `src/assistant/runTask.ts` leave such lines out), because the prompt says nothing else of them. When BMO names one, or makes up an ID for the line, the citation check answers "not in the material sent" (`src/assistant/citations.ts`). In runs of the evaluation and of "Talk it through" models tried it.
 - Proposal: [interpretation] Two steps that can be built apart. First, accept a cite of one of the listed IDs as a cite of the line on this diagram, checked against what the prompt says of it: the two ends and the label, and nothing more. The chip then opens the line on the diagram. Second, look at the wording of the prompt, so that a model does not invent an ID where none is given. Validate with a case whose right answer needs such a line, and with a forged ID, which has to stay refused.
 - Technical Notes:
@@ -851,7 +851,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 - Status: Proposed, no release version
 - Feature Information: Three more things that a person can add to a static export by name: `--with code` (the code files that the exported parts point to, so that the code diagrams and the code viewer work there), `--with import-review` (how sure each imported item was, on what evidence, and what a person decided) and `--with bmo-runs` (which runs BMO made for the project, with which model and how they ended).
-- Feature Value to this tool: A reviewer or an auditor who cannot run dp could follow a design down to the code, and see how an imported model was checked and where BMO was used.
+- Feature Value to this tool: A reviewer or an auditor who cannot run dP could follow a design down to the code, and see how an imported model was checked and where BMO was used.
 - Current Implementation: The export takes `--with attachments`, `--with checklist` and `--with metrics` (PRO-18). The three names above are known and refused with "not available yet" (`EXPORT_NOT_YET` in `src/shared/types.ts`); the window of the app does not offer them. They are not there because this data is the team's own work material: source code, answers and notes from an import, and a log with the names of people. An export is made to be passed on, so such data must not go out by accident. The app that builds the snapshot reads no code at all (`noCode` in `src/export/snapshot.ts`), so the code diagrams of an export are empty. The review data is in `architecture/import/reviews/` (`src/import/review.ts`), the record of each direct run in `.dp/bmo/runs/` (`src/assistant/providerBackend.ts`), and the export never reads `.dp/`.
 - Proposal: [interpretation] Build the three apart, each as a choice that is off until someone names it. For code: only the files that an exported part names, read through the gate that BMO's file reads use (`src/assistant/fileGate.ts`), listed one by one in the report. For the review: the level and the checks of each item, and no answer of the guided import. For the runs: task, model, date and result, never a prompt or an answer. Validate with an export whose report names every file that leaves, with a planted key in a code file that refuses the export, and with a role that cannot see the part a file belongs to.
 - Technical Notes:
@@ -898,12 +898,12 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ---
 
-# A50 - Signs of dp's own for technologies without a logo
+# A50 - Signs of dP's own for technologies without a logo
 
 ## A50 - 01
 
 - Status: Proposed, no release version
-- Feature Information: A small sign before the name of a technology that has no logo in dp: a protocol such as HTTPS or SFTP, a format such as JSON, a well-known product whose logo dp does not have, or a kind of thing such as "message queue". dp draws the signs itself, one for each kind of technology. Two protocols have the same sign, and the name always stands beside it.
+- Feature Information: A small sign before the name of a technology that has no logo in dP: a protocol such as HTTPS or SFTP, a format such as JSON, a well-known product whose logo dP does not have, or a kind of thing such as "message queue". dP draws the signs itself, one for each kind of technology. Two protocols have the same sign, and the name always stands beside it.
 - Feature Value to this tool: Most well-known technologies have their logo (MOD-23). Beside them a name with nothing before it can look as if something is missing, and a person does not see at once that SFTP is a protocol and not a product.
 - Current Implementation: `logoOf` in `src/shared/logos.ts` gives the logo of a technology or nothing, and `ui/src/common/TechLogo.tsx` draws it at every place where a technology stands, so a sign would have one place to go. A box has a symbol for what kind of box it is (`ARCH_TYPES` in `src/core/modelEdits.ts`, `iconFor` in `ui/src/common/icons.tsx`), whatever its technology says. Which kind of line a technology means is known for some names (`src/shared/lineKinds.ts`). No table says of a technology what kind it is.
 - Proposal: [interpretation] A second table beside `src/shared/logoTable.ts`, from a name with its other spellings to its kind. Only an exact name counts, as for a logo, so that a sign is never a guess; a name that is in neither table has nothing before it. About five signs in `ui/src/common/icons.tsx` (protocol, format, database, queue or stream, service), in the colour of the text, so that both themes need nothing more. They take the room that a logo has, and come and go with it. Validate with the technologies of the demo that have no logo (HTTPS, SQL/TCP, SMTP, SFTP, ISO 20022 and others), both themes, a picture, and a screen reader, which hears the name and not the sign.

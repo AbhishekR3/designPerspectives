@@ -74,7 +74,7 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   { name: "draft.discard", group: "Drafts", text: "Discard one's own drafts." },
   { name: "draft.discard.any", group: "Drafts", text: "Discard anyone's draft." },
   { name: "draft.apply", group: "Drafts", text: "Apply a draft to main." },
-  { name: "commit", group: "History", text: "Commit the model folder to git, and choose whether dp commits when a draft is applied." },
+  { name: "commit", group: "History", text: "Commit the model folder to git, and choose whether dP commits when a draft is applied." },
   { name: "push", group: "History", text: "Push the project's commits to its remote, and propose the remote's address." },
   { name: "code", group: "Code", text: "Plan code edits in a draft the person may change; they reach the code folder when the draft is applied." },
   { name: "import", group: "Import", text: "Scan code, fill the intake, check an import file, make an import draft." },
@@ -86,11 +86,11 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   {
     name: "people.manage",
     group: "Manage",
-    text: "Give people a role in this project; edit, copy and accept its roles; choose more file types that open on the computer that runs dp; choose which other dot paths dp may read on this computer.",
+    text: "Give people a role in this project; edit, copy and accept its roles; choose more file types that open on the computer that runs dP; choose which other dot paths dP may read on this computer.",
   },
   { name: "hub.admin", group: "Hub", text: "Add and remove projects; add and remove accounts; reset passwords." },
   { name: "credentials", group: "Hub", text: "Add, change, test, back up and remove saved credentials." },
-  { name: "bmo.settings", group: "Hub", text: "Change BMO's settings (backend, models, budgets); with sign-in on, let BMO read a picked file on the computer that runs dp." },
+  { name: "bmo.settings", group: "Hub", text: "Change BMO's settings (backend, models, budgets); with sign-in on, let BMO read a picked file on the computer that runs dP." },
 ];
 
 /** A role of one project (`architecture/roles.json`). `id` is a stable slug kept in the users file; `name` is what people see. */

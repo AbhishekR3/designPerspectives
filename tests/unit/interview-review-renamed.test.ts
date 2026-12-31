@@ -61,7 +61,7 @@ describe("a part of BMO's answer that is on main under another name", () => {
   const said = [part("Price API", "api"), part("Web shop", "web")] as const;
   const line = rel("web-shop", "price-api", "Asks for prices");
 
-  it("is not asked for again when a person took dp's names, nor is the line between the two", () => {
+  it("is not asked for again when a person took dP's names, nor is the line between the two", () => {
     const w = at("c2");
     keep(w, "c2", [...said], [line]);
     expect(open(w, "c2")).toEqual([]);

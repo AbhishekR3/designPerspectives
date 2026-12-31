@@ -90,7 +90,7 @@ test.describe("with a stand-in opener", () => {
   });
 });
 
-test("a name dp never reads is refused with the server's message, and nothing is saved", async ({ page, server }) => {
+test("a name dP never reads is refused with the server's message, and nothing is saved", async ({ page, server }) => {
   await page.goto(rolesTab(server));
   await page.getByTestId("dot-paths-input").fill(".env");
   await page.getByTestId("dot-paths-add").click();
@@ -117,7 +117,7 @@ test("by keyboard, Remove and Save leave the keyboard on a control, and leaving 
   await page.getByRole("button", { name: "Remove .bb/" }).press("Enter");
   await expect(input).toBeFocused();
   await page.evaluate(() => (window.location.hash = "#/home"));
-  await expect(page.getByTestId("dialog")).toContainText("The changes to the dot files dp may read are not saved.");
+  await expect(page.getByTestId("dialog")).toContainText("The changes to the dot files dP may read are not saved.");
 });
 
 test("a list written by hand says it does not count, and Save makes it count without a change", async ({ page, server }) => {

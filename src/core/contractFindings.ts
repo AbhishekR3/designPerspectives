@@ -69,12 +69,12 @@ function useFinding(idx: Index, key: FindingKey, uses: readonly Use[]): Found {
     detail = `${was}Since then: ${contractChangesText(item.changes)}. Look at what ${consumer} does with it, then ${marks}.`;
   } else if (item.state === "changed") {
     title = `${capital(subject)} changed since it was checked for ${consumer}`;
-    detail = `${was}${differenceText(item)} dp cannot tell whether that breaks ${consumer}. Look at it, then ${marks}.`;
+    detail = `${was}${differenceText(item)} dP cannot tell whether that breaks ${consumer}. Look at it, then ${marks}.`;
   } else {
     title = `Not checked for ${consumer} yet: ${subject}`;
     detail = mark
-      ? `It was checked on ${mark.date} by a version of dp that compares in another way, so dp cannot say whether it changed since. Look at it again, then ${marks}.`
-      : `Nobody marked it as checked, so dp cannot say when it changes. Look at it and at what ${consumer} does with it, then ${marks}.`;
+      ? `It was checked on ${mark.date} by a version of dP that compares in another way, so dP cannot say whether it changed since. Look at it again, then ${marks}.`
+      : `Nobody marked it as checked, so dP cannot say when it changes. Look at it and at what ${consumer} does with it, then ${marks}.`;
   }
   const lines = [...new Set(uses.map((u) => u.contract.relationshipId))];
   // Each element that a text shows by name.
@@ -104,8 +104,8 @@ function unreadable(idx: Index, contract: FoundContract, key: FindingKey, proble
   const at = ref.file ?? (ref.kind === "sample" ? "the example data" : ref.kind);
   return {
     ...key,
-    title: isWhole ? `dp cannot use ${name}: ${at}` : `dp cannot use a part of ${name}: ${at}`,
-    detail: `${problemText(contract, problem)} Until this is fixed dp cannot say when it changes.`,
+    title: isWhole ? `dP cannot use ${name}: ${at}` : `dP cannot use a part of ${name}: ${at}`,
+    detail: `${problemText(contract, problem)} Until this is fixed dP cannot say when it changes.`,
     evidence: [...(ref.file === undefined ? [] : [{ path: ref.file }]), ...endsAsEvidence(idx, r)],
     involved: [relationshipId],
     ...(lines.length ? { restsOn: restingOnAll(lines) } : {}),
@@ -177,7 +177,7 @@ function notLooked(idx: Index, { contracts, notChecked }: ContractsFound): NotRu
     return !!r?.properties?.[ACKS_KEY] && readAcks(r).some((a) => MARK_RULES.some((rule) => rule === ruleOf(a.finding)));
   };
   const lost = contracts.filter((c) => c.problems.some((p) => p.state === "unreadable") && [c.relationshipId, ...c.items.map((i) => i.relationshipId), ...c.cannotTell].some(isAcknowledged));
-  if (lost.length) out.push({ rules: MARK_RULES, reason: "What changed in the contracts that dp cannot read is not known.", restsOn: restingOnAll(lost.map((c) => c.relationshipId)) });
+  if (lost.length) out.push({ rules: MARK_RULES, reason: "What changed in the contracts that dP cannot read is not known.", restsOn: restingOnAll(lost.map((c) => c.relationshipId)) });
   return out;
 }
 

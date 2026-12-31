@@ -270,7 +270,7 @@ export function BmoHandoffSteps({
                 <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
               </div>
               {pasteOnly ? (
-                <p className="small">When your agent is done, paste its answer here. dp checks it at once.</p>
+                <p className="small">When your agent is done, paste its answer here. dP checks it at once.</p>
               ) : (
                 <div className="row wrap">
                   {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
@@ -291,7 +291,7 @@ export function BmoHandoffSteps({
             <>
               <p className="small">1. Copy the prompt and paste it into your chat app.</p>
               <PromptBlock prompt={offer.prompt} estTokens={offer.estTokens} modelLimit={preview.limits ? preview.maxInputTokens : null} t={t} />
-              <p className="small">2. Paste the reply here. dp checks it at once.</p>
+              <p className="small">2. Paste the reply here. dP checks it at once.</p>
             </>
           )}
           <details open={pasteFirst || undefined}>

@@ -62,7 +62,7 @@ function expectSame({ state, findings }: { state: PageState; findings: FindingsR
   });
 }
 
-describe("a filter keeps exactly what dp's own rule names", () => {
+describe("a filter keeps exactly what dP's own rule names", () => {
   it("in the demo as it is", async () => {
     const c = client();
     await ok(c.patch("/api/rules-settings", WITH_CODE));

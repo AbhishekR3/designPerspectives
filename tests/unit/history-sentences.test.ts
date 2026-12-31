@@ -289,7 +289,7 @@ describe("a sentence for every kind of change", () => {
     }
   });
 
-  it("settings: tag groups, lenses, characteristics, cost, the workspace, and what dp does not know", async () => {
+  it("settings: tag groups, lenses, characteristics, cost, the workspace, and what dP does not know", async () => {
     const { step } = demoStory();
     const changed = await step(({ ws, sc }) => {
       sc.tagGroups[0]!.description = "New words";
@@ -332,7 +332,7 @@ describe("a sentence for every kind of change", () => {
     expect(sentences(gone).sort()).toEqual(['Setting "somethingNew" was removed.', 'The tag group Zone "A" was removed.', "Cost settings were changed.", "The lens Finance was removed."].sort());
   });
 
-  it("rules and presets: switched on or off, how serious, a limit, and what dp does not know", async () => {
+  it("rules and presets: switched on or off, how serious, a limit, and what dP does not know", async () => {
     const { step } = demoStory();
     const one = await step(({ sc }) =>
       changeRules(sc, {

@@ -1,7 +1,7 @@
 # Sample GitHub Actions workflow: check the architecture model on every pull request and post
 # what changed as a comment. Copy to .github/workflows/architecture.yml in your repository.
 #
-# Assumes the model is in architecture/ at the repository root (pass a path to dp otherwise).
+# Assumes the model is in architecture/ at the repository root (pass a path to dP otherwise).
 # The comment is posted with the GitHub CLI (`gh`), which is installed on GitHub-hosted runners,
 # using the workflow's own token; no other secret is needed.
 name: architecture

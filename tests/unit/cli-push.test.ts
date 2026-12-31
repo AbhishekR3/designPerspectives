@@ -37,7 +37,7 @@ describe("dp push", () => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
     expect(await dp([dir])).toEqual({ status: PUSH_EXIT.refused, stdout: "", stderr: "This repository has no remote to push to yet. Set one with dp push --set-remote ADDRESS.\n" });
-    expect(await dp([dir, "--set-remote", ADDRESS])).toEqual({ status: PUSH_EXIT.done, stdout: `dp pushes this project to ${ADDRESS} from now on.\n`, stderr: "" });
+    expect(await dp([dir, "--set-remote", ADDRESS])).toEqual({ status: PUSH_EXIT.done, stdout: `dP pushes this project to ${ADDRESS} from now on.\n`, stderr: "" });
     expect(accepted(dir)).toMatchObject({ address: ADDRESS, credential: null });
     expect(ssh.calls()).toEqual([]);
 
@@ -92,7 +92,7 @@ describe("dp push", () => {
     });
     expect([ssh.calls(), accepted(dir)]).toEqual([[], null]);
     const yes = await dp([dir, "--yes"]);
-    expect([yes.status, yes.stdout.startsWith(`${NOT_YET}dp pushes this project to ${ADDRESS} from now on.\nmain to ${ADDRESS}`)]).toEqual([PUSH_EXIT.done, true]);
+    expect([yes.status, yes.stdout.startsWith(`${NOT_YET}dP pushes this project to ${ADDRESS} from now on.\nmain to ${ADDRESS}`)]).toEqual([PUSH_EXIT.done, true]);
     expect(there(bare)).toBe(head(dir));
 
     for (const [args, says] of [
@@ -122,7 +122,7 @@ describe("dp push", () => {
     hook(dir, "pre-push", 'echo "password=hunter2hunter2 is wrong" >&2; test -f allowed');
     const asked = await dp([dir, "--yes"]);
     expect([asked.status, asked.stdout]).toEqual([PUSH_EXIT.refused, ""]);
-    expect(asked.stderr).toContain("\n  hook pre-push, from .git/hooks/pre-push\nLook at them, then run dp push --accept-programs. dp asks again when they change.\n");
+    expect(asked.stderr).toContain("\n  hook pre-push, from .git/hooks/pre-push\nLook at them, then run dp push --accept-programs. dP asks again when they change.\n");
     expect(ssh.calls()).toEqual([]);
     const no = await dp([dir, "--yes", "--accept-programs"]);
     expect(no.status).toBe(PUSH_EXIT.refused);
@@ -133,7 +133,7 @@ describe("dp push", () => {
     put(dir, "allowed", "");
     // Accepted once; the same ones may be widened later.
     const wider = await dp([dir, "--yes", "--accept-programs", "--also-elsewhere"]);
-    expect([wider.status, wider.stdout.includes("Accepted for every commit and push from dp, whoever asks for it and on whichever computer:")]).toEqual([PUSH_EXIT.done, true]);
+    expect([wider.status, wider.stdout.includes("Accepted for every commit and push from dP, whoever asks for it and on whichever computer:")]).toEqual([PUSH_EXIT.done, true]);
     expect(fs.readFileSync(path.join(keyDir(), "git-programs-accepted.json"), "utf-8")).toContain('"elsewhere": true');
     expect(there(bare)).toBe(head(dir));
   });
@@ -183,7 +183,7 @@ describe("dp push", () => {
     const address = `${server.url}/shop.git`;
     expect((await dp([dir, "--set-remote", address, "--token", "own"])).stderr).toBe('There is no saved token "own" that is for a git host.\n');
     const set = await dp([dir, "--set-remote", address, "--token", "gh"]);
-    expect([set.status, set.stdout]).toEqual([PUSH_EXIT.done, `dp pushes this project to ${address} from now on, with the saved token "gh" when git's own sign-in is refused.\n`]);
+    expect([set.status, set.stdout]).toEqual([PUSH_EXIT.done, `dP pushes this project to ${address} from now on, with the saved token "gh" when git's own sign-in is refused.\n`]);
     const r = await dp([dir, "--yes"]);
     expect([r.status, r.stderr]).toEqual([PUSH_EXIT.done, ""]);
     expect(r.stdout).toContain('which did not have this branch before. The remote took the saved token "gh".\n');
@@ -191,7 +191,7 @@ describe("dp push", () => {
     expect(JSON.stringify([set, r])).not.toContain(TOKEN);
   });
 
-  it.each(["SIGINT", "SIGTERM"] as const)("%s while a hook runs: git is stopped, dp looks whether the remote has the commits, and says so", async (sig) => {
+  it.each(["SIGINT", "SIGTERM"] as const)("%s while a hook runs: git is stopped, dP looks whether the remote has the commits, and says so", async (sig) => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
     await dp([dir, "--set-remote", ADDRESS]);

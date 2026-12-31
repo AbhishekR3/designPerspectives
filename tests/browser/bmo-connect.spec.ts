@@ -77,7 +77,7 @@ test.describe("the Connect an LLM card", () => {
       await page.getByTestId("bmo-provider").selectOption(provider);
       await expect(page.getByTestId("bmo-model")).toHaveAttribute("placeholder", `Leave empty for the default, ${model}`);
     }
-    await expect(page.getByTestId("bmo-run-timeout")).toHaveText('dp waits 280 seconds for an answer; "timeoutSeconds" in .dp/bmo.json sets another time.');
+    await expect(page.getByTestId("bmo-run-timeout")).toHaveText('dP waits 280 seconds for an answer; "timeoutSeconds" in .dp/bmo.json sets another time.');
   });
 
   test("Not now closes the sheet and is remembered as later", async ({ page }) => {
@@ -193,7 +193,7 @@ test.describe("the handoff steps", () => {
     expect(asked[2]!.hash).toBe(asked[0]!.hash);
   });
 
-  test("an answer beside a prompt that dp cannot tell to be its own is read as it is", async ({ page, server }) => {
+  test("an answer beside a prompt that dP cannot tell to be its own is read as it is", async ({ page, server }) => {
     await openExplain(page);
     await page.getByTestId("bmo-connect-use-handoff").click();
     const write = page.getByTestId("bmo-handoff-write");
@@ -475,7 +475,7 @@ test.describe("the own agent chosen in this browser, and an LLM connected for th
     await page.getByTestId("bmo-window").fill("32768");
     await save(page);
     expect(await choice(page)).toBeNull();
-    await expect(page.getByTestId("bmo-route-line")).toHaveText(/called by dp — ready$/);
+    await expect(page.getByTestId("bmo-route-line")).toHaveText(/called by dP — ready$/);
     await expect(page.getByTestId("bmo-ask-again")).toBeDisabled();
     await backAndExplain(page);
     await expect(page.getByTestId("bmo-send")).toBeVisible();

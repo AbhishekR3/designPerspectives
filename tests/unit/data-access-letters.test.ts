@@ -381,7 +381,7 @@ describe("an asset stored in two rows (a hand edit or a merge)", () => {
     expect(reordered[2]).toBe(apart[2]);
   });
 
-  it("keeps a row the view cannot read beside the two rows, and the keys dp does not know when the asset is written as one", () => {
+  it("keeps a row the view cannot read beside the two rows, and the keys dP does not know when the asset is written as one", () => {
     const odd = `{"asset": "users", "mode": "admin"}`;
     const stored = JSON.parse(`[{"asset": "users", "mode": "write", "since": "2025"}, ${odd}, {"asset": "users", "mode": "read", "ops": "R", "since": "2024", "by": "ops"}, ${LOG}]`) as unknown[];
     const kept = cleanAccess(
@@ -432,7 +432,7 @@ describe("bad letters in a file", () => {
   it("are an error when the letters and the mode disagree, and not when they agree", () => {
     const s = shop();
     setRaw(s.dir, s.rel.apiDb, KEY, `[{"asset": "orders", "mode": "read", "ops": "CU"}]`);
-    expect(errorsOf(s.dir)).toContain(`Relationship "Api → Database": data access to "orders" has the letters CU but the mode "read", which an older dp reads as read-only. Set "mode" to "write".`);
+    expect(errorsOf(s.dir)).toContain(`Relationship "Api → Database": data access to "orders" has the letters CU but the mode "read", which an older dP reads as read-only. Set "mode" to "write".`);
     setRaw(s.dir, s.rel.apiDb, KEY, `[{"asset": "orders", "ops": "CU"}]`);
     expect(errorsOf(s.dir).join("\n")).toContain(`has the letters CU but no "mode"`);
     setRaw(s.dir, s.rel.apiDb, KEY, `[{"asset": "orders", "mode": "write", "ops": "CU"}, {"asset": "users", "mode": "read", "ops": "R"}]`);

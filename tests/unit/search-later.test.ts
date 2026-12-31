@@ -100,7 +100,7 @@ describe("a row for each kind of thing", () => {
     has({ to: "file", path: "src/web/stable.py", lines: { from: 4, to: 4 } });
   });
 
-  it("dp's help by the heading of its section, which the help card is opened with", () => {
+  it("dP's help by the heading of its section, which the help card is opened with", () => {
     const { rows } = later(place.index, "apply a draft", help).find((g) => g.id === "help")!;
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {

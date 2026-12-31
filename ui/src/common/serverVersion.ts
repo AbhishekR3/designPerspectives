@@ -13,7 +13,7 @@ import { confirmReload } from "./unsavedRegistry";
 /** Any other version counts, an older one too: the page and the server have to be of one version. */
 export const newerThanPage = (first: string | undefined, now: string | undefined): boolean => first !== undefined && now !== undefined && first !== now;
 
-export const otherVersionText = (now: string): string => `The server now runs dp ${now}. Reload the page to use it.`;
+export const otherVersionText = (now: string): string => `The server now runs dP ${now}. Reload the page to use it.`;
 
 /** The version of the first answer, which this page came with. */
 let first: string | undefined;

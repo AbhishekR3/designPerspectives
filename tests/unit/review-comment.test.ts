@@ -118,7 +118,7 @@ describe("one comment for a row", () => {
     expect((await rowOf(two)).item).toMatchObject({ status: "open", comment: ids[1] });
   });
 
-  it("is refused too while dp cannot read the file of the thread: it is not gone", async () => {
+  it("is refused too while dP cannot read the file of the thread: it is not gone", async () => {
     const item = await answered("loop", { list: true });
     const { thread } = await comment(item);
     fs.writeFileSync(path.join(dir, "architecture", "comments", `${thread.id}.json`), "<<<<<<< HEAD");

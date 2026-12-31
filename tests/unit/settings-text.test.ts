@@ -70,7 +70,7 @@ describe("the key of BMO, for a person who does not see the credentials", () => 
   const PERMISSION = "“Add, change, test, back up and remove saved credentials”";
   const ANOTHER = `Only a person with the permission ${PERMISSION} can choose another one.`;
   const ONE = `Only a person with the permission ${PERMISSION} can choose one.`;
-  const FIRST = "No key is named, so dp uses the first one that is stored for this provider.";
+  const FIRST = "No key is named, so dP uses the first one that is stored for this provider.";
   const NONE = "No key is set, which is enough for a server on this computer only.";
   const without: Record<Exclude<BmoProvider, "ollama" | "claude-code">, string> = { anthropic: FIRST, openai: FIRST, "openai-compatible": NONE };
   const providers = Object.keys(without) as (keyof typeof without)[];
@@ -83,7 +83,7 @@ describe("the key of BMO, for a person who does not see the credentials", () => 
     }
   });
 
-  it("with none, what dp does then: it takes the first of the provider, and none for a server at a typed address", () => {
+  it("with none, what dP does then: it takes the first of the provider, and none for a server at a typed address", () => {
     for (const provider of providers) for (const saved of [{ provider }, null]) expect(keptKey({ provider }, saved), provider).toBe(`${without[provider]} ${ONE}`);
   });
 

@@ -474,7 +474,7 @@ function frontendDatabase(idx: Index): ProducerResult {
   if (unclear.size)
     open.push({
       rules,
-      reason: `${plural(unclear.size, "container has", "containers have")} no symbol, so dp cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`,
+      reason: `${plural(unclear.size, "container has", "containers have")} no symbol, so dP cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`,
       // Whether one can be a front end or a database is told by who has a line to it, and by whether it calls somebody.
       restsOn: restingAround(idx, unclear),
     });

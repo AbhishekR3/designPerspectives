@@ -108,7 +108,7 @@ test.describe("a hit opens its thing", () => {
     await expect(page.getByTestId("reference-entry")).toContainText("Zebra crossing");
   });
 
-  test("a role, a section of dp's help, a file at its line and an attached file", async ({ page, server }) => {
+  test("a role, a section of dP's help, a file at its line and an attached file", async ({ page, server }) => {
     await zebras(server);
     await page.reload();
     await openDiagram(page, KEY);

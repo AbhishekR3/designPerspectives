@@ -80,7 +80,7 @@ test.describe("no LLM connected (the defaults)", () => {
     await page.getByTestId("bmo-explain").click();
     await expect(page.getByTestId("bmo-sheet")).toBeVisible();
     await expect(page.getByTestId("bmo-explainer")).toContainText(NEEDS);
-    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO hands prompts to your own coding agent; dp calls no model.");
+    await expect(page.getByTestId("bmo-explainer-reason")).toHaveText("BMO hands prompts to your own coding agent; dP calls no model.");
     await expect(page.getByTestId("bmo-settings-link")).toHaveText("Connect one");
     await expect(page.getByTestId("bmo-settings-link")).toHaveAttribute("href", "#/settings/credentials");
     await expect(page.getByTestId("bmo-send")).toHaveCount(0);
@@ -152,7 +152,7 @@ test.describe("the settings", () => {
     await page.getByTestId("bmo-enabled").check();
     await page.getByTestId("bmo-backend-direct").check();
     await page.getByTestId("bmo-provider").selectOption("anthropic");
-    await expect(page.getByTestId("bmo-direct-statement")).toContainText("dp sends the prompt and the listed file excerpts to api.anthropic.com with your key.");
+    await expect(page.getByTestId("bmo-direct-statement")).toContainText("dP sends the prompt and the listed file excerpts to api.anthropic.com with your key.");
     await page.getByTestId("bmo-endpoint").fill("http://evil.example.com");
     await page.getByTestId("bmo-save").click();
     await expect(page.getByTestId("bmo-error-endpoint")).toBeVisible();
@@ -203,7 +203,7 @@ test.describe("the command backend", () => {
     await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
     await expect(page.getByTestId("bmo-settings")).toBeVisible();
     await page.getByTestId("bmo-backend-command").check();
-    await expect(page.getByTestId("bmo-command-warning")).toHaveText("Anyone who can change BMO settings can make dp run this program on the machine dp runs on.");
+    await expect(page.getByTestId("bmo-command-warning")).toHaveText("Anyone who can change BMO settings can make dP run this program on the machine dP runs on.");
     await page.getByTestId("bmo-command-arg").first().fill("./my-agent");
     await page.getByTestId("bmo-save").click();
     await expect(page.getByTestId("bmo-error-command")).toBeVisible();
@@ -219,7 +219,7 @@ test.describe("the command backend", () => {
     await page.getByTestId("bmo-save").click();
     await expect(page.getByTestId("toast-success")).toContainText("Saved the BMO settings");
     expect(JSON.parse(fs.readFileSync(path.join(server.root, ".dp", "bmo.json"), "utf-8")).command).toEqual({ argv: [process.execPath, "-e", js], timeoutSeconds: 60 });
-    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dp runs");
+    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dP runs");
     await page.getByTestId("bmo-route-test").click();
     await expect(page.getByTestId("bmo-route-test-result")).toContainText("Works:");
 
@@ -227,7 +227,7 @@ test.describe("the command backend", () => {
     await page.getByTestId("bmo-menu").click();
     await page.getByTestId("bmo-explain").click();
     await expect(page.getByTestId("bmo-preview")).toBeVisible();
-    await expect(page.getByTestId("bmo-destination")).toContainText("Your own agent program, run by dp");
+    await expect(page.getByTestId("bmo-destination")).toContainText("Your own agent program, run by dP");
     await expect(page.getByTestId("bmo-preview-command")).toContainText(`${process.execPath} -e`);
     await expect(page.getByTestId("bmo-preview-command")).toContainText("no shell");
     await page.getByTestId("bmo-send").click();
@@ -249,7 +249,7 @@ test.describe("the command backend", () => {
     await expect(page.getByTestId("toast-success")).toContainText("Accepted the command on this machine");
     await expect(page.getByTestId("bmo-command-unaccepted")).toHaveCount(0);
     await expect(page.getByTestId("bmo-command-arg")).toHaveCount(3);
-    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dp runs");
+    await expect(page.getByTestId("bmo-route-line")).toContainText("a command dP runs");
   });
 });
 

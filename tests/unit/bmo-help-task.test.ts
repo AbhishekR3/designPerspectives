@@ -13,7 +13,7 @@ import { client, demoDir, ok } from "./helpers.js";
 
 const sec = (id: string, heading: string, text: string): HelpSection => ({ id, file: id.split("#")[0]!, heading, text });
 const CORPUS: HelpSection[] = [
-  sec("README.md#install", "Install", "Install dp with npm. Run npm ci, then dp serve to start the app on port 8765."),
+  sec("README.md#install", "Install", "Install dP with npm. Run npm ci, then dp serve to start the app on port 8765."),
   sec("docs/planned-change.md#apply", "Apply a draft", "Open the draft and choose Apply. The accepted items go into the model."),
   sec("README.md#files", "Files", "The workspace is workspace.json inside the architecture folder."),
   sec("cli#dp-check", "dp check", "dp check exits 1 when the model has problems."),
@@ -56,7 +56,7 @@ describe("the help prompt", () => {
     const b = plan("How do I apply a draft?");
     const h = (p: ReturnType<typeof plan>) => preview(p.task, p.inputs, p.context).hash;
     expect(h(a)).toBe(h(b));
-    expect(h(plan("How do I install dp?"))).not.toBe(h(a));
+    expect(h(plan("How do I install dP?"))).not.toBe(h(a));
   });
 
   it("refuses an empty question and selectors that belong to other tasks", () => {
@@ -100,7 +100,7 @@ describe("the help route", () => {
     const dir = demoDir();
     const backend = fakeBackend({ help: citedAnswer([{ text: "Install with npm.", cites: [{ kind: "doc", ref: "README.md#install" }] }]) });
     const c = client(dir, { bmoBackend: backend });
-    const body = { task: "help", text: "How do I install dp?" };
+    const body = { task: "help", text: "How do I install dP?" };
     const pv = await ok(c.post("/api/bmo/preview", body));
     expect(pv.template).toBe("help@4");
     expect(pv.task).toBe("help");

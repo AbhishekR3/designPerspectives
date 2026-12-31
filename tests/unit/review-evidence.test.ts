@@ -42,7 +42,7 @@ describe("what an import reads of the checklist", () => {
     expect(seen(JSON.stringify(storeOf(dir).list()))).toEqual(Object.values(SAID));
   });
 
-  it("has nothing of a row whose review dp cannot read, or that a newer dp wrote", async () => {
+  it("has nothing of a row whose review dP cannot read, or that a newer dP wrote", async () => {
     const dir = projectOf(LOOP);
     const { rows, task } = await reviewed(client(dir));
     const row = readItem(dir, rows[0]!.id);

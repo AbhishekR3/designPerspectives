@@ -58,12 +58,12 @@ export interface CodeProblem {
 }
 
 /** A problem as a sentence that names the folder, for a place that does not show the folder beside it. For people who run the hub. */
-export const problemSaid = (p: CodeProblem): string => (p.toConfirm === undefined ? p.text : `Nobody has confirmed the folder ${p.toConfirm} on the computer that runs dp.`);
+export const problemSaid = (p: CodeProblem): string => (p.toConfirm === undefined ? p.text : `Nobody has confirmed the folder ${p.toConfirm} on the computer that runs dP.`);
 
 /** The code folder of a project: its own folder, another one (a real path), or none. */
 export type CodeAnswer = { kind: "own" } | { kind: "folder"; real: string } | { kind: "off"; problem: CodeProblem };
 
-export const NOT_CONFIRMED = "Nobody has confirmed this folder on the computer that runs dp.";
+export const NOT_CONFIRMED = "Nobody has confirmed this folder on the computer that runs dP.";
 /** What a person without `hub.admin` gets for every problem on the home page. */
 export const CODE_OFF_FOR_OTHERS = "The code folder of this project cannot be used. Someone who runs the hub can fix it in the project's settings.";
 
@@ -77,7 +77,7 @@ export class OnlyInsideHub extends Error {
 /** The path of a folder outside the hub leads to another one, `folder`: refused until the caller says that this one is meant (`leadsTo`). */
 export class LeadsTo extends Error {
   constructor(readonly folder: string) {
-    super(`This path leads to another folder: ${folder}. dp would show the files there, and write to them when a draft is applied.`);
+    super(`This path leads to another folder: ${folder}. dP would show the files there, and write to them when a draft is applied.`);
   }
 }
 
@@ -240,11 +240,11 @@ function problemAt(hub: Looking, id: string, at: Spot): string | null {
   const hubAt = look.at(hub.dir);
   if (real === path.parse(real).root) return "The code folder cannot be the whole disk. Choose a folder in it.";
   if (wholeDisk(real)) return `${real} is a whole disk, or holds the disks of this computer. Choose a folder in it.`;
-  if (at.holds(look.at(os.homedir()))) return `${real} is or holds the home folder of the account that runs dp. Choose a folder in it.`;
+  if (at.holds(look.at(os.homedir()))) return `${real} is or holds the home folder of the account that runs dP. Choose a folder in it.`;
   if (inPrivateFolder(real)) return `${real} is in a .git or .dp folder, which hold private files.`;
   if (isHidden(belowCommon(hubAt.real, real, look.ci))) return `${real} is hidden or in a hidden folder (a name starting with a dot). Hidden folders hold private files and are never shown.`;
-  if (at.overlaps(look.at(keyDir()))) return `${real} is, holds or is in the folder where dp keeps its key.`;
-  if (look.at(PACKAGE_ROOT).holds(at)) return `${real} is a folder of dp itself.`;
+  if (at.overlaps(look.at(keyDir()))) return `${real} is, holds or is in the folder where dP keeps its key.`;
+  if (look.at(PACKAGE_ROOT).holds(at)) return `${real} is a folder of dP itself.`;
 
   if (at.holds(hubAt)) return `${real} is or holds the hub folder. Choose a folder of its own.`;
   if (at.overlaps(look.at(hubReferencePath(hub.dir)))) return `${real} is, holds or is in the folder "reference", which holds the hub's reference notes.`;
@@ -260,14 +260,14 @@ function problemAt(hub: Looking, id: string, at: Spot): string | null {
     st = fs.statSync(real);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return code === "ENOENT" || code === "ENOTDIR" ? `The folder ${real} does not exist.` : `dp cannot read the folder ${real}.`;
+    return code === "ENOENT" || code === "ENOTDIR" ? `The folder ${real} does not exist.` : `dP cannot read the folder ${real}.`;
   }
   if (!st.isDirectory()) return `${real} is not a folder.`;
-  if (readableAsCode(real, hub.usersFile)) return `The users file (accounts and password hashes) is in ${real}, where dp could show it as code.`;
+  if (readableAsCode(real, hub.usersFile)) return `The users file (accounts and password hashes) is in ${real}, where dP could show it as code.`;
   try {
     fs.readdirSync(real);
   } catch {
-    return `dp cannot read the folder ${real}.`;
+    return `dP cannot read the folder ${real}.`;
   }
   return null;
 }
@@ -309,7 +309,7 @@ export function codeAnswer(given: HubPlaces, id: string): CodeAnswer {
     confirmed = confirmedNow(hub, p);
   } catch (e) {
     if (!(e instanceof ModelError)) throw e;
-    if (!inside) return off(`dp cannot tell whether somebody confirmed the folder ${abs} on this computer. ${e.message}`);
+    if (!inside) return off(`dP cannot tell whether somebody confirmed the folder ${abs} on this computer. ${e.message}`);
   }
   const notConfirmed: CodeAnswer = { kind: "off", problem: { text: NOT_CONFIRMED, plain: `The code folder of this project cannot be used. ${NOT_CONFIRMED}`, toConfirm: abs } };
   if (confirmed === null && !inside) return notConfirmed;
@@ -426,11 +426,11 @@ export const OWN_FOLDER: CodeChoice = { codeRoot: null, real: null, outside: fal
 export function chooseCodeFolder(given: HubPlaces, id: string, typed: string, here: boolean, leadsTo?: string): CodeChoice {
   const written = typed.trim();
   if (!written) throw new ModelError("Name the code folder, or leave it out for the project's own folder.");
-  if (ONE_LINE_BAD.test(written)) throw new ModelError("The code folder has a character in its name that dp does not take.");
+  if (ONE_LINE_BAD.test(written)) throw new ModelError("The code folder has a character in its name that dP does not take.");
   const hub = looking(given);
   const abs = path.resolve(hub.dir, written);
   if (!here && !insideByName(hub, abs)) throw new OnlyInsideHub();
-  if (/^~(?:[\\/]|$)/.test(written)) throw new ModelError('Write the whole path of the folder: dp does not know what "~" stands for.');
+  if (/^~(?:[\\/]|$)/.test(written)) throw new ModelError('Write the whole path of the folder: dP does not know what "~" stands for.');
   const at = hub.look.now(abs);
   const outside = !insideHub(hub, at);
   if (!here && outside) throw new OnlyInsideHub(); // a link in the hub leads out

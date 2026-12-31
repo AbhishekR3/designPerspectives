@@ -131,7 +131,7 @@ describe("packages no known service matches", () => {
     const names = additionsOf(ev).unknownDependencies.map((d) => d.name);
     expect(names).toHaveLength(5000);
     expect(names).toEqual(expect.arrayContaining(["top0", "top1", "top2", "deep0"]));
-    expect(ev.limits).toEqual([{ kind: "unknownDependencies", detail: "packages dp does not know: 3 more are not listed" }]);
+    expect(ev.limits).toEqual([{ kind: "unknownDependencies", detail: "packages dP does not know: 3 more are not listed" }]);
   });
 });
 

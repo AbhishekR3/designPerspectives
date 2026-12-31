@@ -11,7 +11,7 @@ export const acceptedUnchecked = (item: Pick<ReviewItem, "decision" | "level">):
 /** `me`: the signed-in person, or null without sign-in (then every person is "you"). */
 export function acceptedText(by: string | undefined, me: string | null): string {
   const who = by && me !== null && by !== me ? by : "You";
-  return `${who} accepted this; dp could not check it`;
+  return `${who} accepted this; dP could not check it`;
 }
 
 const listed = (names: readonly string[]): string => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);

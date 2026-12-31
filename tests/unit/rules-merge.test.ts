@@ -39,7 +39,7 @@ const LABELS_OFF = '"labels":{"off":true}';
 const TECH_ERROR = '"technology":{"severity":"error"}';
 
 describe("units", () => {
-  it("one per preset that is not as by default and one per rule, when the block is as dp writes it", () => {
+  it("one per preset that is not as by default and one per rule, when the block is as dP writes it", () => {
     expect(rulesUnits("")).toEqual([]);
     expect(rulesUnits('{"presets":[]}')).toEqual(["preset:c4-basics"]);
     expect(rulesUnits(`{"presets":["c4-basics","from-newer"],"overrides":{${LABELS_OFF},"newer/rule":{"severity":"critical","x":1}}}`)).toEqual([
@@ -49,7 +49,7 @@ describe("units", () => {
     ]);
   });
 
-  it("the block stays whole when dp would write it otherwise, or does not know a part of it", () => {
+  it("the block stays whole when dP would write it otherwise, or does not know a part of it", () => {
     for (const rules of [
       "7",
       '"x"',
@@ -196,7 +196,7 @@ describe("what changed", () => {
     expect(said(over('"people":{"off":true}'), "")).toEqual(['Rule "The model has people" | On or off: Off, whatever the presets say → Off']);
   });
 
-  it("what dp does not know by its ID, and what cannot be said as Other data", () => {
+  it("what dP does not know by its ID, and what cannot be said as Other data", () => {
     expect(said("", over('"newer/rule":{"off":true,"severity":"error","params":{"n":1}}'))).toEqual([
       'Rule "newer/rule" | On or off: The default → Off',
       'Rule "newer/rule" | How serious: The default → Problem',

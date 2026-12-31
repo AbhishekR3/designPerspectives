@@ -44,7 +44,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     const now = run(c, { first: finding }).run;
     const found = now.items.find((i) => i.finding.id === finding)?.finding;
     const unchecked = now.notChecked.find((n) => n.rules.includes(ruleOf(finding)));
-    if (!found && unchecked) throw new HttpError(409, `dp could not look at that finding again, so it was not acknowledged. ${unchecked.reason}`);
+    if (!found && unchecked) throw new HttpError(409, `dP could not look at that finding again, so it was not acknowledged. ${unchecked.reason}`);
     if (!found) throw new HttpError(404, "That finding is gone: it was fixed, its rule was switched off, or the model or the code changed. Reload the findings.");
     if (!canAcknowledge(found)) throw new HttpError(422, "An error cannot be acknowledged: it has to be fixed.");
     const { by } = ctx.attachOptions(c);

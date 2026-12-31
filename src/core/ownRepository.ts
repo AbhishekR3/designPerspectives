@@ -41,7 +41,7 @@ export function repositoryName(dir: string): string | null {
   }
 }
 
-const HAS_GIT = "This folder has a .git already, so dp makes no history of its own there.";
+const HAS_GIT = "This folder has a .git already, so dP makes no history of its own there.";
 
 /** Why dp cannot make a repository in `root` (which need not be there yet), or null. Changes nothing. */
 export function ownRepositoryProblem(root: string): string | null {
@@ -55,7 +55,7 @@ export function ownRepositoryProblem(root: string): string | null {
     gitText(there, ["--version"]);
     return null;
   } catch {
-    return "Git is not installed on the computer that runs dp, or dp cannot find it, so the project cannot have its own history.";
+    return "Git is not installed on the computer that runs dP, or dP cannot find it, so the project cannot have its own history.";
   }
 }
 
@@ -105,8 +105,8 @@ export function makeOwnRepository(root: string): OwnRepository {
     atomicWrite(path.join(dotGit, MARK), `${id}\n`);
     made.ignore = ["added", "created"].includes(ensureGitignored(top));
     const place = gitPlace(top);
-    if (isRefused(place)) throw new ModelError(`dp made a git repository here and took it away again, because it could not commit to it. ${place.reason}`);
-    if (place.top !== top) throw new ModelError("Git does not take this folder for a repository of its own, so dp made none.");
+    if (isRefused(place)) throw new ModelError(`dP made a git repository here and took it away again, because it could not commit to it. ${place.reason}`);
+    if (place.top !== top) throw new ModelError("Git does not take this folder for a repository of its own, so dP made none.");
     return { id, takeBack };
   } catch (e) {
     takeBack();
@@ -210,10 +210,10 @@ const holdsSome = (dir: string): boolean => {
 function whyItStays(top: string, gitByDp: string | undefined, leads: Leads): string | null {
   const dotGit = path.join(top, ".git");
   const mark = readPlainFile(path.join(dotGit, MARK))?.toString("utf-8").replace(/\n$/, "");
-  if (gitByDp === undefined || mark !== gitByDp) return isMadeId(mark) ? "The hub has no record that dp made it." : "dp did not make it.";
+  if (gitByDp === undefined || mark !== gitByDp) return isMadeId(mark) ? "The hub has no record that dP made it." : "dP did not make it.";
   if (holdsSome(path.join(dotGit, "worktrees"))) return "Another folder works with it (git worktree).";
   if (holdsSome(path.join(dotGit, "modules"))) return "It holds the history of other repositories too (submodules).";
-  if (["shallow", "info/grafts"].some((file) => present(path.join(dotGit, file)))) return "Only a part of its history is there, so dp cannot see all of it.";
+  if (["shallow", "info/grafts"].some((file) => present(path.join(dotGit, file)))) return "Only a part of its history is there, so dP cannot see all of it.";
   if (leads.others) return "It has a tag, or something like one, that leads to no commit.";
   // What is staged: "<mode> <id> <stage>\t<path>".
   const staged = gitText(top, ["ls-files", "-z", "--stage"])

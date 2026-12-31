@@ -539,7 +539,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
     }
     // Written by dp from the model, which the prompt has already: as a document it would look like a second source that agrees with it.
     if (isContextFile(r.text)) {
-      if (pick >= 0) leftOut.push({ what: `the doc ${rel}`, reason: "left out on purpose: dp made it from the model, which is here already", block: "docs" });
+      if (pick >= 0) leftOut.push({ what: `the doc ${rel}`, reason: "left out on purpose: dP made it from the model, which is here already", block: "docs" });
       return;
     }
     for (const sec of sectionsOf(r.text)) {
@@ -847,7 +847,7 @@ export function leftOutLines(leftOut: readonly LeftOut[]): string[] {
 }
 
 function manifestText(included: PackManifest["included"], leftOut: LeftOut[], hiddenLine: boolean): string {
-  const out = ["dp wrote this manifest. The data blocks after it hold:"];
+  const out = ["dP wrote this manifest. The data blocks after it hold:"];
   for (const b of included) out.push(`- ${b.block}: ${b.items} item${b.items === 1 ? "" : "s"}, about ${fmt(b.tokens)} tokens${b.budget === null ? "" : ` (budget ${fmt(b.budget)} tokens)`}`);
   out.push("", ...leftOutLines(leftOut));
   if (hiddenLine) out.push("", "Some items are not shown to you and were not sent.");

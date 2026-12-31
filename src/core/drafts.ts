@@ -749,7 +749,7 @@ export class Drafts {
       // Never written over when it is there but cannot be read (git conflict markers, not JSON, a link): that would lose it.
       if (!old && present(file))
         throw new ModelError(
-          `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dp does not write over them. Fix or remove that file, then try again.`,
+          `The details of draft "${cur.title}" (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}) cannot be read, so dP does not write over them. Fix or remove that file, then try again.`,
         );
       // Rebuilt from what is in the file, so `changed`, `agent` and any key dp does not know are kept.
       const known = new Set(["title", "description", "created", "author", "branch", "link"]);
@@ -777,7 +777,7 @@ export class Drafts {
     const next = withMark(meta, { id: element, on, ...(by ? { by } : {}), at: new Date(this.now()).toISOString() });
     if (next) return next;
     throw new ModelError(
-      `The Deprecated marks of this draft (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}, "deprecated") are not a list, so dp does not write over them. Fix or remove that entry, then try again.`,
+      `The Deprecated marks of this draft (${path.basename(this.main.dir)}/${DRAFTS_DIR}/${id}/${DRAFT_FILE}, "deprecated") are not a list, so dP does not write over them. Fix or remove that entry, then try again.`,
     );
   }
 
@@ -1215,7 +1215,7 @@ export class Drafts {
     this.main.reloadIfChanged();
     project.reloadIfChanged();
     if (!fs.existsSync(path.join(this.folder(id), BASE_DIR, WORKSPACE_FILE))) {
-      throw new ModelError("This draft has no copy of main as it was when the draft was started (its base folder), so dp cannot tell what changed since.");
+      throw new ModelError("This draft has no copy of main as it was when the draft was started (its base folder), so dP cannot tell what changed since.");
     }
     const as = ({ workspace, sidecar, decisions }: Version): Version => ({ workspace, sidecar, decisions });
     const versions = { main: as(this.main), base: as(this.base(id)), draft: as(project) };
@@ -1266,7 +1266,7 @@ export class Drafts {
     this.refuseLinkedDrafts(so);
     const named = (...parts: string[]): string => [path.basename(this.main.dir), DRAFTS_DIR, id, ...parts].join("/");
     const refuse = (what: string): never => {
-      throw new DraftLinked(`${what} is a link, or something else than dp makes there, so ${so}. Put the real file or folder back, then try again.`);
+      throw new DraftLinked(`${what} is a link, or something else than dP makes there, so ${so}. Put the real file or folder back, then try again.`);
     };
     for (const sub of [[], [BASE_DIR]]) {
       const dir = path.join(folder, ...sub);
@@ -1551,7 +1551,7 @@ export class BaseSwap implements StepEffect {
 
   check(way: StepWay): void {
     if (realFolder(this.dir) && !linkedModel(this.dir) && sameModelFiles(readModelFiles(this.dir), way === "undo" ? this.to : this.from)) return;
-    throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since ${this.since}, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
+    throw new ModelError(`The draft's copy of main (its base folder) was changed outside dP since ${this.since}, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
   }
 
   before(way: StepWay): void {

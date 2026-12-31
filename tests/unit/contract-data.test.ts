@@ -103,7 +103,7 @@ describe("the problems of a stored list", () => {
     [[{ kind: "openapi" }], "Contract 1 names no file."],
     [[{ file: "a.json" }], "Contract 1 does not say its kind: openapi, jsonschema or sample."],
     [[OPENAPI, { kind: "jsonschema", file: "a.json" }], "Contract 2 does not say what it describes: response, request, message or data."],
-    [[{ ...OPENAPI, direction: "message" }], "Contract 1 does not say what it describes in a way dp can read: response or request."],
+    [[{ ...OPENAPI, direction: "message" }], "Contract 1 does not say what it describes in a way dP can read: response or request."],
     [[{ kind: "sample", pointer: "/a" }], "Contract 1 has a pointer, and a sample takes none."],
     [[{ ...OPENAPI, pointer: "paths" }], 'Contract 1 has a pointer that does not start with "/".'],
     [[{ ...OPENAPI, pointer: `/${"a".repeat(CONTRACT_POINTER_MAX)}` }], `Contract 1 has a pointer that is longer than ${CONTRACT_POINTER_MAX} characters.`],
@@ -128,7 +128,7 @@ describe("the problems of a stored list", () => {
     r.properties![CONTRACT_SEEN_KEY] = '[{"kind":"openapi"}]';
     const said = errors(ws, emptySidecar());
     expect(said.some((e) => e.includes("Contract 1 names no file."))).toBe(true);
-    expect(said.some((e) => e.includes("Mark 1 of what was checked has no fingerprint dp can read."))).toBe(true);
+    expect(said.some((e) => e.includes("Mark 1 of what was checked has no fingerprint dP can read."))).toBe(true);
   });
 });
 
@@ -150,7 +150,7 @@ describe("a change of the contracts", () => {
     ["no list", "x", "Contracts must be a list."],
     ["no object", ["x"], "Every contract must be an object with a kind."],
     ["a field it does not know", [{ ...OPENAPI, seen: true }], 'A contract has no field "seen". Use kind, file, pointer and direction.'],
-    ["a kind it does not know", [{ kind: "protobuf", file: "a.proto" }], 'dp does not know a contract of the kind "protobuf".'],
+    ["a kind it does not know", [{ kind: "protobuf", file: "a.proto" }], 'dP does not know a contract of the kind "protobuf".'],
     ["a path out of the code folder", [{ kind: "openapi", file: "../a.json" }], 'A contract must be inside the code folder: "../a.json".'],
     ["a full path", [{ kind: "openapi", file: "/a.json" }], 'A contract must be inside the code folder: "/a.json".'],
     ["a path with a drive", [{ kind: "openapi", file: "C:\\a.json" }], 'A contract must be inside the code folder: "C:\\a.json".'],
@@ -176,7 +176,7 @@ describe("a change of the contracts", () => {
     expect(raw(r)).toBe(text);
   });
 
-  it("keeps the fields it does not know, and the entries of a newer dp, whatever else changes", () => {
+  it("keeps the fields it does not know, and the entries of a newer dP, whatever else changes", () => {
     const newer = { kind: "protobuf", file: "a.proto", service: "Shop", deep: { a: [1] } };
     const { ws, r } = lines(JSON.stringify([newer, { ...OPENAPI, "x-team": "Shop" }, 7]));
     change(r, ws, [SCHEMA, OPENAPI]);
@@ -235,7 +235,7 @@ describe("the marks of a line", () => {
     expect(r.properties).toBeNull();
   });
 
-  it("keep the fields dp does not know, after the known ones", () => {
+  it("keep the fields dP does not know, after the known ones", () => {
     const text = marksText([mark({ note: { a: 1 }, hash: "2:zz" } as Partial<StoredMark>)]);
     expect(text).toBe(inlineJson([{ kind: "openapi", file: "api/shop.json", pointer: "/paths/~1orders/get", hash: "2:zz", by: "Ann", date: "2026-12-27", note: { a: 1 } }]));
     expect(markProblems(text)).toEqual([]);
@@ -251,7 +251,7 @@ describe("the marks of a line", () => {
     expect(({} as Record<string, unknown>).string).toBeUndefined();
   });
 
-  it("compares only the fingerprint of a mark whose fields are more, or longer, than dp writes them", () => {
+  it("compares only the fingerprint of a mark whose fields are more, or longer, than dP writes them", () => {
     const compared = (fields: Record<string, string>) => {
       const [m] = marksToCompare({ properties: { [CONTRACT_SEEN_KEY]: JSON.stringify([{ ...mark(), fields: { message: fields } }]) } });
       return [m?.hash === mark().hash, m?.fields?.message !== undefined, m?.cut === true];
@@ -268,7 +268,7 @@ describe("the marks of a line", () => {
     expect(said([mark()])).toEqual([]);
     expect(said("x")).toEqual([`What was checked of its contracts (${CONTRACT_SEEN_KEY}) cannot be read: the value is not a list.`]);
     expect(said([mark(), mark({ hash: "1:cc" })])).toEqual(["Mark 2 of what was checked is of something that another one is of too."]);
-    expect(said([mark({ hash: "nothing", date: "today" })])).toEqual(["Mark 1 of what was checked has no fingerprint dp can read.", "Mark 1 of what was checked has no usable date (YYYY-MM-DD)."]);
+    expect(said([mark({ hash: "nothing", date: "today" })])).toEqual(["Mark 1 of what was checked has no fingerprint dP can read.", "Mark 1 of what was checked has no usable date (YYYY-MM-DD)."]);
     expect(said(Array.from({ length: CONTRACT_MARKS_MAX + 1 }, (_, i) => mark({ pointer: `/${i}` })))).toEqual([
       `It says of ${CONTRACT_MARKS_MAX + 1} things that they were checked; the limit is ${CONTRACT_MARKS_MAX}.`,
     ]);
@@ -309,7 +309,7 @@ describe("the identity of a contract", () => {
 describe("a new ID", () => {
   const sample = (line: string): StoredMark => mark({ kind: "sample", file: undefined, pointer: undefined, line });
 
-  it("is followed by the line of a mark, in the bytes dp writes", () => {
+  it("is followed by the line of a mark, in the bytes dP writes", () => {
     const { ws, r, other } = lines();
     writeMarks(r, [sample(other.id), mark()]);
     rewriteIds(ws, emptySidecar(), new Map([[other.id, "zz"]]));
@@ -330,7 +330,7 @@ describe("a new ID", () => {
   });
 });
 
-it("both keys are among those dp knows, are written last, and leave with withoutProperties", () => {
+it("both keys are among those dP knows, are written last, and leave with withoutProperties", () => {
   expect(DP_PROPERTY_KEYS).toContain(CONTRACT_KEY);
   expect(DP_PROPERTY_KEYS).toContain(CONTRACT_SEEN_KEY);
   const { ws, r, other } = lines();

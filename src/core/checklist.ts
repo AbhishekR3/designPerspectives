@@ -123,7 +123,7 @@ const SHARED: Record<string, StarterItem> = {
   descriptions: { key: "descriptions", section: "Detail", text: "Describe every person, system, container and component in one sentence.", rule: "descriptions" },
   technology: { key: "technology", section: "Detail", text: "Give every container and component its technology.", rule: "technology" },
   labels: { key: "labels", section: "Detail", text: 'Label every line with what flows ("Sends payment requests"), not "Uses".', rule: "labels" },
-  modelErrors: { key: "model-errors", section: "Before you share it", text: "Fix the problems dp reports in the model.", rule: "model-errors" },
+  modelErrors: { key: "model-errors", section: "Before you share it", text: "Fix the problems dP reports in the model.", rule: "model-errors" },
 };
 
 const CLEAR_SECTION = "Clear diagrams";
@@ -182,7 +182,7 @@ export const STARTERS: Starter[] = [
     // What dp cannot check has no rule: a person says whether it holds. Most of it is what a reader who is new to the system would ask.
     id: "clear-diagrams",
     title: "Clear diagrams",
-    description: "What dp cannot check for you: whether someone who is new to the system can read the diagrams.",
+    description: "What dP cannot check for you: whether someone who is new to the system can read the diagrams.",
     items: [
       { key: "clear-type", section: CLEAR_SECTION, text: "Check that a newcomer can tell what kind of diagram each one is, and what it is about." },
       { key: "clear-descriptions", section: CLEAR_SECTION, text: 'Check that each description says what the thing does, in the words of the business, and not "business logic".' },
@@ -758,7 +758,7 @@ export class ChecklistStore {
     if (patch.answer !== undefined) this.setAnswer(next, patch.answer, by);
     if (patch.status !== undefined) {
       const status = cleanStatus(patch.status);
-      if (status === "done" && next.rule) throw new ModelError("dp ticks this item itself while the model passes its check. Skip it if it does not apply.");
+      if (status === "done" && next.rule) throw new ModelError("dP ticks this item itself while the model passes its check. Skip it if it does not apply.");
       if (status === "wrong" && next.kind !== "assumption") throw new ModelError("Only an assumption can be marked wrong.");
       if (status !== next.status) {
         next.status = status;

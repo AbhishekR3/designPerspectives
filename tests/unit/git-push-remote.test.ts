@@ -23,7 +23,7 @@ const common = (dir: string): string => fs.realpathSync(path.join(dir, ".git"));
 const order = (over: Partial<Parameters<typeof acceptRemote>[1]> = {}) => ({ address: ADDRESS, credential: null, hostOf: () => "git.example.org", terminal: false, who: "ann", ...over });
 
 describe("accepting an address", () => {
-  it("a saved token goes to no address with = in it: a setting for just that one would count more than dp's", async () => {
+  it("a saved token goes to no address with = in it: a setting for just that one would count more than dP's", async () => {
     const dir = shopRepo();
     const address = "https://git.example.org/team=a/shop.git";
     await expect(acceptRemote(dir, order({ address, credential: "gh" }))).rejects.toThrow('The address has a "=" in it');
@@ -86,8 +86,8 @@ describe("accepting an address", () => {
     const before = config(dir);
     const why = (over: Parameters<typeof order>[0]) => acceptRemote(dir, order(over)).then(String, (e: Error) => e.message);
     expect(await why({ address: "https://ann:hunter2@git.example.org/x" })).toContain("must not hold a user name or a token");
-    expect(await why({ address: "https://127.0.0.1/shop.git" })).toBe("An address of this computer can be set only with `dp push --set-remote` in a terminal on the computer that runs dp.");
-    expect(await why({ credential: "gh", hostOf: () => "github.com" })).toBe('The saved token "gh" is for github.com, and dp gives it to no other host.');
+    expect(await why({ address: "https://127.0.0.1/shop.git" })).toBe("An address of this computer can be set only with `dp push --set-remote` in a terminal on the computer that runs dP.");
+    expect(await why({ credential: "gh", hostOf: () => "github.com" })).toBe('The saved token "gh" is for github.com, and dP gives it to no other host.');
     expect(await why({ credential: "gh", hostOf: () => null })).toBe('There is no saved token "gh" that is for a git host.');
     expect(await why({ credential: "gh", address: HERE })).toContain("with ssh, git signs in with the keys");
     expect(config(dir)).toBe(before);
@@ -100,7 +100,7 @@ describe("accepting an address", () => {
     fs.writeFileSync(path.join(keyDir(), "git-remotes-accepted.json"), "{");
     const before = config(dir);
     expect(state(dir).refused?.code).toBe("not-accepted");
-    await expect(acceptRemote(dir, order())).rejects.toThrow("git-remotes-accepted.json (next to dp's key file) is damaged");
+    await expect(acceptRemote(dir, order())).rejects.toThrow("git-remotes-accepted.json (next to dP's key file) is damaged");
     expect(config(dir)).toBe(before);
   });
 
@@ -181,7 +181,7 @@ describe("what is noted when another address takes the place of one", () => {
     expect(state(dir)).toMatchObject(all);
   });
 
-  it("an address that dp does not take, set with git after an accepted one, does not count what was pushed to the accepted one", async () => {
+  it("an address that dP does not take, set with git after an accepted one, does not count what was pushed to the accepted one", async () => {
     const ssh = standInSsh();
     const dir = shopRepo();
     bareRepo(ssh.root, "shop.git");
@@ -252,13 +252,13 @@ describe("what is noted when another address takes the place of one", () => {
   });
 });
 
-describe("a remote that dp does not push to", () => {
+describe("a remote that dP does not push to", () => {
   it.each<[string, string[][], string]>([
     ["several addresses", [["remote", "set-url", "--add", "origin", "https://b.example/x"]], "several addresses"],
     ["an address of its own for pushing", [["config", "remote.origin.pushurl", ADDRESS]], "separate address for pushing"],
     ["a mirror", [["config", "remote.origin.mirror", "true"]], "a mirror"],
     ["another program", [["config", "remote.origin.vcs", "ext"]], "not a git server"],
-  ])("%s: said, never pushed to, and not replaced by dp", async (_, commands, says) => {
+  ])("%s: said, never pushed to, and not replaced by dP", async (_, commands, says) => {
     const dir = shopRepo();
     git(dir, "remote", "add", "origin", ADDRESS);
     for (const c of commands) git(dir, ...c);
@@ -291,7 +291,7 @@ describe("a remote that dp does not push to", () => {
 });
 
 describe("where git's settings hold the address", () => {
-  it("in another file than the repository's own: git would write a second one beside it, so dp changes nothing", async () => {
+  it("in another file than the repository's own: git would write a second one beside it, so dP changes nothing", async () => {
     const dir = shopRepo();
     put(dir, ".git/team.cfg", `[remote "origin"]\n\turl = ${HERE}\n`);
     git(dir, "config", "include.path", "team.cfg");
@@ -303,7 +303,7 @@ describe("where git's settings hold the address", () => {
     expect([config(dir), state(dir).remote?.accepted]).toEqual([before, true]);
   });
 
-  it("an empty insteadOf is the start of every address: dp asks git where it leads, and does not go there", async () => {
+  it("an empty insteadOf is the start of every address: dP asks git where it leads, and does not go there", async () => {
     const ssh = standInSsh();
     const dir = shopRepo();
     git(dir, "remote", "add", "origin", "ithub.com:team/repo");
@@ -373,7 +373,7 @@ describe("proposing an address", () => {
     expect(fs.existsSync(path.join(dir, PUSH_FILE_REL))).toBe(false);
   });
 
-  it("a file that came with the folder: one that dp would not take is no proposal, and a damaged one is not written over", () => {
+  it("a file that came with the folder: one that dP would not take is no proposal, and a damaged one is not written over", () => {
     const dir = shopRepo();
     const holds = (doc: unknown): unknown => (put(dir, PUSH_FILE_REL, typeof doc === "string" ? doc : JSON.stringify(doc)), proposedRemote(dir));
     const at = "2026-12-25T10:00:00.000Z";
@@ -384,11 +384,11 @@ describe("proposing an address", () => {
     proposeRemote(dir, ADDRESS, null);
     expect(JSON.parse(fs.readFileSync(path.join(dir, PUSH_FILE_REL), "utf-8"))).toMatchObject({ later: 1, proposed: { address: ADDRESS } });
     expect(holds("{")).toBeNull();
-    expect(() => proposeRemote(dir, ADDRESS, null)).toThrow("dp cannot use .dp/push.json");
+    expect(() => proposeRemote(dir, ADDRESS, null)).toThrow("dP cannot use .dp/push.json");
     fs.rmSync(path.join(dir, ".dp"), { recursive: true });
     fs.mkdirSync(path.join(dir, "other"));
     fs.symlinkSync("other", path.join(dir, ".dp"));
-    expect(() => proposeRemote(dir, ADDRESS, null)).toThrow("dp cannot use .dp/push.json");
+    expect(() => proposeRemote(dir, ADDRESS, null)).toThrow("dP cannot use .dp/push.json");
     expect(fs.readdirSync(path.join(dir, "other"))).toEqual([]);
   });
 });
@@ -402,7 +402,7 @@ describe("the repository's programs", () => {
     git(dir, "config", "core.sshCommand", `touch "${dir}/started"; ssh`);
     const s = state(dir);
     expect(s).toMatchObject({
-      refused: { code: "programs", reason: expect.stringContaining("when dp asks its remote or pushes") },
+      refused: { code: "programs", reason: expect.stringContaining("when dP asks its remote or pushes") },
       programs: { accepted: false, list: [{ kind: "setting", name: "core.sshcommand" }] },
     });
     expect(notPushed(await lookAtRemote(pushAsk(dir))).code).toBe("programs");
@@ -431,7 +431,7 @@ describe("the repository's programs", () => {
     expect(notPushed(await lookAtRemote(pushAsk(dir))).code).toBe("no-repository");
   });
 
-  it("a repository that dp does not read, or whose remote git cannot say: whether there is a remote is not known", async () => {
+  it("a repository that dP does not read, or whose remote git cannot say: whether there is a remote is not known", async () => {
     const dir = shopRepo();
     await acceptHere(dir, HERE);
     git(dir, "config", "core.repositoryFormatVersion", "1");

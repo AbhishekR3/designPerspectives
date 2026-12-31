@@ -59,7 +59,7 @@ describe("the table", () => {
   const FILE_ONLY = {
     "dp.archType": "a word of a fixed list",
     "dp.catalog": "the ID of an entry of the catalog",
-    "dp.contract.seen": "marks that only dp writes",
+    "dp.contract.seen": "marks that only dP writes",
     "dp.flow": "always true",
     "dp.kind": "a word of a fixed list",
     "dp.level": "a word of a fixed list",
@@ -69,7 +69,7 @@ describe("the table", () => {
     relationships: "",
   };
 
-  it("has a row for every property of dp and every field of the model, and no other: a new one needs its row", () => {
+  it("has a row for every property of dP and every field of the model, and no other: a new one needs its row", () => {
     expect(Object.keys(PLACES).sort()).toEqual([...DP_PROPERTY_KEYS, ...PLAIN].sort());
     expect(DP_PROPERTY_KEYS).toContain(TAG_ROW);
   });
@@ -161,7 +161,7 @@ describe("a text of the model", () => {
     expect(lead(at("diagram", "flow-buy", ["steps", "2"]))).toBe("flow:flow-buy");
   });
 
-  it("of a diagram: its title is dp's own, whatever the file has", () => {
+  it("of a diagram: its title is dP's own, whatever the file has", () => {
     expect(lead(at("diagram", "containers-shop", ["title"]))).toBe(MODEL);
     expect(lead(at("diagram", "containers-shop", ["relationships", "r1", "description"]))).toBe(MODEL);
     expect(lead(at("diagram", "containers-shop", ["dp.stickies", "s1", "text"]))).toBe("sticky:s1");
@@ -236,7 +236,7 @@ describe("where the page has no way", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("a text that dp made itself is in no file", () => {
+  it("a text that dP made itself is in no file", () => {
     expect(wayTo(null, here())).toBeNull();
   });
 });

@@ -117,7 +117,7 @@ describe("scanMetrics of several containers", () => {
     expect(roots.get("api")!.elsewhere.files).toBe(2);
   });
 
-  it("gives null, not 0, where dp reads the imports of no file", () => {
+  it("gives null, not 0, where dP reads the imports of no file", () => {
     expect(roots.get("ios")).toMatchObject({ files: 2, ca: null, ce: null, instability: null, cycle: [] });
     expect(folder("ios", "ios/views")).toMatchObject({ ca: null, ce: null, instability: null });
     expect(roots.get("api/plugin")).toMatchObject({ ca: 0, ce: 0, instability: null });

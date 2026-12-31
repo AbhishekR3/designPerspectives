@@ -11,7 +11,7 @@ export const TEXTS = {
   inModelPlain: "In the model already.",
   rejectedInReview: "You rejected this in the review of a draft. Answer it again to bring it back.",
   notOffered: "This answer is not offered any more. Answer it again.",
-  proposalChanged: "dp's proposal changed since you answered. Check it again.",
+  proposalChanged: "dP's proposal changed since you answered. Check it again.",
   optionGone: "“{label}” is not in the list any more.",
   newItems: "{n} new since you answered.",
   /** What an answer put into the model is not there any more. The next draft leaves it alone until it is answered again. */
@@ -25,22 +25,22 @@ export const TEXTS = {
 
   // ---- a section (`waiting`, `blocked`, `InterviewResponse.rescan`)
   waitsForSystem: "Apply the C1 draft first: the containers need {system} in the model.",
-  waitsForContainers: "dp looks inside the containers of the model, and none of them has code yet. Apply a C2 draft with one first.",
-  sameCode: "It has the same code as {name}: dp asks about it there.",
+  waitsForContainers: "dP looks inside the containers of the model, and none of them has code yet. Apply a C2 draft with one first.",
+  sameCode: "It has the same code as {name}: dP asks about it there.",
   levelFinal: "{level} is final. Reopen it on the Import page to change it.",
   levelOff: "You chose less detail in step 1. Change that answer to go this deep.",
   nameFirst: "Give the system a name first (step 1).",
   whichSystem: "Say first which system this code belongs to (step 1).",
-  scanFirst: "Scan again first: dp has not looked for the parts of {container} yet.",
-  rescanStale: "The scan is from an earlier version of dp. A new one finds more to ask about.",
-  rescanInputs: "What dp may read has changed since the scan.",
+  scanFirst: "Scan again first: dP has not looked for the parts of {container} yet.",
+  rescanStale: "The scan is from an earlier version of dP. A new one finds more to ask about.",
+  rescanInputs: "What dP may read has changed since the scan.",
   rescanRoots: "The containers or the left-out folders have changed since the scan.",
 
   // ---- a save
   /** `file`: interview.json or intake.json. */
-  unreadable: "architecture/import/{file} cannot be read, so dp does not write over it: {reason}. Fix or remove that file, then try again.",
+  unreadable: "architecture/import/{file} cannot be read, so dP does not write over it: {reason}. Fix or remove that file, then try again.",
   /** The page still scans: that is the way out of a scan result dp cannot use. */
-  noPlan: "dp could not make the questions from this scan: {reason}. Scan again. The answers so far are kept.",
+  noPlan: "dP could not make the questions from this scan: {reason}. Scan again. The answers so far are kept.",
   intakeErrors: "The intake has problems, so answers are not saved: {errors}.",
   noSuchCard: "This question is not in the interview any more. Reload the page.",
   changeInModel: "This is in the model already. Change it there.",
@@ -56,7 +56,7 @@ export const TEXTS = {
   onChecklist: "This question is answered on the checklist.",
   bmoNoContext: "BMO's questions take no text beside them: answer them one by one.",
   /** `InterviewSaveResult.skipped`. */
-  notBacked: "dp could not back this one with the code: answer it on its own.",
+  notBacked: "dP could not back this one with the code: answer it on its own.",
   empty: "“{label}” is still empty.",
   checklistRefused: "The checklist could not take this question: {reason}",
 
@@ -121,7 +121,7 @@ export const SAW = {
   buildFile: "The build file of {name}",
   /** One that gives itself no name. */
   buildFileOnly: "A build file",
-  rootName: "A part with no name of its own: dp calls it {name}",
+  rootName: "A part with no name of its own: dP calls it {name}",
   // ---- what intake.json holds already, on the cards that only add to it
   closed: "Closed already: {name}",
   leftOut: "Left out already: {name}",

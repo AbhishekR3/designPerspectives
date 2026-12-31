@@ -28,7 +28,7 @@ const dpWith = (env: NodeJS.ProcessEnv, ...args: string[]): Promise<Out> =>
   });
 const askIn = (root: string, ...more: string[]) => dp("bmo", "run", "ask", root, "--question", QUESTION, ...more);
 const lines = (r: Out): string[] => r.stderr.split("\n");
-const SAID = "dp searched the code for the words of the request and";
+const SAID = "dP searched the code for the words of the request and";
 const REPLY = citedAnswer([{ text: "The wombat has no quokka.", cites: [{ kind: "file", ref: LONG, lines: `${TAIL_AT}-${TAIL_AT + 1}` }] }]);
 
 describe("dp bmo run ask", () => {
@@ -94,7 +94,7 @@ describe("what counts is asked again after the search", () => {
       const r = await dpWith(changingGit(then, now), "bmo", "run", "ask", root, "--question", QUESTION, "--yes-send");
       expect(r.status, r.stderr).toBe(status);
       expect(fs.existsSync(path.join(bmoHandoffDir(root), "prompt.md"))).toBe(status === 0);
-      if (status) expect(r.stderr).toContain("changed while dp searched the code, so nothing was sent. Run the command again.");
+      if (status) expect(r.stderr).toContain("changed while dP searched the code, so nothing was sent. Run the command again.");
     }
   }, 60_000);
 });
@@ -117,7 +117,7 @@ describe("what says less", () => {
     expect(diagram.stderr).toContain("Preview hash: ");
     const pack = await dp("context", "orders", root, "--code");
     expect(pack.status, pack.stderr).toBe(0);
-    for (const r of [diagram, pack]) expect(r.stdout + r.stderr).not.toMatch(/found by search|dp searched the code|wombat/i);
+    for (const r of [diagram, pack]) expect(r.stdout + r.stderr).not.toMatch(/found by search|dP searched the code|wombat/i);
     expect(hasIndex(root)).toBe(false);
   }, 60_000);
 });

@@ -148,7 +148,7 @@ test.describe("nothing in the file that the picture does not show", () => {
 
   test("leaving out the rest of a long text changes nothing that a person sees", async ({ page, server }) => {
     const texts = {
-      "api-application": "Words of many lengths that go on for longer than two lines hold, and then for some more, so that dp cuts them.",
+      "api-application": "Words of many lengths that go on for longer than two lines hold, and then for some more, so that dP cuts them.",
       "web-application": "OneWordWithoutAnyPlaceToBreak".repeat(9),
       "mobile-app": "A-name-with-hyphens-and/slashes/in/it-".repeat(6),
       database: "\u6f22\u5b57\u304b\u306a\u4ea4\u3058\u308a\u6587".repeat(16),
@@ -651,7 +651,7 @@ test.describe("the PNG and the screen", () => {
     expect(await placesSince()).toEqual([]);
   });
 
-  test("when the browser cannot draw a PNG, dp points to the SVG; when it can only draw a smaller one, dp says that it is less sharp", async ({ page }) => {
+  test("when the browser cannot draw a PNG, dP points to the SVG; when it can only draw a smaller one, dP says that it is less sharp", async ({ page }) => {
     await openDiagram(page, PAY);
     const svg = await readSvg(page, await take(page, "svg"));
     /** A browser that gives no file for a canvas wider than this. */
@@ -709,7 +709,7 @@ test.describe("the PNG and the screen", () => {
   });
 });
 
-test("a picture that waited for the one before it is not made of another diagram or version, and dp says so", async ({ page, server }) => {
+test("a picture that waited for the one before it is not made of another diagram or version, and dP says so", async ({ page, server }) => {
   const { id } = await call(server, "POST", "/drafts", { title: "Fewer parts" });
   await openDiagram(page, PAY);
   const saved: string[] = [];

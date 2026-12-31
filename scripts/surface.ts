@@ -335,7 +335,7 @@ export function surfaceLines(s: Surface): string[] {
     }
     for (const [what, list] of Object.entries(cf.values ?? {})) for (const v of list) lines.push(`conversation file ${what} ${v}`);
   }
-  for (const k of s.dpPropertyKeys ?? []) lines.push(`dp property ${k}`);
+  for (const k of s.dpPropertyKeys ?? []) lines.push(`dP property ${k}`);
   for (const k of s.traceAttributes ?? []) lines.push(`trace attribute ${k}`);
   // Anything else at the top level (importSchemaVersion, a key a later wave adds) as one line per key.
   const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "roleFiles", "conversationFile", "exitCodes", "dpPropertyKeys", "traceAttributes"]);

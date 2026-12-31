@@ -70,7 +70,7 @@ describe("who attached a file to a comment", () => {
   });
 });
 
-describe("an attachments value dp cannot read", () => {
+describe("an attachments value dP cannot read", () => {
   const ID = "c-0123456789";
 
   it("is kept as written through a reply and a status change, is not shown, keeps its hashes, and blocks a change of that comment's files", async () => {
@@ -117,7 +117,7 @@ describe("an attachments value dp cannot read", () => {
     for (const change of [{ add: [{ hash: odd.hash, name: "odd.txt" }] }, { remove: [good.hash] }, { remove: [bad.hash] }]) {
       const r = await c.patch(`/api/comments/${ID}`, { attachments: change });
       expect(r.status, JSON.stringify(change)).toBe(422);
-      expect(r.json().detail).toBe(`This comment has an attached file dp cannot read, so dp will not change its files. Fix "attachments" in architecture/comments/${ID}.json first.`);
+      expect(r.json().detail).toBe(`This comment has an attached file dP cannot read, so dP will not change its files. Fix "attachments" in architecture/comments/${ID}.json first.`);
     }
     expect(fs.readFileSync(file, "utf-8")).toBe(before);
     // Its text can still change; the value goes back as it was.

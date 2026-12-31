@@ -106,7 +106,7 @@ describe("picking a file on this computer", () => {
 });
 
 describe("opening a file on this computer", () => {
-  it("does not start the opener when the file was swapped while dp checked it", async () => {
+  it("does not start the opener when the file was swapped while dP checked it", async () => {
     const dir = demoDir();
     const files = tmpDir();
     const pdf = put(files, "report.pdf", "%PDF-1.4\n%%EOF\n");

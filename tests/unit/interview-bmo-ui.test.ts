@@ -353,7 +353,7 @@ describe("the answer names the fields a button filled and the person left so", (
 });
 
 describe("nothing of BMO counts before a person puts it there", () => {
-  it("Enter on an untouched card takes dp's proposal; after “Use this” it saves what is on the screen", () => {
+  it("Enter on an untouched card takes dP's proposal; after “Use this” it saves what is on the screen", () => {
     expect(enterDoes(described, NONE, false, false)).toBe("first");
     // The first answer with dp's own text: a suggestion is no part of a draft.
     expect(answerOf(described, { ...NONE, choice: "yes" }).values!.description).toBe("Takes payments");
@@ -370,7 +370,7 @@ describe("nothing of BMO counts before a person puts it there", () => {
     expect(enterDoes(extra, { ...NONE, choice: "yes" }, false, false)).toBe("save");
   });
 
-  it("“Approve all of these” sends dp's backed cards as dp wrote them, never a suggestion that was not used and never a card of BMO's", () => {
+  it("“Approve all of these” sends dP's backed cards as dP wrote them, never a suggestion that was not used and never a card of BMO's", () => {
     const extra = card(bmoObjectId("c2", "billing"), { basis: "bmo", backed: true });
     expect(approvable([described, extra])).toEqual({ take: [described], own: 1 });
     expect(pageBody([described, extra], {}, true)).toEqual({ body: { approve: { Payments: described.of } }, count: 1, own: 1, wrong: [] });
@@ -386,7 +386,7 @@ describe("nothing of BMO counts before a person puts it there", () => {
     expect(groupDraft(described, takeHint(described, NONE, only(described, DESCRIPTION)))).toMatchObject({ choice: "yes", filled: { description: DESCRIPTION.value } });
   });
 
-  it("asked again: the words of BMO's that a person approved stay, and dp's own old text gives way to its new one", () => {
+  it("asked again: the words of BMO's that a person approved stay, and dP's own old text gives way to its new one", () => {
     const again = card("x", {
       state: "changed",
       fields: [text("description", "New"), text("technology", "Node.js 22")],
@@ -420,16 +420,16 @@ describe("BMO's questions", () => {
 });
 
 describe("the words that keep BMO's part apart", () => {
-  it("a card of BMO's says so, a question of BMO's says that it asks, a card of dp's says nothing", () => {
+  it("a card of BMO's says so, a question of BMO's says that it asks, a card of dP's says nothing", () => {
     expect(bmoPill(card(bmoObjectId("c1", "sap"), { basis: "bmo" }))).toBe("BMO suggests");
     expect(bmoPill(card(checkCardId("k-1"), { basis: "bmo" }))).toBe("BMO asks");
     expect(bmoPill(card("c1:self"))).toBe(null);
   });
 
-  it("the text a field starts with is dp's, BMO's, or what a person wrote at a question of BMO's before", () => {
+  it("the text a field starts with is dP's, BMO's, or what a person wrote at a question of BMO's before", () => {
     expect([card("c1:self"), card(bmoObjectId("c1", "sap"), { basis: "bmo" }), card(checkCardId("k-1"), { basis: "bmo" })].map(proposedBy)).toEqual(["dp", "bmo", "before"]);
     expect(Object.values(PROPOSED).map((w) => [w.read, w.line, w.button, w.name])).toEqual([
-      ["dp would write this:", "dp proposes", "Use it", "Use it: what dp proposes for"],
+      ["dP would write this:", "dP proposes", "Use it", "Use it: what dP proposes for"],
       ["BMO suggests this:", "BMO suggests", "Use this", "Use this: what BMO suggests for"],
       ["Written before:", "Written before:", "Use it", "Use it: what was written before for"],
     ]);
@@ -443,12 +443,12 @@ describe("the words that keep BMO's part apart", () => {
     expect([page("Payments"), page("Payments", "api"), page(cards[2]!.id), page(cards[3]!.id)].map((p) => pageMark({ cards }, p, hints))).toEqual([null, "BMO suggests", "BMO suggests", "BMO asks"]);
   });
 
-  it("what only BMO found is not counted as found by dp", () => {
+  it("what only BMO found is not counted as found by dP", () => {
     expect(groupText([card("a", { basis: "bmo" }), card("b", { basis: "bmo" })])).toBe("2 questions, 2 not answered");
     expect(groupText([card("a", { basis: "bmo" }), card("b")])).toBe("2 found, 2 not answered");
   });
 
-  it("a field says whose words it holds, and dp does not claim a text of BMO's", () => {
+  it("a field says whose words it holds, and dP does not claim a text of BMO's", () => {
     const [description] = described.fields as [FilledField];
     const taken = takeHint(described, NONE, only(described, DESCRIPTION));
     expect([bmoWords(described, description, NONE), bmoWords(described, description, taken)]).toEqual([null, "filled"]);
@@ -474,7 +474,7 @@ describe("the words that keep BMO's part apart", () => {
     expect(bmoWords(stored("answered", "bmo"), description, withField(draftOf(stored("answered", "bmo")), "description", "Mine"))).toBe(null);
   });
 
-  it("the button for all says that it takes dp's texts, where one of the questions it takes has something of BMO's", () => {
+  it("the button for all says that it takes dP's texts, where one of the questions it takes has something of BMO's", () => {
     const hints = hintsByCard({ suggestions: [DESCRIPTION], also: [{ card: "api", paths: ["x"] }], runs: {}, notes: [] });
     const approve = (...cards: FilledCard[]) => pageBody(cards, {}, true).body.approve;
     expect(takesDpsTexts(approve(described, renamed), hints)).toBe(true);
@@ -499,7 +499,7 @@ describe("the words that keep BMO's part apart", () => {
     expect([notesOf(bmo, "c1"), notesOf(bmo, "c3:web"), notesOf(undefined, "c1")]).toEqual([["All.", "One."], ["All."], []]);
   });
 
-  it("the last answer says when, by which model and who asked, as far as dp knows", () => {
+  it("the last answer says when, by which model and who asked, as far as dP knows", () => {
     expect(runText({ at: "", by: "anna", model: "m-1", old: false }, "1/2/2026")).toBe("BMO's last answer: 1/2/2026 (m-1), asked by anna.");
     expect(runText({ at: "", by: null, model: null, old: false }, "1/2/2026")).toBe("BMO's last answer: 1/2/2026.");
   });
@@ -521,7 +521,7 @@ const section = (id: string, more: Partial<InterviewSection> = {}): InterviewSec
 });
 
 describe("BMO's part has no draft and comes last", () => {
-  it("dp goes on to it only when nothing else is open", () => {
+  it("dP goes on to it only when nothing else is open", () => {
     const at = (after: string, ...all: InterviewSection[]) => nextSection(all, after)?.id ?? null;
     const done = (id: string) => section(id, { counts: { ...section(id).counts, left: 0, answered: 1 } });
     expect(at("c1", section("about"), done("c1"), section("bmo"))).toBe("about");
@@ -542,7 +542,7 @@ describe("BMO's part has no draft and comes last", () => {
   });
 });
 
-describe("dp's question about lines it did not see, once BMO found some", () => {
+describe("dP's question about lines it did not see, once BMO found some", () => {
   const line = (a: string, more: Partial<FilledCard> = {}) => card(bmoLineId("c2", a, "db"), { basis: "bmo", ...more });
   const page = (id: string, ...cards: FilledCard[]) => ({ id, title: `Page ${id}`, group: "g", rows: true, cards: cards.map((c) => c.id) });
   const calls = card("c2:ask:calls");
@@ -607,7 +607,7 @@ describe("asking BMO", () => {
   const own = (why: string | null = null, connect = false): AskMode => ({ how: "own", why, connect });
   it.each<[string, ReturnType<typeof status>, Parameters<typeof askMode>[1], boolean, AskMode]>([
     ["LLM use is off", status({ enabled: false }), "off", true, { how: "off" }],
-    ["dp asks the LLM", status(), "direct", true, { how: "sheet" }],
+    ["dP asks the LLM", status(), "direct", true, { how: "sheet" }],
     ["no bmo.run: the own agent only", status(), "direct", false, own()],
     ["the own agent was chosen here", status(), "handoff", true, own()],
     ["no LLM is connected", status({ route: "handoff" }), "connect", true, own(NO_LLM, true)],

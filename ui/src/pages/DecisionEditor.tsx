@@ -849,7 +849,7 @@ export function LinksPart({ host, part }: PartProps) {
                 </>
               )}
             </div>
-            {l.kind === "local" && <span className="muted small">dp stores only the path. Teammates see it but may not have the file.</span>}
+            {l.kind === "local" && <span className="muted small">dP stores only the path. Teammates see it but may not have the file.</span>}
             <input type="text" value={l.note} onChange={(e) => set(i, { note: e.target.value })} placeholder="Note (optional)" aria-label="Link note" data-testid={`decision-link-${i}-note`} />
           </div>
         ))}
@@ -1055,7 +1055,7 @@ function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
         </button>
       )}
       <span className="muted small" role="status" data-testid="decision-rules-named">
-        {named.length ? `dp checks: ${named.map(ruleTitle).join(", ")}` : text.trim() ? "dp finds no rule in this text." : ""}
+        {named.length ? `dP checks: ${named.map(ruleTitle).join(", ")}` : text.trim() ? "dP finds no rule in this text." : ""}
       </span>
     </div>
   );

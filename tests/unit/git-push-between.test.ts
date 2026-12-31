@@ -111,7 +111,7 @@ describe("two things at once", () => {
     const { paths, history } = await ok(c.get("/api/hub/projects/till/removal"));
     for (const body of [{}, { deleteFiles: true, paths, historyState: history.state }]) {
       const no = await c.req("DELETE", "/api/hub/projects/till", body);
-      expect([no.status, no.json().detail]).toEqual([409, expect.stringContaining("dp is running git in this repository at the moment. The project was not removed.")]);
+      expect([no.status, no.json().detail]).toEqual([409, expect.stringContaining("dP is running git in this repository at the moment. The project was not removed.")]);
     }
     pushing.go();
     expect(said(await push)).toEqual([200, "done"]);
@@ -148,7 +148,7 @@ describe("while git connects", () => {
     ["the repository says how git connects", ({ dir }) => git(dir, "config", "http.proxy", "http://127.0.0.1:9"), "programs"],
     ["the repository gets a new commit", ({ dir }) => git(dir, "commit", "-q", "--allow-empty", "-m", "late"), "changed"],
     ["the project goes to another branch", ({ dir }) => git(dir, "switch", "-q", "-c", "side"), "changed"],
-  ])("%s before dp hands out the saved token: the token stays here", async (_, change, code) => {
+  ])("%s before dP hands out the saved token: the token stays here", async (_, change, code) => {
     let changed = false;
     const server = await gitServer({
       user: "git",
@@ -176,14 +176,14 @@ describe("while git connects", () => {
     expect(acceptedRemote(common(dir))).toMatchObject({ address, credential: null });
   }
 
-  it("a remote that takes the connection and says nothing: dp stops waiting, and the repository is free again", async () => {
+  it("a remote that takes the connection and says nothing: dP stops waiting, and the repository is free again", async () => {
     const server = await gitServer({ asks: "never", before: () => true });
     const dir = shopRepo();
     bareRepo(server.root);
     await acceptHere(dir, `${server.url}/shop.git`);
     const c = local(dir);
     limit.ms = 700;
-    expect(await ok(c.post("/api/push/look"))).toEqual({ ok: false, code: "timeout", reason: "The remote took longer than 30 seconds, so dp stopped git." });
+    expect(await ok(c.post("/api/push/look"))).toEqual({ ok: false, code: "timeout", reason: "The remote took longer than 30 seconds, so dP stopped git." });
     limit.ms = null;
     server.options.before = undefined;
     expect((await ok(c.get("/api/push"))).refused).toBeNull();

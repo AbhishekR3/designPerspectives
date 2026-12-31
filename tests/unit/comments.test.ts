@@ -120,7 +120,7 @@ describe("comment threads", () => {
     expect((await ok(c.get("/api/comments"))).threads.map((x: any) => x.id)).toEqual([t.id]);
   });
 
-  it("reads the comments.json of an earlier dp as it is, splits it into thread files on the first write, dropping invalid entries", () => {
+  it("reads the comments.json of an earlier dP as it is, splits it into thread files on the first write, dropping invalid entries", () => {
     const dir = tmpDir();
     const folder = path.join(dir, "architecture", "comments");
     const ok1 = { id: "c-00000000a1", kind: "comment", target: { type: "element", id: "a" }, author: "A", at: "2026-01-01T00:00:00Z", text: "hi", status: "open" };
@@ -140,7 +140,7 @@ describe("comment threads", () => {
             { id: "r2", text: "yes", at: "2026-01-02T00:00:00Z" },
           ],
         },
-        { ...ok1, id: "hand-made", text: "an id dp did not give" },
+        { ...ok1, id: "hand-made", text: "an id dP did not give" },
       ],
     });
     fs.writeFileSync(legacy, text);
@@ -149,7 +149,7 @@ describe("comment threads", () => {
     expect(threads.map((t) => t.id).slice(0, 2)).toEqual(["c-00000000a1", "c-00000000a4"]);
     expect(threads[1]!.replies).toMatchObject([{ id: "r2", author: "Anonymous" }]);
     // A hand-made id gets one made from it, the same each time.
-    expect(threads[2]).toMatchObject({ text: "an id dp did not give" });
+    expect(threads[2]).toMatchObject({ text: "an id dP did not give" });
     expect(threads[2]!.id).toMatch(/^c-[0-9a-f]{10}$/);
     // Reading changes nothing on disk.
     expect(fs.existsSync(folder)).toBe(false);
@@ -168,7 +168,7 @@ describe("comment threads", () => {
     expect(again.list().map((t) => t.id)).toEqual(threads.map((t) => t.id));
     expect(again.get("c-00000000a1")!.text).toBe("edited after the split");
     expect(again.problems()).toEqual([
-      { file: "architecture/comments.json", reason: "comments.json from an earlier dp is beside comments/ and is ignored; copy any threads you need by hand, then delete it." },
+      { file: "architecture/comments.json", reason: "comments.json from an earlier dP is beside comments/ and is ignored; copy any threads you need by hand, then delete it." },
     ]);
     again.add({ kind: "comment", target, text: "new", author: "A" });
     expect(fs.readFileSync(legacy, "utf-8")).toBe(text);
@@ -183,7 +183,7 @@ describe("comment threads", () => {
     const list = await ok(c.get("/api/comments"));
     expect(list.threads).toEqual([]);
     expect(list.unreadable).toEqual([{ file: "architecture/comments.json", reason: "it has git conflict markers" }]);
-    const message = "architecture/comments.json (from an earlier dp) could not be read (it has git conflict markers), so dp will not write any comments until it is fixed or removed.";
+    const message = "architecture/comments.json (from an earlier dP) could not be read (it has git conflict markers), so dP will not write any comments until it is fixed or removed.";
     const id = "c-0000000001";
     for (const r of [
       await post(c, { kind: "comment", target, text: "new" }),
@@ -208,7 +208,7 @@ describe("comment threads", () => {
     // Broken again beside the split folder: listed and ignored, and writes go on.
     fs.writeFileSync(legacy, broken);
     expect((await ok(c.get("/api/comments"))).unreadable).toEqual([
-      { file: "architecture/comments.json", reason: "comments.json from an earlier dp is beside comments/ and is ignored; copy any threads you need by hand, then delete it." },
+      { file: "architecture/comments.json", reason: "comments.json from an earlier dP is beside comments/ and is ignored; copy any threads you need by hand, then delete it." },
     ]);
     await ok(c.post(`/api/comments/${id}/replies`, { text: "still works" }));
   });
@@ -226,7 +226,7 @@ describe("comment threads", () => {
       const store = new CommentStore(folder);
       expect(store.problems()).toEqual([]);
       expect(() => store.add({ kind: "comment", target, text: "new", author: "A" })).toThrow(
-        "architecture/comments.json (from an earlier dp) could not be split into one file per thread: a file could not be written or renamed (EACCES). Nothing was changed; dp tries again on the next change.",
+        "architecture/comments.json (from an earlier dP) could not be split into one file per thread: a file could not be written or renamed (EACCES). Nothing was changed; dP tries again on the next change.",
       );
       expect(fs.existsSync(legacy)).toBe(true);
       expect(fs.readdirSync(folder)).toEqual([]);
@@ -256,12 +256,12 @@ describe("comment threads", () => {
     expect(list.unreadable).toEqual(
       [
         { file: `architecture/comments/${bad.id}.json`, reason: "it has git conflict markers" },
-        { file: "architecture/comments/notes.json", reason: "the name is not one dp gives (c- and 10 hex digits, then .json)" },
+        { file: "architecture/comments/notes.json", reason: "the name is not one dP gives (c- and 10 hex digits, then .json)" },
         { file: "architecture/comments/c-00000000ff.json", reason: "the id in it is not its file name" },
         { file: "architecture/comments/c-00000000fd.json", reason: "it is not valid JSON" },
       ].sort((a, b) => (a.file < b.file ? -1 : 1)),
     );
-    const message = `architecture/comments/${bad.id}.json could not be read, so dp will not write over it. Fix or remove the file.`;
+    const message = `architecture/comments/${bad.id}.json could not be read, so dP will not write over it. Fix or remove the file.`;
     for (const r of [
       await c.post(`/api/comments/${bad.id}/replies`, { text: "hi" }),
       await c.patch(`/api/comments/${bad.id}`, { status: "resolved" }),

@@ -66,7 +66,7 @@ describe("the made-by-dp flag in hub.json", () => {
     expect(fs.readFileSync(path.join(__dirname, "..", "..", "demo", "hub", HUB_FILE), "utf-8")).not.toContain("madeByDp");
   });
 
-  it("an old hub.json without the flag is read as not made by dp and written back byte for byte; a value that is not true or false is refused", () => {
+  it("an old hub.json without the flag is read as not made by dP and written back byte for byte; a value that is not true or false is refused", () => {
     const dir = tmpDir();
     const original =
       JSON.stringify(
@@ -96,7 +96,7 @@ describe("the made-by-dp flag in hub.json", () => {
 });
 
 describe("what the delete step may take", () => {
-  it("made by dp, inside the hub: the whole folder goes; the project is unlisted; one line on standard error", async () => {
+  it("made by dP, inside the hub: the whole folder goes; the project is unlisted; one line on standard error", async () => {
     const dir = newHub();
     const { hub } = createHubApp(dir);
     const demo = path.join(dir, "demo");
@@ -122,7 +122,7 @@ describe("what the delete step may take", () => {
     expect(log.mock.calls[0]![0]).toBe(`Removed project "demo" from the hub ${dir} (by sam); deleted: ${demo}`);
   });
 
-  it("not made by dp: only architecture/ and .dp/ go; the code and the folder stay", async () => {
+  it("not made by dP: only architecture/ and .dp/ go; the code and the folder stay", async () => {
     const dir = newHub();
     const repo = path.join(dir, "repo");
     fs.mkdirSync(path.join(repo, "src"), { recursive: true });
@@ -140,7 +140,7 @@ describe("what the delete step may take", () => {
     expect(listed(dir)).toEqual(["demo"]);
   });
 
-  it("a folder outside the hub is never deleted whole, even when hub.json says made by dp", () => {
+  it("a folder outside the hub is never deleted whole, even when hub.json says made by dP", () => {
     const dir = newHub();
     const outside = path.join(tmpDir(), "elsewhere");
     initProject(outside, { name: "Elsewhere" });
@@ -365,7 +365,7 @@ describe("the routes", () => {
 });
 
 describe("start from a copy of a project", () => {
-  it("copies the workspace, sidecar, decisions and the files they refer to into a new folder made by dp, and nothing else", async () => {
+  it("copies the workspace, sidecar, decisions and the files they refer to into a new folder made by dP, and nothing else", async () => {
     const dir = newHub();
     const { app } = createHubApp(dir);
     const c = new Client("", {}, app);

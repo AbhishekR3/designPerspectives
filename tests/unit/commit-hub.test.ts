@@ -102,13 +102,13 @@ describe("two projects of a hub in one repository", () => {
     expect(programs).toMatchObject({ accepted: true });
     expect((await commit(tina("till"))).json()).toMatchObject({
       code: "programs",
-      detail: expect.stringContaining("only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`"),
+      detail: expect.stringContaining("only for commits and pushes made on the computer that runs dP by someone with the permission `hub.admin`"),
     });
     await ok(boss("bank").header("X-DP-Local", "1").post("/api/commit/programs", { hash: programs?.hash, elsewhere: true }));
     await ok(commit(tina("till")));
   });
 
-  it("one commit at a time: the other project is told that dp is busy there", async () => {
+  it("one commit at a time: the other project is told that dP is busy there", async () => {
     const { hub } = await hubWith(true);
     const { boss } = await people(hub);
     await element(boss("till"), "Till things");

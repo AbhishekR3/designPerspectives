@@ -164,7 +164,7 @@ describe("the citation schema through each provider", () => {
 // ------------------------------------------------------------------ sampling in each request body
 
 describe("temperature and seed in each request", () => {
-  it("the Claude API gets neither (the API refuses temperature on the version dp sends, and has no seed)", async () => {
+  it("the Claude API gets neither (the API refuses temperature on the version dP sends, and has no seed)", async () => {
     for (const model of [undefined, "claude-haiku-5-5", "claude-sonnet-5-5"]) {
       const st = stub(claudeBody("{}"));
       await directBackend(settings({ provider: "anthropic", ...(model ? { model } : {}) }), creds("anthropic"), st).run(req());
@@ -391,7 +391,7 @@ describe("an answer is a cited JSON object, whichever backend wrote it", () => {
     if (r.ok) throw new Error("unreachable");
     expect(r.output).toBe("text");
     expect(r.errors.length).toBeGreaterThan(0);
-    expect(r.pasteBack).toContain("dp could not use your answer (task explain");
+    expect(r.pasteBack).toContain("dP could not use your answer (task explain");
     expect(r.pasteBack).toContain(`prompt ${PROMPT_VERSION}`);
     for (const e of r.errors) expect(r.pasteBack).toContain(e.message);
     return r;
@@ -464,7 +464,7 @@ describe("an answer is a cited JSON object, whichever backend wrote it", () => {
       const pv = previewOf(plan, defaultSettings(), dest);
       const err = await runBmo({ env: e, settings: defaultSettings(), backend, dest, dpDir: path.join(e.project.root, ".dp"), who: null }, plan, pv.hash).catch((x: unknown) => x);
       expect(err).toBeInstanceOf(BmoInvalid);
-      expect((err as BmoInvalid).pasteBack).toContain("dp could not use your answer");
+      expect((err as BmoInvalid).pasteBack).toContain("dP could not use your answer");
       expect((err as BmoInvalid).errors.length).toBeGreaterThan(0);
     }
   });
@@ -533,7 +533,7 @@ describe("a cited result.json from the handoff is checked like a direct answer",
       h.write(raw);
       const err = await h.run().catch((x: unknown) => x);
       expect(err, raw).toBeInstanceOf(BmoInvalid);
-      expect((err as BmoInvalid).pasteBack).toContain("dp could not use your answer");
+      expect((err as BmoInvalid).pasteBack).toContain("dP could not use your answer");
     }
   });
 

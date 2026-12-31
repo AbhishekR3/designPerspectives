@@ -673,7 +673,7 @@ const factText = (f: DigestFact): string => {
 };
 
 const codePathsText = (paths: readonly string[], shown: number): string => {
-  if (!paths.length) return "none that dp may open";
+  if (!paths.length) return "none that dP may open";
   const first = paths.slice(0, shown).map((p) => (p === TOP ? "the whole code folder" : span(p)));
   return `${first.join(", ")}${paths.length > first.length ? ` ${andMore(paths.length - first.length)}` : ""}`;
 };
@@ -749,11 +749,11 @@ export function digestMarkdown(v: PartView): string {
   return [
     `# ${span(part.name)}`,
     "",
-    `${LEVEL_LABEL[part.level]} ${span(part.id)}${part.parentName ? ` in ${span(part.parentName)}` : ""}. dp made this from the code${day ? ` on ${day}` : ""}, with no LLM.`,
+    `${LEVEL_LABEL[part.level]} ${span(part.id)}${part.parentName ? ` in ${span(part.parentName)}` : ""}. dP made this from the code${day ? ` on ${day}` : ""}, with no LLM.`,
     "",
     ...(record ? [`- Code paths: ${codePathsText(record.paths, 12)}`] : []),
     `- ${filesText(records)}`,
-    ...(unread.length ? [`- dp has no patterns for the imports of ${unread.join(", ")}`] : []),
+    ...(unread.length ? [`- dP has no patterns for the imports of ${unread.join(", ")}`] : []),
     ...(odd ? [`- ${counted(odd, "entry", "entries")} left out: too long for a line, or like a secret`] : []),
     ...section(
       "Parts inside",
@@ -974,7 +974,7 @@ export function mapMarkdown(m: MapInput, bare = false): string {
   return [
     "# Map of the code",
     "",
-    "dp made this from the digests in this folder and a listing of the code folder, with no LLM.",
+    "dP made this from the digests in this folder and a listing of the code folder, with no LLM.",
     ...section("Systems and containers", capped(parts, MAP_LINES.parts)),
     ...section(
       "Folders",
@@ -985,7 +985,7 @@ export function mapMarkdown(m: MapInput, bare = false): string {
         ),
         MAP_LINES.folders,
       ),
-      m.cut ? "The code folder has more files than dp lists: only the code paths of the model are counted here." : undefined,
+      m.cut ? "The code folder has more files than dP lists: only the code paths of the model are counted here." : undefined,
     ),
     ...section(
       "Entry points",
@@ -1034,7 +1034,9 @@ export function mapMarkdown(m: MapInput, bare = false): string {
 const markLine = (what: string, hash: string): string => `<!-- dp ${what} ${hash} -->\n`;
 const MARK_RE = /\n<!-- dp ([a-z0-9_-]{1,100}) ([0-9a-f]{16}) -->\n$/;
 
-export const mapMark = (m: MapInput): string => sha256(mapMarkdown(m, true)).slice(0, 16);
+/** The hash is over the sentences as they were first written, with "dp", so that the maps projects have stay up to date. */
+const asFirstWritten = (text: string): string => text.replace(/\bdP(?= (?:made this from|may open|lists:|found these by|does not read))/g, "dp");
+export const mapMark = (m: MapInput): string => sha256(asFirstWritten(mapMarkdown(m, true))).slice(0, 16);
 
 /** The text as it is written: what looks like a secret in it is masked, as a last net, and the mark is put below. Null: it could not be masked. */
 export function withMark(what: string, text: string, hash?: string): string | null {

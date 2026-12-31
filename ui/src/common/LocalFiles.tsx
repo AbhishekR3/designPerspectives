@@ -86,7 +86,7 @@ export function ReferenceLocalButton({
       {open && (
         <Modal title="Reference a file on this computer" onClose={close} testId="reference-local-dialog">
           <p className="muted small">
-            dp keeps the path only and never copies the file. A teammate's computer may not have it. On a Mac, select the file in Finder, then press Option-Command-C to copy its path.
+            dP keeps the path only and never copies the file. A teammate's computer may not have it. On a Mac, select the file in Finder, then press Option-Command-C to copy its path.
           </p>
           {note && (
             <p className="muted small" data-testid="reference-local-note">

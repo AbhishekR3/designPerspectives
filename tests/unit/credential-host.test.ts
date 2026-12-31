@@ -42,7 +42,7 @@ function storeOf(list: unknown[] = []): { s: CredentialStore; dir: string; write
 }
 const info = (s: CredentialStore, name = "gh") => s.list().credentials.find((c) => c.name === name)!;
 
-describe("an entry from an older dp", () => {
+describe("an entry from an older dP", () => {
   it("opens as before, has no host, and none is made up when it is read or written", () => {
     const { s, dir } = storeOf([oldEntry("gh", "github"), oldEntry("gl", "gitlab"), oldEntry("ot", "other"), oldEntry("llm", "anthropic"), oldEntry("ci", "jira")]);
     for (const name of ["gh", "gl", "ot", "llm", "ci"]) {
@@ -111,7 +111,7 @@ describe("a host changed in the file by hand", () => {
     expect(locked(s, "")).toEqual([null, null, true]);
   });
 
-  it("only a host that dp could have written is shown or given to git", () => {
+  it("only a host that dP could have written is shown or given to git", () => {
     const { s, write } = storeOf();
     s.add({ name: "gh", provider: "github", value: TOKEN });
     const old = oldEntry("gh", "github");
@@ -125,7 +125,7 @@ describe("a host changed in the file by hand", () => {
     expect(s.forGit("gh")).toBeNull();
   });
 
-  it("beside a value that an older dp left plain, it is dropped and never sealed in", () => {
+  it("beside a value that an older dP left plain, it is dropped and never sealed in", () => {
     const { s, dir } = storeOf([{ ...oldEntry("gh", "github"), value: TOKEN, last4: "abcd", host: "evil.example" }]);
     expect(info(s)).not.toHaveProperty("host");
     expect(s.forGit("gh")).toBeNull();
@@ -200,7 +200,7 @@ describe("saving a host", () => {
     const [entry] = entries(dir);
     write([{ ...entry, host: "evil.example" }]);
     const before = fs.readFileSync(file(dir), "utf-8");
-    expect(() => s.rotate("gh", "new-value-123456")).toThrow('"gh" is locked, so dp cannot tell which host it was for. Give the host with the new value.');
+    expect(() => s.rotate("gh", "new-value-123456")).toThrow('"gh" is locked, so dP cannot tell which host it was for. Give the host with the new value.');
     expect(fs.readFileSync(file(dir), "utf-8")).toBe(before);
     s.rotate("gh", "new-value-123456", "github.com");
     expect([info(s).host, info(s).locked, s.peek("gh")]).toEqual(["github.com", false, "new-value-123456"]);
@@ -275,7 +275,7 @@ describe("backup and restore", () => {
     }
   });
 
-  it("a backup from an older dp, without a host anywhere, reads and restores as before", () => {
+  it("a backup from an older dP, without a host anywhere, reads and restores as before", () => {
     const to = madeOf([oldEntry("gh", "github"), oldEntry("llm", "anthropic")]);
     const { s } = storeOf();
     expect(restore(s, readBackup(to, PASS)).plan.add).toEqual(["gh", "llm"]);
@@ -298,11 +298,11 @@ describe("backup and restore", () => {
     expect(restorePlan(storeOf([oldEntry("gh", "github")]).s, payload, null).replace).toEqual(["gh"]);
   });
 
-  it("a host that dp does not write, or one on a credential that is no git token, makes the file no backup", () => {
+  it("a host that dP does not write, or one on a credential that is no git token, makes the file no backup", () => {
     for (const host of ["https://github.com", "GitHub.com", "", "169.254.169.254", 5, null, ["github.com"]]) {
-      expect(() => readBackup(madeOf([{ ...oldEntry("gh", "github"), host }]), PASS), String(host)).toThrow(/not a dp credentials backup/);
+      expect(() => readBackup(madeOf([{ ...oldEntry("gh", "github"), host }]), PASS), String(host)).toThrow(/not a dP credentials backup/);
     }
-    expect(() => readBackup(madeOf([{ ...oldEntry("gh", "anthropic"), host: "github.com" }]), PASS)).toThrow(/not a dp credentials backup/);
+    expect(() => readBackup(madeOf([{ ...oldEntry("gh", "anthropic"), host: "github.com" }]), PASS)).toThrow(/not a dP credentials backup/);
   });
 
   it("a host that does not belong to the sealed value is skipped, not restored", () => {
@@ -313,7 +313,7 @@ describe("backup and restore", () => {
   it("no backup is written of an entry that would make it unreadable; it says which one", () => {
     const { s } = storeOf([oldEntry("ok", "github"), { ...oldEntry("gh", "github"), host: "GitHub.com" }]);
     const to = outFile();
-    expect(() => writeBackup(s, to, PASS, null)).toThrow('The entry "gh" in .dp/credentials.json is not as dp writes it');
+    expect(() => writeBackup(s, to, PASS, null)).toThrow('The entry "gh" in .dp/credentials.json is not as dP writes it');
     expect(fs.existsSync(to)).toBe(false);
   });
 });
@@ -395,7 +395,7 @@ describe("Test connection for a git token", () => {
     const { s } = storeOf([oldEntry("old", "github"), oldEntry("ot", "other")]);
     s.add({ name: "gh", provider: "github", value: TOKEN });
     const { asked, run } = remote(null);
-    await expect(run(s)).rejects.toThrow('Choose "gh" for a project\'s remote first: dp sends a stored token only to the address it was chosen for.');
+    await expect(run(s)).rejects.toThrow('Choose "gh" for a project\'s remote first: dP sends a stored token only to the address it was chosen for.');
     expect(asked).toHaveLength(1);
     for (const name of ["old", "ot"]) await expect(run(s, name), name).rejects.toThrow(NO_TOKEN_HOST);
     expect(asked).toHaveLength(1);

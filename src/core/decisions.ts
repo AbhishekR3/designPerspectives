@@ -811,7 +811,7 @@ export function applyInput(d: Decision, input: unknown, attach?: AttachOptions, 
     if (!attach) throw new ModelError('Files are attached to a decision only through its attachments (POST or PUT /api/decisions with "attachments").');
     // A section dp could not read is kept as written: a second, written beside it, would leave two.
     if (d.extra.some((s) => s.heading.trim().toLowerCase() === "attachments")) {
-      throw new ModelError(`The Attachments section of decision ${d.id} has a line dp cannot read, so dp will not change it. Fix it in a text editor first.`);
+      throw new ModelError(`The Attachments section of decision ${d.id} has a line dP cannot read, so dP will not change it. Fix it in a text editor first.`);
     }
     const next = applyAttachmentChange(d.attachments ?? [], attachmentChange(i.attachments), attach, { max: MAX_ATTACHMENTS, what: "A decision", decision: true }).map(publicRef);
     if (next.length) d.attachments = next;

@@ -17,12 +17,12 @@ import { HttpError, objBody, type Ctx } from "../routeContext.js";
 const MAX_VERSION = 64;
 
 export const NEEDS_VERSION =
-  'Send the "version" of the draft as you read it: the draft\'s plan has it, and so has the answer of every change. dp changes nothing in a draft that is another one by now.';
+  'Send the "version" of the draft as you read it: the draft\'s plan has it, and so has the answer of every change. dP changes nothing in a draft that is another one by now.';
 
 /** The version that a change was asked for on; undefined: none was sent. */
 export function versionIn(v: unknown): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "string" || !v || v.length > MAX_VERSION) throw new HttpError(422, `"version" must be the text of 1 to ${MAX_VERSION} characters that dp gave.`);
+  if (typeof v !== "string" || !v || v.length > MAX_VERSION) throw new HttpError(422, `"version" must be the text of 1 to ${MAX_VERSION} characters that dP gave.`);
   return v;
 }
 

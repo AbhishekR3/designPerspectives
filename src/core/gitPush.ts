@@ -115,7 +115,7 @@ function whereTo(place: GitPlace): Pick<Ready, "address" | "credential"> | No {
     case "unusable":
       return refuse("remote", origin.problem);
     case "address": {
-      if (!isAccepted(place, origin)) return refuse("not-accepted", "Nobody has accepted the address of this repository's remote on the computer that runs dp yet.");
+      if (!isAccepted(place, origin)) return refuse("not-accepted", "Nobody has accepted the address of this repository's remote on the computer that runs dP yet.");
       const { address } = origin;
       // Asked for its branches by its address, git would go through its settings once more, and through the names of the remotes.
       if (isRemoteName(place, address.address)) return refuse("remote", REMOTE_NAME);
@@ -171,7 +171,7 @@ function tokenFor(ask: PushAsk, { place, address, credential: name }: Ready): Gi
     if (token === null) return refuse("locked", `The saved token "${name}" cannot be opened: it is sealed with another key.`);
     return fitsGit(token) ? { name, user: GIT_TOKENS[saved.provider].user, token } : refuse("refused", `The saved token "${name}" holds a line break or the like, so git cannot be given it.`);
   } catch (e) {
-    logError("dp could not read its saved credentials:", e); // the error names the file, which is nobody's business who pushes
+    logError("dP could not read its saved credentials:", e); // the error names the file, which is nobody's business who pushes
     return refuse("failed", CREDENTIALS_NOT_READ);
   }
 }
@@ -180,8 +180,8 @@ function tokenFor(ask: PushAsk, { place, address, credential: name }: Ready): Gi
 function wentWrong(e: unknown): No {
   if (e instanceof GitBusy) return refuse("busy", e.message);
   if (e instanceof GitError || e instanceof ModelError) return refuse("failed", e.message);
-  logError("dp could not work out what to push:", e);
-  return refuse("failed", "dp could not work out what to push. Its log says why.");
+  logError("dP could not work out what to push:", e);
+  return refuse("failed", "dP could not work out what to push. Its log says why.");
 }
 
 // ------------------------------------------------------------------ which commits
@@ -365,7 +365,7 @@ async function askRemote(ask: PushAsk, ready: Ready): Promise<{ heads: Map<strin
   if (r.no) return no(r.no, output());
   if (!r.outcome.ok) return no(noAnswer(r.outcome, "The remote", LOOK_LIMIT_MS), output());
   const heads = branchesIn(r.outcome);
-  return heads === null ? no(refuse("failed", "The remote answered in a way that dp cannot read.")) : { heads, by: r.by };
+  return heads === null ? no(refuse("failed", "The remote answered in a way that dP cannot read.")) : { heads, by: r.by };
 }
 
 async function lookNow(ask: PushAsk): Promise<Seen | NotDone> {
@@ -456,7 +456,7 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   if (sentNothing(r)) return no(why, output);
   // It may have sent all of it. Nobody stops this look: what happened is what the person has to know.
   const heads = await headsAfter(ask, ready, r.by !== null || seen.by !== null);
-  if (heads === null) return no(refuse("unclear", `${why.reason} After that dp could not ask the remote whether it has the commits. Look again before you push again.`), output);
+  if (heads === null) return no(refuse("unclear", `${why.reason} After that dP could not ask the remote whether it has the commits. Look again before you push again.`), output);
   const now = heads.get(branch);
   if (now === commit) return done(r.by);
   if (now !== seen.there)
@@ -486,7 +486,7 @@ async function headsAfter(ask: PushAsk, was: Ready, tokenFirst: boolean): Promis
     const r = await lookOf(ask, now, undefined, tokenFirst);
     return !isRefused(r) && r.outcome.ok ? branchesIn(r.outcome) : null;
   } catch (e) {
-    logError("dp could not look at the remote after a push:", e);
+    logError("dP could not look at the remote after a push:", e);
     return null;
   }
 }
@@ -520,7 +520,7 @@ function whyNot({ outcome, hooks, no: noOne }: Connected): No {
 // ------------------------------------------------------------------ the test of a saved token
 
 /** curl looks in the account's `.netrc` on its own, and nothing that dp can set stops it. */
-const NOT_ASKED_FOR = "The server answered without asking dp for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.";
+const NOT_ASKED_FOR = "The server answered without asking dP for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.";
 
 /**
  * Whether the remote that a saved token was accepted for takes it: the first of these project folders whose accepted address names the token
@@ -545,7 +545,7 @@ export async function testGitToken(o: {
     const asked = await gitJob(common, () => lookWithToken(root, address, { name: o.name, user: o.user, token: o.token })).catch((e: unknown) => {
       throw e instanceof GitBusy ? new ModelError(e.message) : e;
     });
-    if (asked === null) return { result: "unreachable", reason: "Git's settings on the computer that runs dp lead this address to another place, so dp did not send the token.", record: false };
+    if (asked === null) return { result: "unreachable", reason: "Git's settings on the computer that runs dP lead this address to another place, so dP did not send the token.", record: false };
     const { outcome, token } = asked;
     const entry = noEntry(outcome);
     if (entry !== null) return { result: "refused", reason: tokenNo(entry, o.name), record: token === "given" };

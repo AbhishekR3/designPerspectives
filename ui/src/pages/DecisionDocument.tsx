@@ -305,7 +305,7 @@ export function DecisionDocument(p: DocumentProps) {
       case "impacts":
         return <ImpactsPart {...at} />;
       case "compliance":
-        return <TextPart {...at} field="compliance" label="Compliance" placeholder="How is this decision checked? By hand, by a test, or by a rule of dp." />;
+        return <TextPart {...at} field="compliance" label="Compliance" placeholder="How is this decision checked? By hand, by a test, or by a rule of dP." />;
       case "assumptions":
         return <AssumptionsPart {...at} />;
       case "links":
@@ -595,7 +595,7 @@ function Links({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile(path: 
               </a>
             )}
             {l.kind === "code" && (
-              <button className="link" onClick={() => onOpenFile(l.target, l.lines)} title="Open the file in dp (read only)" data-testid={`decision-link-${i}`}>
+              <button className="link" onClick={() => onOpenFile(l.target, l.lines)} title="Open the file in dP (read only)" data-testid={`decision-link-${i}`}>
                 {named ? l.title : target}
               </button>
             )}

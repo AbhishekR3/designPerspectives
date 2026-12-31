@@ -385,7 +385,7 @@ export function FindingsList(p: FindingsListProps) {
         <Evidence f={f} p={p} />
         {!!f.couldNotCheck?.length && (
           <div className="finding-unseen">
-            <span className="muted small">What dp could not see</span>
+            <span className="muted small">What dP could not see</span>
             <ul role="list">
               {f.couldNotCheck.map((t, i) => (
                 <li key={i}>{t}</li>

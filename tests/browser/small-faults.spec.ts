@@ -17,13 +17,13 @@ const inSight = (thing: Locator) =>
   });
 const box = async (l: Locator) => (await l.boundingBox())!;
 
-test("with the server gone, a change says that dp does not answer, not what the browser calls it", async ({ page }) => {
+test("with the server gone, a change says that dP does not answer, not what the browser calls it", async ({ page }) => {
   await openDiagram(page, KEY);
   await page.getByTestId("node-mobile-app").click();
   await page.route("**/api/**", (r) => r.abort("connectionrefused"));
   await page.getByTestId("field-name").fill("Phone app");
   await page.getByTestId("field-name").press("Tab");
-  await expect(page.getByText("The server does not answer. Check that dp is still running, then try again.").first()).toBeVisible();
+  await expect(page.getByText("The server does not answer. Check that dP is still running, then try again.").first()).toBeVisible();
   await expect(page.getByText("Failed to fetch")).toHaveCount(0);
 });
 

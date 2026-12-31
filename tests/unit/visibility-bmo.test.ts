@@ -205,7 +205,7 @@ describe("what a task sends", () => {
     expect(part.user).toContain("Takes an order, and says so.");
   });
 
-  it("what dp's own checks found is told as to everybody, without the checks that read files and without the names of what is sensitive", async () => {
+  it("what dP's own checks found is told as to everybody, without the checks that read files and without the names of what is sensitive", async () => {
     const { project, ada, gina } = await place();
     project.edit((ws, sc) => {
       updateElement(ws, sc, "orders", { codePaths: ["src/orders", "src/nowhere"], sensitive: [{ item: "ZEBRA", level: "restricted" }] });
@@ -258,7 +258,7 @@ describe("what a task sends", () => {
     for (const who of [ada, gina]) expect((await ok(who.post("/api/bmo/preview", { task: "challenge", diagram: "containers-shop" }))).user).toContain("Too much on one page?");
   });
 
-  it("a part that is not there any more is not named in dp's word beside a decision: it can have been hidden", async () => {
+  it("a part that is not there any more is not named in dP's word beside a decision: it can have been hidden", async () => {
     const rows = JSON.stringify({
       results: [{ entry: "0003", verdict: "holds", statements: [{ text: "Order comes first.", cites: [{ kind: "decision", ref: "0003", quote: "Order first" }] }] }],
       unknowns: [],
@@ -268,7 +268,7 @@ describe("what a task sends", () => {
       (_ws, _sc, decisions) =>
         void Object.assign(
           decisions.find((d) => d.id === "0003")!,
-          { affects: ["orders", "gone-part"], compliance: "dp checks `structure/cycle`." },
+          { affects: ["orders", "gone-part"], compliance: "dP checks `structure/cycle`." },
         ),
     );
     const body = { task: "check-decisions", element: "shop", decisions: ["0003"] };
@@ -282,7 +282,7 @@ describe("what a task sends", () => {
     expect(await said(gina)).toContain(HIDDEN_NOT_CHECKED);
   });
 
-  it("dp's word beside a row of a review comes from the whole model, without what tells of the hidden part", async () => {
+  it("dP's word beside a row of a review comes from the whole model, without what tells of the hidden part", async () => {
     const rows = JSON.stringify({
       results: [{ entry: "0003", verdict: "holds", statements: [{ text: "Order comes first.", cites: [{ kind: "decision", ref: "0003", quote: "Order first" }] }] }],
       unknowns: [],

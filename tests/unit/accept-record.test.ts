@@ -76,8 +76,8 @@ describe.each(USERS)("$file as 0.11.0 wrote it", (u) => {
   });
 
   it.each([
-    ["a link", (at: string) => (fs.renameSync(at, `${at}.real`), fs.symlinkSync(`${at}.real`, at)), /is a symbolic link; dp only uses a plain file it made\./],
-    ["readable by others", (at: string) => fs.chmodSync(at, 0o644), /can be read or written by other accounts; dp will not use it\. Run `chmod 600/],
+    ["a link", (at: string) => (fs.renameSync(at, `${at}.real`), fs.symlinkSync(`${at}.real`, at)), /is a symbolic link; dP only uses a plain file it made\./],
+    ["readable by others", (at: string) => fs.chmodSync(at, 0o644), /can be read or written by other accounts; dP will not use it\. Run `chmod 600/],
     ["not JSON", (at: string) => fs.writeFileSync(at, "{ half"), /is damaged \(not JSON\)\./],
     ["a field that is new", (at: string) => fs.writeFileSync(at, fs.readFileSync(at, "utf-8").replace('"at"', '"elsewhere": true,\n      "at"')), /is damaged; remove it and /],
     ["a folder", (at: string) => (fs.rmSync(at), fs.mkdirSync(at)), /is not a plain file\.|can be read or written/],
@@ -94,7 +94,7 @@ describe.each(USERS)("$file as 0.11.0 wrote it", (u) => {
       said = (e as Error).message;
     }
     expect(said).toMatch(words);
-    expect(said.startsWith(u.showPath ? at : `${u.file} (next to dp's key file)`), said).toBe(true);
+    expect(said.startsWith(u.showPath ? at : `${u.file} (next to dP's key file)`), said).toBe(true);
     if (said.includes("remove it")) expect(said).toContain(u.again);
     if (u.file === "bmo-commands-accepted.json") expect(u.asks(dir)).toBe(false);
     else expect(() => u.asks(dir)).toThrow();

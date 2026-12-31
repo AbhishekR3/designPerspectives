@@ -114,10 +114,10 @@ describe("the imports block", () => {
     const many = Array.from({ length: AMBIGUOUS_CANDIDATES_MAX + 3 }, (_, i) => `d${String(i).padStart(2, "0")}/m.py`);
     const text = importsBlockText([imp(2, "m", many), ONE], 4);
     expect(text).toContain(`1. ${APP}:2\n   import: m\n`);
-    expect(text).toContain("   - d19/m.py\n   (3 more files match; dp does not list them)");
+    expect(text).toContain("   - d19/m.py\n   (3 more files match; dP does not list them)");
     expect(text).not.toContain("d20/m.py");
     expect(text).toContain(`2. ${APP}:3`);
-    expect(text).toContain("(4 more imports match several files; dp does not list them.)");
+    expect(text).toContain("(4 more imports match several files; dP does not list them.)");
   });
 
   it("a path or an import with a line break cannot write a line of its own", () => {
@@ -278,7 +278,7 @@ describe("the list of a run", () => {
     const imports = block(pv.user, "imports");
     expect(imports).toContain(`${AMBIGUOUS_MAX}. ${MASK_PY}:${AMBIGUOUS_MAX}\n`);
     expect(imports).not.toContain(`import: common.m${AMBIGUOUS_MAX}\n`);
-    expect(imports).toContain("(2 more imports match several files; dp does not list them.)");
+    expect(imports).toContain("(2 more imports match several files; dP does not list them.)");
   });
 
   it("is the draft's in a draft, with its planned files", async () => {

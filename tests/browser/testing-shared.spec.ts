@@ -152,7 +152,7 @@ test("Show trace brings the trace of a call into sight each time, also when it w
   await expect(page.getByTestId("observed-trace")).toBeInViewport();
 });
 
-test("Show trace says at once that dp is looking, and the answer takes nobody out of a field", async ({ page, server }) => {
+test("Show trace says at once that dP is looking, and the answer takes nobody out of a field", async ({ page, server }) => {
   await setRunUrl(server);
   await page.reload();
   await enter(page);
@@ -292,7 +292,7 @@ test("the notice about the first intercept point is shown once in a browser", as
   const notice = page.getByTestId("toast-report");
   await expect(notice).toHaveCount(0);
   await openPoint(page);
-  await expect(notice).toContainText("dp now listens on a port of this computer");
+  await expect(notice).toContainText("dP now listens on a port of this computer");
   await expect(notice).toContainText("--allow-target-host");
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toHaveCount(0);

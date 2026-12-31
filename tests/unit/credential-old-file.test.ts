@@ -46,7 +46,7 @@ const put = (dir: string): string => {
 };
 const docOf = (file: string): CredentialsDoc => JSON.parse(fs.readFileSync(file, "utf-8"));
 
-describe("a credentials file of dp 0.11.0", () => {
+describe("a credentials file of dP 0.11.0", () => {
   it("opens every value, and stays the same bytes while it is only read, by the server's pages too", async () => {
     const dir = shopRepo();
     const file = put(dir);
@@ -84,7 +84,7 @@ describe("a credentials file of dp 0.11.0", () => {
   });
 });
 
-describe("a backup of dp 0.11.0", () => {
+describe("a backup of dP 0.11.0", () => {
   it.each(["a key for a test", "another key"])("is restored on a computer whose key is %s: the values open, and none has a host", (secret) => {
     const [dir, bundle] = [tmpDir(), path.join(tmpDir(), "old.dpbackup")];
     fs.writeFileSync(bundle, JSON.stringify(BACKUP));

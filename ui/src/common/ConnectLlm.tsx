@@ -41,7 +41,7 @@ export function ConnectLlm({ status, reason, onReady, onNotNow }: Props) {
           <ConnectClaude admin={admin} onReady={onReady} />
         </li>
         <li data-testid="bmo-connect-key">
-          <strong>An API key</strong> — the Claude API or the OpenAI API; dp calls the provider with a key kept sealed on this computer.{" "}
+          <strong>An API key</strong> — the Claude API or the OpenAI API; dP calls the provider with a key kept sealed on this computer.{" "}
           {admin ? (
             <a href="#/settings/credentials" data-testid="bmo-settings-link">
               Connect one
@@ -55,7 +55,7 @@ export function ConnectLlm({ status, reason, onReady, onNotNow }: Props) {
           {admin && <a href="#/settings/credentials">Set it up in the BMO settings</a>}
         </li>
         <li data-testid="bmo-connect-handoff">
-          <strong>Your own agent or chat app</strong> — dp writes the prompt to a file; your agent or chat app answers; dp checks the answer. dp sends nothing.
+          <strong>Your own agent or chat app</strong> — dP writes the prompt to a file; your agent or chat app answers; dP checks the answer. dP sends nothing.
           <div>
             <button
               className={admin ? undefined : "primary"}
@@ -70,7 +70,7 @@ export function ConnectLlm({ status, reason, onReady, onNotNow }: Props) {
           </div>
         </li>
         <li data-testid="bmo-connect-command">
-          <strong>A command dp runs for you</strong> — your own agent program on the machine dp runs on; dp gives it the prompt on its standard input (no shell) and checks its answer.{" "}
+          <strong>A command dP runs for you</strong> — your own agent program on the machine dP runs on; dP gives it the prompt on its standard input (no shell) and checks its answer.{" "}
           {admin ? (
             <a href="#/settings/credentials" data-testid="bmo-command-settings-link">
               Set it up in the BMO settings

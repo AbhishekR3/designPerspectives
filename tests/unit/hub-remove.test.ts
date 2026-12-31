@@ -98,7 +98,7 @@ describe("who may remove and copy", () => {
 });
 
 describe("a project removed with its files kept", () => {
-  it("added again with adopt: its role definitions come back, a person's assignment works again, and it is not made by dp", async () => {
+  it("added again with adopt: its role definitions come back, a person's assignment works again, and it is not made by dP", async () => {
     const dir = newHub();
     const root = path.join(dir, "demo");
     customRoles(root);
@@ -139,7 +139,7 @@ describe("a project removed with its files kept", () => {
     expect((await on(viewer, "demo").patch("/api/elements/database", { owner: "x" })).status).toBe(403);
   });
 
-  it("after the demo of a new hub is removed with its files, adding the demo template again works and is made by dp again", async () => {
+  it("after the demo of a new hub is removed with its files, adding the demo template again works and is made by dP again", async () => {
     const dir = newHub();
     const { c } = hubApp(dir);
     quiet();
@@ -253,7 +253,7 @@ describe("a copy of a project", () => {
 });
 
 describe("dp init --hub", () => {
-  it("marks the demo project as made by dp in hub.json", () => {
+  it("marks the demo project as made by dP in hub.json", () => {
     const dir = path.join(tmpDir(), "hub");
     const r = spawnSync(path.resolve("node_modules", ".bin", "tsx"), ["src/cli.ts", "init", dir, "--hub", "--name", "CLI hub"], { encoding: "utf-8" });
     expect(r.status, r.stderr).toBe(0);

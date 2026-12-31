@@ -263,7 +263,7 @@ describe("an older plain file", () => {
       current: () => null,
       forSealing: () =>
         (() => {
-          throw Object.assign(new Error("dp cannot create its key file in /nowhere."), { name: "KeyProblem" });
+          throw Object.assign(new Error("dP cannot create its key file in /nowhere."), { name: "KeyProblem" });
         })(),
     };
     // Any error thrown by sealing at the start is caught and logged; the plain file is not rewritten.
@@ -484,7 +484,7 @@ describe("the locked check is remembered", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("a provider change with a key file dp refuses says why, not 'locked'", () => {
+  it("a provider change with a key file dP refuses says why, not 'locked'", () => {
     const { keys, dir, keyFile } = freshKeys();
     const root = tmpDir();
     const store = new CredentialStore(root, { keys });

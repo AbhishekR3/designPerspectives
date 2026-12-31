@@ -385,7 +385,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           <h3 tabIndex={-1} data-focus="card">
             {conv.title}: {plural(total, "part")}, {answered} answered
           </h3>
-          <p className="muted small">Each part is shown before it is sent. dp puts the answers together{cards?.into ? "" : " into one draft"}, with no LLM.</p>
+          <p className="muted small">Each part is shown before it is sent. dP puts the answers together{cards?.into ? "" : " into one draft"}, with no LLM.</p>
           {direct && bmo?.enabled && (
             <label className="field inline small">
               <span>Each part goes</span>

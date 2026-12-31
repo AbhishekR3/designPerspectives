@@ -61,11 +61,11 @@ async function told(dir: string, ask: object, status: number, detail: string, in
 const answered = (answer: unknown): ChildOutcome => ({ ok: true, stdout: Buffer.from(JSON.stringify(answer)), stderr: Buffer.alloc(0) });
 const nothing = { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
 const hiding = [...presetRoles(), GUEST];
-const VERSION = "dp cannot read this version from git. Choose another one.";
-const ROLES_BROKEN = "The roles of this project cannot be read, so dp cannot tell what each role cannot see. The log of dp says what is wrong.";
+const VERSION = "dP cannot read this version from git. Choose another one.";
+const ROLES_BROKEN = "The roles of this project cannot be read, so dP cannot tell what each role cannot see. The log of dP says what is wrong.";
 const ROLE_NEEDED = "Some role of this project, now or in the version you chose, cannot see everything. Choose the role that this export is for.";
 
-describe("why there is no export, in dp's words", () => {
+describe("why there is no export, in dP's words", () => {
   it("the roles: one has to be named, is not there, or it is not settled what they cannot see", async () => {
     const { dir } = await smallProject();
     await told(dir, { role: "nobody" }, 422, "This project has no such role. Choose another one.", null);
@@ -98,7 +98,7 @@ describe("why there is no export, in dp's words", () => {
       dir,
       { version: `ref:${broken}` },
       422,
-      "The roles in this version cannot be read, so dp cannot tell whether one of them could not see everything. Choose the role that this export is for.",
+      "The roles in this version cannot be read, so dP cannot tell whether one of them could not see everything. Choose the role that this export is for.",
       /\(commit-roles-broken\)/,
     );
     // With a role both can be made.
@@ -132,13 +132,13 @@ describe("why there is no export, in dp's words", () => {
       dir,
       { version: `ref:${commit}`, role: GUEST.id },
       422,
-      "What a role cannot see is worked out from the main model as it is now, and dp cannot read that. The log of dp says what is wrong.",
+      "What a role cannot see is worked out from the main model as it is now, and dP cannot read that. The log of dP says what is wrong.",
       /\(main-unreadable\): .*Guest/s,
     );
     expect(run.times).toBe(2);
     fs.writeFileSync(file, good);
     run.times = 0;
-    await told(dir, { role: "architect" }, 422, "dp cannot read the model, because one of its files is not valid. The log of dp says which one.", /\(model-broken\): .*workspace\.json/s);
+    await told(dir, { role: "architect" }, 422, "dP cannot read the model, because one of its files is not valid. The log of dP says which one.", /\(model-broken\): .*workspace\.json/s);
     fs.writeFileSync(file, good);
     Object.assign(run, { times: 0, before: (time: number) => time === 1 && fs.rmSync(file) });
     await told(dir, { role: "architect" }, 422, "This version has no model, so there is nothing to export.", null);
@@ -151,7 +151,7 @@ describe("why there is no export, in dp's words", () => {
       const [shop] = ws.model.softwareSystems;
       shop.containers.push({ ...shop.containers.find((c: { id: string }) => c.id === ids.db), name: "Another" });
     });
-    await told(dir, { role: GUEST.id }, 422, "Two objects of the model share an ID, so dp cannot tell what a role does not see. `dp check` names them.", /\(same-id\)/);
+    await told(dir, { role: GUEST.id }, 422, "Two objects of the model share an ID, so dP cannot tell what a role does not see. `dp check` names them.", /\(same-id\)/);
   });
 
   it("too much: attached files over the limit, a page over it, and a full disk", async () => {
@@ -188,11 +188,11 @@ describe("why there is no export, in dp's words", () => {
     expect(() => singleFileHtml(large, "Large", { files: true })).toThrow(expect.objectContaining({ why: "page-too-large" }));
   });
 
-  it("the process takes too long, or ends in a way that dp does not know: the fixed sentence, and the rest in the log", async () => {
+  it("the process takes too long, or ends in a way that dP does not know: the fixed sentence, and the rest in the log", async () => {
     const { dir } = await smallProject();
     run.instead = { ok: false, why: "timeout", ...nothing };
-    await told(dir, {}, 500, "The export was not ready after 10 minutes, so dp ended it. `dp export html` has no such limit.", null);
-    const OTHER = "dp could not make the export. The log of dp says why.";
+    await told(dir, {}, 500, "The export was not ready after 10 minutes, so dP ended it. `dp export html` has no such limit.", null);
+    const OTHER = "dP could not make the export. The log of dP says why.";
     run.instead = { ok: false, why: "exit", code: 7, signal: null, ...nothing, stderr: Buffer.from(`\u001b[2JError at ${dir}\u0007\r\nsecond line`) };
     await told(dir, {}, 500, OTHER, /\(other\): The export ended with code 7\.\n \[2JError at .*\n?second line/);
     run.instead = { ok: false, why: "exit", code: null, signal: "SIGSEGV", ...nothing };
@@ -202,7 +202,7 @@ describe("why there is no export, in dp's words", () => {
     run.instead = { ok: false, why: "too-large", ...nothing };
     await told(dir, {}, 500, OTHER, /\(other\): The answer of the export is larger than/);
     run.instead = { ok: true, ...nothing, stdout: Buffer.from("not JSON"), stderr: Buffer.from("a warning") };
-    await told(dir, {}, 500, OTHER, /\(other\): The export gave no answer that dp can read\.\na warning/);
+    await told(dir, {}, 500, OTHER, /\(other\): The export gave no answer that dP can read\.\na warning/);
     run.instead = answered({ ok: false, why: "other", detail: `Error: ${dir}\n    at x` });
     await told(dir, {}, 500, OTHER, /\(other\): Error: /);
     // What dp's own code throws is not known either.
@@ -211,7 +211,7 @@ describe("why there is no export, in dp's words", () => {
   });
 });
 
-describe("a request that dp cannot take", () => {
+describe("a request that dP cannot take", () => {
   const DATE = '"date" must be a day, such as 2026-12-17.';
   const WHICH = '"version" must be "main" or "ref:" and a git version.';
   const DRAFT = "A draft is never exported, because it is a proposal. Choose the main model or a version from git.";

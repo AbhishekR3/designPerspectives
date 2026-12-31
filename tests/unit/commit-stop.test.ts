@@ -82,7 +82,7 @@ describe("a commit over its time", () => {
     put(dir, "architecture/new.txt", "x\n");
     limit.add = 1;
     try {
-      expect(refused(await commit(dir))).toMatchObject({ code: "timeout", reason: "Git took longer than 60 seconds, so dp stopped it. Nothing was committed." });
+      expect(refused(await commit(dir))).toMatchObject({ code: "timeout", reason: "Git took longer than 60 seconds, so dP stopped it. Nothing was committed." });
     } finally {
       limit.add = null;
     }

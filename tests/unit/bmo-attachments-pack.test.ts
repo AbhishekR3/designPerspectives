@@ -107,8 +107,8 @@ describe("the attached-files block", () => {
     const lines = listLines(pack);
     expect(lines.map((l) => /^\d+\. "([^"]+)"/.exec(l)![1])).toEqual([RUNBOOK, SKETCH]);
     expect(lines[1]).toContain("(a PNG image, 2,408 bytes, sha256 ");
-    expect(lines[1]).toContain("Where: attached to the comment thread c-0de0000001. Contents: not sent (dp does not send images, PDFs or Office files).");
-    expect(blockOf(pack, "manifest")).toContain("- 1 attachment, contents not sent — left out on purpose: images, PDFs and Office files are listed only (dp cannot check them for secrets)");
+    expect(lines[1]).toContain("Where: attached to the comment thread c-0de0000001. Contents: not sent (dP does not send images, PDFs or Office files).");
+    expect(blockOf(pack, "manifest")).toContain("- 1 attachment, contents not sent — left out on purpose: images, PDFs and Office files are listed only (dP cannot check them for secrets)");
     // No bytes of the image: not its header, not its data.
     for (const s of ["IHDR", "IDAT", "PNG\r\n"]) expect(text(pack)).not.toContain(s);
     // An element whose pack holds no attached file has no block.
@@ -138,7 +138,7 @@ describe("the attached-files block", () => {
     expect(out.items[0]!.text).toContain('"file-2.docx" (a Word document');
     expect(out.leftOut).toContainEqual({
       what: "4 attachments, contents not sent",
-      reason: "left out on purpose: images, PDFs and Office files are listed only (dp cannot check them for secrets)",
+      reason: "left out on purpose: images, PDFs and Office files are listed only (dP cannot check them for secrets)",
       block: "attached-files",
     });
     // A stored file the store does not hold: listed, its contents named as not opened.
@@ -159,7 +159,7 @@ describe("the attached-files block", () => {
     const lines = listLines(pack);
     expect(lines[1]).toMatch(/^2\. "on-call-plan\.txt" \(a file on the person's computer, not read\)\. Attached by .+ Where: attached to container payments-service "Payments Service"\.$/);
     expect(blockOf(pack, "manifest")).toContain(
-      "- 1 attachment on the person's computer, not read — left out on purpose: dp reads a file on the person's computer only when the person picks it for one question (it is listed by its file name only)",
+      "- 1 attachment on the person's computer, not read — left out on purpose: dP reads a file on the person's computer only when the person picks it for one question (it is listed by its file name only)",
     );
     for (const s of ["LOCALCONTENT", outside, "private-folder"]) expect(text(pack)).not.toContain(s);
     expect(localFileName("C:\\Users\\ana\\plan.docx")).toBe("plan.docx");
@@ -178,7 +178,7 @@ describe("the attached-files block", () => {
     for (const s of ["LOCALCONTENT", outside, FAKE_TOKEN]) expect(cli.stdout).not.toContain(s);
   });
 
-  it("a file whose name dp never sends is listed and its contents are left out on purpose", async () => {
+  it("a file whose name dP never sends is listed and its contents are left out on purpose", async () => {
     const dir = demo();
     const c = client(dir);
     const up = await ok(c.upload("user=admin\nplain words\n", "credentials.txt"));

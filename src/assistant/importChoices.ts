@@ -31,9 +31,9 @@ export function importsBlockText(listed: readonly AmbiguousImport[], more: numbe
     const shown = imp.candidates.slice(0, AMBIGUOUS_CANDIDATES_MAX);
     out.push("", `${i + 1}. ${terminalLine(imp.file)}:${imp.line}`, `   import: ${terminalLine(imp.spec)}`, "   candidate files:", ...shown.map((c) => `   - ${terminalLine(c)}`));
     const rest = Math.max(imp.matches, imp.candidates.length) - shown.length;
-    if (rest > 0) out.push(`   (${rest} more file${rest === 1 ? " matches" : "s match"}; dp does not list ${rest === 1 ? "it" : "them"})`);
+    if (rest > 0) out.push(`   (${rest} more file${rest === 1 ? " matches" : "s match"}; dP does not list ${rest === 1 ? "it" : "them"})`);
   });
-  if (more > 0) out.push("", `(${more} more import${more === 1 ? " matches" : "s match"} several files; dp does not list ${more === 1 ? "it" : "them"}.)`);
+  if (more > 0) out.push("", `(${more} more import${more === 1 ? " matches" : "s match"} several files; dP does not list ${more === 1 ? "it" : "them"}.)`);
   return out.join("\n") + "\n";
 }
 

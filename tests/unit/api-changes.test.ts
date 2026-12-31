@@ -32,7 +32,7 @@ function server(): { answer: (status?: number) => Promise<void> } {
   };
 }
 
-it("a change counts from the moment it is sent, also one that is refused later and the places that dp saves by itself; what is only read and an export do not", async () => {
+it("a change counts from the moment it is sent, also one that is refused later and the places that dP saves by itself; what is only read and an export do not", async () => {
   const { answer } = server();
   const before = changesSoFar();
   const sent = api.updateElement("web", { description: "Another text" });

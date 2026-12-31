@@ -222,10 +222,10 @@ describe("C1: people and systems", () => {
     expect(r.found.c1).toMatchObject([{ id: "bmo:c1:line:own>erp", bmo: { to: "card:c1:callers#erp" } }]);
   });
 
-  it("counts a line between two outside systems, which dp does not draw", () => {
+  it("counts a line between two outside systems, which dP does not draw", () => {
     const r = asked(c1(), "c1", { objects: [sys("Stripe"), sys("Bank")], relationships: [rel("stripe", "bank")] });
     expect(found(r)).toEqual(["bmo:c1:object:bank"]);
-    expect(notes(r)).toEqual(["c1: 1 of BMO's suggestions is about something dp does not ask about now."]);
+    expect(notes(r)).toEqual(["c1: 1 of BMO's suggestions is about something dP does not ask about now."]);
   });
 });
 
@@ -326,7 +326,7 @@ describe("C2: the parts", () => {
     expect(outcome(r)).toEqual({ ...nothing, found: ["bmo:c2:object:price-worker"] });
   });
 
-  it("takes a Dockerfile in the folder of a service for that service, as dp does, until a person says that they are two", () => {
+  it("takes a Dockerfile in the folder of a service for that service, as dP does, until a person says that they are two", () => {
     const i = new Interview(
       [service("api", 2, { folder: "code/api" }), service("db", 6, { image: "postgres" }), link("api", "db", 3), dockerfile("code-api", "code/api/Dockerfile"), files("code/api/a.ts")],
       {
@@ -346,7 +346,7 @@ describe("C2: the parts", () => {
     expect(all(asked(i, "c2", said))).toContain("c2:code-api~about / description = Has the prices.");
   });
 
-  it("knows a folder that belongs to nothing, and the code dp knows no program of", () => {
+  it("knows a folder that belongs to nothing, and the code dP knows no program of", () => {
     const tools = asked(c2(), "c2", { objects: [part("Nightly tools", { codePaths: ["tools"], description: "Cleans up." })] });
     expect(all(tools)).toEqual(["c2:folder:tools / own / name = Nightly tools", "c2:folder:tools / own / description = Cleans up."]);
     const root = new Interview([files("src/a.ts", "src/b.ts")], { model: modelOf(shop) });
@@ -354,7 +354,7 @@ describe("C2: the parts", () => {
     expect(all(r)).toEqual(["c2:ask:root / one / name = Tea machine", "c2:ask:root / one / technology = C"]);
   });
 
-  it("puts a description where dp asks for it once the part is approved without one, and the files stay with the part", () => {
+  it("puts a description where dP asks for it once the part is approved without one, and the files stay with the part", () => {
     const i = c2();
     const said = { objects: [{ ...api, description: "Answers the shop.", technologies: ["Go"], codePaths: ["api", "tools"] }] };
     const files = [{ card: "c2:api", paths: ["tools"] }];
@@ -529,7 +529,7 @@ describe("C2: the parts", () => {
     expect(found(asked(i, "c2", said))).toEqual([]);
   });
 
-  it("makes nothing new of what the model has, whatever its name looks like and whether or not dp asks about it (F2)", () => {
+  it("makes nothing new of what the model has, whatever its name looks like and whether or not dP asks about it (F2)", () => {
     const i = c2({
       model: modelOf(
         shop,
@@ -681,7 +681,7 @@ describe("C3: the parts of one container", () => {
     expect(all(r)).toEqual(["c3:api/src/orders~files / set / code = api/src/orders/a.ts#take api/src/orders/f0.ts# api/src/orders/f1.ts# api/src/orders/f2.ts# api/src/orders/f3.ts#"]);
   });
 
-  it("tells a file a person ticked as a part what BMO says of it, and calls it as dp does", () => {
+  it("tells a file a person ticked as a part what BMO says of it, and calls it as dP does", () => {
     const i = new Interview([startedPackage("api", "api/package.json"), files("api/run.ts", "api/check.ts")], { model: modelOf(shop, container("api", ["api"], { name: "API" })) }).say(
       "c3:ask:choose",
       "set",
@@ -712,7 +712,7 @@ describe("C3: the parts of one container", () => {
       },
     ]);
     // A line between a container and what is in it is none.
-    expect(notes(r)).toEqual([`${SECTION}: 1 of BMO's suggestions is about something dp does not ask about now.`]);
+    expect(notes(r)).toEqual([`${SECTION}: 1 of BMO's suggestions is about something dP does not ask about now.`]);
     i.answers = { ...i.answers, "c3:ask:api:outside": { choice: "some", values: { rows: [{ from: "card:c3:api/src/orders", to: "el:mailer", what: "" }] }, by: "Ann", at: at(9) } };
     expect(found(asked(i, SECTION, said))).toEqual([]);
   });
@@ -724,7 +724,7 @@ describe("C3: the parts of one container", () => {
     const r = asked(i, SECTION, { level: "c3", objects: [inApi("Jobs", "api/src/b/mail/jobs", { description: "Sends at night." })] });
     expect(all(r)).toEqual([]);
     expect(found(r)).toEqual([]);
-    expect(notes(r)).toEqual([`${SECTION}: 1 of BMO's suggestions is about something dp does not ask about now.`]);
+    expect(notes(r)).toEqual([`${SECTION}: 1 of BMO's suggestions is about something dP does not ask about now.`]);
   });
 });
 
@@ -766,7 +766,7 @@ describe("what only BMO found", () => {
     const said = { objects: [part("Web", { codePaths: ["web"], description: "Shows the tea." }), part("Search")] };
     const final = asked(c2({ inputs: { levels: { c1: true, c2: true, c3: false, c4: false } } }), "c2", said);
     expect(found(final)).toEqual([]);
-    expect(notes(final)).toEqual(["c2: 1 of BMO's suggestions is about something dp does not ask about now."]);
+    expect(notes(final)).toEqual(["c2: 1 of BMO's suggestions is about something dP does not ask about now."]);
     expect(outcome(asked(c2({ intake: (x: Intake) => void (x.depth = "c1") }), "c2", said))).toEqual(nothing);
     expect(outcome(asked(new Interview([service("web", 2)]), "c2", said))).toEqual(nothing);
   });
@@ -790,7 +790,7 @@ describe("what only BMO found", () => {
     expect(notes(lines)).toEqual(["c2: 1 more is not shown."]);
   });
 
-  it("goes by what it is on main once it is there, so a line at it is asked about once, by dp, with BMO's label", () => {
+  it("goes by what it is on main once it is there, so a line at it is asked about once, by dP, with BMO's label", () => {
     const refunds: InterviewAnswer = { choice: "yes", values: { name: "Refunds" }, by: "Ann", at: at(0), bmo: { kind: "object", type: "container", name: "Refund job", codePaths: ["booking"] } };
     const i = new Interview([service("booking", 2, { folder: "booking" }), uses("Stripe", "booking/package.json", 9), files("booking/refund.js")], {
       model: modelOf(
@@ -950,7 +950,7 @@ describe("all answers together", () => {
 
   it("counts an answer about a container nobody looks inside any more", () => {
     const r = from(c2().inputs(), { "c3:gone": run({ level: "c3", objects: [inApi("Orders")], relationships: [rel("orders", "api")] }) });
-    expect(notes(r)).toEqual([": 2 of BMO's suggestions are about things dp does not ask about now."]);
+    expect(notes(r)).toEqual([": 2 of BMO's suggestions are about things dP does not ask about now."]);
   });
 
   it("counts for each answer what it gave", () => {
@@ -965,7 +965,7 @@ describe("all answers together", () => {
     expect(one).toEqual(["web", "api"].flatMap((k) => [`c2:${k} / technology = Go`, `c2:${k} / description = Text.`, `c2:${k} / rename / name = The ${k === "api" ? "API" : "Web"}`]));
   });
 
-  it("changes nothing of dp's: the plan with it has the same bytes before what BMO found", () => {
+  it("changes nothing of dP's: the plan with it has the same bytes before what BMO found", () => {
     const i = c2().say("c2:web", "yes");
     const inputs = i.inputs();
     const base = planInterview(inputs);

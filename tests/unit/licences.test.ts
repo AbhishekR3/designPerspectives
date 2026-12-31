@@ -54,7 +54,7 @@ describe("the list of licences", () => {
     }
   });
 
-  it("begins with dp itself, under the licence of the repository, and ends with the demo's model", () => {
+  it("begins with dP itself, under the licence of the repository, and ends with the demo's model", () => {
     expect(entries[0]).toMatchObject({ names: ["designPerspectives"], licence: "MIT", source: REPOSITORY });
     expect(words(entries[0]!.text)).toEqual(words(fs.readFileSync("LICENSE", "utf-8")));
     expect(entries.at(-1)).toMatchObject({ names: ["The demo model"], licence: "Apache-2.0" });
@@ -62,7 +62,7 @@ describe("the list of licences", () => {
     expect(fs.existsSync("demo/LICENSE-APACHE-2.0")).toBe(true);
   });
 
-  it("elkjs: whose it is, the licence that dp chose of the two, and where the source of this version is", () => {
+  it("elkjs: whose it is, the licence that dP chose of the two, and where the source of this version is", () => {
     const elk = entryOf("elkjs")!;
     expect(elk).toMatchObject({ licence: "EPL-2.0", source: "https://github.com/kieler/elkjs" });
     const version = elk.names[0]!.split(" ")[1]!;
@@ -92,10 +92,10 @@ describe("the logos of technologies (MOD-23)", () => {
   const { devDependencies } = JSON.parse(fs.readFileSync("package.json", "utf-8")) as { devDependencies: Record<string, string> };
   const [logos, ...collections] = entries.filter(ofLogos);
 
-  it("says whose they are and why dp shows them, and how an owner has one taken out", () => {
+  it("says whose they are and why dP shows them, and how an owner has one taken out", () => {
     expect(logos).toMatchObject({ names: ["The logos of technologies"], licence: "Of their owners", source: `${REPOSITORY}/issues` });
     expect(logos!.text).toMatch(
-      /^All product names, logos and brands belong to their owners\. dp shows them only to name the technologies a diagram uses\. This does not mean that their owners support dp\.\n/,
+      /^All product names, logos and brands belong to their owners\. dP shows them only to name the technologies a diagram uses\. This does not mean that their owners support dP\.\n/,
     );
     expect(logos!.text).toContain(`Open an issue at ${REPOSITORY}/issues and say which one.`);
   });
@@ -168,8 +168,8 @@ describe("a build whose packages do not fit the list", () => {
   });
 
   it("stops for a package without a licence, without its text, and for code that nobody can say the package of", () => {
-    expect(() => build({ [made("no-name", { licence: "" })]: 10 })).toThrow("The package no-name is in the page, and dp finds no licence in it.");
-    expect(() => build({ [made("@some/no-text", { file: "" })]: 10 })).toThrow("The package @some/no-text is in the page, and dp finds no licence in it.");
+    expect(() => build({ [made("no-name", { licence: "" })]: 10 })).toThrow("The package no-name is in the page, and dP finds no licence in it.");
+    expect(() => build({ [made("@some/no-text", { file: "" })]: 10 })).toThrow("The package @some/no-text is in the page, and dP finds no licence in it.");
     expect(() => build({ "\0somebody-elses-helper": 10 })).toThrow("say in scripts/licences.ts where it comes from");
   });
 
@@ -177,7 +177,7 @@ describe("a build whose packages do not fit the list", () => {
     for (const text of ["MIT\n</script>\n", "MIT <!-- x\n", "MIT\n=== Another\n"]) expect(() => build({ [made("odd", { file: text })]: 10 }), text).toThrow("cannot stand in the page as it is");
   });
 
-  it("counts a package by the code of it that is in the page, wherever it is installed, and dp's own files as none", () => {
+  it("counts a package by the code of it that is in the page, wherever it is installed, and dP's own files as none", () => {
     const [here, there] = [made("here"), made("@some/there")];
     const own = path.resolve("ui/src/main.tsx");
     expect([...packagesIn(bundle({ [here]: 10, [`\0${there}?commonjs-module`]: 3, [made("unused")]: 0, [own]: 9 }))]).toEqual([path.dirname(path.dirname(here)), path.dirname(path.dirname(there))]);

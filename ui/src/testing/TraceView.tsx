@@ -189,7 +189,7 @@ export function RecentTraces({ state, onReveal }: { state: AppState; onReveal(id
   return (
     <details className="trace-list" data-testid="recent-traces" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="muted small">Recent traces{list ? ` (${list.traces.length})` : ""}</summary>
-      {list && !list.exists && <div className="muted small">No trace folder at {list.dir}. Point dp at one with dp serve --traces &lt;folder&gt;.</div>}
+      {list && !list.exists && <div className="muted small">No trace folder at {list.dir}. Point dP at one with dp serve --traces &lt;folder&gt;.</div>}
       {list?.exists && list.traces.length === 0 && <EmptyNote testId="traces-empty">No trace files in {list.dir} yet. Save one there, then press Refresh.</EmptyNote>}
       <button className="small" onClick={refresh}>
         Refresh

@@ -418,7 +418,7 @@ export class CommentStore {
     if (p.kind !== undefined) t.kind = cleanKind(p.kind);
     if (p.attachments) {
       if (t.kept !== undefined)
-        throw new ModelError(`This comment has an attached file dp cannot read, so dp will not change its files. Fix "attachments" in architecture/${COMMENTS_DIR}/${t.id}.json first.`);
+        throw new ModelError(`This comment has an attached file dP cannot read, so dP will not change its files. Fix "attachments" in architecture/${COMMENTS_DIR}/${t.id}.json first.`);
       const files = attach(t.attachments ?? [], p.attachments, attachOpts, "A comment");
       if (files.length) t.attachments = files;
       else delete t.attachments;

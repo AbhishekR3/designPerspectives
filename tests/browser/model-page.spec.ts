@@ -545,7 +545,7 @@ test.describe("editing in a cell", () => {
     await expectText(page, "description", "atm", "Gives cash.");
   });
 
-  test("a name that is taken, and an empty one, are refused: dp says why and the old name stands", async ({ page, server }) => {
+  test("a name that is taken, and an empty one, are refused: dP says why and the old name stands", async ({ page, server }) => {
     await openPage(page, "model");
     for (const [typed, why] of [
       ["E-mail System", 'The name "E-mail System" is already used here.'],
@@ -850,7 +850,7 @@ inHub("in a hub, what a copy takes from the shared catalog is text, and its owne
 test.describe("a person whose role hides something", () => {
   test.use({ users: { list: PEOPLE } });
 
-  test('finds no hidden name on any tab, "visible parts only", and a sentence in place of the filters that dp cannot answer', async ({ browser, server }) => {
+  test('finds no hidden name on any tab, "visible parts only", and a sentence in place of the filters that dP cannot answer', async ({ browser, server }) => {
     await tagHidden(server);
     await makePartner(server);
     const all = await openAs(browser, server, "architect");

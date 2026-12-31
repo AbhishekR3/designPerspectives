@@ -219,7 +219,7 @@ Licence: EPL-2.0
 Source: https://github.com/kieler/elkjs
 
 Copyright (c) 2017 Kiel University and others.
-elkjs can be had under the Eclipse Public License 2.0 or the GNU General Public License 3.0 or later. dp uses it under the first, as it was published.
+elkjs can be had under the Eclipse Public License 2.0 or the GNU General Public License 3.0 or later. dP uses it under the first, as it was published.
 Its source code can be had at the address above, for this version (0.12.1) too.
 
 # Eclipse Public License - v 2.0
@@ -597,15 +597,15 @@ SOFTWARE.
 Licence: Of their owners
 Source: https://github.com/AbhishekR3/designPerspectives/issues
 
-All product names, logos and brands belong to their owners. dp shows them only to name the technologies a diagram uses. This does not mean that their owners support dp.
+All product names, logos and brands belong to their owners. dP shows them only to name the technologies a diagram uses. This does not mean that their owners support dP.
 
-Is one of them yours, and you want it changed or taken out of dp? Open an issue at https://github.com/AbhishekR3/designPerspectives/issues and say which one.
+Is one of them yours, and you want it changed or taken out of dP? Open an issue at https://github.com/AbhishekR3/designPerspectives/issues and say which one.
 
 Each logo has the shape and the colours that its owner gave it, as the collections named below have it: some are in one colour there. One that is black is drawn in white on a dark ground, and one that is white in black on a light ground; one that could not be seen there in another way stands on a tile.
 
-Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation. dp is not associated with the Kotlin Foundation.
+Kotlin and the Kotlin logo are trademarks of the Kotlin Foundation. dP is not associated with the Kotlin Foundation.
 
-"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF). dp is not affiliated with the PSF.
+"Python" and the Python Logo are trademarks of the Python Software Foundation (PSF). dP is not affiliated with the PSF.
 
 Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd.
 
@@ -628,7 +628,7 @@ These logos come under a licence that asks to name its owner. They were made int
 - Yarn: the Yarn contributors. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. From https://github.com/yarnpkg/assets
 - Zig: the Zig Software Foundation. CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. From https://github.com/ziglang/logo
 
-These come under the Apache License 2.0, whose text comes with dp in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: Apache Cordova, Apache Cassandra, Apache CouchDB, Apache HBase, Apache Solr, Apache Druid, Apache Kafka, Apache Pulsar, Apache Camel, Apache Spark, Apache Airflow, Apache Flink, Apache Hadoop, Apache Hive, Apache NiFi, Apache Superset, Apache HTTP Server, Apache Tomcat, Apache Maven, Fluentd, Salt Project. The names of the projects of the Apache Software Foundation and their logos are its trademarks.
+These come under the Apache License 2.0, whose text comes with dP in the file demo/LICENSE-APACHE-2.0 and is at https://www.apache.org/licenses/LICENSE-2.0: Apache Cordova, Apache Cassandra, Apache CouchDB, Apache HBase, Apache Solr, Apache Druid, Apache Kafka, Apache Pulsar, Apache Camel, Apache Spark, Apache Airflow, Apache Flink, Apache Hadoop, Apache Hive, Apache NiFi, Apache Superset, Apache HTTP Server, Apache Tomcat, Apache Maven, Fluentd, Salt Project. The names of the projects of the Apache Software Foundation and their logos are its trademarks.
 
 These come under the MIT licence:
 - Bootstrap: Copyright (c) 2011-2026 The Bootstrap Authors, from https://github.com/twbs/bootstrap
@@ -660,19 +660,19 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 Licence: CC0-1.0
 Source: https://github.com/gilbarbara/logos
 
-266 of the logos that dp shows are drawn as in this collection, version 1.2.21. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+266 of the logos that dP shows are drawn as in this collection, version 1.2.21. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
 
 === Simple Icons (drawings of logos)
 Licence: CC0-1.0
 Source: https://github.com/simple-icons/simple-icons
 
-114 of the logos that dp shows are drawn as in this collection, version 16.42.0. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
+114 of the logos that dP shows are drawn as in this collection, version 16.42.0. Its makers gave their drawings to everybody (CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/). The logos themselves still belong to their owners.
 
 === Devicon (drawings of logos)
 Licence: MIT
 Source: https://github.com/devicons/devicon
 
-62 of the logos that dp shows are drawn as in this collection, version 1.2.96.
+62 of the logos that dP shows are drawn as in this collection, version 1.2.96.
 
 The MIT License (MIT)
 
@@ -688,8 +688,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Licence: Apache-2.0
 Source: https://github.com/structurizr/structurizr
 
-The model of the demo started from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, and was changed and extended for dp.
-The parts taken from it stay under the Apache License 2.0. The rest of the demo is dp's own.
+The model of the demo started from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, and was changed and extended for dP.
+The parts taken from it stay under the Apache License 2.0. The rest of the demo is dP's own.
 
-The text of that licence comes with dp, in the file demo/LICENSE-APACHE-2.0, and is at https://www.apache.org/licenses/LICENSE-2.0.
+The text of that licence comes with dP, in the file demo/LICENSE-APACHE-2.0, and is at https://www.apache.org/licenses/LICENSE-2.0.
 The part "Credits" of demo/README.md says more.

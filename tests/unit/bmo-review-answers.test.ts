@@ -188,7 +188,7 @@ describe("shapes", () => {
     expect(await invalid(answer)).toContain(at);
   });
 
-  it("a status that dp does not know is refused", async () => {
+  it("a status that dP does not know is refused", async () => {
     expect(await invalid(one("0002", "holds", { suggestion: { status: "accepted", text: "x", cites: [] } }), checks)).toContain("/suggestion/status");
   });
 

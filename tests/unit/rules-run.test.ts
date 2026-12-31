@@ -182,7 +182,7 @@ function dependents(n: number): string {
 }
 
 describe("the limit of a rule", () => {
-  it("how many lines make a bottleneck candidate, in the finding's words too; a value that does not fit is dp's own", () => {
+  it("how many lines make a bottleneck candidate, in the finding's words too; a value that does not fit is dP's own", () => {
     const dir = dependents(3);
     // `as number`: what a file holds may be anything, and the reading of the settings has to take it.
     const found = (limit?: unknown): Finding[] => {
@@ -192,14 +192,14 @@ describe("the limit of a rule", () => {
     expect(found()).toEqual([]);
     const [f] = found(3);
     expect(f!.target).toEqual({ type: "element", id: "hub" });
-    expect(f!.detail).toContain("dp suggests a container or software system that 3 or more other containers and software systems have a line to");
+    expect(f!.detail).toContain("dP suggests a container or software system that 3 or more other containers and software systems have a line to");
     expect(f!.evidence.at(-1)).toEqual({ fact: "The rule: 3 or more with a line to it" });
     expect(found(4)).toEqual([]);
     for (const wrong of [1, 2.5, "3", null]) expect(found(wrong), String(wrong)).toEqual([]);
   });
 });
 
-describe("names this version of dp does not know", () => {
+describe("names this version of dP does not know", () => {
   it("are one entry of what was not checked, and change nothing else", () => {
     const dir = brokenShop();
     const plain = computeFindings(inputOf(dir));
@@ -210,7 +210,7 @@ describe("names this version of dp does not know", () => {
       {
         rules: ["newer/rule", "another/one"],
         reason:
-          'The rules of this project name "from-newer", "newer/rule", "another/one", which this version of dp does not know, so they do nothing here. A newer dp wrote them, or they have typing slips.',
+          'The rules of this project name "from-newer", "newer/rule", "another/one", which this version of dP does not know, so they do nothing here. A newer dP wrote them, or they have typing slips.',
       },
     ]);
   });
@@ -218,12 +218,12 @@ describe("names this version of dp does not know", () => {
   it("one is told in the words for one, and of many the first five and how many more", () => {
     const dir = brokenShop();
     const reason = (ids: string[]): string => computeFindings(inputOf(dir, { rules: settings(Object.fromEntries(ids.map((id) => [id, {}]))) })).notChecked.at(-1)!.reason;
-    expect(reason(["x/a"])).toBe('The rules of this project name "x/a", which this version of dp does not know, so it does nothing here. A newer dp wrote it, or it has a typing slip.');
+    expect(reason(["x/a"])).toBe('The rules of this project name "x/a", which this version of dP does not know, so it does nothing here. A newer dP wrote it, or it has a typing slip.');
     expect(reason(["x/a", "x/b", "x/c", "x/d", "x/e", "x/f", "x/g"])).toContain('"x/d", "x/e" and 2 more, which');
   });
 });
 
-describe("names this version of dp does not know, in dp check", () => {
+describe("names this version of dP does not know, in dp check", () => {
   it("are a note, which never fails the check, and none is there without them", () => {
     const dir = bare(1);
     const before = check(dir);
@@ -231,7 +231,7 @@ describe("names this version of dp does not know, in dp check", () => {
     fs.writeFileSync(sidecar(dir), JSON.stringify({ ...file, rules: { presets: ["c4-basic"] } }));
     const after = check(dir);
     expect(after.infos).toEqual([
-      'The rules of this project name "c4-basic", which this version of dp does not know, so it does nothing here. A newer dp wrote it, or it has a typing slip.',
+      'The rules of this project name "c4-basic", which this version of dP does not know, so it does nothing here. A newer dP wrote it, or it has a typing slip.',
       // The preset it was meant to be is off, which is said too.
       'Switched off in this project: "C4 basics".',
       ...before.infos,
@@ -248,11 +248,11 @@ describe("what a project switched off or made less serious", () => {
     const notes = (opts?: Parameters<typeof check>[1]) => check(dir, opts).infos.filter((i) => i.includes("in this project"));
     expect(notes()).toEqual([]);
     rules(dir, { overrides: { "code/unmapped": { off: true }, labels: { severity: "info" }, "data/not-listed": { severity: "error" } } });
-    expect(notes()).toEqual(['Switched off in this project: "' + ruleDef("code/unmapped").title + '".', "Less serious in this project than dp's own setting: \"" + ruleDef("labels").title + '".']);
+    expect(notes()).toEqual(['Switched off in this project: "' + ruleDef("code/unmapped").title + '".', "Less serious in this project than dP's own setting: \"" + ruleDef("labels").title + '".']);
     // A preset that is on by default counts too, but not in a check that runs it all the same.
     rules(dir, { presets: { "c4-basics": false }, overrides: { "code/unmapped": null } });
     expect(notes()).toEqual(['Switched off in this project: "C4 basics".']);
-    expect(notes({ presets: ["c4-basics"] })).toEqual(["Less serious in this project than dp's own setting: \"" + ruleDef("labels").title + '".']);
+    expect(notes({ presets: ["c4-basics"] })).toEqual(["Less serious in this project than dP's own setting: \"" + ruleDef("labels").title + '".']);
   });
 });
 

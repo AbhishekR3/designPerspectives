@@ -46,7 +46,7 @@ const TAB_HINT: Record<Tab, string> = {
   tech: "Technology: colour the objects by the technology they use",
   char: "Characteristics: colour the objects by a rating such as scalability or security",
   cost: "Cost: colour the objects by monthly cost, and see the total of this diagram",
-  findings: "Findings: colour the objects by what dp found about them or inside them",
+  findings: "Findings: colour the objects by what dP found about them or inside them",
   coupling: "Coupling: colour the objects by how many depend on them, how many they depend on, instability or cycles",
   changes: "Changes: colour the objects by what changed against the version you compare with",
   status: "Status: colour the objects by what this draft does to them: Live, Future, Deprecated or Removed",

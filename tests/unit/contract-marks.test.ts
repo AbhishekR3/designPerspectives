@@ -371,7 +371,7 @@ describe("for a role that does not see the vault", () => {
     expect(storedContracts(line(see(both).workspace, "payments--bank"))).toEqual([VAULT]);
   });
 
-  it("an entry with the ID of something hidden in a field dp does not know goes, and a plain word stays", () => {
+  it("an entry with the ID of something hidden in a field dP does not know goes, and a plain word stays", () => {
     const p = byHand(withContracts(), (ws) => {
       const all = ws.model.softwareSystems[0].containers.flatMap((c: any) => c.components ?? []).flatMap((c: any) => c.relationships ?? []);
       const r = all.find((x: any) => x.id === "page--orders");

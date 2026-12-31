@@ -310,7 +310,7 @@ async function askWhole(page: Page) {
 }
 const PLANS = "**/api/bmo/conversations";
 /** Planning does not work, and dp says this. */
-const NO_PLAN = "The code changed while dp planned. Try again.";
+const NO_PLAN = "The code changed while dP planned. Try again.";
 const noPlan = (page: Page) =>
   page.route(PLANS, (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: NO_PLAN }) }) : route.continue()));
 
@@ -372,7 +372,7 @@ test("on the Import page it is over once a draft is made", async ({ page, server
   await expect(page.getByTestId("parts-error")).toHaveCount(0);
 });
 
-test("the reply for a part that dp could not store stays in its box, and can be read again", async ({ page, server }) => {
+test("the reply for a part that dP could not store stays in its box, and can be read again", async ({ page, server }) => {
   useShop(server);
   await openImport(page);
   await plan(page);

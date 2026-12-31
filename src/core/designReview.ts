@@ -282,7 +282,7 @@ function hasLineOfPair(idx: Index, scope: CheckScope, id: string): boolean {
 function scopeProblem(idx: Index | null, scope: CheckScope): string | null {
   if (!idx) return SHARED_ID;
   if (scope.type === "project" || scope.type === "parts") return null;
-  if (scope.type !== "element") return "This version of dp checks the whole model, a software system or a container only, so nothing was checked for this review.";
+  if (scope.type !== "element") return "This version of dP checks the whole model, a software system or a container only, so nothing was checked for this review.";
   return idx.elements.has(scope.id) ? null : `"${scope.id}", which this review is about, is not in the model any more, so there is nothing to check.`;
 }
 
@@ -411,7 +411,7 @@ export function reviewChecker({ workspace: ws, index: idx, run, own, inPart = fa
     const reasons = reasonsFor(active);
     if (finding) return { state: finding.acknowledged ? "acknowledged" : "found", findings: [finding], more: 0, reasons, rules };
     const skipped = run.skipped.find((s) => s.id === id);
-    if (skipped) return nothingChecked("not-checked", rules, [`dp could not tell whether this is still so for ${about(skipped.target)}.`, ...reasons]);
+    if (skipped) return nothingChecked("not-checked", rules, [`dP could not tell whether this is still so for ${about(skipped.target)}.`, ...reasons]);
     if (inPart) return nothingChecked("not-checked", rules, reasons.length ? reasons : [HIDDEN_NOT_CHECKED]);
     return nothingChecked(reasons.length ? "not-checked" : "gone", rules, reasons);
   };
@@ -431,7 +431,7 @@ export function reviewChecker({ workspace: ws, index: idx, run, own, inPart = fa
     const open = found.filter((f) => !f.acknowledged);
     const skipped = [...new Set(unsure.filter((s) => active.has(s.rule)).map((s) => about(s.target)))];
     const reasons = [
-      ...(skipped.length ? [`dp could not tell for ${some(skipped)}.`] : []),
+      ...(skipped.length ? [`dP could not tell for ${some(skipped)}.`] : []),
       ...reasonsFor(active),
       ...(part?.reasons ?? []),
       ...(off.length ? [`Switched off in this project, so not checked: ${off.map((r) => `"${ruleDef(r).title}"`).join(", ")}.`] : []),
@@ -458,8 +458,8 @@ export type RowDecision = ReviewDecision & Pick<Decision, "status" | "error">;
 
 /** Why a decision is not one the design can be held against; null when it is. */
 export function notInForce({ status, error }: Pick<Decision, "status" | "error">): string | null {
-  if (error !== undefined) return "The file of this decision cannot be read, so dp does not know what it says.";
-  return status === "accepted" ? null : `This decision is not accepted (its status is "${status}"), so it is not in force and dp does not check the design against it.`;
+  if (error !== undefined) return "The file of this decision cannot be read, so dP does not know what it says.";
+  return status === "accepted" ? null : `This decision is not accepted (its status is "${status}"), so it is not in force and dP does not check the design against it.`;
 }
 
 /**
@@ -483,9 +483,9 @@ export function decisionRowCheck(
 export function notHere(where: Exclude<DesignReviewWhere, "here">, draft: DesignReviewOfRow["draft"]): DesignReviewCheck {
   const title = `the draft "${draft?.title ?? ""}"`;
   const reason = {
-    main: "This review is about the main model: open the main model to see what dp says.",
-    draft: `This review is about ${title}: open it to see what dp says.`,
-    gone: `This review is about ${title}, which was applied or discarded, so dp has nothing to check.`,
+    main: "This review is about the main model: open the main model to see what dP says.",
+    draft: `This review is about ${title}: open it to see what dP says.`,
+    gone: `This review is about ${title}, which was applied or discarded, so dP has nothing to check.`,
   }[where];
   return nothingChecked("not-checked", [], [reason]);
 }

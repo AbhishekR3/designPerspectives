@@ -48,7 +48,7 @@ function written(): () => { env: Record<string, string>; args: string[] } {
 const mode = (file: string): string => (fs.statSync(file).mode & 0o777).toString(8);
 
 describe("the process that makes the page", () => {
-  it("gets nothing of dp's environment that looks like a secret, points git elsewhere or changes how node starts", async () => {
+  it("gets nothing of dP's environment that looks like a secret, points git elsewhere or changes how node starts", async () => {
     const planted = {
       DP_SECRET_KEY: "planted-1",
       GITHUB_TOKEN: "planted-2",
@@ -86,7 +86,7 @@ describe("the process that makes the page", () => {
     expect(env).toMatchObject({ PATH: process.env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, TZ: "Europe/Berlin", LC_ALL: "C" });
   });
 
-  it("does not get GIT_DIR: it reads the project's own repository, and dp takes no page of another one", async () => {
+  it("does not get GIT_DIR: it reads the project's own repository, and dP takes no page of another one", async () => {
     const [{ dir }, { dir: other }] = [await smallProject(), await smallProject()];
     const commit = gitCommit(dir, "One", "2026-11-05T10:00:00Z");
     gitCommit(other, "Another repository", "2026-11-07T10:00:00Z");
@@ -103,7 +103,7 @@ describe("the process that makes the page", () => {
     log.mockRestore();
   });
 
-  it("has nothing of the request or the project in its arguments: they are node, how to load dp's own code, and one file of dp's", async () => {
+  it("has nothing of the request or the project in its arguments: they are node, how to load dP's own code, and one file of dP's", async () => {
     const { dir } = await smallProject();
     saveRoles(dir, [...presetRoles(), GUEST], null);
     const commit = gitCommit(dir, "One", "2026-11-05T10:00:00Z");
@@ -115,7 +115,7 @@ describe("the process that makes the page", () => {
     for (const word of [dir, fs.realpathSync(dir), path.basename(dir), commit, GUEST.id, "costs", "2026-12-17"]) expect(args.join(" ")).not.toContain(word);
   });
 
-  it("works in a folder that only this account can open, and so is the page in it, whatever dp's own files get", async () => {
+  it("works in a folder that only this account can open, and so is the page in it, whatever dP's own files get", async () => {
     const tmp = ownTmp();
     const { dir } = await smallProject();
     const was = process.umask(0);

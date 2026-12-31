@@ -213,7 +213,7 @@ test("with no token or a refused one the dialog says why and offers to look agai
   const id = await openHistory(page, server);
 
   await byId(page, `push-open-${id}`).click();
-  await expect(byId(page, "push-failure")).toHaveText("The remote asks for a sign-in, and git has none for it on the computer that runs dp.");
+  await expect(byId(page, "push-failure")).toHaveText("The remote asks for a sign-in, and git has none for it on the computer that runs dP.");
   await expect(byId(page, "push-go")).toHaveCount(0);
   await expect(byId(page, "push-again")).toBeVisible();
   await byId(page, "push-cancel").click();
@@ -262,7 +262,7 @@ test.describe("on a server that others can reach", () => {
     const id = await openHistory(page, server);
 
     await byId(page, `push-open-${id}`).click();
-    await expect(byId(page, "push-accept-elsewhere")).toContainText("Someone with the permission to run the hub must accept them on the computer that runs dp");
+    await expect(byId(page, "push-accept-elsewhere")).toContainText("Someone with the permission to run the hub must accept them on the computer that runs dP");
     await expect(byId(page, "push-accept")).toHaveCount(0);
     await expect(byId(page, "push-go")).toHaveCount(0);
     expect(remote.requests).toEqual([]);
@@ -284,9 +284,9 @@ test("Test connection keeps the focus and says what it found, and a wrong addres
   const field = byId(page, "remote-address");
   await field.fill("ftp://example.org/shop.git");
   await field.press("Enter");
-  await expect(byId(page, "remote-problem")).toContainText("dp pushes only over https and ssh.");
+  await expect(byId(page, "remote-problem")).toContainText("dP pushes only over https and ssh.");
   await expect(field).toHaveAttribute("aria-invalid", "true");
-  await expect(field).toHaveAccessibleDescription(/dp pushes only over https and ssh/);
+  await expect(field).toHaveAccessibleDescription(/dP pushes only over https and ssh/);
   await expect(field).toBeFocused();
   // Only the accepted address is asked, so the button is gone with another one typed.
   await expect(check).toHaveCount(0);

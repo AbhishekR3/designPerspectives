@@ -95,7 +95,7 @@ const MEMO_BYTES = 8 * 1024 * 1024;
 /** How long a run without a budget goes on (milliseconds). */
 const RUN_MS_MAX = 60_000;
 /** Why something was not looked at when the time was over. */
-export const STOPPED = "dp stopped before it got to this";
+export const STOPPED = "dP stopped before it got to this";
 
 /** What the contract texts said that were looked at last, by the sha256 of each. The ones that were not asked for the longest go first. */
 export class ContractMemo {
@@ -328,8 +328,8 @@ function whyNot({ source, gate }: ContractCode, file: string): NoLook | null {
   const closed = gate.closed(file);
   if (closed !== null) return notChecked(closed);
   if (source.kind(file) !== "file") return unreadable(`it is not in ${source.label}`);
-  if (!gate.allows(file)) return notChecked("dp does not open this file");
-  if (source.leadsTo?.(file) === null) return notChecked("it is a link, and dp does not follow one here");
+  if (!gate.allows(file)) return notChecked("dP does not open this file");
+  if (source.leadsTo?.(file) === null) return notChecked("it is a link, and dP does not follow one here");
   return null;
 }
 

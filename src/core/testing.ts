@@ -102,7 +102,7 @@ export function checkTarget(address: string, allowHosts: readonly string[]): URL
   const host = u.hostname.toLowerCase();
   if (isLinkLocal(host)) throw new ModelError(`${u.hostname} is a link-local or metadata address: an intercept point never forwards there.`);
   if (!isLoopback(host) && !allowHosts.includes(host.replace(/^\[|\]$/g, "")) && !allowHosts.includes(host))
-    throw new ModelError(`${u.hostname} is not this machine. To let intercept points forward there, start dp with: dp serve --allow-target-host ${u.hostname}`);
+    throw new ModelError(`${u.hostname} is not this machine. To let intercept points forward there, start dP with: dp serve --allow-target-host ${u.hostname}`);
   return u;
 }
 
@@ -571,7 +571,7 @@ function restoreJson(edited: unknown, original: unknown, at: string, keep: boole
   if (Array.isArray(edited)) {
     const orig = Array.isArray(original) ? original : [];
     if (edited.length !== orig.length && JSON.stringify(edited).includes(`"${MASK}"`))
-      throw new ModelError(`${at} has hidden values and its number of items changed, so dp cannot tell which hidden value belongs where. Type the values, or keep the number of items.`);
+      throw new ModelError(`${at} has hidden values and its number of items changed, so dP cannot tell which hidden value belongs where. Type the values, or keep the number of items.`);
     return edited.map((x, i) => restoreJson(x, orig[i], `${at}.${i}`, keep));
   }
   if (edited && typeof edited === "object") {
@@ -584,7 +584,7 @@ function restoreJson(edited: unknown, original: unknown, at: string, keep: boole
 /** Refuses to put a value back when there were several of its name and their number changed: which one it was is not to be told. */
 function sameNumber(name: string, was: readonly string[] | undefined, now: readonly string[] | undefined): void {
   if (was && was.length > 1 && was.length !== now?.length)
-    throw new ModelError(`The number of ${name} changed, so dp cannot tell which hidden value belongs where. Type the values, or keep as many as there were.`);
+    throw new ModelError(`The number of ${name} changed, so dP cannot tell which hidden value belongs where. Type the values, or keep as many as there were.`);
 }
 
 /** Pairs are matched by their names as they are written. Only a pair that a person changed is written anew, in the codes of a form unless `asTyped`. */
@@ -656,7 +656,7 @@ function placesOf(address: string): string | null {
 /** The scheme and the host as they are written, for programs that read them in another way than a browser: a "\" or a number that starts with 0 in the host. */
 const writtenPlace = (address: string): string => (/^(?:[a-z][a-z\d+.-]*:)?(?:[\\/]{2,}[^/?#]*)?/i.exec(address)?.[0] ?? "").toLowerCase();
 const goesElsewhere = (at: string) =>
-  new ModelError(`${at} holds a hidden value ("${MASK}") and now goes to another address, so dp does not put the value back. Keep the scheme and the host, or type the value.`);
+  new ModelError(`${at} holds a hidden value ("${MASK}") and now goes to another address, so dP does not put the value back. Keep the scheme and the host, or type the value.`);
 /** An address goes to the same place as before when a hidden value in it is kept: else an edit could send that value to another host. */
 function restoreAddress(edited: string, original: string, at: string): string {
   const place = placesOf(edited);
@@ -707,7 +707,7 @@ function restoreText(edited: string, original: string, keep: boolean): string {
     const real = reals?.[n];
     if (value !== MASK || !reals) throw hidden(`body.${s.name}`);
     if (real === undefined || reals.length !== names.get(s.name)?.length)
-      throw new ModelError(`The number of fields called ${s.name} changed, so dp cannot tell which hidden value belongs where. Type the values, or keep the fields as they were.`);
+      throw new ModelError(`The number of fields called ${s.name} changed, so dP cannot tell which hidden value belongs where. Type the values, or keep the fields as they were.`);
     return keep ? standIn(real) : real;
   });
   if (rest.includes(MASK) && !withValues(original, was, () => "").rest.includes(MASK)) throw hidden("A part of the body");
@@ -734,10 +734,10 @@ function restoreBody(text: string, raw: RawMessage, kind: CallMessage["bodyKind"
   if (kind !== "json") return text;
   const parsed = parseJson(text);
   if (!parsed.ok) {
-    if (text.includes(MASK)) throw new ModelError(`The body is not valid JSON, so dp cannot put the hidden values ("${MASK}") back. Fix the JSON, or type the values.`);
+    if (text.includes(MASK)) throw new ModelError(`The body is not valid JSON, so dP cannot put the hidden values ("${MASK}") back. Fix the JSON, or type the values.`);
     return text;
   }
-  if (tooDeep(parsed.value)) throw new ModelError(`The body is nested more than ${JSON_LEVELS} levels deep, so dp cannot change it.`);
+  if (tooDeep(parsed.value)) throw new ModelError(`The body is nested more than ${JSON_LEVELS} levels deep, so dP cannot change it.`);
   const orig = parseJson(original);
   return JSON.stringify(restoreJson(parsed.value, orig.ok ? orig.value : undefined, "body", keep));
 }
@@ -755,11 +755,11 @@ function refuseShown(raw: RawMessage, shown: CallMessage, out: RawMessage, edit:
   if (typed === null) {
     // It was withheld. As JSON that can be read each of its values has a name to go by; read in any other way a secret can be missed.
     if (bodyKind === "json") return;
-    throw new ModelError("dp does not show this body, and after this change it would, without knowing what is secret in it. Leave the Content-Type and the Content-Encoding as they were.");
+    throw new ModelError("dP does not show this body, and after this change it would, without knowing what is secret in it. Leave the Content-Type and the Content-Encoding as they were.");
   }
   if (now !== maskBody({ ...out, body: Buffer.from(typed, "utf-8") }).body)
     throw new ModelError(
-      `After this change dp would show what it hides of the body now, so it does not make it. Leave the Content-Type and the text around "${MASK}" as they were, or type the values.${shown.bodyKind === "form" ? ' In a form write a space as "+" and a quote as "%22".' : ""}`,
+      `After this change dP would show what it hides of the body now, so it does not make it. Leave the Content-Type and the text around "${MASK}" as they were, or type the values.${shown.bodyKind === "form" ? ' In a form write a space as "+" and a quote as "%22".' : ""}`,
     );
 }
 
@@ -803,7 +803,7 @@ export function mergeMasked(raw: RawMessage, edit: Partial<CallMessage>): { mess
       if (real !== undefined && v === was.get(key)?.[n]) {
         // Left as it was shown. Another letter case in the name can make another word of its end ("PAN", "Span").
         if (v.includes(MASK) && maskHeader(k, real, []) !== v)
-          throw new ModelError(`Under the name ${k} dp would show the hidden value of this header, so it does not change the name. Type the value.`);
+          throw new ModelError(`Under the name ${k} dP would show the hidden value of this header, so it does not change the name. Type the value.`);
         return [k, real];
       }
       if (real === undefined || !v.includes(MASK) || !ADDRESS_HEADERS.has(key)) {

@@ -22,7 +22,7 @@ export const WINDOW_LIMITS = { min: 1_024, max: 10_000_000 } as const;
 export const WINDOW_SOURCE_WORDS: Record<BmoWindowSource, string> = {
   typed: "set in the BMO settings",
   reported: "reported by Ollama",
-  table: "from dp's table of known models",
+  table: "from dP's table of known models",
 };
 
 /** The published limits of a model: its context window and the most it can write in one reply (tokens). */

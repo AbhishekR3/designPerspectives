@@ -438,7 +438,7 @@ function HowCalculated({ data, level, nameOf }: { data: MetricsResponse; level: 
         <p className="muted">{OTHER_COUNTS}</p>
       </section>
       <section className="metrics-section" aria-labelledby="metrics-not-head" data-testid="metrics-not-computed">
-        <h2 id="metrics-not-head">What dp does not compute</h2>
+        <h2 id="metrics-not-head">What dP does not compute</h2>
         <dl className="metrics-not">
           {NOT_COMPUTED.map((n) => (
             <Fragment key={n.name}>
@@ -542,7 +542,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           </p>
           {data.scan.stale && (
             <p className="metrics-stale" data-testid="metrics-stale">
-              The scan is out of date: dp reads imports in another way now, or the intake changed. Scan again.{" "}
+              The scan is out of date: dP reads imports in another way now, or the intake changed. Scan again.{" "}
               {onOpenImport && (
                 <button className="link" onClick={onOpenImport}>
                   Open the Import code page
@@ -560,12 +560,12 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           </p>
           {notRead && (
             <p className="small" data-testid="metrics-not-read">
-              Source files whose imports dp did not read: {notRead}.
+              Source files whose imports dP did not read: {notRead}.
             </p>
           )}
           {data.containers.some((c) => c.ca === null || c.folders.some((f) => f.ca === null)) && (
             <p className="muted small" data-testid="metrics-scan-none">
-              "—" means that nothing could be counted: dp read no imports there, or, for a container, none of its files is in a listed folder.
+              "—" means that nothing could be counted: dP read no imports there, or, for a container, none of its files is in a listed folder.
             </p>
           )}
           {data.containers.length === 0 ? (

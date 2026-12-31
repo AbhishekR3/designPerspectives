@@ -240,7 +240,7 @@ export function Backtrack({
               </div>
             ) : (
               <div className="muted small">
-                {result.historyProblem ? "dp cannot say what changed on this path." : `Nothing on this path changed ${windowText}.`}
+                {result.historyProblem ? "dP cannot say what changed on this path." : `Nothing on this path changed ${windowText}.`}
                 {!result.historyProblem && !result.codeHistory && ` ${result.codeOff ?? "The code folder is not in a git repository, so code history is not shown."}`}
                 {!result.historyProblem && !result.modelHistory && " The model is not in a git repository, so model history is not shown."}
               </div>

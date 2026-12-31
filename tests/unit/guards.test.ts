@@ -50,7 +50,7 @@ describe("surface guard fails when the surface changes", () => {
 
     const key = structuredClone(base);
     key.dpPropertyKeys.push("dp.planted");
-    expect(diffSurface(base, key)).toEqual({ added: ["dp property dp.planted"], removed: [] });
+    expect(diffSurface(base, key)).toEqual({ added: ["dP property dp.planted"], removed: [] });
   });
 
   it("npm run surface:check exits 0 on the clean tree", () => {

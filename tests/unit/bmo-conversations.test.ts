@@ -353,7 +353,7 @@ function waits(dir: string, owner: string, conversation?: string): () => boolean
 }
 
 describe("a prompt that waits for the person's own agent", () => {
-  it("goes with a conversation that is pruned, and not with one that stays or that dp cannot read", () => {
+  it("goes with a conversation that is pruned, and not with one that stays or that dP cannot read", () => {
     const s = store();
     const first = s.create(NEW("The first"));
     const there = waits(root, A, first.id);
@@ -493,7 +493,7 @@ describe("removing a person", () => {
     expect(text).toContain('The BMO conversations of sam in "linked" could not be deleted: .dp must be a plain folder');
     expect(text).toContain('A prompt of sam in "outside", written for their own agent, could not be looked for or deleted: architecture/import/handoff/bmo must be a plain folder');
     expect(text).toContain(
-      `dp looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of sam, in .dp/bmo/conversations/${name}/`,
+      `dP looked in the projects that the hub lists now. A project that was taken off the list with its files kept can still hold BMO conversations of sam, in .dp/bmo/conversations/${name}/`,
     );
     expect(text.split("\n").filter((l) => /could not be/.test(l))).toHaveLength(2);
   });
@@ -568,7 +568,7 @@ describe("a value sent as it is", () => {
     expect(fs.readFileSync(fileOf(A, made.id), "utf-8")).not.toMatch(/hunter2/i);
   });
 
-  it('"all" is not stored, nor a run whose values dp cannot tell from the text around them', () => {
+  it('"all" is not stored, nor a run whose values dP cannot tell from the text around them', () => {
     const secret = answer("the password is hunter2");
     expect(answerToStore(secret, run("password = hunter2", "all").sent)).toBeNull();
     for (const text of ["password = hunter2 # the old one was hunter1", 'password = read("hunter2")', "password = correct horse battery", "password = 'host=db;key=hunter2'", "password = abc"]) {
@@ -597,7 +597,7 @@ describe("a value sent as it is", () => {
     expect(stored(pem, { line: 1 }, "It starts with MIIabcdefgh")).toBe(`It starts with ${MASK}`);
   });
 
-  it("without a choice, what looks like a secret is masked all the same, and a file's hash and dp's own words stay", () => {
+  it("without a choice, what looks like a secret is masked all the same, and a file's hash and dP's own words stay", () => {
     const hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
     const c = cite({ kind: "attachment", ref: "notes.md", lines: "1-2", target: { to: "attachment", name: "notes.md", hash, from: 1, to_: 2 } });
     const a = answer("", { shown: [{ index: 0, text: "It sets API_KEY=abc123-xyz first.", status: "cited", cites: [c], refersTo: [] }] });

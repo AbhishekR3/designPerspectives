@@ -149,7 +149,7 @@ describe("a text of the model", () => {
         null,
       ),
     ],
-    ["decision that dp cannot read", decisionText(decision({ error: EVIL, title: EVIL }), state(), null)],
+    ["decision that dP cannot read", decisionText(decision({ error: EVIL, title: EVIL }), state(), null)],
     [
       "check",
       checkText(
@@ -195,7 +195,7 @@ describe("the length of an answer", () => {
     const text = planText(plan([...steps, item("el:last:remove", { kind: "remove", status: "manual", title: "Remove the last one" })]), state(), draft("d", "A draft"));
     expect(text.length).toBeLessThanOrEqual(AGENT_TEXT_MAX);
     expect(text).toContain("Remove the last one");
-    expect(text).toContain("The plan of a draft has 601 steps: 0 done, 600 to do, 1 that dp cannot tell: look into the code for it.");
+    expect(text).toContain("The plan of a draft has 601 steps: 0 done, 600 to do, 1 that dP cannot tell: look into the code for it.");
   });
 
   it.each(["manual", "unchecked"] as const)("does not send an agent back for more of a plan's steps that stay where they are (%s)", (status) => {
@@ -264,8 +264,8 @@ describe("a search", () => {
   });
 });
 
-describe("why dp refused something", () => {
-  it("is a sentence of dp's and then a block with what a route said, a row for each line, masked and no longer than it may be", () => {
+describe("why dP refused something", () => {
+  it("is a sentence of dP's and then a block with what a route said, a row for each line, masked and no longer than it may be", () => {
     const token = ["ghp", "0123456789abcdefghijklmnopqrstuvwxyzAB"].join("_"); // made up, and in two parts so that no scanner takes it for a real one
     const { outside, inside } = split(reasonText(texts.NOT_TAKEN, `2 problems.\n- One \`\`\` with a fence\n- Two\u202e with token=${token}`));
     expect(outside.trim()).toBe(`${texts.NOT_TAKEN} ${texts.REASON}`);
@@ -329,16 +329,16 @@ describe("the drafts and a plan", () => {
     expect(parts).toEqual(["The draft", "To do", "Not checked", "Changes of the model alone, with no code work", "Done"]);
     expect(text).toContain("[Build] Build the API\n  where: Shop\n  ID: api\n  Code: src/api\n  state: No file yet\n");
     expect(text).toContain("[Disconnect] Disconnect a → b\n  where: Shop\n  ID: a--b\n");
-    expect(text).toContain("The plan of a draft has 3 steps: 1 done, 1 to do, 1 that dp cannot tell: look into the code for it.");
+    expect(text).toContain("The plan of a draft has 3 steps: 1 done, 1 to do, 1 that dP cannot tell: look into the code for it.");
     expect(text).not.toContain("left out");
-    expect(text).not.toContain("dp makes");
+    expect(text).not.toContain("dP makes");
   });
 
-  it("says that dp sees only imports where a step to connect two parts is still to do, and nowhere else", () => {
+  it("says that dP sees only imports where a step to connect two parts is still to do, and nowhere else", () => {
     const connect = (status: PlanItem["status"]): PlanItem => item("rel:web--api:add", { kind: "connect", title: "Connect Web → API: Orders [JSON, HTTPS]", status });
     const textOf = (...items: PlanItem[]): string => planText(plan(items), state(), draft("d", "A draft"));
     expect(textOf(item("el:api:add"), connect("open"))).toContain(
-      '\n## To do\n\nFor a step "Connect" dp looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dp.\n\n```text\n',
+      '\n## To do\n\nFor a step "Connect" dP looks only for an import from the one part into the other. A call over the network or a message has none, so such a step stays here even when it is done: look into the code, and do not add an import for dP.\n\n```text\n',
     );
     for (const text of [textOf(item("el:api:add")), ...(["done", "manual", "unchecked"] as const).map((s) => textOf(item("el:api:add"), connect(s)))]) {
       expect(text).toContain("\n## To do\n\n```text\n");
@@ -349,11 +349,11 @@ describe("the drafts and a plan", () => {
   it("says what a done step to disconnect two parts leaves open: a call over the network is no import", () => {
     const cut = (status: PlanItem["status"]): PlanItem => item("rel:web--api:remove", { kind: "disconnect", title: "Disconnect Web → API: Orders", status });
     const textOf = (...items: PlanItem[]): string => planText(plan(items), state(), draft("d", "A draft"));
-    expect(textOf(cut("done"))).toMatch(/\n## Done\n\nA step "Disconnect" is here when dp finds no import .*look into the code whether one is left\.\n\n```text\n/);
+    expect(textOf(cut("done"))).toMatch(/\n## Done\n\nA step "Disconnect" is here when dP finds no import .*look into the code whether one is left\.\n\n```text\n/);
     for (const text of [textOf(cut("open")), textOf(item("el:api:add", { status: "done" }))]) expect(text).not.toContain("whether one is left");
   });
 
-  it("keeps the code edits that dp makes itself out of what is to be done, and says what happens to them", () => {
+  it("keeps the code edits that dP makes itself out of what is to be done, and says what happens to them", () => {
     const details = ["The draft holds the planned content (open the file in the draft to see it)."];
     const edits = [
       item("file:src/x.ts", { kind: "file", title: "Change src/x.ts", details, evidence: "Not changed yet" }),
@@ -361,8 +361,8 @@ describe("the drafts and a plan", () => {
     ];
     const text = planText(plan([item("el:api:add"), ...edits]), state(), draft("d", "A draft"));
     expect(text).toContain("The plan of a draft has 1 step: 0 done, 1 to do.\n\n");
-    expect(text).toContain("\n\nIt holds 2 code edits that dp makes itself.");
-    const [, own = ""] = text.split("## Code edits that dp makes when the draft is applied\n\n");
+    expect(text).toContain("\n\nIt holds 2 code edits that dP makes itself.");
+    const [, own = ""] = text.split("## Code edits that dP makes when the draft is applied\n\n");
     expect(own).toMatch(/^A person wrote these edits into the draft\. .*so do not make them yourself/);
     expect(own).toContain("\n\n```text\nChange src/x.ts\n  state: Not changed yet\nCreate src/y.ts\n  state: Matches the planned content\n```");
     expect(text).not.toContain("open the file in the draft");
@@ -387,8 +387,8 @@ describe("the drafts and a plan", () => {
     expect(planText(plan([item("el:api:add")]), state(), draft("d", "A draft"))).not.toContain("Decisions of the draft");
   });
 
-  it("says when dp could not look into the code, and when there is no code work", () => {
-    expect(planText(plan([item("el:a:add", { status: "unchecked" })], { checkedAgainst: null }), state(), draft("d", "A"))).toContain("dp could not look into the code folder");
+  it("says when dP could not look into the code, and when there is no code work", () => {
+    expect(planText(plan([item("el:a:add", { status: "unchecked" })], { checkedAgainst: null }), state(), draft("d", "A"))).toContain("dP could not look into the code folder");
     expect(planText(plan([item("el:a:doc", { status: "info" })]), state(), draft("d", "A"))).toContain("it has no code for you to write. It changes only what the model says.");
     expect(planText(plan([]), state(), draft("d", "A"))).toContain("nothing is planned in it yet");
   });
@@ -461,9 +461,9 @@ describe("a decision", () => {
     expect(decisionText(decision(), s, null)).not.toContain("assumption");
   });
 
-  it("says why dp cannot read its file, and nothing that it only guesses", () => {
+  it("says why dP cannot read its file, and nothing that it only guesses", () => {
     const text = decisionText(decision({ error: "Line 3: no such status", context: "Half read" }), s, null);
-    expect(text).toMatch(/^# Decision 0007\n\ndp cannot read the file of this decision/);
+    expect(text).toMatch(/^# Decision 0007\n\ndP cannot read the file of this decision/);
     expect(split(text).inside).toBe("  Line 3: no such status");
     expect(text).not.toMatch(/It is accepted|Half read/);
   });
@@ -492,7 +492,7 @@ describe("a decision", () => {
     expect(text.length).toBeLessThanOrEqual(AGENT_TEXT_MAX);
     expect(text).toContain("Short and here.");
     const shown = split(text).inside.match(/^ {2}line \d+/gm)?.length ?? 0;
-    expect(text).toContain(`\n${3000 - shown} more lines are not here. A person can read them on the Decisions page of dp.`);
+    expect(text).toContain(`\n${3000 - shown} more lines are not here. A person can read them on the Decisions page of dP.`);
   });
 
   it("masks a secret that goes over several lines", () => {

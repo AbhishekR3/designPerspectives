@@ -86,7 +86,7 @@ class Told extends Walk {
     for (const a of also) if (!cards.has(a.card)) this.problems.add(`files for ${a.card}, which is not there`);
     for (const n of notes) if (/cannot/.test(n.text)) this.problems.add(n.text);
     const mine = (l: LoadedInterview) => l.plan!.sections.map((s) => JSON.stringify([s.id, s.state, s.cards.filter((card) => !card.id.startsWith("bmo:")), s.lists]));
-    if (mine(now).join() !== mine(plain).join()) this.problems.add("dp's own questions are other ones with BMO's");
+    if (mine(now).join() !== mine(plain).join()) this.problems.add("dP's own questions are other ones with BMO's");
     this.seen.suggestions += suggestions.length;
     this.seen.found += found.length;
   }

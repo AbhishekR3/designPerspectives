@@ -91,7 +91,7 @@ describe("what the file holds", () => {
     }
   });
 
-  it("starts with dp's line and says what it is, before anything of the model", () => {
+  it("starts with dP's line and says what it is, before anything of the model", () => {
     const [mark, title] = textOf(shop()).split("\n");
     expect(mark).toMatch(/^<!-- dp:context v1 sha256:[0-9a-f]{64} -->$/);
     expect(title).toBe("# The architecture of this project");
@@ -334,7 +334,7 @@ describe("a path that is closed", () => {
   it("cannot be told when the intake cannot be read, so there is no file", () => {
     const p = shop();
     withFiles(p.root, { [path.relative(p.root, intakePath(p.root))]: "{ not JSON" });
-    expect(refused(() => write(p))).toContain("dp cannot tell which files are closed");
+    expect(refused(() => write(p))).toContain("dP cannot tell which files are closed");
     expect(fs.existsSync(defaultFile(p))).toBe(false);
   });
 });
@@ -530,7 +530,7 @@ describe("a file that is there", () => {
     expect(only(p)).toEqual([CONTEXT_FILE]);
   });
 
-  it("stays as it is when dp did not write it, or somebody changed it since", () => {
+  it("stays as it is when dP did not write it, or somebody changed it since", () => {
     const p = shop();
     write(p);
     const own = fs.readFileSync(defaultFile(p), "utf-8");
@@ -538,17 +538,17 @@ describe("a file that is there", () => {
     const hash = (text: string): string => createHash("sha256").update(text).digest("hex");
     rename(p, "Renamed");
     const cases: [string, string][] = [
-      ["# How we work\n", "dp did not make the file"],
-      ["", "dp did not make the file"],
-      [`# Ours\n${own}`, "dp did not make the file"],
-      [`\n${own}`, "dp did not make the file"],
-      ["x".repeat(1_000_001), "dp did not make the file"],
+      ["# How we work\n", "dP did not make the file"],
+      ["", "dP did not make the file"],
+      [`# Ours\n${own}`, "dP did not make the file"],
+      [`\n${own}`, "dP did not make the file"],
+      ["x".repeat(1_000_001), "dP did not make the file"],
       [`${own}\nAlso: ask Ann.\n`, "somebody changed the file"],
       [own.replaceAll("\n", "\r\n"), "somebody changed the file"],
       [first, "somebody changed the file"],
       [[first.replace(/[0-9a-f]{64}/, "0"), ...rest].join("\n"), "somebody changed the file"],
-      [`<!-- dp:context v2 sha256:${hash("x")} -->\nx`, "another version of dp"],
-      [`<!-- dp:context v10 -->\nx`, "another version of dp"],
+      [`<!-- dp:context v2 sha256:${hash("x")} -->\nx`, "another version of dP"],
+      [`<!-- dp:context v10 -->\nx`, "another version of dP"],
     ];
     for (const [text, why] of cases) {
       fs.writeFileSync(defaultFile(p), text);
@@ -560,7 +560,7 @@ describe("a file that is there", () => {
     expect(write(p).written).toBe(true);
   });
 
-  it("stays as it is when somebody changes it, takes it away or puts a link there while dp makes the text", () => {
+  it("stays as it is when somebody changes it, takes it away or puts a link there while dP makes the text", () => {
     const p = shop();
     const other = path.join(tmpDir(), "other.md");
     const meanwhile = (what: () => void): string => {
@@ -640,7 +640,7 @@ describe("a file that is there", () => {
   });
 });
 
-describe("no part of dp takes the file for something else", () => {
+describe("no part of dP takes the file for something else", () => {
   it("BMO's documents leave it out, also when a person picked it, and nothing changes without one", () => {
     const p = shop();
     withFiles(p.root, { "docs/api.md": "# The api\n\nThe api answers.\n" });
@@ -657,7 +657,7 @@ describe("no part of dp takes the file for something else", () => {
     expect(docs()).toEqual(before);
     const picked = docs({ selected: ["AGENTS.md"] });
     expect(picked.items).toEqual(before.items);
-    expect(picked.leftOut).toEqual([{ what: "the doc AGENTS.md", reason: "left out on purpose: dp made it from the model, which is here already", block: "docs" }]);
+    expect(picked.leftOut).toEqual([{ what: "the doc AGENTS.md", reason: "left out on purpose: dP made it from the model, which is here already", block: "docs" }]);
     // Changed by hand, or by another version: still no document.
     fs.appendFileSync(path.join(p.root, "AGENTS.md"), "\nThe api\n");
     expect(docs()).toEqual(before);
@@ -670,7 +670,7 @@ describe("no part of dp takes the file for something else", () => {
     const before = excerpts();
     expect(before.entries.map((e) => e.sent.path)).toEqual(expect.arrayContaining(["src/api/README.md", "src/api/index.ts"]));
     write(p, path.join(p.root, "src", "api", "AGENTS.md"));
-    const why = { path: "src/api/AGENTS.md", reason: "not opened: dp made it from the model, which is here already" };
+    const why = { path: "src/api/AGENTS.md", reason: "not opened: dP made it from the model, which is here already" };
     for (const got of [excerpts(), excerpts(["src/api/AGENTS.md"])]) {
       expect(got.entries).toEqual(before.entries);
       expect(got.leftOut).toEqual([...before.leftOut, why]);
@@ -717,7 +717,7 @@ describe("no part of dp takes the file for something else", () => {
     expect(fs.readdirSync(p.root)).toEqual(["src"]);
   });
 
-  describe("a commit of dp's", () => {
+  describe("a commit of dP's", () => {
     ownGitWorld();
     it("has the file, and a message that says the model did not change", async () => {
       const dir = shopRepo();

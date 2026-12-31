@@ -88,7 +88,7 @@ const plain = firstChoices("main");
 const FIELD = ["element:web.dp.notes", "view:flow-buy.step2.description#2", "data:/state.elements[it's].name", "attachment:0123456789ab"];
 
 describe("the command for a folder", () => {
-  it.each(SHELLS)("$name and dp read from it what the app asks for, for choices made at random", async (shell) => {
+  it.each(SHELLS)("$name and dP read from it what the app asks for, for choices made at random", async (shell) => {
     const roll = dice(6);
     const some = <T>(all: readonly T[]): T[] => all.filter(() => roll(2) === 1);
     for (let n = 0; n < 40; n++) {

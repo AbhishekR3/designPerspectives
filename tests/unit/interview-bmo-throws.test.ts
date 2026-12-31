@@ -15,7 +15,7 @@ vi.mock("../../src/assistant/interviewSuggest.js", async (actual) => {
 afterEach(() => void vi.unstubAllEnvs());
 
 describe("an answer of BMO's that cannot be read onto the cards", () => {
-  it("blocks no question of dp's: the same bytes as without it, no problem, and one note", () => {
+  it("blocks no question of dP's: the same bytes as without it, no problem, and one note", () => {
     vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
     const w = new Walk(tmpDir(), REPOS["a monorepo"]!).begin();
     const description = "Has the prices.";

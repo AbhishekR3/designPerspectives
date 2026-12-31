@@ -133,7 +133,7 @@ describe("dp serve", () => {
   );
 
   it.each(["SIGINT", "SIGTERM"] as const)(
-    "stopped with %s while an export is made: the process ends with dp, and its folder goes",
+    "stopped with %s while an export is made: the process ends with dP, and its folder goes",
     async (signal) => {
       const s = await serve(demoDir());
       const { pid, answer } = await making(s);

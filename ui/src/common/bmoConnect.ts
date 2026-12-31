@@ -63,8 +63,8 @@ export function routeSaved(status: Pick<BmoStatus, "route" | "routeReady">): voi
 export function routeLine(status: Pick<BmoStatus, "route" | "routeReady" | "enabled" | "provider">): string {
   if (!status.enabled) return "Use an LLM is off: BMO answers with its commands only.";
   const ready = status.routeReady.ok ? "ready" : `not ready: ${status.routeReady.reason ?? "see the settings"}`;
-  const direct = status.provider === "claude-code" ? "Claude Code on this computer, with your Claude plan" : "an API key or a local runtime, called by dp";
-  const name = { direct, handoff: "your own agent or chat app", command: "a command dp runs", none: "none yet" }[status.route];
+  const direct = status.provider === "claude-code" ? "Claude Code on this computer, with your Claude plan" : "an API key or a local runtime, called by dP";
+  const name = { direct, handoff: "your own agent or chat app", command: "a command dP runs", none: "none yet" }[status.route];
   return `Route: ${name}${status.route === "none" && !status.routeReady.reason ? "" : ` — ${ready}`}`;
 }
 

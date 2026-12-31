@@ -450,7 +450,7 @@ export function importsIn(path: string, text: string): ImportsRead {
   const pack = packOf(path);
   if (pack?.imports) return readImports(pack, text) ?? { notRead: "it has too many quotes that never close" };
   const language = languageOf(path);
-  return { notRead: `dp has no import patterns for ${language ? languageName(language) : "this kind of file"}` };
+  return { notRead: `dP has no import patterns for ${language ? languageName(language) : "this kind of file"}` };
 }
 
 // ------------------------------------------------------------------ definitions

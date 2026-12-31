@@ -106,7 +106,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
           The project leaves this hub's list. Its files stay in <code>{preview.folder}</code>.{" "}
           {preview.folder === project.id ? (
             <>
-              To add it back, use New project with the ID <code>{project.id}</code>; dp asks before it uses the model there.
+              To add it back, use New project with the ID <code>{project.id}</code>; dP asks before it uses the model there.
             </>
           ) : insideHub(preview.folder) ? (
             <>
@@ -160,7 +160,7 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
           <p id={`${uid}-what`}>
             {preview.whole ? (
               <>
-                dp created this folder, so all of it goes, also code and other files that you put in it: <code>{preview.folder}</code>.
+                dP created this folder, so all of it goes, also code and other files that you put in it: <code>{preview.folder}</code>.
               </>
             ) : preview.codeInside ? (
               <>
@@ -175,16 +175,16 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
               </>
             ) : preview.repositoryInside ? (
               <>
-                {preview.repositoryInside.found ? "Another git repository is in this folder" : "This folder holds more than dp looked through"} (<code>{preview.repositoryInside.folder}</code>), so
+                {preview.repositoryInside.found ? "Another git repository is in this folder" : "This folder holds more than dP looked through"} (<code>{preview.repositoryInside.folder}</code>), so
                 only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
               </>
             ) : preview.madeByDp ? (
               <>
-                dp created this folder, but it is outside the hub, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
+                dP created this folder, but it is outside the hub, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
               </>
             ) : (
               <>
-                This folder was not made by dp, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
+                This folder was not made by dP, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
               </>
             )}
           </p>

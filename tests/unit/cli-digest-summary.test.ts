@@ -120,7 +120,7 @@ describe("dp digest accept and discard", { timeout: 60_000 }, () => {
       expect([again.status, again.stdout, again.stderr]).toEqual([refused, "", `${words.nothingToAccept({ by: "Grace", at: today })}\n`]);
     }
     const shown = await digest("discard", "orders", project.root);
-    expect(shown.stdout).toContain(`An LLM wrote it; dp does not know which.\n${words.acceptedWords("Grace", today)}.\n`);
+    expect(shown.stdout).toContain(`An LLM wrote it; dP does not know which.\n${words.acceptedWords("Grace", today)}.\n`);
     // The hash of the proposal says nothing about the accepted one, which this command has to name.
     const late = await digest("discard", "orders", project.root, "--yes", short(hash));
     expect([late.status, late.stdout, late.stderr]).toEqual([refused, "", `${words.SUMMARY_OTHER}\n`]);

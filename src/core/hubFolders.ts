@@ -110,7 +110,7 @@ export function hubFolders(dir: string, refused: (p: string) => string | null, l
 }
 
 /** The first of `Brought.also`, when the folder says so. */
-export const COMMITS_ON_APPLY = "dp would commit each time a draft is applied.";
+export const COMMITS_ON_APPLY = "dP would commit each time a draft is applied.";
 
 /** What a folder brings that dp would act on; `hash` names exactly these, so a confirm accepts what was shown. */
 export interface Brought {
@@ -136,7 +136,7 @@ export function broughtSettings(folder: string, notSecret: readonly BmoNotSecret
   const proposed = proposedRemote(folder);
   const also = [
     ...(saysOnApply(folder) ? [COMMITS_ON_APPLY] : []),
-    ...(proposed ? [`dp would ask to accept ${proposed.address} for the remote${proposed.by === null ? "" : `, as proposed by ${terminalLine(proposed.by).trim()}`}.`] : []),
+    ...(proposed ? [`dP would ask to accept ${proposed.address} for the remote${proposed.by === null ? "" : `, as proposed by ${terminalLine(proposed.by).trim()}`}.`] : []),
   ];
   if (!roles.length && !notSecret.length && !also.length) return null;
   // The definitions themselves too: a sentence about a new role leaves out its lens and what it cannot see.

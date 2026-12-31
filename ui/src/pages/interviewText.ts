@@ -202,8 +202,8 @@ export function endText(c: InterviewSection["counts"], may: boolean): string {
 
 /** What a build does. `sections`: the containers come next only where they are asked at all. */
 export const buildText = (s: Pick<InterviewSection, "level">, sections: readonly Pick<InterviewSection, "level" | "state">[]): string =>
-  `dp makes a draft from your approved answers. Nothing reaches the main model until you review and apply it.${
-    s.level === "c1" && sections.some((x) => x.level === "c2" && x.state !== "off") ? " After that, dp asks about the containers (C2)." : ""
+  `dP makes a draft from your approved answers. Nothing reaches the main model until you review and apply it.${
+    s.level === "c1" && sections.some((x) => x.level === "c2" && x.state !== "off") ? " After that, dP asks about the containers (C2)." : ""
   }`;
 
 const SUMMARY_NAMES = { about: "About", c1: "C1", c2: "C2", c3: "C3" } as const;
@@ -212,7 +212,7 @@ const SUMMARY_NAMES = { about: "About", c1: "C1", c2: "C2", c3: "C3" } as const;
  * is in no level are BMO's own questions.
  */
 export function waitingText(s: InterviewSummary): string {
-  if (s.questions === 0) return "Every question dp has now is answered.";
+  if (s.questions === 0) return "Every question dP has now is answered.";
   const left = (Object.keys(SUMMARY_NAMES) as (keyof typeof SUMMARY_NAMES)[]).flatMap((k) => (s.levels[k].left > 0 ? [{ name: SUMMARY_NAMES[k] as string, n: s.levels[k].left }] : []));
   const bmo = s.questions - left.reduce((n, l) => n + l.n, 0);
   if (bmo > 0 && left.length === 0) return `${plural(bmo, "question")} from BMO waiting`;
@@ -253,7 +253,7 @@ export function rowsText(cards: readonly Pick<FilledCard, "state">[]): string {
 
 /** Why "Approve all of these" leaves some out, or null. */
 export const ownAnswerText = (n: number): string | null =>
-  n === 0 ? null : n === 1 ? "1 more needs its own answer: dp could not back it with the code." : `${n} more need their own answer: dp could not back them with the code.`;
+  n === 0 ? null : n === 1 ? "1 more needs its own answer: dP could not back it with the code." : `${n} more need their own answer: dP could not back them with the code.`;
 
 // ---------------------------------------------------------------- fields and values
 
@@ -668,7 +668,7 @@ export function cardNames(cards: readonly Pick<FilledCard, "id" | "name" | "ques
  */
 export const homePathText = (canOpen: boolean): string =>
   canOpen
-    ? "The path is saved in the project and committed with it. dp writes your home folder as ~/, so your user name stays out of it."
+    ? "The path is saved in the project and committed with it. dP writes your home folder as ~/, so your user name stays out of it."
     : "The path is saved in the project as you type it, and committed with it. Start it with ~/ instead of your home folder to leave your user name out.";
 
 /** "Answered by anna, 1/2/2026"; without a name where nobody is signed in. */

@@ -420,7 +420,7 @@ export function program(): Command {
         },
       ) => {
         if (o.acceptCodeFolders && (!o.hub || o.readOnly)) {
-          console.error(`Cannot start: --accept-code-folders ${o.hub ? "changes what dp may read, so it does not go with --read-only" : "is for a hub: use it with --hub"}.`);
+          console.error(`Cannot start: --accept-code-folders ${o.hub ? "changes what dP may read, so it does not go with --read-only" : "is for a hub: use it with --hub"}.`);
           process.exit(1);
         }
         const usersFile = path.resolve(o.users ?? usersPath(dir));
@@ -536,8 +536,8 @@ export function program(): Command {
             (e: NodeJS.ErrnoException) =>
               console.error(
                 e.code === "EADDRINUSE"
-                  ? `The demo system could not start: a port from ${DEMO_PORTS.web} to ${DEMO_PORTS.fraud} is in use. The rest of dp works.`
-                  : `The demo system could not start: ${e.message}. The rest of dp works.`,
+                  ? `The demo system could not start: a port from ${DEMO_PORTS.web} to ${DEMO_PORTS.fraud} is in use. The rest of dP works.`
+                  : `The demo system could not start: ${e.message}. The rest of dP works.`,
               ),
           );
         }
@@ -557,7 +557,7 @@ export function program(): Command {
 
   const cred = p
     .command("credentials")
-    .description("Integration credentials for dp itself, in <folder>/.dp/credentials.json (never in git). Values are always sealed with DP_SECRET_KEY or dp's own key file.");
+    .description("Integration credentials for dP itself, in <folder>/.dp/credentials.json (never in git). Values are always sealed with DP_SECRET_KEY or dP's own key file.");
   const store = (folder: string) => credentialStore(folder, true);
   const fail = (e: unknown) => {
     if (e instanceof ModelError || e instanceof HubError) {
@@ -673,7 +673,7 @@ export function program(): Command {
     .option("--provider <provider>", `One of: ${CREDENTIAL_PROVIDERS.join(", ")}.`, "anthropic")
     .option(
       "--host <host>",
-      "For a git token (github, gitlab, other): the host it is for, with a port when it has one of its own. dp gives it to no other host. Default: github.com, gitlab.com, and none for other.",
+      "For a git token (github, gitlab, other): the host it is for, with a port when it has one of its own. dP gives it to no other host. Default: github.com, gitlab.com, and none for other.",
     )
     .option("--scopes <list>", "Comma-separated scopes, for your reference.")
     .option("--note <text>", "What it is for.")
@@ -774,7 +774,7 @@ export function program(): Command {
 
   p.command("checklist")
     .description(
-      `The checklist: each item with its state (open, done, skipped or wrong), its answer, and dp's own result for the items dp checks itself; then the design reviews, each row with its verdict and note. Read-only: tick and answer them in the browser. Exit code: ${CHECKLIST_EXIT.ok} whatever the state, ${CHECKLIST_EXIT.noModel} no model.`,
+      `The checklist: each item with its state (open, done, skipped or wrong), its answer, and dP's own result for the items dP checks itself; then the design reviews, each row with its verdict and note. Read-only: tick and answer them in the browser. Exit code: ${CHECKLIST_EXIT.ok} whatever the state, ${CHECKLIST_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--json", "Print the items, the starter lists, the design reviews, the counts and the files that cannot be read as JSON.")
@@ -825,7 +825,7 @@ export function program(): Command {
     .addOption(
       new Option(
         "--fail-on <what>",
-        "Fail on an open finding (not acknowledged, its rule on): breaking, a change that breaks, or a contract that was checked and cannot be read now; any, also a change of any kind and every contract dp cannot read. Both fail when a contract file could not be looked at.",
+        "Fail on an open finding (not acknowledged, its rule on): breaking, a change that breaks, or a contract that was checked and cannot be read now; any, also a change of any kind and every contract dP cannot read. Both fail when a contract file could not be looked at.",
       ).choices(CONTRACT_FAIL_ON),
     )
     .option("--code-root <folder>", "Folder holding the contract files (default: the one its hub names, else the project folder).")
@@ -909,7 +909,7 @@ export function program(): Command {
 
   p.command("commit")
     .description(
-      `Commit the project's architecture/ folder to git, and nothing else: what else is staged stays staged. dp writes the message from what changed in the model. The repository's hooks run once somebody accepted them here. Exit code: ${COMMIT_EXIT.done} committed or set, ${COMMIT_EXIT.refused} refused, failed or nothing to commit, ${COMMIT_EXIT.noModel} no model.`,
+      `Commit the project's architecture/ folder to git, and nothing else: what else is staged stays staged. dP writes the message from what changed in the model. The repository's hooks run once somebody accepted them here. Exit code: ${COMMIT_EXIT.done} committed or set, ${COMMIT_EXIT.refused} refused, failed or nothing to commit, ${COMMIT_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("-m, --message <text>", "The first line is the title, the rest says why (default: a title made from what changed).")
@@ -954,7 +954,7 @@ export function program(): Command {
         const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
         if (programs && (o.acceptPrograms || !state.refused)) {
           const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
-          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_YET, ...list, "Look at them, then run dp commit --accept-programs. dp asks again when they change."]);
+          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_YET, ...list, "Look at them, then run dp commit --accept-programs. dP asks again when they change."]);
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
@@ -986,7 +986,7 @@ export function program(): Command {
 
   p.command("push")
     .description(
-      `Push the commits of the project's branch to the remote of its repository (origin): all of them, also those that are not about the architecture. Never with force, and dp never pulls. It pushes only to an address that was accepted on this computer, and signs in with git's own sign-in, then with the saved token that was accepted with the address. Exit code: ${PUSH_EXIT.done} pushed, set or nothing to push, ${PUSH_EXIT.refused} refused or failed, ${PUSH_EXIT.noModel} no model.`,
+      `Push the commits of the project's branch to the remote of its repository (origin): all of them, also those that are not about the architecture. Never with force, and dP never pulls. It pushes only to an address that was accepted on this computer, and signs in with git's own sign-in, then with the saved token that was accepted with the address. Exit code: ${PUSH_EXIT.done} pushed, set or nothing to push, ${PUSH_EXIT.refused} refused or failed, ${PUSH_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--set-remote <address>", "Set the remote's address (https:// or ssh), accept it on this computer, and stop.")
@@ -1014,7 +1014,7 @@ export function program(): Command {
         const credentials = credentialStore(hubFolderOf(project.root) ?? project.root);
         const accept = async (address: string, credential: string | null): Promise<string | null> => {
           const no = await acceptRemote(project.root, { address, credential, hostOf: (name) => credentials.forGit(name)?.host ?? null, terminal: true, who: "a terminal" });
-          if (!no) say(`dp pushes this project to ${address.trim()} from now on${credential === null ? "" : `, with the saved token "${credential}" when git's own sign-in is refused`}.`);
+          if (!no) say(`dP pushes this project to ${address.trim()} from now on${credential === null ? "" : `, with the saved token "${credential}" when git's own sign-in is refused`}.`);
           return no?.reason ?? null;
         };
         if (o.setRemote !== undefined) {
@@ -1042,7 +1042,7 @@ export function program(): Command {
         const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
         if (programs && (!state.refused || state.refused.code === "programs")) {
           const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
-          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_FOR_PUSH, ...list, "Look at them, then run dp push --accept-programs. dp asks again when they change."]);
+          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_FOR_PUSH, ...list, "Look at them, then run dp push --accept-programs. dP asks again when they change."]);
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
@@ -1363,7 +1363,7 @@ function mcpCommands(p: Command): void {
 
   identityOpts(hubOpt(mcp.command("accept")))
     .description(
-      "Show what an agent with these options may see and do in the project, and ask whether it may. Needs a terminal. The answer counts on this computer only, for this project and this role or person, until one of them, the code folder or the users file is another. Prints what an AI app needs to start dp (exit code 1 when nothing was accepted).",
+      "Show what an agent with these options may see and do in the project, and ask whether it may. Needs a terminal. The answer counts on this computer only, for this project and this role or person, until one of them, the code folder or the users file is another. Prints what an AI app needs to start dP (exit code 1 when nothing was accepted).",
     )
     .addOption(projectOpt())
     .allowExcessArguments(false)
@@ -1451,7 +1451,7 @@ function digestCommands(p: Command): void {
   digest
     .command("status")
     .description(
-      `Which digests are up to date with the code, and why not. Writes nothing; no LLM and no network. The digests are files in architecture/import/digests/. Exit code: ${DIGEST_EXIT.done} whatever the states are, ${DIGEST_EXIT.refused} dp could not look, ${DIGEST_EXIT.noModel} no model.`,
+      `Which digests are up to date with the code, and why not. Writes nothing; no LLM and no network. The digests are files in architecture/import/digests/. Exit code: ${DIGEST_EXIT.done} whatever the states are, ${DIGEST_EXIT.refused} dP could not look, ${DIGEST_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--json", "Print the states as JSON. Exit codes stay the same.")
@@ -1564,7 +1564,7 @@ interface ExportHtmlFlags {
 
 /** `dp export html`: a read-only snapshot of one project that opens in a browser with no server (PRO-18). */
 function exportCommands(p: Command): void {
-  const exp = p.command("export").description("Export a project for people who cannot run dp.");
+  const exp = p.command("export").description("Export a project for people who cannot run dP.");
   exp
     .command("html")
     .description(
@@ -1813,7 +1813,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         die(
           rounds.length
             ? [
-                "Say which part to talk about with --element ID. dp plans a round about each of these:",
+                "Say which part to talk about with --element ID. dP plans a round about each of these:",
                 ...rounds.map((x) => terminalLine(`  ${x.id}: ${x.name} (${talkKind(x.kind)}). ${x.why}`)),
               ].join("\n")
             : "There is nothing to talk about yet: the model has no software system of your own.",
@@ -1854,7 +1854,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         dotsHere(project).key,
         orRefused(1, () => asRole(project.root, o.as)),
       );
-      if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
+      if (now !== before) die("The BMO settings, the roles, or the dot files dP may read, changed while dP searched the code, so nothing was sent. Run the command again.");
     };
     const givenUp = (e: unknown): never => {
       if (e instanceof ModelError && e.message === digestWords.PROMPT_HOLDS_CLOSED) noteGivenUp(project.root);
@@ -1866,13 +1866,13 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
     const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
     const pv = previewOf(plan, settings, dest);
     if (handoff && o.readResult)
-      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}): dp reads the answer in ${BMO_HANDOFF_FOLDER}/ and checks it against this prompt (dp calls no model).`);
-    else if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
+      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}): dP reads the answer in ${BMO_HANDOFF_FOLDER}/ and checks it against this prompt (dP calls no model).`);
+    else if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dP calls no model).`);
     else if (command && dest.command) {
-      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dp in ${BMO_HANDOFF_FOLDER}/:`);
+      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dP in ${BMO_HANDOFF_FOLDER}/:`);
       err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);
       err(`  timeout:  ${dest.command.timeoutSeconds} s`);
-      err("dp runs this program with the prompt on its standard input; no shell.");
+      err("dP runs this program with the prompt on its standard input; no shell.");
     } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent ${sentTo(dest)}`);
     if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
     if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (${run === undefined ? "" : `${terminalLine(run)} `}--show-prompt shows the manifest).`);
@@ -1914,7 +1914,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const file = readHandoffResultAt(dir!);
       if (manifest!.hash !== built.hash)
         die(
-          `The answer was written for another prompt: write the files again (the same command with --yes-send).${file ? ` Before that, read the answer that is there with the command it was asked with. If the project changed since, dp cannot read it any more: delete ${BMO_HANDOFF_FOLDER}/result.json.` : ""}`,
+          `The answer was written for another prompt: write the files again (the same command with --yes-send).${file ? ` Before that, read the answer that is there with the command it was asked with. If the project changed since, dP cannot read it any more: delete ${BMO_HANDOFF_FOLDER}/result.json.` : ""}`,
         );
       if (!file) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
       const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
@@ -1925,7 +1925,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         try {
           as(dir!, file!.raw);
         } catch (e) {
-          err(`dp could not note in ${BMO_HANDOFF_FOLDER}/ that this answer was read: ${(e as Error).message}`);
+          err(`dP could not note in ${BMO_HANDOFF_FOLDER}/ that this answer was read: ${(e as Error).message}`);
         }
       };
       try {
@@ -1941,7 +1941,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       const unread = unreadAnswer(project.root, built);
       if (unread === "same")
         die(
-          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dp cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. ${role?.rule ? "Look at the file, and delete it" : `Read it with ${run ? `${terminalLine(run)} --read-result` : "the same command and --read-result"}, or delete the file`}. Then run this command again.`,
+          `${BMO_HANDOFF_FOLDER}/result.json holds an answer to this same prompt, but dP cannot tell that your own agent wrote it: the project was moved, or somebody else put it there. Nothing was written, because that would delete the answer. ${role?.rule ? "Look at the file, and delete it" : `Read it with ${run ? `${terminalLine(run)} --read-result` : "the same command and --read-result"}, or delete the file`}. Then run this command again.`,
         );
       if (unread)
         die(
@@ -1956,7 +1956,7 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
       });
       if (plan.builtFor !== undefined) {
         err(
-          `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,
+          `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dP reads no answer from there for this role.`,
         );
         console.log(`${BMO_HANDOFF_FOLDER}/prompt.md`);
         return;
@@ -2055,9 +2055,9 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         const row = (e: KeyCodeEntry) => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
         const checked = result.proposals.filter((p) => p.verified);
         const not = result.proposals.filter((p) => !p.verified);
-        if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
+        if (checked.length) process.stdout.write(`\nKey code to pin (checked by dP against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
         if (not.length) {
-          err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
+          err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dP could not check (cannot be pinned):`);
           for (const p of not) err(terminalLine(`  ${row(p.entry)} (${p.problem ?? "not verified"})`));
         }
         if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
@@ -2069,13 +2069,13 @@ async function askBmo(project: Project, dir: string, task: string, o: AskOptions
         const not = result.imports.filter((r) => !r.verified);
         if (checked.length)
           process.stdout.write(
-            `\nWhich file each import means (checked by dp against the code that was sent):\n${checked.map((r) => terminalLine(`- ${row(r)}: ${r.target ?? "?"} (${r.why})`)).join("\n")}\n`,
+            `\nWhich file each import means (checked by dP against the code that was sent):\n${checked.map((r) => terminalLine(`- ${row(r)}: ${r.target ?? "?"} (${r.why})`)).join("\n")}\n`,
           );
         if (not.length) {
-          err(`${not.length} answer${not.length === 1 ? "" : "s"} about an import dp could not check:`);
+          err(`${not.length} answer${not.length === 1 ? "" : "s"} about an import dP could not check:`);
           for (const r of not) err(terminalLine(`  ${row(r)} (${r.problem ?? "not verified"})`));
         }
-        if (checked.length) err("This is only shown: dp draws no line from it and saves nothing.");
+        if (checked.length) err("This is only shown: dP draws no line from it and saves nothing.");
       }
       if (result.summary) err(terminalLine(result.summary.notKept ?? `${digestWords.SUMMARY_KEPT} ${digestWords.lookAndAccept(dpCommand("digest", "accept", result.summary.id, dir))}`));
     } else if (result.output === "import-file") {
@@ -2149,11 +2149,11 @@ function bmoCommands(p: Command): void {
       }
       console.log(`LLM use: ${st.enabled ? "on" : "off"}${st.enabled ? "" : " (BMO's commands need no LLM; nothing is built, sent or written for one)"}.`);
       console.log(`route: ${r.route}`);
-      console.log(`  backend:     ${st.backend}${st.backend === "handoff" ? " (dp calls no model: your own coding agent runs the prompt)" : ""}`);
+      console.log(`  backend:     ${st.backend}${st.backend === "handoff" ? " (dP calls no model: your own coding agent runs the prompt)" : ""}`);
       if (cmd) {
         console.log(`  command:     ${cmd.argv.map(shellWord).join(" ")}`);
         console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
-        console.log("  dp runs this program with the prompt on its standard input; no shell.");
+        console.log("  dP runs this program with the prompt on its standard input; no shell.");
         console.log(
           acceptance?.accepted
             ? "  accepted:    yes, on this machine for this folder"
@@ -2190,8 +2190,8 @@ function bmoCommands(p: Command): void {
         console.log(`  reported window:  ${runtime.window === null ? "not reported" : `${fmt(runtime.window)} tokens`}`);
         console.log(`  GPU share:   ${runtime.gpuPercent === null ? "not reported" : `about ${runtime.gpuPercent}% (as reported by Ollama; it can be too low)`}`);
       }
-      if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
-      else if (r.route === "command") console.log("Ready through your own agent program: dp runs the command above and reads its answer.");
+      if (r.route === "handoff") console.log("Ready through your own agent or chat app: dP writes the prompt to a file and reads the answer back.");
+      else if (r.route === "command") console.log("Ready through your own agent program: dP runs the command above and reads its answer.");
       else if (can.ok && runtime?.unusable) console.log(terminalLine(`A run is not possible now: ${runtime.reason}`));
       else console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
@@ -2203,7 +2203,7 @@ function bmoCommands(p: Command): void {
     .option("--enabled", "Use an LLM: turn LLM use on (the default).")
     .option("--disabled", "Turn LLM use off: no prompt is built or sent and no handoff file is written (dp scan --prompt and dp bmo eval --preview/--yes-send are refused); BMO's commands still work.")
     .addOption(
-      new Option("--backend <backend>", "handoff: dp calls no model. direct: dp sends the prompt to the provider below. command: dp runs your own agent program (--command-arg).").choices([
+      new Option("--backend <backend>", "handoff: dP calls no model. direct: dP sends the prompt to the provider below. command: dP runs your own agent program (--command-arg).").choices([
         ...BACKENDS,
       ]),
     )
@@ -2224,26 +2224,26 @@ function bmoCommands(p: Command): void {
     .option("--budget <tokens>", "Most tokens of repository text one run reads.")
     .option(
       "--context-window <tokens>",
-      "The context window of the model or route these settings use (after this command's other changes): the most it can read and write in one request. Kept per model. For Ollama it is also the most dp asks for.",
+      "The context window of the model or route these settings use (after this command's other changes): the most it can read and write in one request. Kept per model. For Ollama it is also the most dP asks for.",
     )
     .option("--clear-context-window", "Remove the context window typed for that model or route.")
     .option(
       "--handoff-window <tokens>",
-      "The context window of your own agent or chat app, for a prompt dp writes to a file for it (dp scan --prompt, the Import page, a handoff from the BMO sheet) while the backend is another one.",
+      "The context window of your own agent or chat app, for a prompt dP writes to a file for it (dp scan --prompt, the Import page, a handoff from the BMO sheet) while the backend is another one.",
     )
     .option("--clear-handoff-window", "Remove the context window typed for your own agent or chat app.")
     .option("--keep-alive <seconds>", "Ollama: how long the model stays loaded after a run (0: unloaded at once; at most 86400).")
     .option("--clear-keep-alive", "Do not send a keep-alive: Ollama's own setting counts.")
     .option(
       "--command-arg <arg>",
-      "The command backend: one argument of the program dp runs, the program first (give it once per argument, in order; replaces the whole list). No shell: each is passed as it is. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.",
+      "The command backend: one argument of the program dP runs, the program first (give it once per argument, in order; replaces the whole list). No shell: each is passed as it is. Anyone who can change BMO settings can make dP run this program on the machine dP runs on.",
       (v: string, prev: string[] = []) => [...prev, v],
     )
     .option("--command-timeout <seconds>", "The command backend: most seconds one run may take (5 to 1800; default the run timeout).")
     .option("--clear-command", "Remove the command (not with --backend command).")
     .option(
       "--accept-command",
-      "Accept the command in the settings on this machine for this folder (print it with dp bmo status first): dp runs a command only once it was accepted here, so one a cloned or copied folder brings never runs by itself. Give it alone.",
+      "Accept the command in the settings on this machine for this folder (print it with dp bmo status first): dP runs a command only once it was accepted here, so one a cloned or copied folder brings never runs by itself. Give it alone.",
     )
     .action(
       async (
@@ -2295,7 +2295,7 @@ function bmoCommands(p: Command): void {
           console.log(`Accepted on this machine for ${fs.realpathSync(root)}:`);
           console.log(`  command:     ${cmd.argv.map(shellWord).join(" ")}`);
           console.log(`  timeout:     ${cmd.timeoutSeconds} s`);
-          console.log("dp runs this program with BMO's prompt on its standard input (no shell) when the backend is command. A copy of this folder at another path needs its own accept.");
+          console.log("dP runs this program with BMO's prompt on its standard input (no shell) when the backend is command. A copy of this folder at another path needs its own accept.");
           return;
         }
         if (o.enabled && o.disabled) {
@@ -2451,7 +2451,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A talk is one round about one part of the main model (--element; without it dp lists the parts it plans a round for): what BMO sees in it, and what it asks you. A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A talk is one round about one part of the main model (--element; without it dP lists the parts it plans a round for): what BMO sees in it, and what it asks you. A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dP's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -2464,7 +2464,7 @@ function bmoCommands(p: Command): void {
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task but talk, its model is read instead of the main model.")
     .option(
       "--entries <list>",
-      "antipattern-review: what to look for, comma separated: list:<key> (dp's own list) and note:<slug> (a reference note of the project). Left out: the notes marked \"Pre-selected for review\", or dp's own list when there is none.",
+      "antipattern-review: what to look for, comma separated: list:<key> (dP's own list) and note:<slug> (a reference note of the project). Left out: the notes marked \"Pre-selected for review\", or dP's own list when there is none.",
     )
     .option("--decisions <list>", "check-decisions: decision numbers, comma separated. Left out: the accepted decisions about that part or about the whole model.")
     .option("--text-file <file>", "describe-to-model: a file with the description (at most 60 KB).")
@@ -2577,7 +2577,7 @@ function bmoCommands(p: Command): void {
         err(`BMO evaluation: ${built.length} case${built.length === 1 ? "" : "s"}, prompts built with a budget of ${EVAL_BUDGET_TOKENS} tokens.`);
         for (const b of built) err(`  ${b.c.key}  ${b.prompt.template}  about ${b.prompt.estTokens} tokens, ${b.prompt.attachments.length} file${b.prompt.attachments.length === 1 ? "" : "s"}`);
         err(`Estimated input: about ${tokens} tokens in all${cost ? `, about ${cost.input.toFixed(4)} in the price's currency (input only)` : ""}.`);
-        err(handoff ? "Destination: handoff (dp calls no model: your own agent answers each case's prompt.md)." : `Destination: ${sentTo(dest)}`);
+        err(handoff ? "Destination: handoff (dP calls no model: your own agent answers each case's prompt.md)." : `Destination: ${sentTo(dest)}`);
         err(`Combined hash: ${combined}`);
         const over = built.filter((b) => sizeRefusal(b.plan.task, b.prompt.estTokens, b.plan.context)).length;
         const filters = `${o.task ? ` --task ${shellWord(o.task)}` : ""}${o.case ? ` --case ${shellWord(o.case)}` : ""}`;
@@ -2605,7 +2605,7 @@ function bmoCommands(p: Command): void {
         }
         if (o.yesSend === undefined) die(`Nothing was sent and nothing was written. Run with --preview to write the prompts, then --yes-send ${combined} to send exactly these.`);
         if (o.yesSend !== combined)
-          die("Nothing was sent: the hash is not the combined hash of these prompts (the cases, the filters, the settings or dp changed since the preview). Run --preview again.");
+          die("Nothing was sent: the hash is not the combined hash of these prompts (the cases, the filters, the settings or dP changed since the preview). Run --preview again.");
         // The report folder, and for a handoff each case folder it reads, before anything is sent.
         guarded(() => {
           evalFolder(dpDir);
@@ -2941,7 +2941,7 @@ function rolesCommands(p: Command): void {
   roles
     .command("list")
     .description(
-      'Show the roles in use, where they come from, a problem if any, and a change on disk that waits to be accepted. For a role with a "Cannot see" list: the list, the permissions it does not get because of it, and the entries that match nothing in the model now. People who have the repository can read every file: the list is about what dp shows, exports and sends.',
+      'Show the roles in use, where they come from, a problem if any, and a change on disk that waits to be accepted. For a role with a "Cannot see" list: the list, the permissions it does not get because of it, and the entries that match nothing in the model now. People who have the repository can read every file: the list is about what dP shows, exports and sends.',
     )
     .argument("[path]", "Project or hub folder.", ".")
     .addOption(projectOpt())
@@ -3067,7 +3067,7 @@ function contextCommands(p: Command): void {
     .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
     .option(
       "--write [file]",
-      `Write the systems, their parts and where the code of each is, who uses what and the accepted decisions to one Markdown file (default: ${ARCH_DIR}/${CONTEXT_FILE} in the project). There is no target then, and the project folder goes first: dp context ./my-project --write. A file that dp did not write, or that somebody changed since, stays as it is. Exit code: ${CONTEXT_EXIT.ok} written, or nothing to change, ${CONTEXT_EXIT.refused} refused, ${CONTEXT_EXIT.noModel} no model.`,
+      `Write the systems, their parts and where the code of each is, who uses what and the accepted decisions to one Markdown file (default: ${ARCH_DIR}/${CONTEXT_FILE} in the project). There is no target then, and the project folder goes first: dp context ./my-project --write. A file that dP did not write, or that somebody changed since, stays as it is. Exit code: ${CONTEXT_EXIT.ok} written, or nothing to change, ${CONTEXT_EXIT.refused} refused, ${CONTEXT_EXIT.noModel} no model.`,
     )
     .addOption(asOption("the pack or the file"))
     .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
@@ -3111,7 +3111,7 @@ function contextCommands(p: Command): void {
 
   p.command("find")
     .description(
-      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs, then the files of the code folder and the attached files, by the words in them. Ranked, the same every time. The first search reads the whole code folder, through BMO's file gate; what it learns is kept in .dp/index/ so that the next one is quick. It reads the files as they are, so it also finds what a role with a \"Cannot see\" list does not see. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dP's own docs, then the files of the code folder and the attached files, by the words in them. Ranked, the same every time. The first search reads the whole code folder, through BMO's file gate; what it learns is kept in .dp/index/ so that the next one is quick. It reads the files as they are, so it also finds what a role with a \"Cannot see\" list does not see. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
     )
     .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
@@ -3182,7 +3182,7 @@ function contextCommands(p: Command): void {
 
   p.command("help")
     .description(
-      "Search dp's own docs (README, user guide, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
+      "Search dP's own docs (README, user guide, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
     )
     .argument("[words...]", "What to look up.")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")

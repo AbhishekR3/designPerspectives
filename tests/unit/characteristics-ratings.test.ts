@@ -122,7 +122,7 @@ describe("needed stars", () => {
     expect(storedRows(dir, web)).toEqual([rows[0]]);
   });
 
-  it("keeps keys of a row that dp does not know, through one row, the whole list and a rename", async () => {
+  it("keeps keys of a row that dP does not know, through one row, the whole list and a rename", async () => {
     const { dir, web } = await shop();
     storeRatings(dir, web, JSON.stringify([{ name: "Security", rating: 3, xFuture: { a: 1 } }]));
     const c = client(dir);
@@ -195,7 +195,7 @@ describe("one row per save", () => {
     expect(storedRows(dir, web)).toEqual([]);
   });
 
-  it("does not write over ratings that dp cannot read", async () => {
+  it("does not write over ratings that dP cannot read", async () => {
     const { dir, web } = await shop();
     storeRatings(dir, web, "[{broken");
     const before = fileText(dir);

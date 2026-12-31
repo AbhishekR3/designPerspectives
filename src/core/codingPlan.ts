@@ -249,7 +249,7 @@ function whyUnsettled(reader: ImportReader, from: string[], to: string[]): strin
   if (several) return `an import in ${several.file}, line ${several.line}, matches ${several.matches} files`;
   const closed = notRead[0] ?? partly[0];
   if (closed) return `${closed.file}: ${closed.why}`;
-  return read.size ? "not every file could be read" : "the source has no file whose imports dp reads";
+  return read.size ? "not every file could be read" : "the source has no file whose imports dP reads";
 }
 
 /** Evaluate one check against the code. `reader`: over `src`. */
@@ -278,7 +278,7 @@ function evaluate(check: Check, src: CodeSource, reader: ImportReader): Pick<Pla
         if (edge) return check.want ? { status: "done", evidence: `${edge.from} imports ${edge.to}` } : { status: "open", evidence: `Still imported: ${edge.from} → ${edge.to}` };
         const cut = from.more ? "source" : to.more ? "destination" : null;
         const why = edge === undefined ? whyUnsettled(reader, from.files, to.files) : cut && `only the first ${END_FILES_MAX.toLocaleString("en-US")} files of the ${cut} were looked at`;
-        if (why) return { status: "manual", evidence: `Check by hand: dp cannot tell whether the source's files import the destination's files (${why}).` };
+        if (why) return { status: "manual", evidence: `Check by hand: dP cannot tell whether the source's files import the destination's files (${why}).` };
       }
       return check.want ? { status: "open", evidence: "No import from the source's files to the destination's files yet" } : { status: "done", evidence: "No imports left" };
     }

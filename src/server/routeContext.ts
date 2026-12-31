@@ -544,7 +544,7 @@ export function sealAtStart(store: CredentialStore): void {
   try {
     store.sealPlain();
   } catch (e) {
-    logError(`dp: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
+    logError(`dP: credentials are not sealed: ${e instanceof Error ? e.message : "unknown problem"}`);
   }
 }
 
@@ -559,7 +559,7 @@ export function createContext(root: string, given: AppOptions = {}): Ctx {
   const quiet = !keepsHouse(opts);
   // A single project's Auth refuses such a file itself; a hub's looks at the hub folder, not at each project's code folder.
   if (opts.auth && project.codeRoot !== null && readableAsCode(project.codeRoot, auth.file)) {
-    throw new HttpError(500, "This project cannot be opened: the hub's users file is inside its folder, where dp could show it as code. Someone with access to the server must move that file.");
+    throw new HttpError(500, "This project cannot be opened: the hub's users file is inside its folder, where dP could show it as code. Someone with access to the server must move that file.");
   }
   const now = opts.now ?? Date.now;
   // Each request selects a model version; handlers read it from here (requests interleave at
