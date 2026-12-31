@@ -484,6 +484,14 @@ Each of them is one step: **Undo** (Ctrl/Cmd+Z) in the draft brings back what it
 
 ## Commands
 
+On a Mac you can type the command as you like: `dp`, `dP`, `DP` and `Dp` are the same, with everything that follows (`dP serve`). Linux keeps capital and small letters apart. To have it there too, type this once and open a new terminal (for zsh, write `~/.zshrc`):
+
+```bash
+echo 'alias dP=dp DP=dp Dp=dp' >> ~/.bashrc
+```
+
+Scripts and build files should always say `dp`.
+
 | Command                               | What it does                                                                                                                                                                                                                                                                                                              | Main options                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR` (default: the folder a hub names for the project, else the project folder); `--hub` serve a hub folder; `--accept-code-folders` (with `--hub`, not with `--read-only`: accept the code folders outside the hub that `hub.json` names, then end); `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |

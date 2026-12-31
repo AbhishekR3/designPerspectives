@@ -39,7 +39,7 @@ describe("recentVersionsKey", () => {
     expect(recentVersionsKey("/a", "")).toBe(recentVersionsKey("/a"));
   });
   it("is not the key of the lens choice", () => {
-    expect(recentVersionsKey("/a")).not.toMatch(/^dP\.lens/);
+    expect(recentVersionsKey("/a")).not.toMatch(/^dp\.lens/);
   });
 });
 

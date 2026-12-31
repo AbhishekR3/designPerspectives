@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkPackageFiles } from "../../scripts/check-package.js";
+import { tmpDir } from "./helpers.js";
 
 const ROOT = path.resolve(__dirname, "../..");
 const good = [
@@ -22,6 +23,22 @@ const good = [
   "demo/workspace.json",
   "demo/sample_code/config.example.env",
 ];
+
+describe("the command", () => {
+  it("has one name in the package: with a second one that differs only in capitals npm cannot install it on a Mac", () => {
+    const { bin } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { bin: Record<string, string> };
+    expect(bin).toEqual({ dp: "dist/cli.js" });
+  });
+
+  it.skipIf(!fs.existsSync(path.join(ROOT, "dist/cli.js")))("starts under each spelling of its name", () => {
+    const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string };
+    for (const name of ["dp", "dP", "DP", "Dp"]) {
+      const link = path.join(tmpDir(), name);
+      fs.symlinkSync(path.join(ROOT, "dist/cli.js"), link);
+      expect(execFileSync(process.execPath, [link, "--version"], { encoding: "utf8" }).trim(), name).toBe(`designPerspectives ${version}`);
+    }
+  });
+});
 
 describe("checkPackageFiles", () => {
   it("passes on a realistic list", () => {

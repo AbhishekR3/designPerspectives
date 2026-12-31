@@ -1551,6 +1551,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | Date | Change |
 | ---- | ------ |
 | 2026-12-30 | Decided and built, on the owner's word: "Whenever you are referring to designPerspectives as dp call it dP instead", for the app and the documents too, as a change of its own. Until then the app and the documents said "dp". |
+| 2026-12-30 | On the owner's word the command works in a terminal however the two letters are written. Tried in a throwaway installation: on a Mac it did already, and a package with all four names could not be installed there. |
 
 ## Old DEC numbers
 

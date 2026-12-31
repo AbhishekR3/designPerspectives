@@ -48,7 +48,7 @@ test.describe("in a project", () => {
     await expect(button(page)).toHaveAttribute("aria-expanded", "true");
     expect(await ids(page)).toEqual(["work", "tour", "keys", "news", "licences", "report"]);
     await expect(page.getByTestId("help-search")).toBeVisible();
-    await expect(page.getByTestId("help-version")).toHaveText(`dp ${version()}`);
+    await expect(page.getByTestId("help-version")).toHaveText(`dP ${version()}`);
     await expect(entry(page, "news")).toContainText(`What is new in ${version()}`);
     await walk(page);
 
@@ -292,7 +292,7 @@ test.describe("in a project", () => {
     const lines = page.getByTestId("help-report-lines").getByRole("listitem");
     await expect(lines).toHaveCount(2);
     const [dp, browser] = await lines.allInnerTexts();
-    expect(dp).toBe(`dp ${version()}`);
+    expect(dp).toBe(`dP ${version()}`);
     expect(browser).toMatch(/^Chrome on (macOS|Linux|Windows)$/);
     const link = page.getByTestId("help-report-link");
     const at = new URL((await link.getAttribute("href"))!);
@@ -438,7 +438,7 @@ test.describe("on the pages of a hub", () => {
       await page.keyboard.press("?");
       await expect(card(page), at).toBeVisible();
       expect(await ids(page), at).toEqual(["tour", "news", "licences", "report"]);
-      await expect(page.getByTestId("help-version")).toHaveText(`dp ${version()}`);
+      await expect(page.getByTestId("help-version")).toHaveText(`dP ${version()}`);
       const box = (await card(page).boundingBox())!;
       expect(box.x >= 0 && box.x + box.width <= 760 && box.y + box.height <= 700, at).toBe(true);
       await page.keyboard.press("?");
