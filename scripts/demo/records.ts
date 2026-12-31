@@ -74,7 +74,7 @@ export const MORE_DECISIONS: Record<string, unknown>[] = [
     deciders: ["Financial Crime team", "Security review"],
     affects: ["scoring-api", "risk-rules"],
     tags: ["security"],
-    context: "A score is needed within 300 ms, for every payment, and says a lot about a customer.",
+    context: "A score is needed within 300 ms, for every payment, and says a lot about a customer. This holds for the model of any provider, also of the next one (0004).",
     decision: "The rules and the provider's model both run in the bank's data centre. The provider sees no payment.",
     alternatives: [{ name: "Call the provider for each payment", whyNot: "Takes 250 ms on a good day, and every payment would leave the bank." }],
     consequences: "The team runs the machines itself and brings in a new model once a month.",

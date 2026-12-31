@@ -94,16 +94,12 @@
       ]
     },
     {
-      "text": "The Statement Job has no owner of its own, so the Digital Channels team counts as its owner. The Statement Store that it fills belongs to the Payments team.",
+      "text": "The Payments team looks after more than payments: the Statement Job and the Statement Store that it fills are theirs too.",
       "cites": [
         {
           "kind": "model",
-          "ref": "statement-job"
-        },
-        {
-          "kind": "model",
-          "ref": "internet-banking-system",
-          "quote": "Digital Channels team"
+          "ref": "statement-job",
+          "quote": "Payments team"
         },
         {
           "kind": "model",
@@ -164,7 +160,7 @@
       "kind": "text",
       "options": [],
       "why": {
-        "text": "The decision says that it is run again and not by whom, and the job has no owner of its own.",
+        "text": "The decision says that it is run again and not by whom, and the job's note says only from which step.",
         "cites": [
           {
             "kind": "decision",
@@ -172,8 +168,9 @@
             "quote": "A failed night is re-run the next morning."
           },
           {
-            "kind": "model",
-            "ref": "statement-job"
+            "kind": "note",
+            "ref": "statement-job",
+            "quote": "A failed run starts again from the failed step."
           }
         ]
       },

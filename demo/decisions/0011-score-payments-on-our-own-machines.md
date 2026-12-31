@@ -12,7 +12,7 @@ impacts: [Security:+1, Performance:+0.5, Simplicity:-0.5]
 
 ## Context
 
-A score is needed within 300 ms, for every payment, and says a lot about a customer.
+A score is needed within 300 ms, for every payment, and says a lot about a customer. This holds for the model of any provider, also of the next one (0004).
 
 ## Decision
 
